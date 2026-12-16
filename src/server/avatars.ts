@@ -102,6 +102,13 @@ export function mascotFile(files: readonly string[], mascot: string): string | u
 const cache = new Map<string, string>()
 
 /**
+ * Uploaded pictures travel whole, as data URLs inside the board, so together they stay under this
+ * many characters: the board then fits in one answer (1 MiB) and one post (256 KiB) from the worker.
+ * A picture past the budget is left out, and its bot shows its initials.
+ */
+export const UPLOADS_BUDGET = 128 * 1024
+
+/**
  * Each named bot's mascot as a data URL. A bot whose folder is not on this computer (one of a
  * paired server) or an app whose drawings are elsewhere gets none: the panel draws its initial,
  * never an error.
@@ -113,9 +120,12 @@ export async function botAvatars(
 ): Promise<Record<string, string>> {
   const uploads = await uploadsByBot(botsDir).catch(() => new Map<string, string>())
   const uploaded: Record<string, string> = {}
+  let spent = 0
   for (const name of names) {
     const src = uploads.get(name)
-    if (src) uploaded[name] = src
+    if (!src || spent + src.length > UPLOADS_BUDGET) continue
+    uploaded[name] = src
+    spent += src.length
   }
   const mascots = await mascotsByBot(botsDir).catch(() => new Map<string, string>())
   if (!mascots.size) return uploaded
