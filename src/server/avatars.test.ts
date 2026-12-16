@@ -98,3 +98,21 @@ test('a Windows computer whose installs hold no drawings gets no avatar and no e
   const dirs = appAssetDirs({ platform: 'win32', env: {}, execPath: 'C:\\Nowhere\\Orca.exe' })
   assert.deepEqual(await botAvatars(['Cofounder'], dir, dirs), {})
 })
+
+test('uploaded pictures share a budget, so the board stays within what Orca carries; a picture past it is left out', async () => {
+  const { UPLOADS_BUDGET } = await import('./avatars')
+  const dir = await mkdtemp(join(tmpdir(), 'bots-'))
+  const upload = async (folder: string, name: string, bytes: number) => {
+    await mkdir(join(dir, folder))
+    await writeFile(join(dir, folder, 'bot.json'), JSON.stringify({ name, avatar: 'upload:x' }))
+    await writeFile(join(dir, folder, 'avatar.png'), Buffer.alloc(bytes))
+  }
+  await upload('small', 'Small', 1_000)
+  await upload('large', 'Large', UPLOADS_BUDGET)
+  await upload('medium', 'Medium', (UPLOADS_BUDGET / 2) * 0.7)
+  const missing = join(tmpdir(), 'no-such-orca-assets')
+  const avatars = await botAvatars(['Small', 'Large', 'Medium'], dir, [missing])
+  assert.deepEqual(Object.keys(avatars), ['Small', 'Medium'])
+  const sent = Object.values(avatars).reduce((total, src) => total + src.length, 0)
+  assert.ok(sent <= UPLOADS_BUDGET)
+})

@@ -51,6 +51,7 @@ It never changes, closes or reassigns an item, makes no network call and keeps n
 - The bots are read every 45 seconds and once an agent's status settles, so a change made elsewhere can take that long to show.
 - An answer is a message in the item's chat, not a click on the bot's own reply buttons: the bot reads it as it reads anything you write there.
 - A bot with more than 500 open items is cut at 500, and the panel says so.
+- Uploaded bot pictures share a budget of 128 KiB, so the panel's data stays within what Orca carries in one message. A picture past it is left out, and its bot shows its initials.
 - Orca manifests cannot be localised, so the panel's title and command stay in English.
 
 ## Develop
