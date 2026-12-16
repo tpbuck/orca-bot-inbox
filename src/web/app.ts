@@ -5,7 +5,9 @@ import { whenLabel } from '../items'
 import { t } from '../i18n'
 import type { Board, BotItem, FocusRequest, ItemDetail, LinkedPr } from '../protocol'
 import { plainText } from '../detail'
-import { parseInline, parseMarkdown, type Inline } from './markdown'
+import { parseInline } from './markdown'
+import { InlineText, Markdown } from './markdown-view'
+import { BriefScope, BriefSections, BriefWhy } from './brief-view'
 import {
   askOf,
   buildView,
@@ -321,45 +323,6 @@ type DetailState =
 const LONG_DESCRIPTION = 480
 const HISTORY_SHOWN = 5
 
-function InlineText({ parts }: { parts: Inline[] }) {
-  return parts.map((part) =>
-    part.kind === 'strong'
-      ? html`<strong>${part.text}</strong>`
-      : part.kind === 'em'
-        ? html`<em>${part.text}</em>`
-        : part.kind === 'code'
-          ? html`<code>${part.text}</code>`
-          : part.text
-  )
-}
-
-function Markdown({ source }: { source: string }) {
-  return html`<div class="md">
-    ${parseMarkdown(source).map((block) => {
-      switch (block.kind) {
-        case 'heading':
-          return html`<p class=${`md-h md-h${Math.min(block.level, 3)}`}><${InlineText} parts=${block.inline} /></p>`
-        case 'paragraph':
-          return html`<p><${InlineText} parts=${block.inline} /></p>`
-        case 'quote':
-          return html`<blockquote><${InlineText} parts=${block.inline} /></blockquote>`
-        case 'code':
-          return html`<pre><code>${block.text}</code></pre>`
-        case 'rule':
-          return html`<hr />`
-        case 'list':
-          return block.ordered
-            ? html`<ol>
-                ${block.items.map((parts) => html`<li><${InlineText} parts=${parts} /></li>`)}
-              </ol>`
-            : html`<ul>
-                ${block.items.map((parts) => html`<li><${InlineText} parts=${parts} /></li>`)}
-              </ul>`
-      }
-    })}
-  </div>`
-}
-
 /** A fold with its label and a count, as the groups have: closed until the person opens it. */
 function Fold({
   label,
@@ -580,7 +543,7 @@ function Detail({
     if (element && !explained) setClipped(element.scrollHeight > element.clientHeight + 1)
   })
   const [descriptionOpen, setDescriptionOpen] = useState<boolean | null>(folds.includes('detail') ? true : null)
-  const [historyOpen, setHistoryOpen] = useState(folds.includes('history'))
+  const [historyOpen, setHistoryOpen] = useState<boolean | null>(folds.includes('history') ? true : null)
   const [historyAll, setHistoryAll] = useState(false)
   const now = Date.now()
   const decisions = state?.status === 'ready' ? state.detail.decisions : []
@@ -733,18 +696,22 @@ function Detail({
   const { detail } = state
   const asks = detail.decisions.length > 0
   const longDescription = (detail.description?.length ?? 0) > LONG_DESCRIPTION
-  // with an explanation above, the description folds even when short: the same facts are not shown twice
-  const showDescription = descriptionOpen ?? (!longDescription && !detail.explanation)
+  const { brief } = detail
+  // a brief unfolds everything; otherwise, with an explanation above, the description folds even
+  // when short: the same facts are not shown twice
+  const showDescription = descriptionOpen ?? (brief !== null || (!longDescription && !detail.explanation))
+  const showHistory = historyOpen ?? brief !== null
   const history = historyAll ? detail.history : detail.history.slice(0, HISTORY_SHOWN)
   return html`<div class="detail" ref=${rootRef}>
     <p class="visually-hidden" role="status" aria-live="polite">
       ${quick === 'pending' ? leaves : quick === 'sent' ? strings.sentTo(item.bot) : ''}
     </p>
-    <section class="decision" aria-label=${asks ? strings.botAsks : strings.itemStands}>
+    <section class=${`decision${brief ? ' brief-box' : ''}`} aria-label=${asks ? strings.botAsks : strings.itemStands}>
       <p class="who">
         <span class=${`dot ${item.status}`}></span
         ><strong>${room ? strings.inGroup(item.bot, room) : item.bot}</strong> ${waitLine(item)}
       </p>
+      ${brief ? html`<${BriefScope} brief=${brief} />` : null}
       ${
         asks
           ? detail.decisions.map((decision, index) => {
@@ -853,9 +820,11 @@ function Detail({
           ? html`${actions} ${sentNote} ${openNote ? html`<p class="note error" role="status">${openNote}</p>` : null}`
           : null
       }
+      ${brief ? html`<${BriefWhy} brief=${brief} />` : null}
     </section>
+    ${brief ? html`<${BriefSections} brief=${brief} />` : null}
     ${
-      detail.explanation
+      detail.explanation && !brief
         ? html`<div class=${`explanation${asks ? '' : ' news'}`}>
             <div class=${explained ? '' : 'clamp3'} ref=${clampRef}><${Markdown} source=${detail.explanation} /></div>
             ${
@@ -886,8 +855,8 @@ function Detail({
         ? html`<${Fold}
             label=${strings.history}
             note=${String(detail.history.length)}
-            open=${historyOpen}
-            onToggle=${() => setHistoryOpen(!historyOpen)}
+            open=${showHistory}
+            onToggle=${() => setHistoryOpen(!showHistory)}
           >
             <ol class="events">
               ${history.map(

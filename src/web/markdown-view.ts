@@ -1,0 +1,56 @@
+// Parsed Markdown drawn as Preact elements, so no bot text ever reaches the page as HTML.
+import { html } from '../vendor/preact.mjs'
+import { parseMarkdown, type Inline } from './markdown'
+
+/** A web link opens in the browser, as the panel's pull requests do; never inside the panel. */
+function openOutside(event: MouseEvent, href: string): void {
+  event.preventDefault()
+  void orca.shell?.openExternal(href)
+}
+
+export function InlineText({ parts }: { parts: Inline[] }) {
+  return parts.map((part) =>
+    part.kind === 'strong'
+      ? html`<strong>${part.text}</strong>`
+      : part.kind === 'em'
+        ? html`<em>${part.text}</em>`
+        : part.kind === 'code'
+          ? html`<code>${part.text}</code>`
+          : part.kind === 'link'
+            ? html`<a
+                href=${part.href}
+                title=${part.href}
+                onClick=${(event: MouseEvent) => openOutside(event, part.href)}
+                >${part.text}</a
+              >`
+            : part.text
+  )
+}
+
+/** With `links`, web links are drawn as links; otherwise a link shows its text only. */
+export function Markdown({ source, links = false }: { source: string; links?: boolean }) {
+  return html`<div class="md">
+    ${parseMarkdown(source, { links }).map((block) => {
+      switch (block.kind) {
+        case 'heading':
+          return html`<p class=${`md-h md-h${Math.min(block.level, 3)}`}><${InlineText} parts=${block.inline} /></p>`
+        case 'paragraph':
+          return html`<p><${InlineText} parts=${block.inline} /></p>`
+        case 'quote':
+          return html`<blockquote><${InlineText} parts=${block.inline} /></blockquote>`
+        case 'code':
+          return html`<pre><code>${block.text}</code></pre>`
+        case 'rule':
+          return html`<hr />`
+        case 'list':
+          return block.ordered
+            ? html`<ol>
+                ${block.items.map((parts) => html`<li><${InlineText} parts=${parts} /></li>`)}
+              </ol>`
+            : html`<ul>
+                ${block.items.map((parts) => html`<li><${InlineText} parts=${parts} /></li>`)}
+              </ul>`
+      }
+    })}
+  </div>`
+}
