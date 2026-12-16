@@ -21,8 +21,9 @@ function keepMarksAttached(text: string): string {
 }
 
 const WEB = /^https?:\/\//i
-/** A bare URL ends before a space, a bracket or a quote, and without the punctuation that closes its sentence. */
-const BARE_URL = /https?:\/\/[^\s<>()[\]"'`]+?(?=[.,;:!?]*(?:[\s<>()[\]"'`]|$))/gi
+/** A bare URL ends before a space, a bracket or a quote; the punctuation closing its sentence is trimmed after. */
+const BARE_URL = /https?:\/\/[^\s<>()[\]"'`]+/gi
+const CLOSING = '.,;:!?'
 
 /** Plain text, its bare URLs made links when links are on. */
 function plain(text: string, links: boolean): Inline[] {
@@ -30,9 +31,12 @@ function plain(text: string, links: boolean): Inline[] {
   const parts: Inline[] = []
   let at = 0
   for (const match of text.matchAll(BARE_URL)) {
+    let end = match[0].length
+    while (CLOSING.includes(match[0][end - 1]!)) end--
+    const url = match[0].slice(0, end)
     if (match.index! > at) parts.push({ kind: 'text', text: keepMarksAttached(text.slice(at, match.index)) })
-    parts.push({ kind: 'link', text: match[0], href: match[0] })
-    at = match.index! + match[0].length
+    parts.push({ kind: 'link', text: url, href: url })
+    at = match.index! + end
   }
   if (at < text.length) parts.push({ kind: 'text', text: keepMarksAttached(text.slice(at)) })
   return parts

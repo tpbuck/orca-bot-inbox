@@ -31,6 +31,17 @@ const SECTIONS: [Section, RegExp][] = [
   ['evidence', /^[\s*_]*evidence\s*(?:and|&)\s*links?(?![\p{L}\p{N}])[\s:.\-–—*_]*(.*)$/iu]
 ]
 
+const MARKS = ' \t*_'
+
+/** The text without the given characters at its ends: a loop, so no pattern can backtrack on a long line. */
+function strip(text: string, chars: string, ends: 'both' | 'start' = 'both'): string {
+  let start = 0
+  let end = text.length
+  while (start < end && chars.includes(text[start]!)) start++
+  while (ends === 'both' && end > start && chars.includes(text[end - 1]!)) end--
+  return text.slice(start, end)
+}
+
 /** The section a label names, and what follows the name; with `exact`, nothing may follow it. */
 function named(label: string, exact: boolean): { section: Section; rest: string } | null {
   for (const [section, pattern] of SECTIONS) {
@@ -42,8 +53,8 @@ function named(label: string, exact: boolean): { section: Section; rest: string 
 
 /** A line that opens a section: a heading, a bold line ("**Risk**", "**Risk:** Low"), or the bare name. */
 function sectionStart(line: string): { section: Section; rest: string } | null {
-  const heading = /^\s{0,3}#{1,6}\s+(.*?)[\s#]*$/.exec(line)
-  if (heading) return named(heading[1]!, false)
+  const heading = /^\s{0,3}#{1,6}\s+(.*)$/.exec(line)
+  if (heading) return named(strip(heading[1]!, ' \t#'), false)
   const bold = /^\s*(\*\*|__)(.+?)\1(.*)$/.exec(line)
   if (bold) {
     const after = bold[3]!.replace(/^[\s:.\-–—]+/, '').trim()
@@ -53,11 +64,18 @@ function sectionStart(line: string): { section: Section; rest: string } | null {
   return named(line, true)
 }
 
-const SCOPE = /^\s*[*_]*scope[*_]*\s*:\s*[*_]*\s*(.+?)\s*[*_]*\s*$/i
+/** A "Scope: …" line's value, emphasis dropped, or null. */
+function scopeOf(line: string): string | null {
+  const bare = strip(line, MARKS)
+  const label = /^scope[*_]*\s*:/i.exec(bare)
+  return label ? strip(bare.slice(label[0].length), MARKS).replace(/\*\*|__/g, '') || null : null
+}
+
 const LIST_ITEM = /^\s*(?:[-*+]|\d+[.)])\s+/
-const RISK_LINE =
-  /^\s*(?:[-*+]|\d+[.)])?\s*[*_]*\s*(if you say yes|if you say no[^:*_\n]*?|how we['’]?d notice|undo)\s*[*_]*\s*[:\-–—]\s*[*_]*\s*(.*)$/i
-const RATING = /[*_]*\s*\b(low|medium|high)\b\s*[.:]?\s*[*_]*/i
+/** "- **If you say yes:** …", "*Undo:* …", "How we'd notice — …": the label, up to its separator. */
+const RISK_LABEL =
+  /^(?:\d+[.)])?[\s*_+-]*(if you say yes|if you say no[^:*_—–]{0,40}|how we['’]?d notice|undo)[*_]*\s*[:\-–—][\s*_]*/i
+const RATING = /\b(low|medium|high)\b/i
 
 const words = (text: string): string[] =>
   text
@@ -88,22 +106,27 @@ function riskOf(lines: string[]): Brief['risk'] {
   const labelled: Brief['risk']['lines'] = []
   for (const line of lines) {
     if (!line.trim()) continue
-    const entry = RISK_LINE.exec(line)
-    if (entry) labelled.push({ label: entry[1]!.trim(), text: entry[2]!.trim() })
+    const entry = RISK_LABEL.exec(line.trimStart())
+    const found = !rating && !note.length && !labelled.length ? RATING.exec(line) : null
+    if (entry) labelled.push({ label: entry[1]!.trim(), text: line.trimStart().slice(entry[0].length).trim() })
     else if (labelled.length) labelled[labelled.length - 1]!.text += ` ${line.replace(LIST_ITEM, '').trim()}`
-    else if (!rating && !note.length && RATING.test(line)) {
-      rating = RATING.exec(line)![1]!.toLowerCase() as RiskRating
-      const rest = line.replace(RATING, ' ').trim()
+    else if (found) {
+      // the rating word leaves the line with its emphasis and full stop; the rest is the note
+      rating = found[1]!.toLowerCase() as RiskRating
+      const before = strip(line.slice(0, found.index), MARKS)
+      const after = strip(line.slice(found.index + found[0].length), MARKS + '.:', 'start').trim()
+      const rest = [before, after].filter(Boolean).join(' ')
       if (rest) note.push(rest)
     } else note.push(line.trim())
   }
   return { rating, note: note.join(' '), lines: labelled }
 }
 
+/** The lines as one text, each run of blank lines kept as one. */
 const text = (lines: string[]) =>
   lines
+    .filter((line, at) => line.trim() || lines[at - 1]?.trim())
     .join('\n')
-    .replace(/\n\s*\n(\s*\n)+/g, '\n\n')
     .trim()
 
 /**
@@ -128,8 +151,8 @@ export function parseBrief(markdown: string, ask?: { question: string; replies: 
   if (seen.size < SECTIONS.length) return null
 
   let decision = parts.decision
-  const scopeAt = decision.findIndex((line) => SCOPE.test(line))
-  const scope = scopeAt >= 0 ? SCOPE.exec(decision[scopeAt]!)![1]! : null
+  const scopeAt = decision.findIndex((line) => scopeOf(line) !== null)
+  const scope = scopeAt >= 0 ? scopeOf(decision[scopeAt]!) : null
   if (scopeAt >= 0) decision = decision.filter((_, at) => at !== scopeAt)
   if (ask) decision = withoutAsk(decision, ask)
   return {

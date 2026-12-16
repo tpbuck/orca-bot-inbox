@@ -85,3 +85,9 @@ test('links stay text unless asked for, and blocks pass the choice down', () => 
     }
   ])
 })
+
+test('a URL followed by a long run of punctuation is read in linear time', () => {
+  const started = performance.now()
+  parseInline(`https://example.com/${'.'.repeat(50_000)}x ${'?'.repeat(50_000)}`, { links: true })
+  assert.ok(performance.now() - started < 1000)
+})

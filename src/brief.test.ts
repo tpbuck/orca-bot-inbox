@@ -134,3 +134,15 @@ test('text without the four sections is not a brief', () => {
     null
   )
 })
+
+test('long runs of spaces, marks or blank lines are read in linear time', () => {
+  const long = 50_000
+  const started = performance.now()
+  for (const filler of [' ', '*', '_', '\n', '#']) {
+    const run = filler.repeat(long)
+    parseBrief(
+      `## Your decision\nScope:${run}x\n${run}?\n## Risk\nIf you say no${run}\n**${run}\n${run}low${run}\n## The situation\n${run}\n## Evidence and links\n# ${run}x`
+    )
+  }
+  assert.ok(performance.now() - started < 1000, `took ${Math.round(performance.now() - started)} ms`)
+})
