@@ -203,6 +203,32 @@ li.expanded .item:focus-visible { outline-offset: -2px; border-radius: 8px 8px 0
 .md hr { border: 0; border-top: 1px solid var(--border); margin: 10px 0; }
 .md blockquote { margin-left: 0; padding-left: 10px; border-left: 2px solid var(--border); color: var(--muted-fg); }
 
+/* a decision brief: the ask in a highlighted box, the suggested reply filled, then the risk, situation and evidence unfolded */
+.decision.brief-box { padding: 12px; border: 1.5px solid color-mix(in srgb, var(--needs) 75%, transparent); border-radius: 10px; background: color-mix(in srgb, var(--needs) 9%, var(--surface)); }
+.scope { margin: 0; font-size: 11.5px; font-weight: 600; color: var(--fg); overflow-wrap: anywhere; }
+.scope-label { color: var(--needs); }
+.brief-box .q { font-size: 15px; line-height: 1.35; }
+.brief-box .replies { background: var(--surface); }
+.brief-box .replies li.recommended .reply { background: var(--needs); color: #1c1200; font-weight: 600; }
+.brief-box .replies li.recommended .reply:not(.static):not(:disabled):hover { background: color-mix(in srgb, var(--needs) 85%, var(--fg)); }
+.brief-box .replies li.recommended .k, .brief-box .replies li.recommended .star, .brief-box .replies li.recommended .picked { color: inherit; }
+.brief-box .replies li.recommended .k.key { border-color: color-mix(in srgb, #1c1200 35%, transparent); }
+.why .md { color: var(--fg); }
+.brief-section { display: flex; flex-direction: column; gap: 4px; max-width: 62ch; }
+.brief-h { display: flex; align-items: center; gap: 7px; margin: 0; font-size: 12.5px; font-weight: 600; }
+.badge { padding: 1px 7px; border-radius: 4px; font-size: 11px; font-weight: 600; line-height: 16px; }
+.badge.low { background: var(--success); color: #032411; }
+.badge.medium { background: var(--needs); color: #1c1200; }
+.badge.high { background: var(--destructive); color: #fff; }
+.risk-note { margin: 0; font-size: 11.5px; color: var(--muted-fg); overflow-wrap: anywhere; }
+/* the four risk lines as a labelled list: label beside its text, stacked when the sidebar is narrow */
+.risk-lines { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 5px 10px; margin: 0; font-size: 12px; line-height: 1.5; }
+.risk-lines dt { font-weight: 600; }
+.risk-lines dd { margin: 0; overflow-wrap: anywhere; }
+@media (max-width: 440px) { .risk-lines { grid-template-columns: minmax(0, 1fr); gap: 0; } .risk-lines dd { margin-bottom: 6px; } }
+.md a { color: var(--fresh); text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; cursor: pointer; }
+.md a:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; border-radius: 2px; }
+
 .fold { border-top: 1px solid var(--border); padding-top: 6px; }
 .fold-head { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 28px; padding: 4px 6px; margin: 0 -6px; border-radius: 6px; border: 0; background: none; text-align: left; cursor: pointer; font-size: 11.5px; }
 .fold-head:hover { background: var(--hover); }

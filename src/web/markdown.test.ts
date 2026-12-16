@@ -45,3 +45,49 @@ test('a French question mark stays on the line of its word, and code keeps its s
     { kind: 'text', text: ' «\u00a0oui\u00a0»' }
   ])
 })
+
+test('with links on, http and https links and bare URLs become links; anything else stays text', () => {
+  assert.deepEqual(
+    parseInline(
+      'See [PR 12](https://github.com/example/garden/pull/12), [notes](file:///tmp/x) and `https://in.code`',
+      {
+        links: true
+      }
+    ),
+    [
+      { kind: 'text', text: 'See ' },
+      { kind: 'link', text: 'PR 12', href: 'https://github.com/example/garden/pull/12' },
+      { kind: 'text', text: ', ' },
+      { kind: 'text', text: 'notes' },
+      { kind: 'text', text: ' and ' },
+      { kind: 'code', text: 'https://in.code' }
+    ]
+  )
+  assert.deepEqual(parseInline('Merge it (http://example.com/a?b=1)? Then javascript:alert(1).', { links: true }), [
+    { kind: 'text', text: 'Merge it (' },
+    { kind: 'link', text: 'http://example.com/a?b=1', href: 'http://example.com/a?b=1' },
+    { kind: 'text', text: ')? Then javascript:alert(1).' }
+  ])
+  assert.deepEqual(parseInline('Open https://example.com/x.', { links: true }), [
+    { kind: 'text', text: 'Open ' },
+    { kind: 'link', text: 'https://example.com/x', href: 'https://example.com/x' },
+    { kind: 'text', text: '.' }
+  ])
+})
+
+test('links stay text unless asked for, and blocks pass the choice down', () => {
+  assert.deepEqual(parseInline('https://example.com'), [{ kind: 'text', text: 'https://example.com' }])
+  assert.deepEqual(parseMarkdown('- https://example.com/a', { links: true }), [
+    {
+      kind: 'list',
+      ordered: false,
+      items: [[{ kind: 'link', text: 'https://example.com/a', href: 'https://example.com/a' }]]
+    }
+  ])
+})
+
+test('a URL followed by a long run of punctuation is read in linear time', () => {
+  const started = performance.now()
+  parseInline(`https://example.com/${'.'.repeat(50_000)}x ${'?'.repeat(50_000)}`, { links: true })
+  assert.ok(performance.now() - started < 1000)
+})

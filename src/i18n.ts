@@ -195,6 +195,13 @@ const en = {
     readMore: 'Read more',
     details: 'Details',
     history: 'History',
+    brief: {
+      scope: 'Scope',
+      risk: 'Risk',
+      situation: 'The situation',
+      evidence: 'Evidence and links',
+      rating: { low: 'Low', medium: 'Medium', high: 'High' }
+    },
     older: (count: number) => `Show ${count} older`,
     you: 'You',
     newSince: 'New since your last visit',
@@ -392,6 +399,13 @@ const fr: Strings = {
     readMore: 'Lire la suite',
     details: 'Détail',
     history: 'Historique',
+    brief: {
+      scope: 'Portée',
+      risk: 'Risque',
+      situation: 'La situation',
+      evidence: 'Preuves et liens',
+      rating: { low: 'Faible', medium: 'Moyen', high: 'Élevé' }
+    },
     older: (count) => `Voir les ${count} plus anciens`,
     you: 'Toi',
     newSince: 'Nouvelle depuis ton passage',
@@ -580,6 +594,13 @@ const ko: Strings = {
     readMore: '더 읽기',
     details: '세부 정보',
     history: '기록',
+    brief: {
+      scope: '범위',
+      risk: '위험',
+      situation: '상황',
+      evidence: '근거와 링크',
+      rating: { low: '낮음', medium: '중간', high: '높음' }
+    },
     older: (count) => `이전 기록 ${count}개 보기`,
     you: '나',
     newSince: '지난 방문 이후 새 요청',
