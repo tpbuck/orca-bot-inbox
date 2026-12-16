@@ -34,19 +34,40 @@ export function plainText(markdown: string): string {
     .replace(/`([^`]+)`/g, '$1')
 }
 
+/** A decision or reply line without its number, bullet or "(recommended)". */
+const bareLine = (line: string) =>
+  line
+    .replace(/^\s*(?:\d+[.)]|[-*])\s+/, '')
+    .replace(/\s*\(recommended\)\s*$/, '')
+    .trim()
+
 /** The question's prose before its numbered or bulleted decisions: what explains the ask. */
 export function contextOf(text: string, decisions: string[], replies: string[] = []): string | null {
   const lines = text.split('\n')
   const first = lines.findIndex((line) => {
-    const bare = line
-      .replace(/^\s*(?:\d+[.)]|[-*])\s+/, '')
-      .replace(/\s*\(recommended\)\s*$/, '')
-      .trim()
+    const bare = bareLine(line)
     // the prose ends at the first decision, or at the first reply when the decision line differs
     return bare !== '' && (decisions.includes(bare) || (/^\s*[-*]\s/.test(line) && replies.includes(bare)))
   })
   const prose = (first < 0 ? lines : lines.slice(0, first)).join('\n').trim()
   return prose && !decisions.includes(prose) ? prose : null
+}
+
+/**
+ * The question's text without the decisions Orca appends at its end, even when the prose already
+ * says them word for word, as a decision brief does.
+ */
+export function proseOf(text: string, decisions: string[], replies: string[]): string {
+  const lines = text.split('\n')
+  let end = lines.length
+  while (end > 0) {
+    const line = lines[end - 1]!
+    const bare = bareLine(line)
+    const appended = !bare || decisions.includes(bare) || (/^\s*[-*]\s/.test(line) && replies.includes(bare))
+    if (!appended) break
+    end--
+  }
+  return lines.slice(0, end).join('\n').trim()
 }
 
 function firstLine(text: string): string {
@@ -90,13 +111,9 @@ export function toItemDetail(raw: RawShow): ItemDetail {
     return [{ question, replies }]
   })
   const askedText = str(asked?.text)
-  const fromQuestion = askedText
-    ? contextOf(
-        askedText,
-        decisions.map((decision) => decision.question),
-        decisions.flatMap((decision) => decision.replies.map((reply) => reply.label))
-      )
-    : null
+  const questions = decisions.map((decision) => decision.question)
+  const replies = decisions.flatMap((decision) => decision.replies.map((reply) => reply.label))
+  const fromQuestion = askedText ? contextOf(askedText, questions, replies) : null
   // a question with no decision block is itself the ask
   const loneQuestion = askedText && !decisions.length ? (fromQuestion ?? askedText) : null
 
@@ -106,6 +123,7 @@ export function toItemDetail(raw: RawShow): ItemDetail {
     .sort((a, b) => (b.at as number) - (a.at as number))
   const latestComment = comments[0] ? str(comments[0].data?.text)! : null
   const explanation = loneQuestion ? null : (fromQuestion ?? latestComment)
+  const briefSource = askedText ? proseOf(askedText, questions, replies) : explanation
 
   const history = events
     .filter((event) => {
@@ -141,9 +159,10 @@ export function toItemDetail(raw: RawShow): ItemDetail {
     explanation,
     description: str(item.description),
     history: history.slice(0, MAX_HISTORY),
-    brief: explanation
+    // a brief is read from the whole question, since its decision may restate the ask
+    brief: briefSource
       ? parseBrief(
-          explanation,
+          briefSource,
           decisions[0] && {
             question: decisions[0].question,
             replies: decisions[0].replies.map((reply) => reply.label)
