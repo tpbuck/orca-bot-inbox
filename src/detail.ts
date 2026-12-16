@@ -3,6 +3,7 @@
 // activity log that does not repeat what is already above it.
 import type { ItemDetail } from './protocol'
 import { t } from './i18n.ts'
+import { parseBrief } from './brief.ts'
 
 /** Lists in the detail view stop at five, as the owner's reading style asks. */
 export const MAX_DECISIONS = 5
@@ -139,6 +140,15 @@ export function toItemDetail(raw: RawShow): ItemDetail {
     moreDecisions: Math.max(0, decisions.length - MAX_DECISIONS),
     explanation,
     description: str(item.description),
-    history: history.slice(0, MAX_HISTORY)
+    history: history.slice(0, MAX_HISTORY),
+    brief: explanation
+      ? parseBrief(
+          explanation,
+          decisions[0] && {
+            question: decisions[0].question,
+            replies: decisions[0].replies.map((reply) => reply.label)
+          }
+        )
+      : null
   }
 }

@@ -1,4 +1,5 @@
 // The panel <-> worker contract, declared once: src/panel.tsx and src/worker.ts both read it.
+import type { Brief } from './brief'
 export type ItemStatus = 'needs_you' | 'in_progress' | 'waiting' | 'planned'
 
 /** One open item of one bot, reduced to what the item itself already shows. */
@@ -63,6 +64,8 @@ export type ItemDetail = {
   description: string | null
   /** The activity, newest first, without what the explanation already shows. */
   history: { at: number; who: 'owner' | 'bot'; text: string }[]
+  /** The explanation read as a decision brief, when it has the four sections; else null. */
+  brief: Brief | null
 }
 
 /** A bot group, as Orca's Bots sidebar lists it: its name and its members, by bot name, in order. */

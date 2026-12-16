@@ -102,7 +102,8 @@ test('more than five questions keep five and count the rest; a question with no 
     moreDecisions: 0,
     explanation: null,
     description: null,
-    history: []
+    history: [],
+    brief: null
   })
 })
 
@@ -114,4 +115,30 @@ test('prose helpers', () => {
     'Pourquoi.\n\nOn y va ?'
   )
   assert.equal(plainText('[a](b) **c** `d`'), 'a c d')
+})
+
+test('an ask written as a decision brief comes with its sections; other asks have none', () => {
+  const brief = `## Your decision\nScope: Garden platform\n\nRotate the garden API key? The old one leaks in logs.\n\n## Risk\nLow.\n- If you say yes: a minute of downtime.\n- If you say no: the key stays exposed.\n- How we'd notice: sign-ins fail.\n- Undo: put the old key back.\n\n## The situation\nThe key shows in logs.\n\n## Evidence and links\n- https://example.com/log`
+  const detail = toItemDetail({
+    item: {
+      question: {
+        text: `${brief}\n\nRotate the garden API key?\n   - Rotate it (recommended)\n   - Not now`,
+        decisions: [
+          {
+            question: 'Rotate the garden API key?',
+            replies: [
+              { label: 'Rotate it', recommended: true },
+              { label: 'Not now', recommended: false }
+            ]
+          }
+        ]
+      }
+    }
+  })
+  assert.equal(detail.explanation, brief)
+  assert.equal(detail.brief?.scope, 'Garden platform')
+  assert.equal(detail.brief?.decision, 'Rotate the garden API key? The old one leaks in logs.')
+  assert.equal(detail.brief?.risk.rating, 'low')
+  assert.equal(detail.brief?.evidence, '- https://example.com/log')
+  assert.equal(toItemDetail(raw).brief, null)
 })
