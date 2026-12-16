@@ -9,7 +9,8 @@ const board = (items: Board['items'], avatars: Board['avatars'] = {}, groups: Bo
   items,
   groups,
   avatars,
-  snoozedHere: []
+  snoozedHere: [],
+  areas: {}
 })
 const chosen = { bot: null, group: null, open: DEFAULT_OPEN, uncapped: [] }
 

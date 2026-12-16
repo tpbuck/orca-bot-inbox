@@ -1,6 +1,8 @@
 // Pure logic shared by the worker (reading the CLI's JSON) and the panel (grouping and sorting).
 import type { BotItem, Deadline, ItemStatus, LinkedPr } from './protocol'
 import { language, t, type RelativeDay } from './i18n.ts'
+import { parseBrief } from './brief.ts'
+import { progressOf } from './stage.ts'
 
 /** The open statuses, in the order the panel shows their groups. */
 export const STATUSES: readonly ItemStatus[] = ['needs_you', 'in_progress', 'waiting', 'planned']
@@ -173,6 +175,7 @@ type RawItem = {
   status?: unknown
   title?: unknown
   createdAt?: unknown
+  lastActivityAt?: unknown
   question?: { eventId?: unknown; text?: unknown; gist?: unknown; decisions?: unknown } | null
   wait?: { text?: unknown } | null
   chat?: { id?: unknown } | null
@@ -237,6 +240,7 @@ export function toBotItem(bot: string, raw: RawItem, now = Date.now()): BotItem 
   const question = questionOf(raw.question)
   const waitsOn = status === 'waiting' ? text(raw.wait?.text) : null
   const createdAt = typeof raw.createdAt === 'number' ? raw.createdAt : now
+  const prose = text(raw.question?.text)
   return {
     bot,
     number: raw.number,
@@ -248,6 +252,9 @@ export function toBotItem(bot: string, raw: RawItem, now = Date.now()): BotItem 
     quickReply: status === 'needs_you' ? quickReplyOf(raw.question) : null,
     waitsOn,
     createdAt,
+    activityAt: typeof raw.lastActivityAt === 'number' ? raw.lastActivityAt : createdAt,
+    scope: prose === null ? null : (parseBrief(prose)?.scope ?? null),
+    progress: progressOf(raw.links),
     chatId: typeof raw.chat?.id === 'string' ? raw.chat.id : null,
     groupId: null,
     deadline: deadlineOf(now, createdAt, title, question, waitsOn),

@@ -120,6 +120,9 @@ test('a CLI row keeps what the item shows and drops closed items', () => {
     question: "Comment je déclare l'adresse chez Apple ?",
     waitsOn: null,
     createdAt: NOW - 3 * DAY,
+    activityAt: NOW - 3 * DAY,
+    scope: null,
+    progress: { prs: [], workerRunning: false, pageLinked: false },
     chatId: 'chat-9',
     groupId: null,
     deadline: null,
@@ -144,6 +147,49 @@ test('a CLI row keeps what the item shows and drops closed items', () => {
   assert.equal(waiting?.waitsOn, 'rappel du 02/12')
   assert.equal(waiting?.deadline?.label, 'Le 02/12')
   assert.equal(toBotItem('Bot Father', { ...raw, question: { gist: 'Une seule ligne' } })?.question, 'Une seule ligne')
+})
+
+test("a CLI row carries its last activity, its brief's scope line and what its links say of the work", () => {
+  const raw = {
+    number: 91,
+    status: 'needs_you',
+    title: 'Planner: pick the seed list',
+    createdAt: NOW - 3 * DAY,
+    lastActivityAt: NOW - DAY,
+    question: {
+      text: [
+        '## Your decision',
+        'Scope: Garden app: Planner',
+        'Use the short list?',
+        '## Risk',
+        'Low.',
+        '## The situation',
+        'Two lists.',
+        '## Evidence and links',
+        '- the mockup'
+      ].join('\n')
+    },
+    links: [
+      { kind: 'url', ref: 'https://claude.ai/artifact/abc' },
+      { kind: 'pr', ref: 'acme/app#3', pr: { shown: true, ref: 'acme/app#3', state: 'merged', checks: 'success' } }
+    ]
+  }
+  const row = toBotItem('Seed Keeper', raw, NOW)
+  assert.equal(row?.activityAt, NOW - DAY)
+  assert.equal(row?.scope, 'Garden app: Planner')
+  assert.deepEqual(row?.progress, {
+    prs: [{ state: 'merged', checks: 'success', changesRequested: false }],
+    workerRunning: false,
+    pageLinked: true
+  })
+  // no activity time: the creation stands for it; no brief: no scope
+  const bare = toBotItem('Seed Keeper', {
+    ...raw,
+    lastActivityAt: undefined,
+    question: { text: 'Scope: Garden platform' }
+  })
+  assert.equal(bare?.activityAt, NOW - 3 * DAY)
+  assert.equal(bare?.scope, null)
 })
 
 test("filters by one bot or a group's members, and counts what needs you", () => {

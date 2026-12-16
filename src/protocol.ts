@@ -19,6 +19,12 @@ export type BotItem = {
   /** When an answer to that question left this panel, while the bot has not taken it yet. */
   answeredAt: number | null
   createdAt: number
+  /** When anything last happened on the item: what the list sorts and groups by. */
+  activityAt: number
+  /** How far the ask reaches, from its decision brief's "Scope:" line, when it has one. */
+  scope: string | null
+  /** What Orca records of the work behind the item, which its stage badge is worked out from. */
+  progress: Progress
   /** The chat the item belongs to, whose workspace a press opens. */
   chatId: string | null
   /** The bot group whose room the item was raised in, by id; null for one of the bot's own chats. */
@@ -39,6 +45,24 @@ export type LinkedPr = {
   title: string | null
   state: 'open' | 'draft' | 'merged' | 'closed' | null
   checks: 'success' | 'failure' | 'pending' | null
+}
+
+/** The links of an item that tell how far its work went. */
+export type Progress = {
+  /** The linked pull requests whose state Orca checked, the linked workers' own included, once each. */
+  prs: PrProgress[]
+  /** A linked worker is running now. */
+  workerRunning: boolean
+  /** The item links a published page: a claude.ai artifact or another web page. */
+  pageLinked: boolean
+}
+
+export type PrProgress = {
+  state: 'open' | 'draft' | 'merged' | 'closed'
+  /** `neutral` when the pull request has no checks; null when Orca does not know yet. */
+  checks: 'success' | 'failure' | 'pending' | 'neutral' | null
+  /** A reviewer asked for changes. */
+  changesRequested: boolean
 }
 
 export type Deadline = {
@@ -84,6 +108,8 @@ export type Board = {
   snoozedHere: number[]
   /** The paired Orca server each bot of another computer lives on, by bot name; this computer's bots are left out. */
   servers?: Record<string, string>
+  /** The area each bot belongs to, from the plugin's settings, keyed by the bot's name in lower case. */
+  areas: Record<string, string>
 }
 
 declare module 'orca' {
