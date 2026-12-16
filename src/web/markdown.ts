@@ -1,7 +1,10 @@
 // The Markdown bots write (headings, lists, bold, code, rules), parsed into blocks and drawn as
 // Preact elements: no HTML string ever reaches the page, so a bot's text cannot inject markup.
 
-export type Inline = { kind: 'text' | 'strong' | 'em' | 'code'; text: string }
+export type Inline =
+  { kind: 'text' | 'strong' | 'em' | 'code'; text: string } | { kind: 'link'; text: string; href: string }
+/** With `links`, http and https links and bare URLs become links; otherwise a link keeps its text only. */
+export type InlineOptions = { links?: boolean }
 export type Block =
   | { kind: 'heading'; level: number; inline: Inline[] }
   | { kind: 'paragraph'; inline: Inline[] }
@@ -17,32 +20,57 @@ function keepMarksAttached(text: string): string {
   return text.replace(/ (?=[?!:;»])/g, '\u00a0').replace(/« /g, '«\u00a0')
 }
 
-/** Bold, italics and code; a link keeps its text, since the panel opens nothing outside Orca. */
-export function parseInline(text: string): Inline[] {
+const WEB = /^https?:\/\//i
+/** A bare URL ends before a space, a bracket or a quote, and without the punctuation that closes its sentence. */
+const BARE_URL = /https?:\/\/[^\s<>()[\]"'`]+?(?=[.,;:!?]*(?:[\s<>()[\]"'`]|$))/gi
+
+/** Plain text, its bare URLs made links when links are on. */
+function plain(text: string, links: boolean): Inline[] {
+  if (!links) return [{ kind: 'text', text: keepMarksAttached(text) }]
+  const parts: Inline[] = []
+  let at = 0
+  for (const match of text.matchAll(BARE_URL)) {
+    if (match.index! > at) parts.push({ kind: 'text', text: keepMarksAttached(text.slice(at, match.index)) })
+    parts.push({ kind: 'link', text: match[0], href: match[0] })
+    at = match.index! + match[0].length
+  }
+  if (at < text.length) parts.push({ kind: 'text', text: keepMarksAttached(text.slice(at)) })
+  return parts
+}
+
+/** Bold, italics and code; a link keeps its text unless links are on, and only a web link ever opens. */
+export function parseInline(text: string, { links = false }: InlineOptions = {}): Inline[] {
   const parts: Inline[] = []
   let at = 0
   for (const match of text.matchAll(INLINE)) {
-    if (match.index! > at) parts.push({ kind: 'text', text: keepMarksAttached(text.slice(at, match.index)) })
+    if (match.index! > at) parts.push(...plain(text.slice(at, match.index), links))
     const token = match[0]
     if (match[1]) parts.push({ kind: 'code', text: token.slice(1, -1) })
     else if (match[2] || match[3]) parts.push({ kind: 'strong', text: keepMarksAttached(token.slice(2, -2)) })
     else if (match[4]) parts.push({ kind: 'em', text: keepMarksAttached(token.slice(1, -1)) })
-    else parts.push({ kind: 'text', text: keepMarksAttached(token.replace(/^\[([^\]]+)\].*$/, '$1')) })
+    else {
+      const [, label, href] = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(token)!
+      parts.push(
+        links && WEB.test(href!.trim())
+          ? { kind: 'link', text: keepMarksAttached(label!), href: href!.trim() }
+          : { kind: 'text', text: keepMarksAttached(label!) }
+      )
+    }
     at = match.index! + token.length
   }
-  if (at < text.length) parts.push({ kind: 'text', text: keepMarksAttached(text.slice(at)) })
+  if (at < text.length) parts.push(...plain(text.slice(at), links))
   return parts
 }
 
 const BULLET = /^\s*[-*+]\s+(.*)$/
 const NUMBERED = /^\s*\d+[.)]\s+(.*)$/
 
-export function parseMarkdown(source: string): Block[] {
+export function parseMarkdown(source: string, options: InlineOptions = {}): Block[] {
   const blocks: Block[] = []
   const lines = source.replace(/\r\n?/g, '\n').split('\n')
   let paragraph: string[] = []
   const flush = () => {
-    if (paragraph.length) blocks.push({ kind: 'paragraph', inline: parseInline(paragraph.join(' ')) })
+    if (paragraph.length) blocks.push({ kind: 'paragraph', inline: parseInline(paragraph.join(' '), options) })
     paragraph = []
   }
   for (let at = 0; at < lines.length; at++) {
@@ -57,7 +85,7 @@ export function parseMarkdown(source: string): Block[] {
     const heading = /^(#{1,6})\s+(.*)$/.exec(line)
     if (heading) {
       flush()
-      blocks.push({ kind: 'heading', level: heading[1].length, inline: parseInline(heading[2].trim()) })
+      blocks.push({ kind: 'heading', level: heading[1].length, inline: parseInline(heading[2].trim(), options) })
       continue
     }
     if (/^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/.test(line)) {
@@ -67,7 +95,7 @@ export function parseMarkdown(source: string): Block[] {
     }
     if (/^\s*>/.test(line)) {
       flush()
-      blocks.push({ kind: 'quote', inline: parseInline(line.replace(/^\s*>\s?/, '')) })
+      blocks.push({ kind: 'quote', inline: parseInline(line.replace(/^\s*>\s?/, ''), options) })
       continue
     }
     const item = BULLET.exec(line) ?? NUMBERED.exec(line)
@@ -75,8 +103,8 @@ export function parseMarkdown(source: string): Block[] {
       flush()
       const ordered = NUMBERED.test(line)
       const last = blocks[blocks.length - 1]
-      if (last?.kind === 'list' && last.ordered === ordered) last.items.push(parseInline(item[1]))
-      else blocks.push({ kind: 'list', ordered, items: [parseInline(item[1])] })
+      if (last?.kind === 'list' && last.ordered === ordered) last.items.push(parseInline(item[1], options))
+      else blocks.push({ kind: 'list', ordered, items: [parseInline(item[1], options)] })
       continue
     }
     if (!line.trim()) {
