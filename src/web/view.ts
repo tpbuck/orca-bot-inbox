@@ -1,5 +1,5 @@
 // What the panel draws, computed from the board and the person's choices, with no DOM: tested in Node.
-import { ageLabel, applyFilters, choices, isSnoozed, needsYou, whenLabel } from '../items'
+import { ageLabel, applyFilters, asksForYou, choices, isSnoozed, needsYou, whenLabel } from '../items'
 import { byDay, newestFirst, type Day } from '../grouping'
 import { topicOf } from '../topic'
 import { language, t } from '../i18n'
@@ -85,7 +85,7 @@ function botChips(board: Board): BotChip[] {
 }
 
 const waitsOnYou = (items: readonly BotItem[], now: number) =>
-  items.filter((item) => item.status === 'needs_you' && !isSnoozed(item, now)).length
+  items.filter((item) => asksForYou(item) && !isSnoozed(item, now)).length
 
 /** The groups in the menu, in the sidebar's order: those whose members hold an open item. */
 function groupChips(board: Board): GroupChip[] {
@@ -117,9 +117,9 @@ export function buildView(board: Board, chosen: Choices): View {
   })
   const shown = filtered.filter((item) => !isSnoozed(item, now))
   const { count, oldestAt } = needsYou(shown)
-  const waitingBots = new Set(shown.filter((item) => item.status === 'needs_you').map((item) => item.bot)).size
+  const waitingBots = new Set(shown.filter(asksForYou).map((item) => item.bot)).size
 
-  const inNeedsYou = (item: BotItem) => item.status === 'needs_you' || item.number === chosen.keep
+  const inNeedsYou = (item: BotItem) => asksForYou(item) || item.number === chosen.keep
   const listed = chosen.showAll ? shown : shown.filter(inNeedsYou)
   const topicOfItem = new Map(listed.map((item) => [item, topicOf(item, board.areas)] as const))
   const topics = choices([...topicOfItem.values()]).map((name) => ({

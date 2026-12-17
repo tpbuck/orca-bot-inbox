@@ -269,8 +269,11 @@ export function applyFilters(items: readonly BotItem[], filters: Filters): BotIt
   return items.filter((item) => filters.bots === null || filters.bots.includes(item.bot))
 }
 
+/** What the panel lists and counts as yours to act on: a question for you, or your answer the bot left without a reply. */
+export const asksForYou = (item: BotItem) => item.status === 'needs_you' || item.yourAnswer?.noReply === true
+
 export function needsYou(items: readonly BotItem[]): { count: number; oldestAt: number | null } {
-  const waiting = items.filter((item) => item.status === 'needs_you')
+  const waiting = items.filter(asksForYou)
   const oldestAt = waiting.length ? Math.min(...waiting.map((item) => item.createdAt)) : null
   return { count: waiting.length, oldestAt }
 }

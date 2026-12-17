@@ -1,7 +1,7 @@
 // The panel: a header that says what waits on you, a strip of bot tiles to filter by, then the
 // items grouped by status. A press unfolds an item; its bot's chat is one more press away.
 import { html, useEffect, useMemo, useRef, useState } from '../vendor/preact.mjs'
-import { whenLabel } from '../items'
+import { asksForYou, whenLabel } from '../items'
 import { t } from '../i18n'
 import type { Board, BotItem, FocusRequest, LinkedPr } from '../protocol'
 import { plainText } from '../detail'
@@ -1296,8 +1296,8 @@ export function App() {
     setTopic(null)
     // the list widens to hold it, without changing what the switch remembers
     if (isSnoozed(item, Date.now())) setSnoozedOpen(true)
-    else if (item.status !== 'needs_you') setShowAll(true)
-    const key: SectionKey = item.status === 'needs_you' ? 'needs_you' : 'other'
+    else if (!asksForYou(item)) setShowAll(true)
+    const key: SectionKey = asksForYou(item) ? 'needs_you' : 'other'
     setUncapped((list) => (list.includes(key) ? list : [...list, key]))
     // unfold: false only selects the card, as J and K do, so its triage bar shows
     if (focus.unfold === false) {
