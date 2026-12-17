@@ -8,8 +8,8 @@ import { plainText } from '../detail'
 import { parseInline } from './markdown'
 import { InlineText, Markdown } from './markdown-view'
 import { BriefScope, BriefSections, BriefWhy } from './brief-view'
-import { stageOf, type Stage } from '../stage'
-import { sameName, topicOf } from '../topic'
+import { NamePill, RowMeta } from './meta-view'
+import { topicOf } from '../topic'
 import {
   askOf,
   buildView,
@@ -191,13 +191,6 @@ function BotMenu({
       <span class="caret" aria-hidden="true">▾</span>
     </span>
   </label>`
-}
-
-/** Where the item's work stands, coloured by what it asks of you: red broke, green can merge, blue moves, grey waits. */
-function StageBadge({ stage }: { stage: Stage }) {
-  const strings = t()
-  const label = stage.kind === 'waiting' && stage.note ? strings.waitingOn(stage.note) : strings.stage[stage.kind]
-  return html`<span class=${`stage ${stage.kind}`}>${label}</span>`
 }
 
 type DetailState =
@@ -593,7 +586,7 @@ function Detail({
     <section class=${`decision${brief ? ' brief-box' : ''}`} aria-label=${asks ? strings.botAsks : strings.itemStands}>
       <p class="who">
         <span class=${`dot ${item.status}`}></span
-        ><strong>${room ? strings.inGroup(item.bot, room) : item.bot}</strong> ${waitLine(item)}
+        ><${NamePill} name=${item.bot} label=${room ? strings.inGroup(item.bot, room) : item.bot} /> ${waitLine(item)}
       </p>
       ${brief ? html`<${BriefScope} brief=${brief} />` : null}
       ${
@@ -814,10 +807,7 @@ function Row({
   // what waits on you gets a bar under the row, shown on hover or keyboard focus: one card moves at a time
   const triage = !expanded && item.status === 'needs_you' && !isSnoozed(item, now)
   const ask = askOf(item)
-  const stage = stageOf(item)
   const strings = t().panel
-  const by = room ? strings.inGroup(item.bot, room) : item.bot
-  const snoozed = isSnoozed(item, now)
   return html`<li
     id=${`item-${item.number}`}
     class=${[expanded ? 'expanded' : triage ? 'triage' : '', selected ? 'selected' : ''].join(' ').trim()}
@@ -840,22 +830,7 @@ function Row({
       ${
         expanded
           ? null
-          : html`<span class="meta">
-              ${
-                snoozed
-                  ? html`<span class="stage snoozed">${strings.snoozedUntil(dayLabel(item.snoozedUntil!))}</span>`
-                  : html`<${StageBadge} stage=${stage} />`
-              }
-              ${showStatus && stage.kind !== 'waiting' ? html`<span>${t().status[item.status]}</span><span aria-hidden="true">·</span>` : null}
-              <span>${topic}</span>
-              ${!sameName(topic, by) ? html`<span aria-hidden="true">·</span><span>${by}</span>` : null}
-              ${
-                item.deadline
-                  ? html`<span aria-hidden="true">·</span
-                      ><span class=${item.deadline.overdue ? 'due overdue' : 'due'}>${item.deadline.label}</span>`
-                  : null
-              }
-            </span>`
+          : html`<${RowMeta} item=${item} topic=${topic} room=${room} showStatus=${showStatus} now=${now} />`
       }
     </button>
     ${

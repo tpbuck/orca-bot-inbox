@@ -43,3 +43,13 @@ export const areasOf = (setting: unknown): Record<string, string> =>
 
 /** A bot named like the topic, whatever the case: the row names it once. */
 export const sameName = (topic: string, bot: string) => botKey(topic) === botKey(bot)
+
+/** How many colours bot and topic names share out. */
+export const TONES = 8
+
+/** A name's colour, 0 to TONES - 1, the same whatever its case: an FNV-1a hash of the name. */
+export function nameTone(name: string): number {
+  let hash = 0x811c9dc5
+  for (const char of botKey(name)) hash = Math.imul(hash ^ char.codePointAt(0)!, 0x01000193)
+  return (hash >>> 0) % TONES
+}
