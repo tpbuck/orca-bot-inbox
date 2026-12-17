@@ -9,16 +9,19 @@ export const DEFAULT_AREAS =
 
 const botKey = (bot: string) => bot.trim().toLowerCase()
 
-/** The area of each bot, keyed by its name in lower case; a part that is not "Bot = Area" is skipped. */
-export function parseAreas(text: string): Record<string, string> {
-  const areas: Record<string, string> = {}
+/**
+ * A "Name = Value" setting, Bot areas or Bot colors, as each value keyed by its name in lower case;
+ * a part that is not "Name = Value" is skipped.
+ */
+export function parsePairs(text: string): Record<string, string> {
+  const pairs: Record<string, string> = {}
   for (const part of text.split(/[;\n]/)) {
     const at = part.indexOf('=')
-    const bot = botKey(part.slice(0, at))
-    const area = part.slice(at + 1).trim()
-    if (at > 0 && bot && area) areas[bot] = area
+    const name = botKey(part.slice(0, at))
+    const value = part.slice(at + 1).trim()
+    if (at > 0 && name && value) pairs[name] = value
   }
-  return areas
+  return pairs
 }
 
 /**
@@ -39,17 +42,46 @@ export function topicOf(item: { scope: string | null; bot: string }, areas: Read
 
 /** The Bot areas setting as the worker reads it: its default until the person writes their own. */
 export const areasOf = (setting: unknown): Record<string, string> =>
-  parseAreas(typeof setting === 'string' ? setting : DEFAULT_AREAS)
+  parsePairs(typeof setting === 'string' ? setting : DEFAULT_AREAS)
 
 /** A bot named like the topic, whatever the case: the row names it once. */
 export const sameName = (topic: string, bot: string) => botKey(topic) === botKey(bot)
 
-/** How many colours bot and topic names share out. */
-export const TONES = 8
+/** The colours bot and topic names can take, by the word the Bot colors setting names them with. */
+export const HUES = ['blue', 'green', 'pink', 'purple', 'orange', 'teal', 'yellow', 'red', 'grey'] as const
+export type Hue = (typeof HUES)[number]
 
-/** A name's colour, 0 to TONES - 1, the same whatever its case: an FNV-1a hash of the name. */
-export function nameTone(name: string): number {
+/** The Bot colors setting's default: "Name = colour" pairs, split by semicolons. */
+export const DEFAULT_COLORS = 'TRACE = blue; TRACE platform = blue; FORTIFIED = green; Opal = pink; Orca setup = grey'
+
+const isHue = (word: string): word is Hue => (HUES as readonly string[]).includes(word)
+
+/** The colour chosen for each name, keyed by the name in lower case; a colour not in HUES is left out. */
+export function parseColors(text: string): Record<string, Hue> {
+  const colors: Record<string, Hue> = {}
+  for (const [name, word] of Object.entries(parsePairs(text))) {
+    const hue = word.toLowerCase()
+    if (isHue(hue)) colors[name] = hue
+  }
+  return colors
+}
+
+/** The Bot colors setting as the worker reads it: its default until the person writes their own. */
+export const colorsOf = (setting: unknown): Record<string, Hue> =>
+  parseColors(typeof setting === 'string' ? setting : DEFAULT_COLORS)
+
+/**
+ * A name's colour, the same whatever its case: the one the setting chooses for it, else one picked
+ * by an FNV-1a hash of the name from the colours no chosen name uses, so it is never mistaken for one.
+ */
+export function nameHue(name: string, colors: Readonly<Record<string, Hue>>): Hue {
+  const key = botKey(name)
+  const chosen = colors[key]
+  if (chosen) return chosen
+  const taken = new Set(Object.values(colors))
+  const free = HUES.filter((hue) => !taken.has(hue))
+  const pool = free.length ? free : HUES
   let hash = 0x811c9dc5
-  for (const char of botKey(name)) hash = Math.imul(hash ^ char.codePointAt(0)!, 0x01000193)
-  return (hash >>> 0) % TONES
+  for (const char of key) hash = Math.imul(hash ^ char.codePointAt(0)!, 0x01000193)
+  return pool[(hash >>> 0) % pool.length]!
 }

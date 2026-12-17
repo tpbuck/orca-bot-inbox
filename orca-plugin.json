@@ -84,6 +84,13 @@
         "description": "The topic of an item whose question has no scope line: each bot's area, as \"Bot = Area\" pairs split by semicolons. A bot left out is its own topic.",
         "type": "string",
         "default": "NAS bot = NAS; Software Factory = Factory; Opal = Opal; Orca Setup = Orca setup; VPN Relay = Orca setup; FORTIFIED = FORTIFIED; Staffing Guidance = Staffing Guidance; TRACE = TRACE platform; Humble = TRACE platform; Norman = TRACE platform"
+      },
+      {
+        "key": "colors",
+        "title": "Bot colors",
+        "description": "The colour of a bot or topic name, as \"Name = colour\" pairs split by semicolons. Colours: blue, green, pink, purple, orange, teal, yellow, red, grey. A name left out, or given another colour, takes one no listed name uses.",
+        "type": "string",
+        "default": "TRACE = blue; TRACE platform = blue; FORTIFIED = green; Opal = pink; Orca setup = grey"
       }
     ]
   },

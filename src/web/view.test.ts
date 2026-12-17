@@ -10,7 +10,8 @@ const board = (items: Board['items'], avatars: Board['avatars'] = {}, groups: Bo
   groups,
   avatars,
   snoozedHere: [],
-  areas: {}
+  areas: {},
+  colors: {}
 })
 const chosen = { bot: null, group: null, topic: null, showAll: false, uncapped: [], keep: null }
 /** Each section's rows as numbers, under their day headings. */
@@ -141,7 +142,8 @@ test('topic chips count what the list holds, in alphabetical order, and narrow i
       item({ number: 4, bot: 'Weeder', status: 'planned' }),
       item({ number: 5, bot: 'Weeder', snoozedUntil: NOW + DAY })
     ]),
-    areas: { 'seed keeper': 'Seeds' }
+    areas: { 'seed keeper': 'Seeds' },
+    colors: {}
   }
   const view = buildView(topical, chosen)
   assert.deepEqual(

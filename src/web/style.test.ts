@@ -1,0 +1,59 @@
+import { assert, test } from 'orca/testing'
+import { HUES } from '../topic'
+import { STYLES } from './style'
+
+/** A `#rrggbb` colour as its three channels, 0 to 255. */
+const channels = (hex: string) => [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16))
+const luminance = (rgb: number[]) => {
+  const [r, g, b] = rgb.map((value) => {
+    const c = value / 255
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+  })
+  return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!
+}
+const contrast = (a: number[], b: number[]) => {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x)
+  return (hi! + 0.05) / (lo! + 0.05)
+}
+/** `ink` laid over `surface` at `percent`, as color-mix(in srgb, ink percent, transparent) draws it there. */
+const tint = (ink: number[], surface: number[], percent: number) =>
+  ink.map((value, index) => value * (percent / 100) + surface[index]! * (1 - percent / 100))
+
+const block = (selector: string) => {
+  const at = STYLES.indexOf(`\n${selector} {`)
+  return STYLES.slice(at, STYLES.indexOf('}', at))
+}
+const hueIn = (css: string, hue: string) => new RegExp(`--hue-${hue}: ([^;]+);`).exec(css)?.[1]
+const namePercent = Number(/color-mix\(in srgb, var\(--hue\) (\d+)%, transparent\)/.exec(block('.name'))?.[1])
+
+test('every palette colour has a class for name pills', () => {
+  for (const hue of HUES) assert.ok(STYLES.includes(`.name.hue-${hue} { --hue: var(--hue-${hue}); }`), hue)
+})
+
+test('every palette ink reaches 4.5:1 on its own tint, on a dark theme and a light one', () => {
+  assert.ok(namePercent > 0, 'name pills are tinted')
+  const themes = [
+    { css: block(':root'), surface: channels('#171717') },
+    { css: block(':root.light'), surface: channels('#ffffff') }
+  ]
+  for (const { css, surface } of themes)
+    for (const hue of HUES.filter((hue) => hue !== 'grey')) {
+      const ink = hueIn(css, hue)
+      assert.ok(ink && /^#[0-9a-f]{6}$/.test(ink), `${hue} has an ink`)
+      const ratio = contrast(channels(ink), tint(channels(ink), surface, namePercent))
+      assert.ok(ratio >= 4.5, `${hue} ${ink}: ${ratio.toFixed(2)}:1`)
+    }
+})
+
+test('grey names take the grey of the Not started badge', () => {
+  assert.equal(hueIn(block(':root'), 'grey'), 'var(--muted-fg)')
+  assert.ok(block('.stage.not_started, .stage.snoozed').includes('color: var(--muted-fg)'))
+})
+
+test('a name pill reads apart from a stage badge: lighter weight and no outline', () => {
+  const name = block('.name')
+  assert.ok(/font-weight: 400/.test(name), 'names are in normal weight')
+  assert.ok(/font-weight: 600/.test(block('.stage')), 'stages stay bold')
+  assert.ok(!/box-shadow|border:/.test(name), 'names have no outline')
+  assert.ok(/border-radius: [34]px/.test(name), 'names have square corners')
+})

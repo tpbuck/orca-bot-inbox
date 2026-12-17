@@ -1,5 +1,6 @@
 // The panel <-> worker contract, declared once: src/panel.tsx and src/worker.ts both read it.
 import type { Brief } from './brief'
+import type { Hue } from './topic'
 export type ItemStatus = 'needs_you' | 'in_progress' | 'waiting' | 'planned'
 
 /** One open item of one bot, reduced to what the item itself already shows. */
@@ -110,6 +111,8 @@ export type Board = {
   servers?: Record<string, string>
   /** The area each bot belongs to, from the plugin's settings, keyed by the bot's name in lower case. */
   areas: Record<string, string>
+  /** The colour chosen for each bot or topic name, from the plugin's settings, keyed by the name in lower case. */
+  colors: Record<string, Hue>
 }
 
 declare module 'orca' {
