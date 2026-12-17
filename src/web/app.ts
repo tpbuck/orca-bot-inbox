@@ -1233,10 +1233,14 @@ export function App() {
     }
   }
 
+  // a card opened while it needed you stays in Needs you until folded, so an answer does not move it out of sight
+  const [openedFromNeedsYou, setOpenedFromNeedsYou] = useState<number | null>(null)
+  const keep = expanded !== null && expanded === openedFromNeedsYou ? expanded : null
   async function toggleItem(item: BotItem): Promise<void> {
     if (expanded === item.number) return setExpanded(null)
     markSeen(item)
     setExpanded(item.number)
+    setOpenedFromNeedsYou(item.status === 'needs_you' ? item.number : null)
     setOpenNote(null)
     if (details[item.number]?.status === 'ready') return
     setDetails((all) => ({ ...all, [item.number]: { status: 'loading' } }))
@@ -1322,8 +1326,8 @@ export function App() {
   }, [])
 
   const view = useMemo(
-    () => (board ? buildView(board, { ...scope, topic, showAll, uncapped, keep: expanded }) : null),
-    [board, scope, topic, showAll, uncapped, expanded]
+    () => (board ? buildView(board, { ...scope, topic, showAll, uncapped, keep }) : null),
+    [board, scope, topic, showAll, uncapped, keep]
   )
 
   // the keyboard walks the rows on screen, top to bottom; a row's own keys act on the selected card
