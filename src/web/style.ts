@@ -86,7 +86,7 @@ main { padding: 10px 8px 16px; display: flex; flex-direction: column; gap: 12px;
 .notice.danger { border-color: color-mix(in srgb, var(--destructive) 45%, transparent); }
 .notice strong { display: block; margin-bottom: 2px; }
 
-/* a section: Needs you or Other work, then its rows under Today, Yesterday and Earlier */
+/* a section: Needs you, Stalled or Other work, then its rows under Today, Yesterday and Earlier */
 .group { display: flex; flex-direction: column; }
 .section-head { display: flex; align-items: center; gap: 7px; margin: 0; padding: 8px 6px 4px; border-top: 1px solid var(--border); }
 .group:first-of-type .section-head { border-top: 0; padding-top: 0; }
@@ -118,7 +118,7 @@ main { padding: 10px 8px 16px; display: flex; flex-direction: column; gap: 12px;
 .stage.checks_running, .stage.being_built { background: var(--fill-moving); }
 .stage.mockup_ready { background: var(--fill-page); }
 .stage.waiting { background: var(--fill-waiting); }
-/* an answer the bot has not replied to: amber, as what waits does, and drawn before any other stage */
+/* the flag on your answer in an unfolded card while the bot has not replied: amber, as what waits does */
 .stage.no_reply { background: var(--fill-waiting); }
 /* a bot or topic name: a plain tint in its own colour, square like a stage but in normal weight, so a stage's bolder badge stands apart */
 .name { display: inline-block; max-width: 100%; padding: 0 6px; border-radius: 3px; background: color-mix(in srgb, var(--hue) 16%, transparent); color: var(--hue); font-size: 10.5px; font-weight: 400; line-height: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -132,6 +132,15 @@ main { padding: 10px 8px 16px; display: flex; flex-direction: column; gap: 12px;
 .name.hue-red { --hue: var(--hue-red); }
 .name.hue-grey { --hue: var(--hue-grey); }
 
+/* under a stalled row, in line with its title: the rule that caught it in amber, then Nudge or when it was nudged */
+.stallbar { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 8px; margin: -5px 0 3px; padding: 0 6px 0 21px; font-size: 11px; }
+.stall-why { color: var(--waiting-ink); font-weight: 500; }
+.stall-nudged { color: var(--muted-fg); }
+.stall-error { color: var(--danger-ink); }
+.nudge { height: 20px; padding: 0 8px; border: 1px solid var(--border); border-radius: 5px; background: transparent; color: var(--fg); font-size: 11px; font-weight: 500; cursor: pointer; }
+.nudge:hover { background: var(--hover); }
+.nudge:disabled { opacity: .5; cursor: default; }
+.nudge:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
 .more { margin: 2px 0 0 15px; font-weight: 500; padding: 4px 6px; border: 0; border-radius: 6px; background: transparent; color: var(--muted-fg); font-size: 11px; text-align: left; cursor: pointer; align-self: flex-start; }
 .more:hover { background: var(--hover); color: var(--fg); }
 

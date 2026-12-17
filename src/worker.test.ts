@@ -370,7 +370,7 @@ test("an answer is tied to its bot: another bot's item of the same number, on an
 })
 
 test('answering records the replies, the bot and when it left; records of closed items are dropped', async () => {
-  const { recordAnswer } = await import('./worker')
+  const { recordOpen } = await import('./worker')
   const read = {
     ...answerBoard([item({ number: 7, bot: 'Seed Keeper' }), item({ number: 8, bot: 'Weeder' })]),
     failures: [{ bot: 'Pruner', reason: 'hors ligne' }]
@@ -380,12 +380,112 @@ test('answering records the replies, the bot and when it left; records of closed
     '9': record({ bot: 'Seed Keeper' }),
     '10': record({ bot: 'Pruner' })
   }
-  assert.deepEqual(recordAnswer(stored, read, 7, record({ at: NOW })), {
+  assert.deepEqual(recordOpen(stored, read, 7, record({ at: NOW })), {
     '7': record({ at: NOW }),
     '8': record({ bot: 'Weeder' }),
     // a bot that could not be read keeps its records until it can
     '10': record({ bot: 'Pruner' })
   })
+})
+
+const HOUR = 60 * MINUTE
+
+test('a stalled item says which rule caught it; Needs you and moving items are left alone', async () => {
+  const { withStalls } = await import('./worker')
+  const progress = { prs: [], workerRunning: false, pageLinked: false, wakesAt: [] }
+  const items = [
+    item({ number: 1, status: 'in_progress', activityAt: NOW - 3 * HOUR, progress }),
+    item({
+      number: 2,
+      status: 'in_progress',
+      activityAt: NOW - 3 * HOUR,
+      progress: { ...progress, workerRunning: true }
+    }),
+    item({ number: 3, status: 'needs_you', activityAt: NOW - 3 * HOUR, progress })
+  ]
+  assert.deepEqual(
+    withStalls(answerBoard(items), {}, NOW).items.map((row) => [row.number, row.stalled]),
+    [
+      [1, { kind: 'quiet', at: NOW - 3 * HOUR, nudgedAt: null }],
+      [2, null],
+      [3, null]
+    ]
+  )
+})
+
+test('a nudge shows on its stalled item until the bot acts, and is tied to its bot', async () => {
+  const { withStalls } = await import('./worker')
+  const progress = { prs: [], workerRunning: false, pageLinked: false, wakesAt: [] }
+  const quiet = (number: number, bot: string) =>
+    item({ number, bot, status: 'in_progress', activityAt: NOW - 3 * HOUR, progress })
+  const nudged = NOW - 10 * MINUTE
+  const shown = withStalls(
+    answerBoard([quiet(1, 'Seed Keeper'), quiet(2, 'Seed Keeper'), quiet(3, 'Seed Keeper')]),
+    {
+      '1': { at: nudged, bot: 'Seed Keeper' },
+      // a nudge older than the bot's last move was answered by it
+      '2': { at: NOW - 4 * HOUR, bot: 'Seed Keeper' },
+      '3': { at: nudged, bot: 'Weeder' }
+    },
+    NOW
+  )
+  assert.deepEqual(
+    shown.items.map((row) => row.stalled?.nudgedAt),
+    [nudged, null, null]
+  )
+})
+
+test('a nudge goes to the bot as mail on its item, on the server the bot lives on', async () => {
+  const { nudgeItem } = await import('./worker')
+  const calls: string[][] = []
+  const runner = async (args: string[]) => {
+    calls.push(args)
+    return envelope({ sent: true })
+  }
+  await inLanguage('en', async () => {
+    await nudgeItem(
+      runner,
+      { number: 12, bot: 'Seed Keeper', title: 'Water the seedlings' },
+      'Missed its 8:24 AM wake-up',
+      'garden-nas'
+    )
+  })
+  assert.equal(calls.length, 1)
+  const send = calls[0]!
+  assert.deepEqual(send.slice(0, 10), [
+    'orchestration',
+    'send',
+    '--from',
+    'plugin:bot-inbox',
+    '--to',
+    'bot:Seed Keeper',
+    '--type',
+    'status',
+    '--item',
+    '12'
+  ])
+  assert.equal(send[send.indexOf('--subject') + 1], 'Nudge on item 12')
+  assert.equal(
+    send[send.indexOf('--body') + 1],
+    [
+      'Your owner nudged item 12 "Water the seedlings" from the Bot Inbox panel: it looks stalled (Missed its 8:24 AM wake-up).',
+      '',
+      'Check where the work stands and pick it back up, or say on the item why it is waiting, with orca bot item comment or set.'
+    ].join('\n')
+  )
+  assert.deepEqual(send.slice(-3), ['--environment', 'garden-nas', '--json'])
+})
+
+test('nudges read back from storage keep only well-formed records', async () => {
+  const { nudgesFrom } = await import('./worker')
+  assert.deepEqual(nudgesFrom(null), {})
+  assert.deepEqual(nudgesFrom([{ at: NOW, bot: 'Weeder' }]), {})
+  assert.deepEqual(
+    nudgesFrom({ '7': { at: NOW, bot: 'Weeder' }, '8': { at: 'now', bot: 'Weeder' }, '9': { at: NOW } }),
+    {
+      '7': { at: NOW, bot: 'Weeder' }
+    }
+  )
 })
 
 test('answers read back from storage keep only well-formed records', async () => {

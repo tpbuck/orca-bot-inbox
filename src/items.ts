@@ -258,7 +258,9 @@ export function toBotItem(bot: string, raw: RawItem, now = Date.now()): BotItem 
     groupId: null,
     deadline: deadlineOf(now, createdAt, title, question, waitsOn),
     prs: linkedPrs(raw.links),
-    snoozedUntil: typeof raw.snoozedUntil === 'number' && raw.snoozedUntil > now ? raw.snoozedUntil : null
+    snoozedUntil: typeof raw.snoozedUntil === 'number' && raw.snoozedUntil > now ? raw.snoozedUntil : null,
+    // the worker sets it once your answers and nudges are applied
+    stalled: null
   }
 }
 
@@ -269,8 +271,8 @@ export function applyFilters(items: readonly BotItem[], filters: Filters): BotIt
   return items.filter((item) => filters.bots === null || filters.bots.includes(item.bot))
 }
 
-/** What the panel lists and counts as yours to act on: a question for you, or your answer the bot left without a reply. */
-export const asksForYou = (item: BotItem) => item.status === 'needs_you' || item.yourAnswer?.noReply === true
+/** What the panel lists and counts as yours to act on: a question for you. */
+export const asksForYou = (item: BotItem) => item.status === 'needs_you'
 
 export function needsYou(items: readonly BotItem[]): { count: number; oldestAt: number | null } {
   const waiting = items.filter(asksForYou)
