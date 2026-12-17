@@ -1,6 +1,6 @@
-// Orca's own sidebar look (its theme tokens, 12 px text, 11 and 10 px metadata, rounded mascot
-// tiles as in its Bots list) with Linear's inbox rows: status ring, number and title, the ask in
-// grey, the age at the right. Fallbacks only show before Orca's tokens arrive.
+// Orca's own sidebar look (its theme tokens, 12 px text, 11 and 10 px metadata) with an inbox's
+// rows: unread dot, the full title and its age, the ask in grey, then where the work stands, its
+// topic and its bot. Fallbacks only show before Orca's tokens arrive.
 export const STYLES = `
 :root {
   --surface: var(--orca-card, #171717);
@@ -17,10 +17,14 @@ export const STYLES = `
   --waiting: #8b93a7;
   --success: #22c55e;
   --fresh: #60a5fa;
+  --danger-ink: #ff9b9f;
+  --success-ink: #7fe0a3;
+  --moving-ink: #a9b7ff;
+  --waiting-ink: #ffc861;
   --hover-solid: color-mix(in srgb, var(--orca-accent, #404040) 55%, var(--surface));
   color-scheme: dark;
 }
-:root.light { --needs: #d97706; --progress: #ca8a04; --waiting: #6b7280; --success: #16a34a; --fresh: #2563eb; color-scheme: light; }
+:root.light { --needs: #d97706; --progress: #ca8a04; --waiting: #6b7280; --success: #16a34a; --fresh: #2563eb; --danger-ink: #b91c1c; --success-ink: #15803d; --moving-ink: #1d4ed8; --waiting-ink: #92400e; color-scheme: light; }
 * { box-sizing: border-box; }
 ::-webkit-scrollbar { width: 10px; }
 ::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--muted-fg) 30%, transparent); border: 3px solid transparent; border-radius: 999px; background-clip: padding-box; }
@@ -35,71 +39,81 @@ button, select { font: inherit; color: inherit; }
 .clamp2 { -webkit-line-clamp: 2; }
 
 main { padding: 10px 8px 16px; display: flex; flex-direction: column; gap: 12px; }
-.header { display: flex; align-items: flex-start; gap: 8px; padding: 0 4px; }
+.header { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: flex-end; gap: 4px 8px; padding: 0 4px; }
+/* the headline keeps the row while it fits; in a narrow sidebar the switch and buttons wrap under it */
+.header-text { flex: 1 1 190px; min-width: 0; }
+.header-tools { display: flex; align-items: center; gap: 2px; }
 .headline { margin: 0; font-size: 13px; font-weight: 600; line-height: 1.35; }
 .since { margin: 1px 0 0; font-size: 11px; color: var(--muted-fg); }
 .icon-button { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border: 0; border-radius: 6px; background: transparent; color: var(--muted-fg); cursor: pointer; }
 .icon-button:hover { background: var(--hover); color: var(--fg); }
 .icon-button:disabled { opacity: .5; cursor: default; }
-.icon-button:focus-visible, .bot:focus-visible, .item:focus-visible, .group-head:focus-visible, .more:focus-visible, select:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+.icon-button:focus-visible, .topic:focus-visible, .switch:focus-visible, .item:focus-visible, .snoozed-head:focus-visible, .more:focus-visible, select:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
 .spin { animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
 
-/* the bot strip: one tile per bot, as Orca's Bots list draws them, with what waits on you */
-/* one line that scrolls sideways: a wrap would leave a bot alone on a row of its own */
-.bots { display: flex; gap: 4px; padding: 3px 4px 2px 2px; overflow-x: auto; scrollbar-width: none; }
-.bots::-webkit-scrollbar { display: none; }
-.bots.fade-end { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); }
-.bots.fade-start { -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to left, #000 calc(100% - 28px), transparent); }
-.bots.fade-start.fade-end { -webkit-mask-image: linear-gradient(to right, transparent, #000 28px, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to right, transparent, #000 28px, #000 calc(100% - 28px), transparent); }
-.bot { position: relative; flex: none; display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 9px; background: transparent; cursor: pointer; }
-.bot:hover { background: var(--hover); }
-.bot[aria-pressed="true"] { background: var(--hover); box-shadow: inset 0 0 0 1.5px var(--fg); }
-.bot.all { color: var(--muted-fg); font-size: 11px; font-weight: 600; width: auto; padding: 0 9px; }
-.bot.all[aria-pressed="true"] { color: var(--fg); }
-.bot .count { position: absolute; top: -2px; right: -3px; min-width: 15px; height: 15px; padding: 0 4px; border-radius: 999px; background: var(--needs); color: #1c1200; font-size: 9.5px; font-weight: 700; line-height: 15px; text-align: center; box-shadow: 0 0 0 2px var(--surface); }
-.avatar { flex: none; display: block; border-radius: 7px; object-fit: cover; background: var(--muted); }
-.avatar.fallback { display: grid; place-items: center; color: var(--muted-fg); font-size: 11px; font-weight: 600; }
-/* a group's tile: its members' circles overlapping, as Orca's Bots sidebar draws a group */
-.faces { position: relative; display: block; flex: none; }
-.face { position: absolute; display: block; border-radius: 999px; object-fit: cover; background: var(--muted); -webkit-mask-composite: source-in; mask-composite: intersect; }
-.face.more { display: grid; place-items: center; color: var(--muted-fg); font-weight: 600; line-height: 1; }
-.strip-divider { flex: none; align-self: center; width: 1px; height: 18px; margin: 0 2px; background: var(--border); }
+/* Show all work: a small switch in the header, amber when on */
+.switch { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 6px; border: 0; border-radius: 6px; background: transparent; font-size: 11.5px; white-space: nowrap; cursor: pointer; }
+.switch:hover { background: var(--hover); }
+.switch .track { position: relative; width: 26px; height: 15px; border-radius: 999px; background: var(--input); }
+.switch .thumb { position: absolute; top: 2px; left: 2px; width: 11px; height: 11px; border-radius: 50%; background: var(--fg); transition: left .12s; }
+.switch[aria-checked="true"] .track { background: var(--needs); }
+.switch[aria-checked="true"] .thumb { left: 13px; background: var(--surface); }
+@media (prefers-reduced-motion: reduce) { .switch .thumb { transition: none; } }
 
-.hint { margin-left: auto; font-size: 10.5px; color: var(--muted-fg); text-align: right; }
+/* the filters: topic chips that wrap onto more lines, then one menu of bots */
+.filters { display: flex; flex-direction: column; gap: 6px; padding: 0 4px; }
+.topics { display: flex; flex-wrap: wrap; gap: 5px; }
+.topic { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; min-height: 22px; padding: 2px 9px; border: 1px solid var(--border); border-radius: 999px; background: transparent; font-size: 11.5px; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+.topic:hover { background: var(--hover); }
+.topic .n { color: var(--muted-fg); font-size: 11px; }
+.topic[aria-pressed="true"] { background: var(--fg); border-color: var(--fg); color: var(--surface); font-weight: 600; }
+.topic[aria-pressed="true"] .n { color: color-mix(in srgb, var(--surface) 70%, transparent); }
+.from { display: flex; align-items: center; gap: 4px; font-size: 11.5px; color: var(--muted-fg); }
+.from-pick { position: relative; display: inline-flex; align-items: center; min-width: 0; }
+.from select { min-width: 0; max-width: 100%; padding: 1px 14px 1px 0; border: 0; border-bottom: 1px dotted var(--muted-fg); border-radius: 0; background: transparent; color: var(--fg); font-size: 11.5px; -webkit-appearance: none; appearance: none; cursor: pointer; }
+.from select option, .from select optgroup { background: var(--surface); color: var(--fg); }
+.from .caret { position: absolute; right: 0; pointer-events: none; color: var(--muted-fg); font-size: 10px; }
+
 
 .notice { margin: 0 4px; padding: 8px 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--muted); font-size: 11px; }
 .notice.danger { border-color: color-mix(in srgb, var(--destructive) 45%, transparent); }
 .notice strong { display: block; margin-bottom: 2px; }
 
-/* a group: Linear's section header, with a status ring, a label and a count */
+/* a section: Needs you or Other work, then its rows under Today, Yesterday and Earlier */
 .group { display: flex; flex-direction: column; }
-.group-head { display: flex; align-items: center; gap: 7px; width: 100%; padding: 6px 6px; border: 0; border-radius: 6px; background: transparent; text-align: left; cursor: pointer; }
-.group-head:hover { background: var(--hover); }
-.group-head .chevron { color: var(--muted-fg); transition: transform .12s; }
-.group-head[aria-expanded="true"] .chevron { transform: rotate(90deg); }
+.section-head { display: flex; align-items: center; gap: 7px; margin: 0; padding: 8px 6px 4px; border-top: 1px solid var(--border); }
+.group:first-of-type .section-head { border-top: 0; padding-top: 0; }
 .group-label { font-size: 12px; font-weight: 600; }
-.group-count { color: var(--muted-fg); font-size: 11px; }
+.group-count { color: var(--muted-fg); font-size: 11px; font-weight: 400; }
+.legend { margin: 0 6px 2px; font-size: 11px; color: var(--muted-fg); line-height: 1.45; }
+.legend b { color: var(--fg); font-weight: 500; }
+.day { margin: 6px 6px 1px; font-size: 10.5px; font-weight: 600; color: var(--muted-fg); }
 .rows { list-style: none; margin: 2px 0 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
 
-/* a row: mascot tile, then number, title and ask, then age and deadline */
-.item { display: grid; grid-template-columns: 28px minmax(0, 1fr) minmax(62px, max-content); gap: 10px; width: 100%; padding: 8px 6px; border: 0; border-radius: 7px; background: transparent; text-align: left; cursor: pointer; }
+/* a row: unread dot, the full title (it wraps, never cut) and its age; the ask on two lines; then stage, topic and bot */
+.item { display: grid; grid-template-columns: 7px minmax(0, 1fr) auto; gap: 2px 8px; width: 100%; padding: 8px 6px; border: 0; border-radius: 7px; background: transparent; text-align: left; cursor: pointer; }
 .item:hover { background: var(--hover); }
-.item.copied { background: color-mix(in srgb, var(--success) 14%, transparent); }
-.item .text, .item .title:not(.clamp1), .item .ask:not(.clamp1) { display: block; }
-.item .title { margin: 0; font-size: 12.5px; font-weight: 500; line-height: 1.35; }
+.item .unread { width: 7px; height: 7px; margin-top: 5px; border-radius: 50%; }
+.item .unread.on { background: var(--fresh); }
+.item .title { margin: 0; font-size: 12.5px; font-weight: 500; line-height: 1.35; overflow-wrap: anywhere; }
 .item .number { color: var(--muted-fg); font-weight: 400; margin-right: 5px; }
-.item .ask { margin: 2px 0 0; font-size: 11.5px; color: var(--muted-fg); line-height: 1.4; }
-.item .by { color: var(--fg); opacity: .8; }
-.item .side { display: flex; flex-direction: column; align-items: flex-end; gap: 5px; padding-top: 1px; }
-.item .age { display: inline-flex; align-items: center; gap: 3px; font-size: 11px; color: var(--muted-fg); white-space: nowrap; }
-.chip { display: inline-flex; align-items: center; height: 17px; padding: 0 6px; border-radius: 999px; border: 1px solid var(--border); background: var(--muted); color: var(--fg); font-size: 11px; font-weight: 500; white-space: nowrap; }
-.chip.overdue { border-color: transparent; background: color-mix(in srgb, var(--destructive) 22%, transparent); color: var(--destructive); }
-.chip.danger { border-color: transparent; background: color-mix(in srgb, var(--destructive) 22%, transparent); color: var(--destructive); }
-.chip.success { border-color: transparent; background: color-mix(in srgb, var(--success) 18%, transparent); color: var(--fg); }
-.chip.muted { background: none; color: var(--muted-fg); }
-.more { margin: 2px 0 0 44px; font-weight: 500; padding: 4px 6px; border: 0; border-radius: 6px; background: transparent; color: var(--muted-fg); font-size: 11px; text-align: left; cursor: pointer; align-self: flex-start; }
+.item .age { padding-top: 1px; font-size: 11px; color: var(--muted-fg); white-space: nowrap; }
+.item .ask { grid-column: 2 / 4; margin: 1px 0 0; font-size: 11.5px; color: var(--muted-fg); line-height: 1.4; }
+.item .meta { grid-column: 2 / 4; display: flex; flex-wrap: wrap; align-items: center; gap: 3px 6px; margin-top: 3px; font-size: 11px; color: var(--muted-fg); }
+.item .meta > span { overflow-wrap: anywhere; }
+.due.overdue { color: var(--danger-ink); font-weight: 500; }
+/* where the work stands: red broke, green can merge, blue moves, amber waits outside, grey nothing for you yet */
+.stage { display: inline-block; max-width: 100%; padding: 0 6px; border-radius: 4px; background: var(--muted); color: var(--fg); font-size: 10.5px; font-weight: 600; line-height: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stage.merged { background: transparent; box-shadow: inset 0 0 0 1px var(--input); color: var(--muted-fg); }
+.stage.fix_needed { background: color-mix(in srgb, var(--destructive) 22%, transparent); color: var(--danger-ink); }
+.stage.ready_to_merge { background: color-mix(in srgb, var(--success) 20%, transparent); color: var(--success-ink); }
+.stage.checks_running, .stage.being_built { background: color-mix(in srgb, var(--fresh) 20%, transparent); color: var(--moving-ink); }
+.stage.waiting { background: color-mix(in srgb, var(--needs) 22%, transparent); color: var(--waiting-ink); }
+.stage.not_started, .stage.snoozed { color: var(--muted-fg); }
+
+.more { margin: 2px 0 0 15px; font-weight: 500; padding: 4px 6px; border: 0; border-radius: 6px; background: transparent; color: var(--muted-fg); font-size: 11px; text-align: left; cursor: pointer; align-self: flex-start; }
 .more:hover { background: var(--hover); color: var(--fg); }
 
 .empty { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 36px 16px; text-align: center; }
@@ -111,7 +125,8 @@ main { padding: 10px 8px 16px; display: flex; flex-direction: column; gap: 12px;
 li.expanded { border-radius: 8px; background: color-mix(in srgb, var(--muted) 55%, transparent); }
 li.expanded .item:hover { background: transparent; }
 li.expanded .item .title { font-size: 13px; font-weight: 600; }
-.detail { display: flex; flex-direction: column; gap: 10px; max-width: calc(62ch + 54px); padding: 0 10px 12px 44px; }
+/* the unfolded item lines up under its title, past the unread dot */
+.detail { display: flex; flex-direction: column; gap: 10px; max-width: calc(62ch + 31px); padding: 0 10px 12px 21px; }
 .decision { display: flex; flex-direction: column; gap: 10px; }
 .who { margin: 0; display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--muted-fg); }
 .who strong { color: var(--fg); font-weight: 600; }
@@ -242,7 +257,6 @@ li.expanded .item:focus-visible { outline-offset: -2px; border-radius: 8px 8px 0
 .note { margin: 0; font-size: 11px; }
 .note.error { color: var(--destructive); }
 .skeleton.small { height: 34px; margin: 0; }
-.fresh { display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: var(--fresh); vertical-align: 1px; }
 .fresh-count { color: var(--fresh); font-weight: 600; }
 .rows > li { position: relative; }
 li.triage { border-radius: 8px; }
@@ -250,7 +264,13 @@ li.triage { border-radius: 8px; }
 /* hover actions take the trailing column's place, never the title's: the title always stops before it (Primer's trailing actions) */
 /* an unfolded card's own actions sit in its corner, beside its age, where the folded row shows them on hover */
 .cardbar { position: absolute; top: 5px; right: 6px; display: flex; align-items: center; gap: 2px; }
-li.expanded .item .side { margin-right: 56px; }
+li.expanded .item .age { margin-right: 56px; }
+/* snoozed items stay out of the list, behind one line under it */
+.snoozed { display: flex; flex-direction: column; border-top: 1px solid var(--border); padding-top: 6px; }
+.snoozed-head { display: flex; align-items: center; gap: 6px; align-self: flex-start; padding: 4px 6px; border: 0; border-radius: 6px; background: transparent; color: var(--muted-fg); font-size: 11.5px; cursor: pointer; }
+.snoozed-head:hover { background: var(--hover); color: var(--fg); }
+.snoozed-head .chevron { transition: transform .12s; }
+.snoozed-head[aria-expanded="true"] .chevron { transform: rotate(90deg); }
 .icon-button.on { color: var(--fg); }
 .icon-button.static { cursor: default; }
 .menu.end { left: auto; right: 0; }

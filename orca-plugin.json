@@ -77,6 +77,13 @@
           "Français",
           "한국어"
         ]
+      },
+      {
+        "key": "areas",
+        "title": "Bot areas",
+        "description": "The topic of an item whose question has no scope line: each bot's area, as \"Bot = Area\" pairs split by semicolons. A bot left out is its own topic.",
+        "type": "string",
+        "default": "NAS bot = NAS; Software Factory = Factory; Opal = Opal; Orca Setup = Orca setup; VPN Relay = Orca setup; FORTIFIED = FORTIFIED; Staffing Guidance = Staffing Guidance; TRACE = TRACE platform; Humble = TRACE platform; Norman = TRACE platform"
       }
     ]
   },

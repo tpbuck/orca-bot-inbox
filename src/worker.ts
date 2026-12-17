@@ -10,6 +10,7 @@ import { botAvatars } from './server/avatars.ts'
 import { run } from './server/exec.ts'
 import { storedGroups, type StoredGroup } from './server/groups.ts'
 import { orcaCommand } from './server/orca-cli.ts'
+import { areasOf } from './topic.ts'
 
 /** Pages of 100, the CLI's maximum; a bot past this many open items is cut short. */
 const PAGE = 100
@@ -149,7 +150,9 @@ export async function loadBoard(
     groups: shown,
     avatars: await avatars(names).catch(() => ({})),
     snoozedHere: [],
-    servers
+    servers,
+    // the Bot areas setting is the worker's to read: `publish` puts it on each board it sends
+    areas: {}
   }
 }
 
@@ -387,7 +390,8 @@ export function notificationOf(items: readonly BotItem[]): { title: string; body
 }
 
 /** What a read changed, without the time it was made: a panel hears of a change, not of every read. */
-const fingerprint = (board: Board) => JSON.stringify([board.items, board.failures, board.snoozedHere, board.groups])
+const fingerprint = (board: Board) =>
+  JSON.stringify([board.items, board.failures, board.snoozedHere, board.groups, board.areas])
 
 /** Shows this plugin's panel: no host method does, so the CLI opens it by the key Orca gave the plugin. */
 async function openPanel(runner: Runner): Promise<void> {
@@ -414,6 +418,8 @@ export default function activate(orca: OrcaWorkerApi): void {
   let inFlight: Promise<Board> | null = null
   // as the last read found them: where a group's room opens is never sent to the panel
   let groups: StoredGroup[] = []
+  // the Bot areas setting, read with the language before each read it changes
+  let areas = areasOf(undefined)
 
   async function answered(): Promise<Answered> {
     const stored = await orca.storage.get(ANSWERS_KEY).catch(() => null)
@@ -429,7 +435,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   async function publish(raw: Board): Promise<Board> {
     const now = Date.now()
     latestRead = raw
-    const board = withAnswers(withSnoozes(raw, await snoozes(), now), await answered())
+    const board = { ...withAnswers(withSnoozes(raw, await snoozes(), now), await answered()), areas }
     latest = board
     const waiting = waitingOnYou(board, now)
     const unread = board.failures.map((failure) => failure.bot)
@@ -472,14 +478,17 @@ export default function activate(orca: OrcaWorkerApi): void {
     void orca.host.call('statusBar.update', { id: STATUS_ITEM, ...failedLine(reason) }).catch(() => undefined)
   }
   // the Language setting picks the strings the worker writes (deadlines, status bar, notifications,
-  // answers to bots): read it before the first read, and read the bots again when it changes
-  const applyLanguage = async () =>
+  // answers to bots), and Bot areas the topics the panel files items under: both are read before
+  // the first read, and the bots are read again when either changes
+  const applySettings = async () => {
     setLanguage(resolveLanguage(await orca.settings.get('language').catch(() => undefined)))
-  void applyLanguage()
+    areas = areasOf(await orca.settings.get('areas').catch(() => undefined))
+  }
+  void applySettings()
     .then(() => read())
     .catch(log)
   orca.settings.onDidChange(() => {
-    void applyLanguage()
+    void applySettings()
       .then(() => read())
       .catch(log)
   })

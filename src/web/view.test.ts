@@ -1,7 +1,7 @@
 import { assert, test } from 'orca/testing'
 import type { Board, LinkedPr } from '../protocol'
 import { DAY, NOW, inLanguage, item } from '../test-fixtures'
-import { buildView, DEFAULT_OPEN, moreLabel, NEEDS_YOU_CAP, prSummary, ROW_CAP, snoozeChoices } from './view'
+import { buildView, moreLabel, prSummary, ROW_CAP, snoozeChoices, type View } from './view'
 
 const board = (items: Board['items'], avatars: Board['avatars'] = {}, groups: Board['groups'] = []): Board => ({
   loadedAt: NOW,
@@ -9,9 +9,16 @@ const board = (items: Board['items'], avatars: Board['avatars'] = {}, groups: Bo
   items,
   groups,
   avatars,
-  snoozedHere: []
+  snoozedHere: [],
+  areas: {}
 })
-const chosen = { bot: null, group: null, open: DEFAULT_OPEN, uncapped: [] }
+const chosen = { bot: null, group: null, topic: null, showAll: false, uncapped: [], keep: null }
+/** Each section's rows as numbers, under their day headings. */
+const rows = (view: View) =>
+  view.sections.map((section) => [
+    section.key,
+    section.days.map((day) => [day.label, day.rows.map((row) => row.number)])
+  ])
 
 const sample = board(
   [
@@ -35,44 +42,143 @@ test('the header says how many wait, at how many bots, and since when', () => {
   )
 })
 
-test('the bot strip puts who waits on you first, with its mascot', () => {
+test('the bot menu puts who waits on you first', () => {
   assert.deepEqual(
-    buildView(sample, chosen).bots.map((bot) => [bot.name, bot.needsYou, bot.open, bot.avatar !== null]),
+    buildView(sample, chosen).bots.map((bot) => [bot.name, bot.needsYou, bot.open]),
     [
-      ['Release Manager', 2, 2, true],
-      ['DevEx Engineer', 1, 1, false],
-      ['Bot Father', 0, 2, false]
+      ['Release Manager', 2, 2],
+      ['DevEx Engineer', 1, 1],
+      ['Bot Father', 0, 2]
     ]
   )
 })
 
-test('groups come in order, waiting folded, and a long group shows six rows then the rest', () => {
-  const view = buildView(sample, chosen)
-  assert.deepEqual(
-    view.groups.map((group) => [group.label, group.count, group.open]),
+test('the list shows only what needs you, newest activity first under Aujourd’hui, Hier and Plus tôt', () => {
+  const view = buildView(
+    board([
+      item({ number: 1, activityAt: NOW - 8 * DAY }),
+      item({ number: 2, activityAt: NOW - 2 * 3_600_000 }),
+      item({ number: 3, activityAt: NOW - DAY }),
+      item({ number: 4, status: 'in_progress', activityAt: NOW }),
+      item({ number: 5, activityAt: NOW - 3_600_000 })
+    ]),
+    chosen
+  )
+  assert.deepEqual(rows(view), [
     [
-      ['Besoin de toi', 3, true],
-      ['En cours', 1, true],
-      ['En attente', 1, false]
+      'needs_you',
+      [
+        ['Aujourd’hui', [5, 2]],
+        ['Hier', [3]],
+        ['Plus tôt', [1]]
+      ]
+    ]
+  ])
+  assert.equal(view.sections[0]!.label, 'Besoin de toi')
+})
+
+test('Show all work keeps Needs you on top and puts everything else in one Other work list, newest first', () => {
+  const view = buildView(
+    board([
+      item({ number: 1, activityAt: NOW - 8 * DAY }),
+      item({ number: 2, status: 'planned', activityAt: NOW - 3_600_000 }),
+      item({ number: 3, status: 'waiting', activityAt: NOW - 8 * DAY }),
+      item({ number: 4, status: 'in_progress', activityAt: NOW - 2 * 3_600_000 })
+    ]),
+    { ...chosen, showAll: true }
+  )
+  assert.deepEqual(rows(view), [
+    ['needs_you', [['Plus tôt', [1]]]],
+    [
+      'other',
+      [
+        ['Aujourd’hui', [2, 4]],
+        ['Plus tôt', [3]]
+      ]
+    ]
+  ])
+  assert.deepEqual(
+    view.sections.map((section) => [section.label, section.count]),
+    [
+      ['Besoin de toi', 1],
+      ['Autres travaux', 3]
     ]
   )
-  const needs = board(Array.from({ length: NEEDS_YOU_CAP + 3 }, (_, at) => item({ number: at + 1 })))
-  const [capped] = buildView(needs, chosen).groups
-  assert.deepEqual([capped.rows.length, capped.hidden, capped.canCollapse], [NEEDS_YOU_CAP, 3, false])
-  assert.equal(moreLabel(capped.hidden), 'Voir les 3 autres')
+  // with nothing that needs you, Other work stands alone
+  assert.deepEqual(
+    buildView(board([item({ number: 2, status: 'planned' })]), { ...chosen, showAll: true }).sections.map(
+      (section) => section.key
+    ),
+    ['other']
+  )
+})
+
+test('a long section shows its first rows, then the rest on demand, and can fold back', () => {
+  const needs = board(Array.from({ length: ROW_CAP + 3 }, (_, at) => item({ number: at + 1, activityAt: NOW - at })))
+  const [capped] = buildView(needs, chosen).sections
+  assert.deepEqual([capped!.days[0]!.rows.length, capped!.hidden, capped!.canCollapse], [ROW_CAP, 3, false])
+  assert.equal(moreLabel(capped!.hidden), 'Voir les 3 autres')
   assert.equal(moreLabel(1), "Voir l'autre carte")
-  const [all] = buildView(needs, { ...chosen, uncapped: ['needs_you'] }).groups
-  assert.deepEqual([all.rows.length, all.hidden, all.canCollapse], [NEEDS_YOU_CAP + 3, 0, true])
-  const waiting = board(Array.from({ length: ROW_CAP + 2 }, (_, at) => item({ number: at + 1, status: 'waiting' })))
-  const [folded] = buildView(waiting, { ...chosen, open: ['waiting'] }).groups
-  assert.deepEqual([folded.rows.length, folded.hidden], [ROW_CAP, 2])
+  const [all] = buildView(needs, { ...chosen, uncapped: ['needs_you'] }).sections
+  assert.deepEqual([all!.days[0]!.rows.length, all!.hidden, all!.canCollapse], [ROW_CAP + 3, 0, true])
+})
+
+test('an unfolded card answered from here stays in Needs you while it is open, so it does not vanish', () => {
+  const answered = board([item({ number: 1 }), item({ number: 2, status: 'waiting' })])
+  assert.deepEqual(rows(buildView(answered, { ...chosen, keep: 2 })), [['needs_you', [['Hier', [2, 1]]]]])
+  assert.deepEqual(
+    buildView(answered, { ...chosen, keep: 2, showAll: true }).sections.map((section) => section.count),
+    [2]
+  )
+})
+
+test('topic chips count what the list holds, in alphabetical order, and narrow it to one topic', () => {
+  const topical = {
+    ...board([
+      item({ number: 1, bot: 'Seed Keeper', scope: 'Garden app: Planner' }),
+      item({ number: 2, bot: 'Seed Keeper' }),
+      item({ number: 3, bot: 'Weeder' }),
+      item({ number: 4, bot: 'Weeder', status: 'planned' }),
+      item({ number: 5, bot: 'Weeder', snoozedUntil: NOW + DAY })
+    ]),
+    areas: { 'seed keeper': 'Seeds' }
+  }
+  const view = buildView(topical, chosen)
+  assert.deepEqual(
+    view.topics.map((chip) => [chip.name, chip.count]),
+    [
+      ['Planner', 1],
+      ['Seeds', 1],
+      ['Weeder', 1]
+    ]
+  )
+  assert.equal(view.total, 3)
+  assert.equal(view.topic, null)
+  assert.deepEqual(
+    buildView(topical, { ...chosen, showAll: true }).topics.map((chip) => [chip.name, chip.count]),
+    [
+      ['Planner', 1],
+      ['Seeds', 1],
+      ['Weeder', 2]
+    ]
+  )
+  const narrowed = buildView(topical, { ...chosen, topic: 'Seeds' })
+  assert.equal(narrowed.topic, 'Seeds')
+  assert.deepEqual(rows(narrowed), [['needs_you', [['Hier', [2]]]]])
+  // the bot menu narrows the chips too, and a topic the list no longer holds falls back to all
+  assert.deepEqual(
+    buildView(topical, { ...chosen, bot: 'Weeder' }).topics.map((chip) => chip.name),
+    ['Weeder']
+  )
+  assert.equal(buildView(topical, { ...chosen, bot: 'Weeder', topic: 'Seeds' }).topic, null)
 })
 
 test('filters narrow the list, fall back when their value left, and tell a filtered list from an empty one', () => {
   assert.deepEqual(
-    buildView(sample, { ...chosen, bot: 'Bot Father' }).groups.map((group) => group.label),
-    ['En cours', 'En attente']
+    buildView(sample, { ...chosen, bot: 'Bot Father', showAll: true }).sections.map((section) => section.label),
+    ['Autres travaux']
   )
+  assert.equal(buildView(sample, { ...chosen, bot: 'Bot Father' }).empty, 'filtered')
   assert.equal(buildView(sample, { ...chosen, bot: 'Bot Father' }).headline, null)
   assert.equal(
     buildView(sample, { ...chosen, bot: 'Release Manager' }).headline,
@@ -87,44 +193,27 @@ test('filters narrow the list, fall back when their value left, and tell a filte
   assert.equal(buildView(board([]), chosen).empty, 'none')
 })
 
-test("a group's tile shows its members' faces in order and narrows the list to their items", () => {
+test('a group in the bot menu names its members in order and narrows the list to their items', () => {
   const devGroup = { id: 'g1', name: 'Dev Group', members: ['Security Officer', 'Release Manager', 'DevEx Engineer'] }
   const idle = { id: 'g2', name: 'Idle', members: ['Daily Reporter'] }
   const grouped = board(sample.items, { 'Release Manager': 'data:image/svg+xml;base64,AA' }, [devGroup, idle])
   const all = buildView(grouped, chosen)
   assert.deepEqual(
-    all.teams.map((team) => [
-      team.name,
-      team.members.map((m) => [m.name, m.avatar !== null]),
-      team.needsYou,
-      team.open
-    ]),
-    [
-      [
-        'Dev Group',
-        [
-          ['Security Officer', false],
-          ['Release Manager', true],
-          ['DevEx Engineer', false]
-        ],
-        3,
-        3
-      ]
-    ]
+    all.teams.map((team) => [team.name, team.members, team.needsYou, team.open]),
+    [['Dev Group', ['Security Officer', 'Release Manager', 'DevEx Engineer'], 3, 3]]
   )
   const narrowed = buildView(grouped, { ...chosen, group: 'g1' })
   assert.equal(narrowed.team, 'g1')
-  assert.deepEqual(narrowed.groups.flatMap((group) => group.rows.map((row) => row.bot)).sort(), [
-    'DevEx Engineer',
-    'Release Manager',
-    'Release Manager'
-  ])
+  assert.deepEqual(
+    narrowed.sections.flatMap((section) => section.days.flatMap((day) => day.rows.map((row) => row.bot))).sort(),
+    ['DevEx Engineer', 'Release Manager', 'Release Manager']
+  )
   assert.equal(narrowed.headline, "Dev Group : 3 cartes t'attendent chez 2 bots")
   assert.equal(buildView(grouped, { ...chosen, bot: 'Bot Father', group: 'g1' }).team, null)
   assert.equal(buildView(grouped, { ...chosen, group: 'g2' }).team, null)
 })
 
-test('a snoozed item leaves its group and the count for a folded Reportées group, soonest first', () => {
+test('a snoozed item leaves the list and the count for the snoozed list under it, soonest first', () => {
   const view = buildView(
     board([
       item({ number: 1 }),
@@ -134,12 +223,10 @@ test('a snoozed item leaves its group and the count for a folded Reportées grou
     chosen
   )
   assert.equal(view.headline, "1 carte t'attend")
+  assert.deepEqual(rows(view), [['needs_you', [['Hier', [1]]]]])
   assert.deepEqual(
-    view.groups.map((group) => [group.status, group.open, group.rows.map((row) => row.number)]),
-    [
-      ['needs_you', true, [1]],
-      ['snoozed', false, [3, 2]]
-    ]
+    view.snoozed.map((row) => row.number),
+    [3, 2]
   )
 })
 
@@ -201,8 +288,12 @@ test('the English header counts with plurals, and the folds and snoozes read in 
     assert.equal(buildView(board([item({ number: 1, createdAt: NOW - 3 * DAY })]), chosen).headline, '1 item needs you')
     assert.equal(buildView(sample, { ...chosen, bot: 'Release Manager' }).headline, 'Release Manager: 2 items need you')
     assert.deepEqual(
-      view.groups.map((group) => group.label),
-      ['Needs you', 'In progress', 'Waiting']
+      buildView(sample, { ...chosen, showAll: true }).sections.map((section) => section.label),
+      ['Needs you', 'Other work']
+    )
+    assert.deepEqual(
+      view.sections[0]!.days.map((day) => day.label),
+      ['Yesterday', 'Earlier']
     )
     assert.equal(moreLabel(1), 'Show 1 more')
     assert.equal(moreLabel(3), 'Show 3 more')

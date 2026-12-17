@@ -1,6 +1,7 @@
 // Every string the plugin shows or sends, in English, French and Korean. The worker and the panel both read
 // it, so it imports nothing: the panel loads modules without an extension, the worker with `.ts`.
 import type { ItemStatus } from './protocol'
+import type { StageKind } from './stage'
 
 export type Language = 'en' | 'fr' | 'ko'
 
@@ -85,6 +86,19 @@ const en = {
   oldestSince: (date: string) => `Oldest one waiting since ${date}.`,
   waitsOn: (note: string) => `Waiting on: ${note}`,
   more: (hidden: number) => `Show ${hidden} more`,
+  otherWork: 'Other work',
+  days: { today: 'Today', yesterday: 'Yesterday', earlier: 'Earlier' },
+  stage: {
+    merged: 'Merged',
+    fix_needed: 'Fix needed',
+    ready_to_merge: 'Ready to merge',
+    checks_running: 'Checks running',
+    being_built: 'Being built',
+    mockup_ready: 'Mockup ready',
+    waiting: 'Waiting',
+    not_started: 'Not started'
+  } as Record<StageKind, string>,
+  waitingOn: (note: string) => `Waiting: ${note}`,
   pr: {
     failing: 'checks failing',
     running: 'checks running',
@@ -142,6 +156,18 @@ const en = {
   panel: {
     title: 'Bot Inbox',
     filterByBot: 'Filter by bot or group',
+    filterByTopic: 'Filter by topic',
+    showAll: 'Show all work',
+    from: 'From',
+    anyBot: 'any bot',
+    groups: 'Groups',
+    bots: 'Bots',
+    legend: {
+      in_progress: 'a bot or its worker is on it now.',
+      waiting: 'on something outside the bots, such as checks, a delivery or a reply.',
+      planned: 'agreed, not started.'
+    } as Record<Exclude<ItemStatus, 'needs_you'>, string>,
+    snoozedCount: (count: number) => `${count} snoozed`,
     all: 'All',
     botTitle: (bot: string, needsYou: number, open: number) =>
       `${bot}: ${needsYou ? `${needsYou} ${plural(needsYou, 'needs', 'need')} you, ` : ''}${open} open`,
@@ -237,7 +263,7 @@ const en = {
     failure: (bot: string, reason: string) => `${bot}: ${reason}`,
     refreshFailed: 'Last refresh failed',
     noneFiltered: 'No items for this filter',
-    pickOther: 'Pick another bot.',
+    pickOther: 'Pick another topic or bot.',
     keysTitle: 'Keyboard shortcuts',
     keys: {
       move: 'next, previous item',
@@ -295,6 +321,19 @@ const fr: Strings = {
   oldestSince: (date) => `La plus ancienne depuis le ${date}.`,
   waitsOn: (note) => `Attend : ${note}`,
   more: (hidden) => (hidden === 1 ? "Voir l'autre carte" : `Voir les ${hidden} autres`),
+  otherWork: 'Autres travaux',
+  days: { today: 'Aujourd’hui', yesterday: 'Hier', earlier: 'Plus tôt' },
+  stage: {
+    merged: 'Mergée',
+    fix_needed: 'À corriger',
+    ready_to_merge: 'Prête à merger',
+    checks_running: 'Checks en cours',
+    being_built: 'En construction',
+    mockup_ready: 'Maquette prête',
+    waiting: 'En attente',
+    not_started: 'Pas commencée'
+  },
+  waitingOn: (note) => `En attente : ${note}`,
   pr: {
     failing: 'checks en échec',
     running: 'checks en cours',
@@ -348,6 +387,18 @@ const fr: Strings = {
   panel: {
     title: 'Bot Inbox',
     filterByBot: 'Filtrer par bot ou groupe',
+    filterByTopic: 'Filtrer par sujet',
+    showAll: 'Tout le travail',
+    from: 'De',
+    anyBot: "n'importe quel bot",
+    groups: 'Groupes',
+    bots: 'Bots',
+    legend: {
+      in_progress: "un bot ou son worker s'en occupe en ce moment.",
+      waiting: 'attend quelque chose hors des bots : des checks, une livraison, une réponse.',
+      planned: 'convenu, pas commencé.'
+    },
+    snoozedCount: (count) => (count === 1 ? '1 reportée' : `${count} reportées`),
     all: 'Tous',
     botTitle: (bot, needsYou, open) => `${bot} : ${needsYou ? `${needsYou} t'attendent, ` : ''}${open} ouvertes`,
     botLabel: (bot, needsYou) => `${bot}${needsYou ? `, ${needsYou} t'attendent` : ''}`,
@@ -440,7 +491,7 @@ const fr: Strings = {
     failure: (bot, reason) => `${bot} : ${reason}`,
     refreshFailed: 'Dernier rafraîchissement en échec',
     noneFiltered: 'Aucune carte pour ce filtre',
-    pickOther: 'Choisis un autre bot ou un autre projet.',
+    pickOther: 'Choisis un autre sujet ou un autre bot.',
     keysTitle: 'Raccourcis clavier',
     keys: {
       move: 'carte suivante, précédente',
@@ -490,6 +541,19 @@ const ko: Strings = {
   oldestSince: (date) => `가장 오래된 항목은 ${date}부터 대기 중입니다.`,
   waitsOn: (note) => `기다리는 내용: ${note}`,
   more: (hidden) => `${hidden}개 더 보기`,
+  otherWork: '다른 작업',
+  days: { today: '오늘', yesterday: '어제', earlier: '이전' },
+  stage: {
+    merged: '병합됨',
+    fix_needed: '수정 필요',
+    ready_to_merge: '병합 준비됨',
+    checks_running: '검사 진행 중',
+    being_built: '만드는 중',
+    mockup_ready: '시안 준비됨',
+    waiting: '대기 중',
+    not_started: '시작 전'
+  },
+  waitingOn: (note) => `대기 중: ${note}`,
   pr: {
     failing: '검사 실패',
     running: '검사 중',
@@ -543,6 +607,18 @@ const ko: Strings = {
   panel: {
     title: '봇 받은편지함',
     filterByBot: '봇 또는 그룹으로 필터링',
+    filterByTopic: '주제로 필터링',
+    showAll: '모든 작업 보기',
+    from: '보낸 봇:',
+    anyBot: '모든 봇',
+    groups: '그룹',
+    bots: '봇',
+    legend: {
+      in_progress: '봇이나 그 작업자가 지금 처리하고 있습니다.',
+      waiting: '검사, 배송, 답장처럼 봇 밖의 일을 기다립니다.',
+      planned: '합의했지만 아직 시작하지 않았습니다.'
+    },
+    snoozedCount: (count) => `나중에 보기 ${count}개`,
     all: '전체',
     botTitle: (bot, needsYou, open) => `${bot} · ${needsYou ? `답변 필요 ${needsYou}개 · ` : ''}열린 항목 ${open}개`,
     botLabel: (bot, needsYou) => `${bot}${needsYou ? ` · 답변 필요 ${needsYou}개` : ''}`,
@@ -636,7 +712,7 @@ const ko: Strings = {
     failure: (bot, reason) => `${bot} · ${reason}`,
     refreshFailed: '최근 갱신 실패',
     noneFiltered: '필터에 맞는 항목이 없습니다',
-    pickOther: '다른 봇을 선택하세요.',
+    pickOther: '다른 주제나 봇을 선택하세요.',
     keysTitle: '키보드 단축키',
     keys: {
       move: '다음 또는 이전 항목',
