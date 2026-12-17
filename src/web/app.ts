@@ -9,7 +9,7 @@ import { detailsAfterBoardRead, detailsReading, type DetailState } from './detai
 import { parseInline } from './markdown'
 import { InlineText, Markdown } from './markdown-view'
 import { BriefScope, BriefSections, BriefWhy } from './brief-view'
-import { NamePill, RowMeta } from './meta-view'
+import { NamePill, RowMeta, YourAnswer } from './meta-view'
 import { topicOf, type Hue } from '../topic'
 import {
   askOf,
@@ -701,6 +701,7 @@ function Detail({
       }
       ${brief ? html`<${BriefWhy} brief=${brief} />` : null}
     </section>
+    ${item.yourAnswer ? html`<${YourAnswer} answer=${item.yourAnswer} now=${now} />` : null}
     ${brief ? html`<${BriefSections} brief=${brief} />` : null}
     ${
       detail.explanation && !brief

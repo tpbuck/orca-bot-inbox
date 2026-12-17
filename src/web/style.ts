@@ -118,6 +118,8 @@ main { padding: 10px 8px 16px; display: flex; flex-direction: column; gap: 12px;
 .stage.checks_running, .stage.being_built { background: var(--fill-moving); }
 .stage.mockup_ready { background: var(--fill-page); }
 .stage.waiting { background: var(--fill-waiting); }
+/* an answer the bot has not replied to: amber, as what waits does, and drawn before any other stage */
+.stage.no_reply { background: var(--fill-waiting); }
 /* a bot or topic name: a plain tint in its own colour, square like a stage but in normal weight, so a stage's bolder badge stands apart */
 .name { display: inline-block; max-width: 100%; padding: 0 6px; border-radius: 3px; background: color-mix(in srgb, var(--hue) 16%, transparent); color: var(--hue); font-size: 10.5px; font-weight: 400; line-height: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .name.hue-blue { --hue: var(--hue-blue); }
@@ -190,6 +192,13 @@ button.answered:hover .change, button.answered:focus-visible .change { opacity: 
 .own.inline { flex: 1; min-width: 0; height: 34px; padding: 0; border: 0; font-size: 13px; outline: none; }
 .own::placeholder { color: var(--muted-fg); }
 .answer:disabled { opacity: .45; cursor: default; }
+/* your answer from this panel, kept here since only bots write on items: who said what, replies in full */
+.your-answer { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; border-radius: 6px; background: color-mix(in srgb, var(--fg) 4%, transparent); }
+.your-answer-top { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 11px; color: var(--muted-fg); }
+.your-reply { display: flex; flex-direction: column; margin: 0; font-size: 12.5px; }
+.your-reply .aq, .your-reply .ar { max-width: none; white-space: normal; overflow-wrap: anywhere; }
+.your-reply .aq { color: var(--muted-fg); }
+.your-reply .ar { color: var(--fg); font-weight: 500; }
 .sent { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 12px; color: var(--success); }
 
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

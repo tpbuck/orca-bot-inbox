@@ -1,9 +1,11 @@
 // Where an item's work stands, worked out from what Orca records for it: its linked pull requests,
-// its linked workers, a linked page, its status and its Waiting note. No guess is made: the first
-// stage that fits wins, and with several pull requests the one furthest behind sets it.
+// its linked workers, a linked page, its status and its Waiting note, and an answer from this panel
+// the bot has not replied to. No guess is made: the first stage that fits wins, and with several
+// pull requests the one furthest behind sets it.
 import type { ItemStatus, PrProgress, Progress } from './protocol'
 
 export type StageKind =
+  | 'no_reply'
   | 'merged'
   | 'fix_needed'
   | 'ready_to_merge'
@@ -74,8 +76,15 @@ export function firstWords(text: string, count = 3): string | null {
   return joined || null
 }
 
-export function stageOf(item: { status: ItemStatus; waitsOn: string | null; progress: Progress }): Stage {
+export function stageOf(item: {
+  status: ItemStatus
+  waitsOn: string | null
+  progress: Progress
+  yourAnswer?: { noReply: boolean } | null
+}): Stage {
   const stage = (kind: StageKind, note: string | null = null): Stage => ({ kind, note })
+  // an answer the bot left without a reply is what to chase first, whatever else the item shows
+  if (item.yourAnswer?.noReply) return stage('no_reply')
   // a pull request closed without merging carries no work forward
   const prs = item.progress.prs.filter((pr) => pr.state !== 'closed')
   const unmerged = prs.filter((pr) => pr.state !== 'merged')

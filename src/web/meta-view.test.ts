@@ -2,7 +2,7 @@ import { assert, test } from 'orca/testing'
 import { item, NOW, DAY } from '../test-fixtures'
 import { nameHue, parseColors } from '../topic'
 import { draw, findAll, textOf, withClass, type Drawn } from './drawn'
-import { NamePill, RowMeta } from './meta-view'
+import { NamePill, RowMeta, YourAnswer } from './meta-view'
 
 const meta = (props: Partial<Parameters<typeof RowMeta>[0]> & { item: Parameters<typeof RowMeta>[0]['item'] }) =>
   draw(RowMeta({ topic: 'Seeds', room: null, showStatus: false, now: NOW, colors: {}, ...props }))[0] as Drawn
@@ -81,4 +81,26 @@ test('a name pill is drawn as a name, not as a stage', () => {
   const [pill] = draw(NamePill({ name: 'Weeder', colors: {} })) as Drawn[]
   assert.ok(withClass('name')(pill!) && !withClass('stage')(pill!))
   assert.equal(textOf([pill!]), 'Weeder')
+})
+
+const answered = (noReply: boolean) => ({
+  at: Date.parse('2026-11-25T11:20:00'),
+  answers: [{ question: 'Arroser les semis ?', reply: 'Oui, ce soir' }],
+  noReply
+})
+
+test('an answer with no reply yet shows the amber No reply yet badge on the row', () => {
+  const line = meta({ item: item({ number: 1, bot: 'Seed Keeper', status: 'waiting', yourAnswer: answered(true) }) })
+  const [stage] = findAll([line], withClass('stage'))
+  assert.ok(withClass('no_reply')(stage!))
+  assert.equal(textOf([stage!]), 'Pas encore de réponse')
+})
+
+test('the opened card shows your answer from Bot Inbox, with its time, and the flag while it has no reply', () => {
+  const card = draw(YourAnswer({ answer: answered(true), now: NOW }))
+  assert.equal(textOf(findAll(card, withClass('your-answer-head'))), 'Ta réponse depuis Bot Inbox · 11:20')
+  assert.equal(textOf(findAll(card, withClass('no_reply'))), 'Pas encore de réponse')
+  assert.equal(textOf(findAll(card, withClass('aq'))), 'Arroser les semis ?')
+  assert.equal(textOf(findAll(card, withClass('ar'))), 'Oui, ce soir')
+  assert.equal(findAll(draw(YourAnswer({ answer: answered(false), now: NOW })), withClass('no_reply')).length, 0)
 })

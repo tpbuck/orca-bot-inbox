@@ -1,6 +1,8 @@
 import { assert, test } from 'orca/testing'
 import { loadBoard, openChat } from './worker'
 import { DAY, NOW, inLanguage, item } from './test-fixtures'
+import type { Answered } from './worker'
+import type { Board, BotItem } from './protocol'
 
 const envelope = (result: unknown) => JSON.stringify({ ok: true, result })
 
@@ -195,7 +197,9 @@ test('an answer goes to the chat that owns the item, only while the item still w
   }
   assert.deepEqual(await answerItem(runner, 62, [{ question: 'Tu les changes ?', reply: '  Oui\u0007 ' }]), {
     sent: true,
-    question: 'e1066'
+    question: 'e1066',
+    bot: 'Security Officer',
+    answers: [{ question: 'Tu les changes ?', reply: 'Oui' }]
   })
   const send = calls.find((args) => args[0] === 'orchestration')!
   assert.deepEqual(send.slice(0, 10), [
@@ -258,7 +262,14 @@ test('an answered card waits on its bot until the bot asks something else or mov
       item({ number: 3, questionId: 'e3' })
     ]
   }
-  const shown = withAnswers(board, { '1': { question: 'e1', at }, '2': { question: 'e2', at } })
+  const shown = withAnswers(
+    board,
+    {
+      '1': { question: 'e1', at, bot: 'Cofounder', answers: [] },
+      '2': { question: 'e2', at, bot: 'Cofounder', answers: [] }
+    },
+    NOW
+  )
   assert.deepEqual(
     shown.items.map((row) => [row.number, row.status, row.answeredAt]),
     [
@@ -271,6 +282,119 @@ test('an answered card waits on its bot until the bot asks something else or mov
   assert.deepEqual(
     waitingOnYou(shown, NOW).map((row) => row.number),
     [2, 3]
+  )
+})
+
+const MINUTE = 60_000
+const answerBoard = (items: BotItem[]): Board => ({
+  loadedAt: NOW,
+  failures: [],
+  groups: [],
+  avatars: {},
+  snoozedHere: [],
+  areas: {},
+  colors: {},
+  items
+})
+const sentAt = NOW - 31 * MINUTE
+const given = [{ question: 'Arroser les semis ?', reply: 'Oui, ce soir' }]
+const record = (fields: Partial<Answered[string]> = {}): Answered[string] => ({
+  question: 'e1',
+  at: sentAt,
+  bot: 'Seed Keeper',
+  answers: given,
+  ...fields
+})
+
+test('an answer from this panel stays on its card, with when it left and what it said', async () => {
+  const { withAnswers } = await import('./worker')
+  const shown = withAnswers(
+    answerBoard([item({ number: 7, bot: 'Seed Keeper', questionId: 'e1', activityAt: sentAt - MINUTE })]),
+    { '7': record() },
+    NOW
+  )
+  assert.deepEqual(shown.items[0]!.yourAnswer, { at: sentAt, answers: given, noReply: true })
+})
+
+test('no reply yet once 30 minutes pass with nothing newer from the bot on the item', async () => {
+  const { withAnswers } = await import('./worker')
+  const card = (at: number, activityAt: number) =>
+    withAnswers(
+      answerBoard([item({ number: 7, bot: 'Seed Keeper', questionId: 'e1', activityAt })]),
+      { '7': record({ at }) },
+      NOW
+    ).items[0]!.yourAnswer!.noReply
+  assert.equal(card(NOW - 30 * MINUTE, NOW - 40 * MINUTE), true)
+  assert.equal(card(NOW - 29 * MINUTE, NOW - 40 * MINUTE), false, 'not before 30 minutes')
+})
+
+test('the flag clears as soon as the bot comments, moves the item or asks again', async () => {
+  const { withAnswers } = await import('./worker')
+  const after = sentAt + MINUTE
+  const items = [
+    // a comment: the question stays, the item's activity moves past the answer
+    item({ number: 1, bot: 'Seed Keeper', questionId: 'e1', activityAt: after }),
+    // a status change
+    item({ number: 2, bot: 'Seed Keeper', status: 'in_progress', activityAt: after }),
+    // a new ask
+    item({ number: 3, bot: 'Seed Keeper', questionId: 'e5', activityAt: after })
+  ]
+  const shown = withAnswers(answerBoard(items), { '1': record(), '2': record(), '3': record() }, NOW)
+  assert.deepEqual(
+    shown.items.map((row) => [row.number, row.status, row.yourAnswer?.noReply]),
+    [
+      [1, 'waiting', false],
+      [2, 'in_progress', false],
+      [3, 'needs_you', false]
+    ]
+  )
+})
+
+test("an answer is tied to its bot: another bot's item of the same number, on another computer, is left alone", async () => {
+  const { withAnswers } = await import('./worker')
+  const board = {
+    ...answerBoard([
+      item({ number: 7, bot: 'Seed Keeper', questionId: 'e1', activityAt: sentAt - MINUTE }),
+      item({ number: 7, bot: 'Weeder', questionId: 'e1', activityAt: sentAt - MINUTE })
+    ]),
+    servers: { 'Seed Keeper': 'garden-nas' }
+  }
+  const shown = withAnswers(board, { '7': record() }, NOW)
+  assert.deepEqual(
+    shown.items.map((row) => [row.bot, row.status, row.yourAnswer?.noReply ?? null]),
+    [
+      ['Seed Keeper', 'waiting', true],
+      ['Weeder', 'needs_you', null]
+    ]
+  )
+})
+
+test('answering records the replies, the bot and when it left; records of closed items are dropped', async () => {
+  const { recordAnswer } = await import('./worker')
+  const read = {
+    ...answerBoard([item({ number: 7, bot: 'Seed Keeper' }), item({ number: 8, bot: 'Weeder' })]),
+    failures: [{ bot: 'Pruner', reason: 'hors ligne' }]
+  }
+  const stored: Answered = {
+    '8': record({ bot: 'Weeder' }),
+    '9': record({ bot: 'Seed Keeper' }),
+    '10': record({ bot: 'Pruner' })
+  }
+  assert.deepEqual(recordAnswer(stored, read, 7, record({ at: NOW })), {
+    '7': record({ at: NOW }),
+    '8': record({ bot: 'Weeder' }),
+    // a bot that could not be read keeps its records until it can
+    '10': record({ bot: 'Pruner' })
+  })
+})
+
+test('answers read back from storage keep only well-formed records', async () => {
+  const { answeredFrom } = await import('./worker')
+  assert.deepEqual(answeredFrom(null), {})
+  assert.deepEqual(answeredFrom([record()]), {})
+  assert.deepEqual(
+    answeredFrom({ '7': record(), '8': { question: 'e1', at: NOW }, '9': { ...record(), answers: 'Oui' } }),
+    { '7': record() }
   )
 })
 
@@ -349,7 +473,8 @@ test('on a Korean machine the bot gets its answer in Korean, and the status bar 
         colors: {},
         items: [item({ number: 1, bot: '매니저', questionId: 'e1' })]
       },
-      { '1': { question: 'e1', at: NOW - 60_000 } }
+      { '1': { question: 'e1', at: NOW - 60_000, bot: '매니저', answers: [] } },
+      NOW
     )
     assert.match(waitingBoard.items[0]!.waitsOn!, /^매니저의 내 답변 확인 \(.+ 전송\)$/)
     assert.match(
@@ -467,7 +592,9 @@ test("an item of a paired server's bot is shown and answered on that server", as
   calls.length = 0
   assert.deepEqual(await answerItem(runner, 76, [{ question: 'Q', reply: 'Oui' }], null, 'build-mac'), {
     sent: true,
-    question: 'e7'
+    question: 'e7',
+    bot: 'Reviewer',
+    answers: [{ question: 'Q', reply: 'Oui' }]
   })
   assert.deepEqual(calls[0], ['bot', 'item', 'show', '76', '--environment', 'build-mac', '--json'])
   const send = calls.find((args) => args[0] === 'orchestration')!

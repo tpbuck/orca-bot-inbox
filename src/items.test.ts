@@ -75,6 +75,7 @@ test('a CLI row keeps what the item shows and drops closed items', () => {
     snoozedUntil: null,
     questionId: null,
     answeredAt: null,
+    yourAnswer: null,
     quickReply: null
   })
   assert.equal(toBotItem('Cofounder', { ...raw, status: 'done' }), null)

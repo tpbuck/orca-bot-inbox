@@ -1,7 +1,7 @@
 // A row's meta line: its bot as a coloured name, where the work stands, its topic as a coloured name
 // when it is not the bot's own, and its deadline. Names are plain tints; stages keep bolder badges.
 import { html } from '../vendor/preact.mjs'
-import type { BotItem } from '../protocol'
+import type { BotItem, YourAnswer as Answered } from '../protocol'
 import { stageOf, type Stage } from '../stage'
 import { nameHue, sameName, type Hue } from '../topic'
 import { isSnoozed } from '../items'
@@ -63,4 +63,24 @@ export function RowMeta({
         : null
     }
   </span>`
+}
+
+/**
+ * What you answered from this panel, with when, in the opened card: Orca lets only bots write on an
+ * item, so this panel's own record is where it shows. Flagged while the bot has not replied.
+ */
+export function YourAnswer({ answer, now }: { answer: Answered; now: number }) {
+  const strings = t()
+  const today = new Date(answer.at).toDateString() === new Date(now).toDateString()
+  const when = today ? strings.time(answer.at) : `${strings.dayLabel(answer.at)} ${strings.time(answer.at)}`
+  return html`<section class="your-answer" aria-label=${strings.panel.yourAnswerFrom(when)}>
+    <p class="your-answer-top">
+      <span class="your-answer-head">${strings.panel.yourAnswerFrom(when)}</span>
+      ${answer.noReply ? html`<${StageBadge} stage=${{ kind: 'no_reply', note: null }} />` : null}
+    </p>
+    ${answer.answers.map(
+      (given) =>
+        html`<p class="your-reply"><span class="aq">${given.question}</span><span class="ar">${given.reply}</span></p>`
+    )}
+  </section>`
 }
