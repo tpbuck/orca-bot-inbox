@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { assert, test } from 'orca/testing'
-import { areasOf, DEFAULT_AREAS, parseAreas, sameName, scopeTopic, topicOf } from './topic'
+import { areasOf, DEFAULT_AREAS, nameTone, parseAreas, sameName, scopeTopic, TONES, topicOf } from './topic'
 
 test("a scope line's topic: the platform, the one app it names, or the first of several apps", () => {
   assert.equal(scopeTopic('Garden platform'), 'Garden platform')
@@ -72,4 +72,19 @@ test('a bot named like its topic, whatever the case, is not named twice', () => 
   assert.equal(sameName('Orca setup', 'Orca Setup'), true)
   assert.equal(sameName('Seeds', ' seeds '), true)
   assert.equal(sameName('Seeds', 'Seed Keeper'), false)
+})
+
+test('a name keeps its colour every time, whatever its case or the spaces around it', () => {
+  assert.equal(nameTone('Seed Keeper'), nameTone('Seed Keeper'))
+  assert.equal(nameTone('Seed Keeper'), nameTone(' seed keeper '))
+  const tone = nameTone('Weeder')
+  assert.ok(Number.isInteger(tone) && tone >= 0 && tone < TONES)
+})
+
+test('different names spread across the palette', () => {
+  const names = ['Seed Keeper', 'Weeder', 'Planner', 'Harvest', 'Garden Bot', 'Seeds', 'Compost', 'Sprinkler']
+  names.push('Greenhouse', 'Orchard', 'Beekeeper', 'Trellis', 'Mulch', 'Pruner', 'Seedling', 'Rain Gauge')
+  const used = new Set(names.map(nameTone))
+  assert.ok(TONES >= 8, `a palette of ${TONES}`)
+  assert.ok(used.size >= TONES - 2, `16 names use ${used.size} of ${TONES} colours`)
 })

@@ -1,6 +1,6 @@
 // Orca's own sidebar look (its theme tokens, 12 px text, 11 and 10 px metadata) with an inbox's
-// rows: unread dot, the full title and its age, the ask in grey, then where the work stands, its
-// topic and its bot. Fallbacks only show before Orca's tokens arrive.
+// rows: unread dot, the full title and its age, the ask in grey, then its bot, where the work
+// stands and its topic. Fallbacks only show before Orca's tokens arrive.
 export const STYLES = `
 :root {
   --surface: var(--orca-card, #171717);
@@ -21,10 +21,12 @@ export const STYLES = `
   --success-ink: #7fe0a3;
   --moving-ink: #a9b7ff;
   --waiting-ink: #ffc861;
+  /* bot and topic names: light inks on a dark theme, dark inks on a light one, each at least 4.5:1 on its own tint */
+  --tone-0: #7dd3fc; --tone-1: #5eead4; --tone-2: #bef264; --tone-3: #c4b5fd; --tone-4: #f0abfc; --tone-5: #fdba74; --tone-6: #fde047; --tone-7: #f9a8d4;
   --hover-solid: color-mix(in srgb, var(--orca-accent, #404040) 55%, var(--surface));
   color-scheme: dark;
 }
-:root.light { --needs: #d97706; --progress: #ca8a04; --waiting: #6b7280; --success: #16a34a; --fresh: #2563eb; --danger-ink: #b91c1c; --success-ink: #15803d; --moving-ink: #1d4ed8; --waiting-ink: #92400e; color-scheme: light; }
+:root.light { --needs: #d97706; --progress: #ca8a04; --waiting: #6b7280; --success: #16a34a; --fresh: #2563eb; --danger-ink: #b91c1c; --success-ink: #15803d; --moving-ink: #1d4ed8; --waiting-ink: #92400e; --tone-0: #075985; --tone-1: #115e59; --tone-2: #3f6212; --tone-3: #5b21b6; --tone-4: #86198f; --tone-5: #9a3412; --tone-6: #854d0e; --tone-7: #9d174d; color-scheme: light; }
 * { box-sizing: border-box; }
 ::-webkit-scrollbar { width: 10px; }
 ::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--muted-fg) 30%, transparent); border: 3px solid transparent; border-radius: 999px; background-clip: padding-box; }
@@ -92,7 +94,7 @@ main { padding: 10px 8px 16px; display: flex; flex-direction: column; gap: 12px;
 .day { margin: 6px 6px 1px; font-size: 10.5px; font-weight: 600; color: var(--muted-fg); }
 .rows { list-style: none; margin: 2px 0 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
 
-/* a row: unread dot, the full title (it wraps, never cut) and its age; the ask on two lines; then stage, topic and bot */
+/* a row: unread dot, the full title (it wraps, never cut) and its age; the ask on two lines; then bot, stage and topic */
 .item { display: grid; grid-template-columns: 7px minmax(0, 1fr) auto; gap: 2px 8px; width: 100%; padding: 8px 6px; border: 0; border-radius: 7px; background: transparent; text-align: left; cursor: pointer; }
 .item:hover { background: var(--hover); }
 .item .unread { width: 7px; height: 7px; margin-top: 5px; border-radius: 50%; }
@@ -112,6 +114,16 @@ main { padding: 10px 8px 16px; display: flex; flex-direction: column; gap: 12px;
 .stage.checks_running, .stage.being_built { background: color-mix(in srgb, var(--fresh) 20%, transparent); color: var(--moving-ink); }
 .stage.waiting { background: color-mix(in srgb, var(--needs) 22%, transparent); color: var(--waiting-ink); }
 .stage.not_started, .stage.snoozed { color: var(--muted-fg); }
+/* a bot or topic name: a rounded tint in its own colour, lighter in weight than a stage, with no outline */
+.name { display: inline-block; max-width: 100%; padding: 0 7px; border-radius: 999px; background: color-mix(in srgb, var(--tone) 16%, transparent); color: var(--tone); font-size: 10.5px; font-weight: 500; line-height: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.name.tone-0 { --tone: var(--tone-0); }
+.name.tone-1 { --tone: var(--tone-1); }
+.name.tone-2 { --tone: var(--tone-2); }
+.name.tone-3 { --tone: var(--tone-3); }
+.name.tone-4 { --tone: var(--tone-4); }
+.name.tone-5 { --tone: var(--tone-5); }
+.name.tone-6 { --tone: var(--tone-6); }
+.name.tone-7 { --tone: var(--tone-7); }
 
 .more { margin: 2px 0 0 15px; font-weight: 500; padding: 4px 6px; border: 0; border-radius: 6px; background: transparent; color: var(--muted-fg); font-size: 11px; text-align: left; cursor: pointer; align-self: flex-start; }
 .more:hover { background: var(--hover); color: var(--fg); }
@@ -129,7 +141,6 @@ li.expanded .item .title { font-size: 13px; font-weight: 600; }
 .detail { display: flex; flex-direction: column; gap: 10px; max-width: calc(62ch + 31px); padding: 0 10px 12px 21px; }
 .decision { display: flex; flex-direction: column; gap: 10px; }
 .who { margin: 0; display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--muted-fg); }
-.who strong { color: var(--fg); font-weight: 600; }
 .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--waiting); flex: none; }
 .dot.needs_you { background: var(--needs); }
 .dot.in_progress { background: var(--progress); }
