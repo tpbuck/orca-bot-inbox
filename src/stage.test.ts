@@ -65,10 +65,15 @@ test('none of the above reads Not started', () => {
 })
 
 test('the first words of a note: three at most, without trailing punctuation or a line break', () => {
-  assert.equal(firstWords('Checks, then a reply from Dana'), 'Checks, then a')
+  assert.equal(firstWords('Checks, then a reply from Dana'), 'Checks, then')
   assert.equal(firstWords('A delivery.'), 'A delivery')
   assert.equal(firstWords('  On review —\nthen more'), 'On review')
   assert.equal(firstWords('   '), null)
+  // a note that opens by saying it waits starts at what it waits on, and never ends on a filler word
+  assert.equal(firstWords("Waits on tonight's 3:30 run"), "tonight's 3:30 run")
+  assert.equal(firstWords('Waiting for the new drives'), 'the new drives')
+  assert.equal(firstWords('Parts A and B deployed'), 'Parts A')
+  assert.equal(firstWords("Tyler's sign-off of the overview"), "Tyler's sign-off")
 })
 
 test("Orca's links give the pull requests, the worker's own included once, a running worker and a linked page", () => {

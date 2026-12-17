@@ -4,10 +4,8 @@ import { language, t, type RelativeDay } from './i18n.ts'
 import { parseBrief } from './brief.ts'
 import { progressOf } from './stage.ts'
 
-/** The open statuses, in the order the panel shows their groups. */
-export const STATUSES: readonly ItemStatus[] = ['needs_you', 'in_progress', 'waiting', 'planned']
-
-const OPEN = new Set<string>(STATUSES)
+/** The statuses of an open item. */
+const OPEN = new Set<string>(['needs_you', 'in_progress', 'waiting', 'planned'] satisfies ItemStatus[])
 
 /** Set aside and not back yet: out of what waits on you until its day comes. */
 export const isSnoozed = (item: BotItem, now: number) => item.snoozedUntil !== null && item.snoozedUntil > now
@@ -263,35 +261,11 @@ export function toBotItem(bot: string, raw: RawItem, now = Date.now()): BotItem 
   }
 }
 
-/**
- * Items with a deadline first, the nearest first, an "échéance" that names no day after every
- * dated one; then the oldest. The number breaks a tie so the order never flickers.
- */
-export function compareItems(a: BotItem, b: BotItem): number {
-  if (!a.deadline !== !b.deadline) return a.deadline ? -1 : 1
-  if (a.deadline && b.deadline) {
-    const gap = (a.deadline.at ?? Number.MAX_SAFE_INTEGER) - (b.deadline.at ?? Number.MAX_SAFE_INTEGER)
-    if (gap) return gap
-  }
-  return a.createdAt - b.createdAt || a.number - b.number
-}
-
 /** The bots whose items to show: one bot, a group's members, or every bot with null. */
 export type Filters = { bots: readonly string[] | null }
 
 export function applyFilters(items: readonly BotItem[], filters: Filters): BotItem[] {
   return items.filter((item) => filters.bots === null || filters.bots.includes(item.bot))
-}
-
-export type Group = { status: ItemStatus; label: string; items: BotItem[] }
-
-/** Non-empty groups in their fixed order, each sorted by `compareItems`. */
-export function groupItems(items: readonly BotItem[]): Group[] {
-  return STATUSES.map((status) => ({
-    status,
-    label: t().status[status],
-    items: items.filter((item) => item.status === status).sort(compareItems)
-  })).filter((group) => group.items.length > 0)
 }
 
 export function needsYou(items: readonly BotItem[]): { count: number; oldestAt: number | null } {

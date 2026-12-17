@@ -8,52 +8,10 @@ import {
   dateMention,
   deadlineOf,
   shorten,
-  groupItems,
   needsYou,
   toBotItem
 } from './items'
 import { DAY, NOW, inLanguage, item } from './test-fixtures'
-
-test('groups come in a fixed order: needs you, in progress, waiting, planned', () => {
-  const groups = groupItems([
-    item({ number: 1, status: 'planned' }),
-    item({ number: 2, status: 'waiting' }),
-    item({ number: 3, status: 'in_progress' }),
-    item({ number: 4, status: 'needs_you' })
-  ])
-  assert.deepEqual(
-    groups.map((group) => group.label),
-    ['Besoin de toi', 'En cours', 'En attente', 'Prévu']
-  )
-})
-
-test('empty groups are left out', () => {
-  assert.deepEqual(
-    groupItems([item({ number: 1, status: 'waiting' })]).map((group) => group.status),
-    ['waiting']
-  )
-})
-
-test('within a group, a deadline comes first, the nearest first, then the oldest', () => {
-  const [group] = groupItems([
-    item({ number: 10, createdAt: NOW - 1 * DAY }),
-    item({ number: 11, createdAt: NOW - 9 * DAY }),
-    item({ number: 12, createdAt: NOW - 2 * DAY, deadline: { label: 'Demain', at: NOW + DAY, overdue: false } }),
-    item({ number: 13, createdAt: NOW - 5 * DAY, deadline: { label: 'Le 29/11', at: NOW + 4 * DAY, overdue: false } })
-  ])
-  assert.deepEqual(
-    group.items.map((row) => row.number),
-    [12, 13, 11, 10]
-  )
-})
-
-test('the same age falls back to the number, so the order never flickers', () => {
-  const [group] = groupItems([item({ number: 8 }), item({ number: 3 })])
-  assert.deepEqual(
-    group.items.map((row) => row.number),
-    [3, 8]
-  )
-})
 
 test('a deadline is a date still to come or announced as one, never a past event', () => {
   const mention = (...texts: (string | null)[]) => dateMention(NOW, ...texts)
@@ -82,19 +40,6 @@ test('an overdue deadline says so, and a relative word expires with its card', (
   const today = new Date(new Date(NOW).toDateString()).getTime()
   assert.equal(deadlineOf(NOW, NOW, 'je regarde ça demain')?.at, today + DAY)
   assert.equal(deadlineOf(NOW, NOW, 'à rendre vendredi')?.at, today + 2 * DAY)
-})
-
-test('a deadline with no day ranks after every dated one, still before undated cards', () => {
-  const [group] = groupItems([
-    item({ number: 1, createdAt: NOW - 9 * DAY }),
-    item({ number: 2, deadline: { label: 'Échéance', at: null, overdue: false } }),
-    item({ number: 3, deadline: { label: 'Dépassée le 20/11', at: NOW - 5 * DAY, overdue: true } }),
-    item({ number: 4, deadline: { label: 'Demain', at: NOW + DAY, overdue: false } })
-  ])
-  assert.deepEqual(
-    group.items.map((row) => row.number),
-    [3, 4, 2, 1]
-  )
 })
 
 test('a CLI row keeps what the item shows and drops closed items', () => {
@@ -278,12 +223,8 @@ test('a single question with a recommended reply is offered on the row, several 
   assert.equal(toBotItem('Cofounder', raw([{ question: 'Q', replies: [{ label: 'A' }] }]), NOW)?.quickReply, null)
 })
 
-test('English groups, ages and dates', async () => {
+test('English ages and dates', async () => {
   await inLanguage('en', () => {
-    assert.deepEqual(
-      groupItems([item({ number: 1, status: 'planned' }), item({ number: 2 })]).map((group) => group.label),
-      ['Needs you', 'Planned']
-    )
     assert.equal(ageLabel(NOW - 10_000, NOW), '1m')
     assert.equal(ageLabel(NOW - 3 * 3_600_000, NOW), '3h')
     assert.equal(whenLabel(NOW - 2 * DAY, NOW), '2d')
@@ -325,12 +266,8 @@ test('an overdue English deadline says so, and an English date reads as a French
   assert.equal(dateMention(NOW, 'ship it by Friday'), 'Vendredi')
 })
 
-test('Korean groups, ages and dates', async () => {
+test('Korean ages and dates', async () => {
   await inLanguage('ko', () => {
-    assert.deepEqual(
-      groupItems([item({ number: 1, status: 'planned' }), item({ number: 2 })]).map((group) => group.label),
-      ['답변 필요', '예정']
-    )
     assert.equal(ageLabel(NOW - 10_000, NOW), '1분')
     assert.equal(ageLabel(NOW - 3 * 3_600_000, NOW), '3시간')
     assert.equal(whenLabel(NOW - 2 * DAY, NOW), '2일')

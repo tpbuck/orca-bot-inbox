@@ -60,9 +60,16 @@ export function progressOf(links: unknown): Progress {
 
 const passed = (pr: PrProgress) => pr.checks === 'success' || pr.checks === 'neutral'
 
+/** A note's own opening that says it waits, which the badge already says. */
+const WAITS_ON = /^(?:waits|waiting)\s+(?:on|for)\s+/i
+/** Words a cut-short phrase should not end on, in lower case: a capital "A" is a name. */
+const FILLER = new Set(['a', 'an', 'and', 'at', 'by', 'for', 'in', 'of', 'on', 'or', 'the', 'to', 'with'])
+
 /** The first words of a note, three at most, as the Waiting badge carries them. */
 export function firstWords(text: string, count = 3): string | null {
-  const words = text.split('\n')[0]!.trim().split(/\s+/).filter(Boolean).slice(0, count)
+  const line = text.split('\n')[0]!.trim().replace(WAITS_ON, '')
+  const words = line.split(/\s+/).filter(Boolean).slice(0, count)
+  while (words.length > 1 && FILLER.has(words[words.length - 1]!)) words.pop()
   const joined = words.join(' ').replace(/[\s.,;:!?…—–-]+$/u, '')
   return joined || null
 }

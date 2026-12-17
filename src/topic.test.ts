@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { assert, test } from 'orca/testing'
-import { areasOf, DEFAULT_AREAS, parseAreas, scopeTopic, topicOf } from './topic'
+import { areasOf, DEFAULT_AREAS, parseAreas, sameName, scopeTopic, topicOf } from './topic'
 
 test("a scope line's topic: the platform, the one app it names, or the first of several apps", () => {
   assert.equal(scopeTopic('Garden platform'), 'Garden platform')
@@ -66,4 +66,10 @@ test("the setting's default in the manifest is the table the worker falls back t
     contributes: { settings: { key: string; default: unknown }[] }
   }
   assert.equal(manifest.contributes.settings.find((setting) => setting.key === 'areas')?.default, DEFAULT_AREAS)
+})
+
+test('a bot named like its topic, whatever the case, is not named twice', () => {
+  assert.equal(sameName('Orca setup', 'Orca Setup'), true)
+  assert.equal(sameName('Seeds', ' seeds '), true)
+  assert.equal(sameName('Seeds', 'Seed Keeper'), false)
 })

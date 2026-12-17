@@ -8,10 +8,11 @@ import { plainText } from '../detail'
 import { parseInline } from './markdown'
 import { InlineText, Markdown } from './markdown-view'
 import { BriefScope, BriefSections, BriefWhy } from './brief-view'
+import { stageOf, type Stage } from '../stage'
+import { sameName, topicOf } from '../topic'
 import {
   askOf,
   buildView,
-  DEFAULT_OPEN,
   isSnoozed,
   moreLabel,
   prSummary,
@@ -19,12 +20,14 @@ import {
   type BotChip,
   type Choices,
   type GroupChip,
-  type GroupKey,
-  type GroupView
+  type SectionKey,
+  type SectionView,
+  type TopicChip
 } from './view'
 
 const REFRESH_EVERY_MS = 3 * 60_000
 const SEEN_KEY = 'seen'
+const SHOW_ALL_KEY = 'showAll'
 /** The replies a question lists before it points to the chat for the rest. */
 const MAX_REPLIES = 5
 /** The replies a question shows, the recommended first, as Orca orders them; the others keep the bot's order. */
@@ -109,119 +112,42 @@ function Icon({ name, size = 14, spin = false }: { name: keyof typeof PATHS; siz
   </svg>`
 }
 
-/** Linear-style status rings: needs you is a filled amber dot, in progress half full, waiting a quarter, planned dashed. */
-function StatusRing({ status }: { status: GroupKey }) {
-  if (status === 'snoozed')
-    return html`<svg class="icon" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
-      <circle cx="7" cy="7" r="5.5" fill="none" stroke="var(--waiting)" stroke-width="1.5" />
-      <path d="M7 4.2V7l1.9 1.2" fill="none" stroke="var(--waiting)" stroke-width="1.3" stroke-linecap="round" />
-    </svg>`
-  const color = {
-    needs_you: 'var(--needs)',
-    in_progress: 'var(--progress)',
-    waiting: 'var(--waiting)',
-    planned: 'var(--waiting)'
-  }[status]
-  return html`<svg class="icon" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
-    <circle
-      cx="7"
-      cy="7"
-      r="5.5"
-      fill="none"
-      stroke=${color}
-      stroke-width="1.5"
-      stroke-dasharray=${status === 'planned' ? '2 1.6' : 'none'}
-    />
-    ${status === 'needs_you' ? html`<circle cx="7" cy="7" r="2.6" fill=${color} />` : null}
-    ${status === 'in_progress' ? html`<path d="M7 3.5 A3.5 3.5 0 0 1 7 10.5 Z" fill=${color} />` : null}
-    ${status === 'waiting' ? html`<path d="M7 7 L7 3.5 A3.5 3.5 0 0 1 10.5 7 Z" fill=${color} />` : null}
-  </svg>`
-}
-
-function Avatar({ name, src, size }: { name: string; src: string | null; size: number }) {
-  if (src)
-    return html`<img
-      class="avatar"
-      src=${src}
-      alt=""
-      width=${size}
-      height=${size}
-      style=${`width:${size}px;height:${size}px`}
-    />`
-  const initials = name
-    .split(/\s+/)
-    .filter((word) => /^[\p{L}\p{N}]/u.test(word))
-    .map((word) => word[0])
-    .join('')
-    .slice(0, 2)
-    .toUpperCase()
-  return html`<span class="avatar fallback" style=${`width:${size}px;height:${size}px`} aria-hidden="true"
-    >${initials}</span
-  >`
-}
-
-/**
- * Where a group's faces sit in a 28px slot, back to front: Orca's filled layout, made to sit beside
- * square bot pictures, turned upside down so three members read as a triangle under the count badge.
- */
-const FACE_SPOTS: Record<1 | 2 | 3, { x: number; y: number; size: number }[]> = {
-  1: [{ x: 2, y: 2, size: 24 }],
-  2: [
-    { x: 10, y: 10, size: 18 },
-    { x: 0, y: 0, size: 18 }
-  ],
-  3: [
-    { x: 12, y: 12, size: 16 },
-    { x: 0, y: 12, size: 16 },
-    { x: 6, y: 0, size: 16 }
-  ]
-}
-const FACE_SLOT = 28
-const FACE_GAP = 1.5
-
-/**
- * A group's members as overlapping circles: up to three faces, past that two and a "+N". Each face
- * is cut clear where a later one overlaps it, so the gap reads on any background, hover included.
- */
-function GroupFaces({ members, size }: { members: GroupChip['members']; size: number }) {
-  const scale = size / FACE_SLOT
-  // the first member sits in front of the second; a fourth and beyond fold into "+N"
-  const [first, second, ...rest] = members
-  const shown = second ? [second, first!, ...(rest.length > 1 ? [null] : rest)] : members
-  const spots = FACE_SPOTS[Math.min(shown.length, 3) as 1 | 2 | 3].map((spot) => ({
-    x: spot.x * scale,
-    y: spot.y * scale,
-    size: spot.size * scale
-  }))
-  return html`<span class="faces" style=${`width:${size}px;height:${size}px`} aria-hidden="true">
-    ${shown.map((member, index) => {
-      const spot = spots[index]!
-      const cuts = spots.slice(index + 1).map((above) => {
-        const cx = above.x + above.size / 2 - spot.x
-        const cy = above.y + above.size / 2 - spot.y
-        const r = above.size / 2 + FACE_GAP
-        return `radial-gradient(circle at ${cx}px ${cy}px, transparent ${r}px, #000 ${r + 0.5}px)`
-      })
-      const mask = cuts.length ? `-webkit-mask-image:${cuts.join(',')};mask-image:${cuts.join(',')};` : ''
-      const place = `left:${spot.x}px;top:${spot.y}px;width:${spot.size}px;height:${spot.size}px;${mask}`
-      if (member === null)
-        return html`<span class="face more" style=${`${place}font-size:${Math.round(spot.size * 0.5)}px`}
-          >+${members.length - 2}</span
-        >`
-      return member.avatar
-        ? html`<img class="face" src=${member.avatar} alt="" style=${place} />`
-        : html`<span class="face more" style=${`${place}font-size:${Math.round(spot.size * 0.5)}px`}
-            >${member.name.charAt(0).toUpperCase()}</span
-          >`
-    })}
-  </span>`
-}
-
 /** The list's narrowing: one bot, one group, or neither for every bot. */
 type Scope = Pick<Choices, 'bot' | 'group'>
 const EVERY_BOT: Scope = { bot: null, group: null }
 
-function BotStrip({
+/** The main filter: All, then each topic the list holds, each with how many rows it has. They wrap. */
+function TopicChips({
+  topics,
+  total,
+  current,
+  onPick
+}: {
+  topics: TopicChip[]
+  total: number
+  current: string | null
+  onPick: (topic: string | null) => void
+}) {
+  const strings = t().panel
+  return html`<div class="topics" role="group" aria-label=${strings.filterByTopic}>
+    <button class="topic" aria-pressed=${current === null} onClick=${() => onPick(null)}>
+      ${strings.all}<span class="n tabular">${total}</span>
+    </button>
+    ${topics.map(
+      (chip) =>
+        html`<button
+          class="topic"
+          aria-pressed=${current === chip.name}
+          onClick=${() => onPick(current === chip.name ? null : chip.name)}
+        >
+          ${chip.name}<span class="n tabular">${chip.count}</span>
+        </button>`
+    )}
+  </div>`
+}
+
+/** The second filter, under the chips: any bot, one group, or one bot, by its full name. */
+function BotMenu({
   bots,
   teams,
   current,
@@ -233,87 +159,45 @@ function BotStrip({
   onPick: (scope: Scope) => void
 }) {
   const strings = t().panel
-  const count = (needsYou: number) =>
-    needsYou ? html`<span class="count" aria-hidden="true">${needsYou}</span>` : null
-  // the strip scrolls sideways: each edge that hides tiles fades, so the strip says it holds more
-  const strip = useRef<HTMLDivElement>(null)
-  const [hidden, setHidden] = useState({ start: false, end: false })
-  const measure = () => {
-    const el = strip.current
-    if (!el) return
-    const start = el.scrollLeft > 1
-    const end = el.scrollLeft + el.clientWidth < el.scrollWidth - 1
-    setHidden((was) => (was.start === start && was.end === end ? was : { start, end }))
-  }
-  // each render may change a tile's width without resizing the strip: measure again after it
-  useEffect(measure)
-  useEffect(() => {
-    const observer = new ResizeObserver(measure)
-    if (strip.current) observer.observe(strip.current)
-    return () => observer.disconnect()
-  }, [])
-  // a mouse wheel turns vertically: the strip takes it sideways until it reaches an end, then the
-  // panel scrolls on
-  const onWheel = (event: WheelEvent) => {
-    const el = strip.current
-    if (!el || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return
-    const before = el.scrollLeft
-    el.scrollLeft += event.deltaY
-    if (el.scrollLeft !== before) event.preventDefault()
-  }
-  const fades = [hidden.start ? 'fade-start' : '', hidden.end ? 'fade-end' : ''].join(' ').trim()
-  return html`<div
-    ref=${strip}
-    class=${`bots ${fades}`.trim()}
-    role="group"
-    aria-label=${strings.filterByBot}
-    onScroll=${measure}
-    onWheel=${onWheel}
-  >
-    <button
-      class="bot all"
-      aria-pressed=${current.bot === null && current.group === null}
-      onClick=${() => onPick(EVERY_BOT)}
-    >
-      ${strings.all}
-    </button>
-    ${teams.map(
-      (team) =>
-        html`<button
-          class="bot"
-          aria-pressed=${current.group === team.id}
-          title=${strings.groupTitle(
-            team.name,
-            team.members.map((member) => member.name),
-            team.needsYou,
-            team.open
-          )}
-          aria-label=${strings.groupLabel(
-            team.name,
-            team.members.map((member) => member.name),
-            team.needsYou
-          )}
-          onClick=${() => onPick(current.group === team.id ? EVERY_BOT : { bot: null, group: team.id })}
-        >
-          <${GroupFaces} members=${team.members} size=${26} />
-          ${count(team.needsYou)}
-        </button>`
-    )}
-    ${teams.length && bots.length ? html`<span class="strip-divider" aria-hidden="true"></span>` : null}
-    ${bots.map(
-      (bot) =>
-        html`<button
-          class="bot"
-          aria-pressed=${current.bot === bot.name}
-          title=${strings.botTitle(bot.name, bot.needsYou, bot.open)}
-          aria-label=${strings.botLabel(bot.name, bot.needsYou)}
-          onClick=${() => onPick(current.bot === bot.name ? EVERY_BOT : { bot: bot.name, group: null })}
-        >
-          <${Avatar} name=${bot.name} src=${bot.avatar} size=${26} />
-          ${count(bot.needsYou)}
-        </button>`
-    )}
-  </div>`
+  const value = current.group !== null ? `group:${current.group}` : current.bot !== null ? `bot:${current.bot}` : ''
+  const pick = (chosen: string) =>
+    onPick(
+      chosen.startsWith('group:')
+        ? { bot: null, group: chosen.slice('group:'.length) }
+        : chosen.startsWith('bot:')
+          ? { bot: chosen.slice('bot:'.length), group: null }
+          : EVERY_BOT
+    )
+  return html`<label class="from">
+    <span>${strings.from}</span>
+    <span class="from-pick">
+      <select
+        value=${value}
+        aria-label=${strings.filterByBot}
+        onChange=${(event: Event) => pick((event.currentTarget as HTMLSelectElement).value)}
+      >
+        <option value="">${strings.anyBot}</option>
+        ${
+          teams.length
+            ? html`<optgroup label=${strings.groups}>
+                ${teams.map((team) => html`<option value=${`group:${team.id}`}>${team.name}</option>`)}
+              </optgroup>`
+            : null
+        }
+        <optgroup label=${strings.bots}>
+          ${bots.map((bot) => html`<option value=${`bot:${bot.name}`}>${bot.name}</option>`)}
+        </optgroup>
+      </select>
+      <span class="caret" aria-hidden="true">▾</span>
+    </span>
+  </label>`
+}
+
+/** Where the item's work stands, coloured by what it asks of you: red broke, green can merge, blue moves, grey waits. */
+function StageBadge({ stage }: { stage: Stage }) {
+  const strings = t()
+  const label = stage.kind === 'waiting' && stage.note ? strings.waitingOn(stage.note) : strings.stage[stage.kind]
+  return html`<span class=${`stage ${stage.kind}`}>${label}</span>`
 }
 
 type DetailState =
@@ -885,9 +769,9 @@ function Detail({
 function Row({
   item,
   room,
-  avatar,
+  topic,
+  showStatus,
   now,
-  showBot,
   expanded,
   detail,
   openNote,
@@ -907,9 +791,10 @@ function Row({
   item: BotItem
   /** The group whose room the item was raised in, by name. */
   room: string | null
-  avatar: string | null
+  topic: string
+  /** Its status beside the stage, in Other work, where statuses mix. */
+  showStatus: boolean
   now: number
-  showBot: boolean
   expanded: boolean
   detail: DetailState | undefined
   openNote: string | null
@@ -929,11 +814,10 @@ function Row({
   // what waits on you gets a bar under the row, shown on hover or keyboard focus: one card moves at a time
   const triage = !expanded && item.status === 'needs_you' && !isSnoozed(item, now)
   const ask = askOf(item)
-  // the pull request that most needs a look stands for all of them on the row
-  const lead = [...item.prs].sort((a, b) => prSummary(a).rank - prSummary(b).rank)[0]
-  const leadSummary = lead ? prSummary(lead) : null
+  const stage = stageOf(item)
   const strings = t().panel
-  const by = showBot ? (room ? strings.inGroup(item.bot, room) : item.bot) : room
+  const by = room ? strings.inGroup(item.bot, room) : item.bot
+  const snoozed = isSnoozed(item, now)
   return html`<li
     id=${`item-${item.number}`}
     class=${[expanded ? 'expanded' : triage ? 'triage' : '', selected ? 'selected' : ''].join(' ').trim()}
@@ -945,51 +829,34 @@ function Row({
       title=${`${item.number} ${item.title}${ask ? `\n${ask}` : ''}`}
       onClick=${onToggle}
     >
-      <${Avatar} name=${item.bot} src=${avatar} size=${28} />
-      <span class="text">
-        <span class=${`title ${expanded ? '' : 'clamp1'}`}
-          >${fresh ? html`<span class="fresh" title=${strings.newSince}><span class="visually-hidden">${strings.newPrefix}</span></span>` : null}<span
-            class="number tabular"
-            >${item.number}</span
-          >${item.title}</span
-        >
-        ${
-          !expanded && (by || ask)
-            ? html`<span class="ask clamp1"
-                >${by ? html`<span class="by">${by}</span>` : null}${by && ask ? ' · ' : ''}${ask ?? ''}</span
-              >`
-            : null
-        }
-      </span>
-      <span class="side">
-        <span class="age tabular">${whenLabel(item.createdAt, now)}</span>
-        ${(() => {
-          // one chip under the age, so a row is never taller than its two lines of text: the one that
-          // most needs a look wins, and both stay in its tooltip and in the unfolded card
-          const prChip =
-            lead && leadSummary && !expanded
-              ? {
-                  tone: leadSummary.tone,
-                  text: `PR ${leadSummary.label}${item.prs.length > 1 ? ` +${item.prs.length - 1}` : ''}`
-                }
-              : null
-          const dueChip = item.deadline
-            ? { tone: item.deadline.overdue ? 'overdue' : '', text: item.deadline.label }
-            : null
-          const title = [
-            dueChip?.text,
-            ...item.prs.map((pr) => strings.prOf(`${pr.repo}#${pr.number}`, prSummary(pr).label))
-          ]
-            .filter(Boolean)
-            .join('\n')
-          if (isSnoozed(item, now))
-            return expanded
-              ? null
-              : html`<span class="chip">${strings.snoozedUntil(dayLabel(item.snoozedUntil!))}</span>`
-          const chip = dueChip?.tone === 'overdue' ? dueChip : prChip?.tone === 'danger' ? prChip : (dueChip ?? prChip)
-          return chip ? html`<span class=${`chip ${chip.tone}`.trim()} title=${title}>${chip.text}</span>` : null
-        })()}
-      </span>
+      <span class=${fresh ? 'unread on' : 'unread'} title=${fresh ? strings.newSince : undefined}
+        >${fresh ? html`<span class="visually-hidden">${strings.newPrefix}</span>` : null}</span
+      >
+      <span class="title"
+        >${expanded ? html`<span class="number tabular">${item.number}</span>` : null}${item.title}</span
+      >
+      <span class="age tabular">${whenLabel(item.activityAt, now)}</span>
+      ${expanded || !ask ? null : html`<span class="ask clamp2">${ask}</span>`}
+      ${
+        expanded
+          ? null
+          : html`<span class="meta">
+              ${
+                snoozed
+                  ? html`<span class="stage snoozed">${strings.snoozedUntil(dayLabel(item.snoozedUntil!))}</span>`
+                  : html`<${StageBadge} stage=${stage} />`
+              }
+              ${showStatus && stage.kind !== 'waiting' ? html`<span>${t().status[item.status]}</span><span aria-hidden="true">·</span>` : null}
+              <span>${topic}</span>
+              ${!sameName(topic, by) ? html`<span aria-hidden="true">·</span><span>${by}</span>` : null}
+              ${
+                item.deadline
+                  ? html`<span aria-hidden="true">·</span
+                      ><span class=${item.deadline.overdue ? 'due overdue' : 'due'}>${item.deadline.label}</span>`
+                  : null
+              }
+            </span>`
+      }
     </button>
     ${
       expanded
@@ -1105,79 +972,127 @@ type RowActions = {
   onSnooze: (item: BotItem, until: number | null) => void
 }
 
-function Group({
-  group,
+/** One list of rows, as a section's day or the snoozed items show them. */
+function Rows({
+  items,
+  label,
   board,
-  showBot,
+  showStatus,
+  actions
+}: {
+  items: BotItem[]
+  label: string
+  board: Board
+  showStatus: boolean
+  actions: RowActions
+}) {
+  return html`<ul class="rows" aria-label=${label}>
+    ${items.map(
+      (item) =>
+        html`<${Row}
+          key=${item.number}
+          item=${item}
+          room=${board.groups.find((entry) => entry.id === item.groupId)?.name ?? null}
+          topic=${topicOf(item, board.areas)}
+          showStatus=${showStatus}
+          now=${board.loadedAt}
+          expanded=${actions.expanded === item.number}
+          detail=${actions.details[item.number]}
+          openNote=${actions.openNote?.number === item.number ? actions.openNote.text : null}
+          folds=${actions.foldsOpen?.number === item.number ? actions.foldsOpen : null}
+          snoozedHere=${board.snoozedHere.includes(item.number)}
+          fresh=${actions.fresh(item)}
+          quick=${actions.quick(item)}
+          answers=${actions.answers(item)}
+          selected=${actions.selected === item.number}
+          onToggle=${() => actions.onToggle(item)}
+          onOpenChat=${() => actions.onOpenChat(item)}
+          onSnooze=${(until: number | null) => actions.onSnooze(item, until)}
+          onQuick=${() => actions.onQuick(item)}
+          onAnswer=${(answers: Answer[]) => actions.onQuick(item, answers)}
+          onUndo=${() => actions.onUndo(item)}
+        />`
+    )}
+  </ul>`
+}
+
+/** Needs you or Other work: rows newest first under their day, the section's name only beside the other one. */
+function Section({
+  section,
+  board,
+  titled,
   actions,
-  onToggle,
   onMore
 }: {
-  group: GroupView
+  section: SectionView
   board: Board
-  showBot: boolean
+  titled: boolean
   actions: RowActions
-  onToggle: () => void
   onMore: () => void
 }) {
-  return html`<section class="group">
-    <button class="group-head" aria-expanded=${group.open} onClick=${onToggle}>
-      <span class="chevron"><${Icon} name="chevron" size=${12} /></span>
-      <${StatusRing} status=${group.status} />
-      <span class="group-label">${group.label}</span>
-      <span class="group-count tabular">${group.count}</span>
-    </button>
+  const strings = t()
+  return html`<section class="group" aria-label=${section.label}>
     ${
-      group.open
-        ? html`<ul class="rows" aria-label=${group.label}>
-              ${group.rows.map(
-                (item) =>
-                  html`<${Row}
-                    key=${item.number}
-                    item=${item}
-                    room=${board.groups.find((entry) => entry.id === item.groupId)?.name ?? null}
-                    avatar=${board.avatars[item.bot] ?? null}
-                    now=${board.loadedAt}
-                    showBot=${showBot}
-                    expanded=${actions.expanded === item.number}
-                    detail=${actions.details[item.number]}
-                    openNote=${actions.openNote?.number === item.number ? actions.openNote.text : null}
-                    folds=${actions.foldsOpen?.number === item.number ? actions.foldsOpen : null}
-                    snoozedHere=${board.snoozedHere.includes(item.number)}
-                    fresh=${actions.fresh(item)}
-                    quick=${actions.quick(item)}
-                    answers=${actions.answers(item)}
-                    selected=${actions.selected === item.number}
-                    onToggle=${() => actions.onToggle(item)}
-                    onOpenChat=${() => actions.onOpenChat(item)}
-                    onSnooze=${(until: number | null) => actions.onSnooze(item, until)}
-                    onQuick=${() => actions.onQuick(item)}
-                    onAnswer=${(answers: Answer[]) => actions.onQuick(item, answers)}
-                    onUndo=${() => actions.onUndo(item)}
-                  />`
-              )}
-            </ul>
-            ${
-              group.hidden > 0 || group.canCollapse
-                ? html`<button class="more" onClick=${onMore}>
-                    ${group.hidden > 0 ? moreLabel(group.hidden) : t().panel.showLess}
-                  </button>`
-                : null
-            }`
+      titled
+        ? html`<h2 class="section-head">
+            <span class="group-label">${section.label}</span>
+            <span class="group-count tabular">${section.count}</span>
+          </h2>`
+        : null
+    }
+    ${
+      section.key === 'other'
+        ? html`<p class="legend">
+            ${(['in_progress', 'waiting', 'planned'] as const).map(
+              (status) => html`<b>${strings.status[status]}</b>: ${strings.panel.legend[status]} `
+            )}
+          </p>`
+        : null
+    }
+    ${section.days.map(
+      (day) =>
+        html`<h3 class="day">${day.label}</h3>
+          <${Rows}
+            items=${day.rows}
+            label=${`${section.label}, ${day.label}`}
+            board=${board}
+            showStatus=${section.key === 'other'}
+            actions=${actions}
+          />`
+    )}
+    ${
+      section.hidden > 0 || section.canCollapse
+        ? html`<button class="more" onClick=${onMore}>
+            ${section.hidden > 0 ? moreLabel(section.hidden) : strings.panel.showLess}
+          </button>`
         : null
     }
   </section>`
 }
-const toggle = (list: GroupKey[], status: GroupKey) =>
-  list.includes(status) ? list.filter((s) => s !== status) : [...list, status]
+const toggle = (list: SectionKey[], key: SectionKey) =>
+  list.includes(key) ? list.filter((one) => one !== key) : [...list, key]
 
 export function App() {
   const [board, setBoard] = useState<Board | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
   const [scope, setScope] = useState<Scope>(EVERY_BOT)
-  const [open, setOpen] = useState<GroupKey[]>(DEFAULT_OPEN)
-  const [uncapped, setUncapped] = useState<GroupKey[]>([])
+  const [topic, setTopic] = useState<string | null>(null)
+  const [uncapped, setUncapped] = useState<SectionKey[]>([])
+  const [snoozedOpen, setSnoozedOpen] = useState(false)
+  // only what needs you, until the person asks for all the work; remembered in the plugin's store
+  const [showAll, setShowAll] = useState(false)
+  useEffect(() => {
+    orca.host.call('storage.get', { key: SHOW_ALL_KEY }).then(
+      (stored) => setShowAll(stored.value === true),
+      () => undefined
+    )
+  }, [])
+  function switchShowAll(): void {
+    const next = !showAll
+    setShowAll(next)
+    void orca.host.call('storage.set', { key: SHOW_ALL_KEY, value: next }).catch(() => undefined)
+  }
   const [expanded, setExpanded] = useState<number | null>(null)
   const [details, setDetails] = useState<Record<number, DetailState>>({})
   const [openNote, setOpenNote] = useState<{ number: number; text: string } | null>(null)
@@ -1355,14 +1270,6 @@ export function App() {
     }
   }
 
-  // an answered card moves to Waiting: its group opens so the card stays in sight, still unfolded
-  useEffect(() => {
-    if (expanded === null || !board) return
-    const item = board.items.find((candidate) => candidate.number === expanded)
-    if (!item || isSnoozed(item, board.loadedAt)) return
-    setOpen((list) => (list.includes(item.status) ? list : [...list, item.status]))
-  }, [board])
-
   // the worker reads the bots on its own and says when what they show changed
   useEffect(() => {
     const subscription = orca.plugin.on('board.changed', (next) => setBoard(next))
@@ -1384,8 +1291,11 @@ export function App() {
     setFoldsOpen({ number: item.number, open: focus.open ?? [], seq: Date.now() })
     setFocus(null)
     setScope(EVERY_BOT)
-    const key: GroupKey = isSnoozed(item, Date.now()) ? 'snoozed' : item.status
-    setOpen((list) => (list.includes(key) ? list : [...list, key]))
+    setTopic(null)
+    // the list widens to hold it, without changing what the switch remembers
+    if (isSnoozed(item, Date.now())) setSnoozedOpen(true)
+    else if (item.status !== 'needs_you') setShowAll(true)
+    const key: SectionKey = item.status === 'needs_you' ? 'needs_you' : 'other'
     setUncapped((list) => (list.includes(key) ? list : [...list, key]))
     // unfold: false only selects the card, as J and K do, so its triage bar shows
     if (focus.unfold === false) {
@@ -1412,8 +1322,8 @@ export function App() {
   }, [])
 
   const view = useMemo(
-    () => (board ? buildView(board, { ...scope, open, uncapped }) : null),
-    [board, scope, open, uncapped]
+    () => (board ? buildView(board, { ...scope, topic, showAll, uncapped, keep: expanded }) : null),
+    [board, scope, topic, showAll, uncapped, expanded]
   )
 
   // the keyboard walks the rows on screen, top to bottom; a row's own keys act on the selected card
@@ -1497,25 +1407,45 @@ export function App() {
   }
 
   const fresh = board.items.filter((item) => isFresh(item) && !isSnoozed(item, board.loadedAt))
+  const actions: RowActions = {
+    expanded,
+    details,
+    openNote,
+    foldsOpen,
+    fresh: isFresh,
+    quick: (item: BotItem) => quick[quickKey(item)],
+    answers: (item: BotItem) => quickAnswers[quickKey(item)],
+    onQuick: quickAnswer,
+    onUndo: undoQuick,
+    selected,
+    onToggle: toggleItem,
+    onOpenChat: openChat,
+    onSnooze: snooze
+  }
   const scopeName = view.bot ?? view.teams.find((team) => team.id === view.team)?.name ?? null
   return html`<main>
     <div class="header">
-      <div style="flex:1;min-width:0">
+      <div class="header-text">
         <p class="headline">${view.headline ?? (scopeName ? strings.nothingFor(scopeName) : strings.nothing)}</p>
         <p class="since">
           ${fresh.length ? html`<strong class="fresh-count">${strings.unread(fresh.length)}</strong>${view.since ? ' · ' : ''}` : null}${view.since ? (fresh.length ? view.since.charAt(0).toLowerCase() + view.since.slice(1) : view.since) : fresh.length ? null : strings.carryOn}
         </p>
       </div>
-      <button
-        class="icon-button"
-        aria-label=${strings.keysTitle}
-        title=${`${strings.keysTitle} (?)`}
-        aria-expanded=${keysShown}
-        onClick=${() => setKeysShown(!keysShown)}
-      >
-        <${Icon} name="keyboard" />
-      </button>
-      ${refreshButton}
+      <div class="header-tools">
+        <button class="switch" role="switch" aria-checked=${showAll} onClick=${switchShowAll}>
+          <span class="track" aria-hidden="true"><span class="thumb"></span></span>${strings.showAll}
+        </button>
+        <button
+          class="icon-button"
+          aria-label=${strings.keysTitle}
+          title=${`${strings.keysTitle} (?)`}
+          aria-expanded=${keysShown}
+          onClick=${() => setKeysShown(!keysShown)}
+        >
+          <${Icon} name="keyboard" />
+        </button>
+        ${refreshButton}
+      </div>
     </div>
     ${
       keysShown
@@ -1538,12 +1468,15 @@ export function App() {
         : null
     }
     <p class="announce" role="status" aria-live="polite">${announce ?? ''}</p>
-    <${BotStrip}
-      bots=${view.bots}
-      teams=${view.teams}
-      current=${{ bot: view.bot, group: view.team }}
-      onPick=${setScope}
-    />
+    <div class="filters">
+      <${TopicChips} topics=${view.topics} total=${view.total} current=${view.topic} onPick=${setTopic} />
+      <${BotMenu}
+        bots=${view.bots}
+        teams=${view.teams}
+        current=${{ bot: view.bot, group: view.team }}
+        onPick=${setScope}
+      />
+    </div>
     ${
       board.failures.length
         ? html`<div class="notice" role="status">
@@ -1559,32 +1492,38 @@ export function App() {
             <strong>${view.empty === 'filtered' ? strings.noneFiltered : strings.nothing}</strong>
             <span class="muted">${view.empty === 'filtered' ? strings.pickOther : strings.carryOn}</span>
           </div>`
-        : view.groups.map(
-            (group) =>
-              html`<${Group}
-                key=${group.status}
-                group=${group}
+        : view.sections.map(
+            (section) =>
+              html`<${Section}
+                key=${section.key}
+                section=${section}
                 board=${board}
-                showBot=${view.bot === null}
-                actions=${{
-                  expanded,
-                  details,
-                  openNote,
-                  foldsOpen,
-                  fresh: isFresh,
-                  quick: (item: BotItem) => quick[quickKey(item)],
-                  answers: (item: BotItem) => quickAnswers[quickKey(item)],
-                  onQuick: quickAnswer,
-                  onUndo: undoQuick,
-                  selected,
-                  onToggle: toggleItem,
-                  onOpenChat: openChat,
-                  onSnooze: snooze
-                }}
-                onToggle=${() => setOpen((list) => toggle(list, group.status))}
-                onMore=${() => setUncapped((list) => toggle(list, group.status))}
+                titled=${showAll}
+                actions=${actions}
+                onMore=${() => setUncapped((list) => toggle(list, section.key))}
               />`
           )
+    }
+    ${
+      view.snoozed.length
+        ? html`<section class="snoozed">
+            <button class="snoozed-head" aria-expanded=${snoozedOpen} onClick=${() => setSnoozedOpen(!snoozedOpen)}>
+              <span class="chevron"><${Icon} name="chevron" size=${12} /></span>
+              <${Icon} name="clock" size=${13} />${strings.snoozedCount(view.snoozed.length)}
+            </button>
+            ${
+              snoozedOpen
+                ? html`<${Rows}
+                    items=${view.snoozed}
+                    label=${t().snoozedGroup}
+                    board=${board}
+                    showStatus=${true}
+                    actions=${actions}
+                  />`
+                : null
+            }
+          </section>`
+        : null
     }
   </main>`
 }

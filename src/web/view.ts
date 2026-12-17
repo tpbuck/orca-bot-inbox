@@ -1,44 +1,52 @@
 // What the panel draws, computed from the board and the person's choices, with no DOM: tested in Node.
-import { ageLabel, applyFilters, choices, groupItems, isSnoozed, needsYou, whenLabel } from '../items'
+import { ageLabel, applyFilters, choices, isSnoozed, needsYou, whenLabel } from '../items'
+import { byDay, newestFirst, type Day } from '../grouping'
+import { topicOf } from '../topic'
 import { language, t } from '../i18n'
 
 export { isSnoozed }
-import type { Board, BotItem, ItemStatus, LinkedPr } from '../protocol'
+import type { Board, BotItem, LinkedPr } from '../protocol'
 
-/** Rows shown before "Show N more": more for what waits on you, so the folded headers stay near. */
-export const ROW_CAP = 6
-export const NEEDS_YOU_CAP = 10
-export const DEFAULT_OPEN: GroupKey[] = ['needs_you', 'in_progress']
+/** Rows a section shows before "Show N more". */
+export const ROW_CAP = 10
 
-/** A status group, or the items set aside until a later day, whatever their status. */
-export type GroupKey = ItemStatus | 'snoozed'
+/** What needs you, and with Show all work, everything else in one list under it. */
+export type SectionKey = 'needs_you' | 'other'
 
 export type Choices = {
   /** The bot the list is narrowed to; never set with a group. */
   bot: string | null
   /** The group, by id, whose members' items the list is narrowed to; never set with a bot. */
   group: string | null
-  open: GroupKey[]
-  uncapped: GroupKey[]
+  /** The topic the list is narrowed to. */
+  topic: string | null
+  /** Everything open, not only what needs you. */
+  showAll: boolean
+  uncapped: SectionKey[]
+  /** An unfolded card kept in Needs you once it moved on, so an answer does not take it out of sight. */
+  keep: number | null
 }
 
-export type BotChip = { name: string; avatar: string | null; needsYou: number; open: number }
+export type BotChip = { name: string; needsYou: number; open: number }
 
-/** A group's tile: its members' faces, in the group's order, and what their items add up to. */
+/** A group in the bot menu: its members, in the group's order, and what their items add up to. */
 export type GroupChip = {
   id: string
   name: string
-  members: { name: string; avatar: string | null }[]
+  members: string[]
   needsYou: number
   open: number
 }
 
-export type GroupView = {
-  status: GroupKey
+export type TopicChip = { name: string; count: number }
+
+export type DayView = { day: Day; label: string; rows: BotItem[] }
+
+export type SectionView = {
+  key: SectionKey
   label: string
   count: number
-  open: boolean
-  rows: BotItem[]
+  days: DayView[]
   hidden: number
   /** Unfolded past its cap, so "Show less" can fold it back. */
   canCollapse: boolean
@@ -52,18 +60,23 @@ export type View = {
   teams: GroupChip[]
   /** The group the list is narrowed to, by id. */
   team: string | null
-  groups: GroupView[]
+  topics: TopicChip[]
+  topic: string | null
+  /** What the "All" chip counts: every row the topic chips share out. */
+  total: number
+  sections: SectionView[]
+  /** Set aside until a later day, whatever their status, soonest back first. */
+  snoozed: BotItem[]
   empty: 'none' | 'filtered' | null
 }
 
-/** The bots in the strip: those with something waiting on you first, then by name. */
+/** The bots in the menu: those with something waiting on you first, then by name. */
 function botChips(board: Board): BotChip[] {
   return choices(board.items.map((item) => item.bot))
     .map((name) => {
       const own = board.items.filter((item) => item.bot === name)
       return {
         name,
-        avatar: board.avatars[name] ?? null,
         needsYou: waitsOnYou(own, board.loadedAt),
         open: own.length
       }
@@ -74,7 +87,7 @@ function botChips(board: Board): BotChip[] {
 const waitsOnYou = (items: readonly BotItem[], now: number) =>
   items.filter((item) => item.status === 'needs_you' && !isSnoozed(item, now)).length
 
-/** The groups in the strip, in the sidebar's order: those whose members hold an open item. */
+/** The groups in the menu, in the sidebar's order: those whose members hold an open item. */
 function groupChips(board: Board): GroupChip[] {
   return board.groups.flatMap((group) => {
     const own = board.items.filter((item) => group.members.includes(item.bot))
@@ -83,7 +96,7 @@ function groupChips(board: Board): GroupChip[] {
       {
         id: group.id,
         name: group.name,
-        members: group.members.map((name) => ({ name, avatar: board.avatars[name] ?? null })),
+        members: group.members,
         needsYou: waitsOnYou(own, board.loadedAt),
         open: own.length
       }
@@ -100,33 +113,47 @@ export function buildView(board: Board, chosen: Choices): View {
   const team = chosenTeam?.id ?? null
   const now = board.loadedAt
   const filtered = applyFilters(board.items, {
-    bots: bot !== null ? [bot] : chosenTeam ? chosenTeam.members.map((member) => member.name) : null
+    bots: bot !== null ? [bot] : chosenTeam ? chosenTeam.members : null
   })
   const shown = filtered.filter((item) => !isSnoozed(item, now))
-  const snoozed = filtered
-    .filter((item) => isSnoozed(item, now))
-    .sort((a, b) => (a.snoozedUntil ?? 0) - (b.snoozedUntil ?? 0) || a.number - b.number)
   const { count, oldestAt } = needsYou(shown)
   const waitingBots = new Set(shown.filter((item) => item.status === 'needs_you').map((item) => item.bot)).size
-  const sections: { status: GroupKey; label: string; items: BotItem[] }[] = [
-    ...groupItems(shown),
-    ...(snoozed.length ? [{ status: 'snoozed' as const, label: t().snoozedGroup, items: snoozed }] : [])
-  ]
-  const groups = sections.map((group) => {
-    const uncapped = chosen.uncapped.includes(group.status)
-    const cap = group.status === 'needs_you' ? NEEDS_YOU_CAP : ROW_CAP
-    const rows = uncapped ? group.items : group.items.slice(0, cap)
-    return {
-      status: group.status,
-      label: group.label,
-      count: group.items.length,
-      open: chosen.open.includes(group.status),
-      rows,
-      hidden: group.items.length - rows.length,
-      canCollapse: uncapped && group.items.length > cap
-    }
-  })
+
+  const inNeedsYou = (item: BotItem) => item.status === 'needs_you' || item.number === chosen.keep
+  const listed = chosen.showAll ? shown : shown.filter(inNeedsYou)
+  const topicOfItem = new Map(listed.map((item) => [item, topicOf(item, board.areas)] as const))
+  const topics = choices([...topicOfItem.values()]).map((name) => ({
+    name,
+    count: listed.filter((item) => topicOfItem.get(item) === name).length
+  }))
+  // a topic the list no longer holds falls back to all, as a bot does
+  const topic = chosen.topic !== null && topics.some((chip) => chip.name === chosen.topic) ? chosen.topic : null
+  const inTopic = (item: BotItem) => topic === null || topicOfItem.get(item) === topic
+
   const strings = t()
+  const sections: SectionView[] = [
+    { key: 'needs_you' as const, label: strings.status.needs_you, items: listed.filter(inNeedsYou) },
+    { key: 'other' as const, label: strings.otherWork, items: listed.filter((item) => !inNeedsYou(item)) }
+  ].flatMap(({ key, label, items }) => {
+    const all = items.filter(inTopic).sort(newestFirst)
+    if (!all.length) return []
+    const uncapped = chosen.uncapped.includes(key)
+    const rows = uncapped ? all : all.slice(0, ROW_CAP)
+    return [
+      {
+        key,
+        label,
+        count: all.length,
+        days: byDay(rows, now).map((day) => ({ ...day, label: strings.days[day.day], rows: day.items })),
+        hidden: all.length - rows.length,
+        canCollapse: uncapped && all.length > ROW_CAP
+      }
+    ]
+  })
+  const snoozed = filtered
+    .filter((item) => isSnoozed(item, now) && inTopic(item))
+    .sort((a, b) => (a.snoozedUntil ?? 0) - (b.snoozedUntil ?? 0) || a.number - b.number)
+
   const everyBot = `${strings.needYou(count)}${waitingBots > 1 ? strings.acrossBots(waitingBots) : ''}`
   return {
     headline:
@@ -147,8 +174,12 @@ export function buildView(board: Board, chosen: Choices): View {
     bot,
     teams,
     team,
-    groups,
-    empty: groups.length ? null : board.items.length ? 'filtered' : 'none'
+    topics,
+    topic,
+    total: listed.length,
+    sections,
+    snoozed,
+    empty: sections.length ? null : bot !== null || team !== null || topic !== null ? 'filtered' : 'none'
   }
 }
 

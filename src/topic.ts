@@ -40,3 +40,6 @@ export function topicOf(item: { scope: string | null; bot: string }, areas: Read
 /** The Bot areas setting as the worker reads it: its default until the person writes their own. */
 export const areasOf = (setting: unknown): Record<string, string> =>
   parseAreas(typeof setting === 'string' ? setting : DEFAULT_AREAS)
+
+/** A bot named like the topic, whatever the case: the row names it once. */
+export const sameName = (topic: string, bot: string) => botKey(topic) === botKey(bot)
