@@ -114,6 +114,7 @@ test("a snooze kept here holds until its date and wins over Orca's earlier one; 
     avatars: {},
     snoozedHere: [],
     areas: {},
+    colors: {},
     items: [item({ number: 1 }), item({ number: 2, snoozedUntil: NOW + DAY }), item({ number: 3 })]
   }
   const snoozed = withSnoozes(board, { '1': NOW + 2 * DAY, '2': NOW + 3 * DAY, '3': NOW - 1 }, NOW)
@@ -250,6 +251,7 @@ test('an answered card waits on its bot until the bot asks something else or mov
     avatars: {},
     snoozedHere: [],
     areas: {},
+    colors: {},
     items: [
       item({ number: 1, questionId: 'e1' }),
       item({ number: 2, questionId: 'e9' }),
@@ -344,6 +346,7 @@ test('on a Korean machine the bot gets its answer in Korean, and the status bar 
         avatars: {},
         snoozedHere: [],
         areas: {},
+        colors: {},
         items: [item({ number: 1, bot: '매니저', questionId: 'e1' })]
       },
       { '1': { question: 'e1', at: NOW - 60_000 } }
@@ -430,6 +433,7 @@ test('an item, a chat or a bot of the last read names the server to ask', async 
     avatars: {},
     snoozedHere: [],
     areas: {},
+    colors: {},
     groups: [],
     servers: { Reviewer: 'build-mac' },
     items: [

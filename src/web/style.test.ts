@@ -1,0 +1,95 @@
+import { assert, test } from 'orca/testing'
+import { t } from '../i18n'
+import { HUES } from '../topic'
+import { STYLES } from './style'
+
+/** A `#rrggbb` colour as its three channels, 0 to 255. */
+const channels = (hex: string) => [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16))
+const luminance = (rgb: number[]) => {
+  const [r, g, b] = rgb.map((value) => {
+    const c = value / 255
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+  })
+  return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!
+}
+const contrast = (a: number[], b: number[]) => {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x)
+  return (hi! + 0.05) / (lo! + 0.05)
+}
+/** `ink` laid over `surface` at `percent`, as color-mix(in srgb, ink percent, transparent) draws it there. */
+const tint = (ink: number[], surface: number[], percent: number) =>
+  ink.map((value, index) => value * (percent / 100) + surface[index]! * (1 - percent / 100))
+
+const block = (selector: string) => {
+  const at = STYLES.indexOf(`\n${selector} {`)
+  return STYLES.slice(at, STYLES.indexOf('}', at))
+}
+const hueIn = (css: string, hue: string) => new RegExp(`--hue-${hue}: ([^;]+);`).exec(css)?.[1]
+const namePercent = Number(/color-mix\(in srgb, var\(--hue\) (\d+)%, transparent\)/.exec(block('.name'))?.[1])
+
+test('every palette colour has a class for name pills', () => {
+  for (const hue of HUES) assert.ok(STYLES.includes(`.name.hue-${hue} { --hue: var(--hue-${hue}); }`), hue)
+})
+
+test('every palette ink reaches 4.5:1 on its own tint, on a dark theme and a light one', () => {
+  assert.ok(namePercent > 0, 'name pills are tinted')
+  const themes = [
+    { css: block(':root'), surface: channels('#171717') },
+    { css: block(':root.light'), surface: channels('#ffffff') }
+  ]
+  for (const { css, surface } of themes)
+    for (const hue of HUES) {
+      const ink = hueIn(css, hue)
+      assert.ok(ink && /^#[0-9a-f]{6}$/.test(ink), `${hue} has an ink`)
+      const ratio = contrast(channels(ink), tint(channels(ink), surface, namePercent))
+      assert.ok(ratio >= 4.5, `${hue} ${ink}: ${ratio.toFixed(2)}:1`)
+    }
+})
+
+test('grey names are a neutral grey, like the Not started badge', () => {
+  for (const css of [block(':root'), block(':root.light')]) {
+    const [r, g, b] = channels(hueIn(css, 'grey') ?? '')
+    assert.ok(r === g && g === b, `grey ${hueIn(css, 'grey')}`)
+  }
+})
+
+/** A colour as a theme's block writes it, with its `var(--x)` looked up in that block, then in the dark one. */
+const resolve = (value: string, css: string): string => {
+  const name = /^var\((--[\w-]+)\)$/.exec(value.trim())?.[1]
+  if (!name) return value.trim()
+  const found =
+    new RegExp(`${name}: ([^;]+);`).exec(css)?.[1] ?? new RegExp(`${name}: ([^;]+);`).exec(block(':root'))?.[1]
+  return found ? resolve(found, css) : value
+}
+/** The last declaration of `property` in the rules naming `.stage.<kind>`, or in `.stage` itself. */
+const stageProperty = (kind: string, property: string) => {
+  const rules = STYLES.split('\n').filter((line) => new RegExp(`\\.stage\\.${kind}\\b[^{]*\\{`).test(line))
+  const pick = (css: string) => new RegExp(`(?:^|[;{ ])${property}: ([^;]+);`).exec(css)?.[1]
+  return (
+    rules
+      .map((rule) => pick(rule.slice(rule.indexOf('{'))))
+      .filter(Boolean)
+      .at(-1) ?? pick(block('.stage'))
+  )
+}
+
+test('every stage badge, the snoozed one too, is a solid fill under light text at 4.5:1 or more in both themes', () => {
+  const kinds = [...Object.keys(t().stage), 'snoozed']
+  for (const css of [block(':root'), block(':root.light')])
+    for (const kind of kinds) {
+      const fill = resolve(stageProperty(kind, 'background') ?? '', css)
+      const text = resolve(stageProperty(kind, 'color') ?? '', css)
+      assert.ok(/^#[0-9a-f]{6}$/.test(fill), `${kind} is filled solid: ${fill}`)
+      assert.ok(/^#[0-9a-f]{6}$/.test(text) && luminance(channels(text)) > 0.85, `${kind} has light text: ${text}`)
+      const ratio = contrast(channels(fill), channels(text))
+      assert.ok(ratio >= 4.5, `${kind} ${text} on ${fill}: ${ratio.toFixed(2)}:1`)
+    }
+})
+
+test('a name pill reads apart from a stage badge: lighter weight and no outline', () => {
+  const name = block('.name')
+  assert.ok(/font-weight: 400/.test(name), 'names are in normal weight')
+  assert.ok(/font-weight: 600/.test(block('.stage')), 'stages stay bold')
+  assert.ok(!/box-shadow|border:/.test(name), 'names have no outline')
+  assert.ok(/border-radius: [34]px/.test(name), 'names have square corners')
+})

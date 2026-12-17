@@ -1,11 +1,11 @@
 import { assert, test } from 'orca/testing'
 import { item, NOW, DAY } from '../test-fixtures'
-import { nameTone } from '../topic'
+import { nameHue, parseColors } from '../topic'
 import { draw, findAll, textOf, withClass, type Drawn } from './drawn'
 import { NamePill, RowMeta } from './meta-view'
 
 const meta = (props: Partial<Parameters<typeof RowMeta>[0]> & { item: Parameters<typeof RowMeta>[0]['item'] }) =>
-  draw(RowMeta({ topic: 'Seeds', room: null, showStatus: false, now: NOW, ...props }))[0] as Drawn
+  draw(RowMeta({ topic: 'Seeds', room: null, showStatus: false, now: NOW, colors: {}, ...props }))[0] as Drawn
 /** The meta line's parts in order, each as its kind and its text: separators left out. */
 const parts = (line: Drawn) =>
   line.children
@@ -33,13 +33,30 @@ test('the bot pill names the room it was raised in, and its colour stays the bot
   const line = meta({ item: item({ number: 1, bot: 'Seed Keeper' }), room: 'Garden' })
   const [bot] = findAll([line], withClass('name'))
   assert.equal(textOf([bot!]), 'Seed Keeper dans Garden')
-  assert.ok(withClass(`tone-${nameTone('Seed Keeper')}`)(bot!))
+  assert.ok(withClass(`hue-${nameHue('Seed Keeper', {})}`)(bot!))
 })
 
 test('bot and topic pills each take their name’s colour', () => {
   const [bot, topic] = findAll([meta({ item: item({ number: 1, bot: 'Seed Keeper' }) })], withClass('name'))
-  assert.ok(withClass(`tone-${nameTone('Seed Keeper')}`)(bot!))
-  assert.ok(withClass(`tone-${nameTone('Seeds')}`)(topic!))
+  assert.ok(withClass(`hue-${nameHue('Seed Keeper', {})}`)(bot!))
+  assert.ok(withClass(`hue-${nameHue('Seeds', {})}`)(topic!))
+})
+
+test('bot and topic pills take the colours chosen in the Bot colors setting, whatever their case', () => {
+  const colors = parseColors('Seed Keeper = blue; Seeds = green')
+  const [bot, topic] = findAll(
+    [meta({ item: item({ number: 1, bot: 'SEED KEEPER' }), topic: 'seeds', colors })],
+    withClass('name')
+  )
+  assert.ok(withClass('hue-blue')(bot!))
+  assert.ok(withClass('hue-green')(topic!))
+})
+
+test('a pill for a name left out of the setting avoids the chosen colours', () => {
+  const colors = parseColors('Seed Keeper = blue; Seeds = green')
+  const [bot] = findAll([meta({ item: item({ number: 1, bot: 'Weeder' }), colors })], withClass('name'))
+  assert.ok(withClass(`hue-${nameHue('Weeder', colors)}`)(bot!))
+  assert.ok(!withClass('hue-blue')(bot!) && !withClass('hue-green')(bot!))
 })
 
 test('the deadline stays last, and a snoozed row says until when in place of its stage', () => {
@@ -61,7 +78,7 @@ test('in Other work the status sits after the stage, before the topic', () => {
 })
 
 test('a name pill is drawn as a name, not as a stage', () => {
-  const [pill] = draw(NamePill({ name: 'Weeder' })) as Drawn[]
+  const [pill] = draw(NamePill({ name: 'Weeder', colors: {} })) as Drawn[]
   assert.ok(withClass('name')(pill!) && !withClass('stage')(pill!))
   assert.equal(textOf([pill!]), 'Weeder')
 })

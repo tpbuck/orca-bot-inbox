@@ -21,12 +21,15 @@ export const STYLES = `
   --success-ink: #7fe0a3;
   --moving-ink: #a9b7ff;
   --waiting-ink: #ffc861;
-  /* bot and topic names: light inks on a dark theme, dark inks on a light one, each at least 4.5:1 on its own tint */
-  --tone-0: #7dd3fc; --tone-1: #5eead4; --tone-2: #bef264; --tone-3: #c4b5fd; --tone-4: #f0abfc; --tone-5: #fdba74; --tone-6: #fde047; --tone-7: #f9a8d4;
+  /* bot and topic names: light inks on a dark theme, dark inks on a light one, each at least 4.5:1 on its own tint;
+     grey is Orca's muted grey, one shade darker on a light theme to keep that contrast */
+  --hue-blue: #93c5fd; --hue-green: #86efac; --hue-pink: #f9a8d4; --hue-purple: #c4b5fd; --hue-orange: #fdba74; --hue-teal: #5eead4; --hue-yellow: #fde047; --hue-red: #fca5a5; --hue-grey: #a1a1a1;
+  /* stage fills, each at least 4.5:1 under white text on either theme */
+  --on-fill: #ffffff; --fill-danger: #b91c1c; --fill-success: #15803d; --fill-moving: #1d4ed8; --fill-page: #0f766e; --fill-waiting: #b45309; --fill-merged: #6d28d9; --fill-idle: #525252;
   --hover-solid: color-mix(in srgb, var(--orca-accent, #404040) 55%, var(--surface));
   color-scheme: dark;
 }
-:root.light { --needs: #d97706; --progress: #ca8a04; --waiting: #6b7280; --success: #16a34a; --fresh: #2563eb; --danger-ink: #b91c1c; --success-ink: #15803d; --moving-ink: #1d4ed8; --waiting-ink: #92400e; --tone-0: #075985; --tone-1: #115e59; --tone-2: #3f6212; --tone-3: #5b21b6; --tone-4: #86198f; --tone-5: #9a3412; --tone-6: #854d0e; --tone-7: #9d174d; color-scheme: light; }
+:root.light { --needs: #d97706; --progress: #ca8a04; --waiting: #6b7280; --success: #16a34a; --fresh: #2563eb; --danger-ink: #b91c1c; --success-ink: #15803d; --moving-ink: #1d4ed8; --waiting-ink: #92400e; --hue-blue: #1e40af; --hue-green: #166534; --hue-pink: #9d174d; --hue-purple: #5b21b6; --hue-orange: #9a3412; --hue-teal: #115e59; --hue-yellow: #854d0e; --hue-red: #991b1b; --hue-grey: #525252; color-scheme: light; }
 * { box-sizing: border-box; }
 ::-webkit-scrollbar { width: 10px; }
 ::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--muted-fg) 30%, transparent); border: 3px solid transparent; border-radius: 999px; background-clip: padding-box; }
@@ -106,24 +109,26 @@ main { padding: 10px 8px 16px; display: flex; flex-direction: column; gap: 12px;
 .item .meta { grid-column: 2 / 4; display: flex; flex-wrap: wrap; align-items: center; gap: 3px 6px; margin-top: 3px; font-size: 11px; color: var(--muted-fg); }
 .item .meta > span { overflow-wrap: anywhere; }
 .due.overdue { color: var(--danger-ink); font-weight: 500; }
-/* where the work stands: red broke, green can merge, blue moves, amber waits outside, grey nothing for you yet */
-.stage { display: inline-block; max-width: 100%; padding: 0 6px; border-radius: 4px; background: var(--muted); color: var(--fg); font-size: 10.5px; font-weight: 600; line-height: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.stage.merged { background: transparent; box-shadow: inset 0 0 0 1px var(--input); color: var(--muted-fg); }
-.stage.fix_needed { background: color-mix(in srgb, var(--destructive) 22%, transparent); color: var(--danger-ink); }
-.stage.ready_to_merge { background: color-mix(in srgb, var(--success) 20%, transparent); color: var(--success-ink); }
-.stage.checks_running, .stage.being_built { background: color-mix(in srgb, var(--fresh) 20%, transparent); color: var(--moving-ink); }
-.stage.waiting { background: color-mix(in srgb, var(--needs) 22%, transparent); color: var(--waiting-ink); }
-.stage.not_started, .stage.snoozed { color: var(--muted-fg); }
-/* a bot or topic name: a rounded tint in its own colour, lighter in weight than a stage, with no outline */
-.name { display: inline-block; max-width: 100%; padding: 0 7px; border-radius: 999px; background: color-mix(in srgb, var(--tone) 16%, transparent); color: var(--tone); font-size: 10.5px; font-weight: 500; line-height: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.name.tone-0 { --tone: var(--tone-0); }
-.name.tone-1 { --tone: var(--tone-1); }
-.name.tone-2 { --tone: var(--tone-2); }
-.name.tone-3 { --tone: var(--tone-3); }
-.name.tone-4 { --tone: var(--tone-4); }
-.name.tone-5 { --tone: var(--tone-5); }
-.name.tone-6 { --tone: var(--tone-6); }
-.name.tone-7 { --tone: var(--tone-7); }
+/* where the work stands, as a solid fill under white text: red broke, green can merge, blue moves, teal has a page,
+   amber waits outside, purple is merged, grey nothing for you yet; name labels stay soft tints beside them */
+.stage { display: inline-block; max-width: 100%; padding: 0 6px; border-radius: 4px; background: var(--fill-idle); color: var(--on-fill); font-size: 10.5px; font-weight: 600; line-height: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stage.merged { background: var(--fill-merged); }
+.stage.fix_needed { background: var(--fill-danger); }
+.stage.ready_to_merge { background: var(--fill-success); }
+.stage.checks_running, .stage.being_built { background: var(--fill-moving); }
+.stage.mockup_ready { background: var(--fill-page); }
+.stage.waiting { background: var(--fill-waiting); }
+/* a bot or topic name: a plain tint in its own colour, square like a stage but in normal weight, so a stage's bolder badge stands apart */
+.name { display: inline-block; max-width: 100%; padding: 0 6px; border-radius: 3px; background: color-mix(in srgb, var(--hue) 16%, transparent); color: var(--hue); font-size: 10.5px; font-weight: 400; line-height: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.name.hue-blue { --hue: var(--hue-blue); }
+.name.hue-green { --hue: var(--hue-green); }
+.name.hue-pink { --hue: var(--hue-pink); }
+.name.hue-purple { --hue: var(--hue-purple); }
+.name.hue-orange { --hue: var(--hue-orange); }
+.name.hue-teal { --hue: var(--hue-teal); }
+.name.hue-yellow { --hue: var(--hue-yellow); }
+.name.hue-red { --hue: var(--hue-red); }
+.name.hue-grey { --hue: var(--hue-grey); }
 
 .more { margin: 2px 0 0 15px; font-weight: 500; padding: 4px 6px; border: 0; border-radius: 6px; background: transparent; color: var(--muted-fg); font-size: 11px; text-align: left; cursor: pointer; align-self: flex-start; }
 .more:hover { background: var(--hover); color: var(--fg); }

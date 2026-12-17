@@ -9,7 +9,7 @@ import { parseInline } from './markdown'
 import { InlineText, Markdown } from './markdown-view'
 import { BriefScope, BriefSections, BriefWhy } from './brief-view'
 import { NamePill, RowMeta } from './meta-view'
-import { topicOf } from '../topic'
+import { topicOf, type Hue } from '../topic'
 import {
   askOf,
   buildView,
@@ -396,7 +396,8 @@ function Detail({
   answers,
   onAnswer,
   onUndo,
-  folds = []
+  folds = [],
+  colors
 }: {
   item: BotItem
   /** The group whose room the item was raised in, by name. */
@@ -409,6 +410,8 @@ function Detail({
   onAnswer: (answers: Answer[]) => void
   onUndo: () => void
   folds?: FocusRequest['open']
+  /** The colours the Bot colors setting chooses, by name in lower case. */
+  colors: Readonly<Record<string, Hue>>
 }) {
   const strings = t().panel
   const [explained, setExplained] = useState(false)
@@ -586,7 +589,8 @@ function Detail({
     <section class=${`decision${brief ? ' brief-box' : ''}`} aria-label=${asks ? strings.botAsks : strings.itemStands}>
       <p class="who">
         <span class=${`dot ${item.status}`}></span
-        ><${NamePill} name=${item.bot} label=${room ? strings.inGroup(item.bot, room) : item.bot} /> ${waitLine(item)}
+        ><${NamePill} name=${item.bot} label=${room ? strings.inGroup(item.bot, room) : item.bot} colors=${colors} />
+        ${waitLine(item)}
       </p>
       ${brief ? html`<${BriefScope} brief=${brief} />` : null}
       ${
@@ -779,7 +783,8 @@ function Row({
   onSnooze,
   onQuick,
   onAnswer,
-  onUndo
+  onUndo,
+  colors
 }: {
   item: BotItem
   /** The group whose room the item was raised in, by name. */
@@ -803,6 +808,8 @@ function Row({
   onQuick: () => void
   onAnswer: (answers: Answer[]) => void
   onUndo: () => void
+  /** The colours the Bot colors setting chooses, by name in lower case. */
+  colors: Readonly<Record<string, Hue>>
 }) {
   // what waits on you gets a bar under the row, shown on hover or keyboard focus: one card moves at a time
   const triage = !expanded && item.status === 'needs_you' && !isSnoozed(item, now)
@@ -830,7 +837,14 @@ function Row({
       ${
         expanded
           ? null
-          : html`<${RowMeta} item=${item} topic=${topic} room=${room} showStatus=${showStatus} now=${now} />`
+          : html`<${RowMeta}
+              item=${item}
+              topic=${topic}
+              room=${room}
+              showStatus=${showStatus}
+              now=${now}
+              colors=${colors}
+            />`
       }
     </button>
     ${
@@ -921,6 +935,7 @@ function Row({
             onAnswer=${onAnswer}
             onUndo=${onUndo}
             folds=${folds?.open ?? []}
+            colors=${colors}
           />`
         : null
     }
@@ -969,6 +984,7 @@ function Rows({
           item=${item}
           room=${board.groups.find((entry) => entry.id === item.groupId)?.name ?? null}
           topic=${topicOf(item, board.areas)}
+          colors=${board.colors}
           showStatus=${showStatus}
           now=${board.loadedAt}
           expanded=${actions.expanded === item.number}
