@@ -37,7 +37,7 @@ test('every palette ink reaches 4.5:1 on its own tint, on a dark theme and a lig
     { css: block(':root.light'), surface: channels('#ffffff') }
   ]
   for (const { css, surface } of themes)
-    for (const hue of HUES.filter((hue) => hue !== 'grey')) {
+    for (const hue of HUES) {
       const ink = hueIn(css, hue)
       assert.ok(ink && /^#[0-9a-f]{6}$/.test(ink), `${hue} has an ink`)
       const ratio = contrast(channels(ink), tint(channels(ink), surface, namePercent))
@@ -45,9 +45,11 @@ test('every palette ink reaches 4.5:1 on its own tint, on a dark theme and a lig
     }
 })
 
-test('grey names take the grey of the Not started badge', () => {
-  assert.equal(hueIn(block(':root'), 'grey'), 'var(--muted-fg)')
-  assert.ok(block('.stage.not_started, .stage.snoozed').includes('color: var(--muted-fg)'))
+test('grey names are a neutral grey, like the Not started badge', () => {
+  for (const css of [block(':root'), block(':root.light')]) {
+    const [r, g, b] = channels(hueIn(css, 'grey') ?? '')
+    assert.ok(r === g && g === b, `grey ${hueIn(css, 'grey')}`)
+  }
 })
 
 test('a name pill reads apart from a stage badge: lighter weight and no outline', () => {
