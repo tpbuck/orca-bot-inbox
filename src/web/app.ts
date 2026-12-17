@@ -3,8 +3,9 @@
 import { html, useEffect, useMemo, useRef, useState } from '../vendor/preact.mjs'
 import { whenLabel } from '../items'
 import { t } from '../i18n'
-import type { Board, BotItem, FocusRequest, ItemDetail, LinkedPr } from '../protocol'
+import type { Board, BotItem, FocusRequest, LinkedPr } from '../protocol'
 import { plainText } from '../detail'
+import { detailsAfterBoardRead, detailsReading, type DetailState } from './details'
 import { parseInline } from './markdown'
 import { InlineText, Markdown } from './markdown-view'
 import { BriefScope, BriefSections, BriefWhy } from './brief-view'
@@ -192,9 +193,6 @@ function BotMenu({
     </span>
   </label>`
 }
-
-type DetailState =
-  { status: 'loading' } | { status: 'ready'; detail: ItemDetail } | { status: 'failed'; reason: string }
 
 /** Past this many characters the description folds under "Details", so the decision stays on screen. */
 const LONG_DESCRIPTION = 480
@@ -1095,8 +1093,13 @@ export function App() {
     setLoading(true)
     let retrying = false
     try {
-      setBoard(await orca.plugin.request('board.load', undefined, { timeoutMs: 45_000 }))
-      setDetails({})
+      const next = await orca.plugin.request('board.load', undefined, { timeoutMs: 45_000 })
+      setBoard(next)
+      // the unfolded card keeps its detail while it is read again; the others are read when they unfold
+      const open = latest.current.expanded
+      setDetails((all) => detailsAfterBoardRead(all, next.items, open))
+      const openItem = next.items.find((item) => item.number === open)
+      if (openItem) void readDetail(openItem)
       setError(null)
     } catch (failure) {
       if (attempt < FIRST_READ_RETRIES) {
@@ -1233,8 +1236,11 @@ export function App() {
     setExpanded(item.number)
     setOpenedFromNeedsYou(item.status === 'needs_you' ? item.number : null)
     setOpenNote(null)
-    if (details[item.number]?.status === 'ready') return
-    setDetails((all) => ({ ...all, [item.number]: { status: 'loading' } }))
+    if (details[item.number]?.status !== 'ready') await readDetail(item)
+  }
+
+  async function readDetail(item: BotItem): Promise<void> {
+    setDetails((all) => detailsReading(all, item.number))
     try {
       const detail = await orca.plugin.request('item.show', { number: item.number, bot: item.bot })
       setDetails((all) => ({ ...all, [item.number]: { status: 'ready', detail } }))
