@@ -1,10 +1,10 @@
 // Where an item's work stands, worked out from what Orca records for it: its linked pull requests,
-// its linked workers, a linked page, its status and its Waiting note, and an answer from this panel
-// the bot has not replied to. No guess is made: the first stage that fits wins, and with several
-// pull requests the one furthest behind sets it.
+// its linked workers, a linked page, its status and its Waiting note. No guess is made: the first
+// stage that fits wins, and with several pull requests the one furthest behind sets it.
 import type { ItemStatus, PrProgress, Progress } from './protocol'
 
 export type StageKind =
+  // never worked out by stageOf: it flags your answer in the unfolded card, and the row sits in Stalled
   | 'no_reply'
   | 'merged'
   | 'fix_needed'
@@ -24,7 +24,15 @@ const PR_STATES = new Set(['open', 'draft', 'merged', 'closed'])
 const CHECKS = new Set(['success', 'failure', 'pending', 'neutral'])
 
 type RawPr = { shown?: unknown; ref?: unknown; state?: unknown; checks?: unknown; review?: unknown } | null
-type RawLink = { kind?: unknown; ref?: unknown; state?: unknown; issue?: unknown; pr?: RawPr }
+type RawLink = {
+  kind?: unknown
+  ref?: unknown
+  state?: unknown
+  issue?: unknown
+  pr?: RawPr
+  active?: unknown
+  wakesAt?: unknown
+}
 
 /** A pull request whose state Orca checked, keyed by its ref; one Orca has not checked yet is left out. */
 function checkedPr(pr: RawPr | undefined, ref: unknown): [string, PrProgress] | null {
@@ -44,6 +52,7 @@ export function progressOf(links: unknown): Progress {
   const prs = new Map<string, PrProgress>()
   let workerRunning = false
   let pageLinked = false
+  const wakesAt: number[] = []
   for (const link of Array.isArray(links) ? (links as (RawLink | null)[]) : []) {
     if (!link || typeof link !== 'object') continue
     const found =
@@ -56,8 +65,11 @@ export function progressOf(links: unknown): Progress {
     if (link.kind === 'dispatch' && typeof link.state === 'string' && RUNNING.has(link.state)) workerRunning = true
     // Orca reads a GitHub issue link as an issue: a page to look at is any other web link
     if (link.kind === 'url' && !link.issue) pageLinked = true
+    // Orca deletes a wait once it has run, and then reads its link inactive, with no time
+    if (link.kind === 'automation' && link.active === true && typeof link.wakesAt === 'number')
+      wakesAt.push(link.wakesAt)
   }
-  return { prs: [...prs.values()], workerRunning, pageLinked }
+  return { prs: [...prs.values()], workerRunning, pageLinked, wakesAt }
 }
 
 const passed = (pr: PrProgress) => pr.checks === 'success' || pr.checks === 'neutral'
@@ -76,15 +88,8 @@ export function firstWords(text: string, count = 3): string | null {
   return joined || null
 }
 
-export function stageOf(item: {
-  status: ItemStatus
-  waitsOn: string | null
-  progress: Progress
-  yourAnswer?: { noReply: boolean } | null
-}): Stage {
+export function stageOf(item: { status: ItemStatus; waitsOn: string | null; progress: Progress }): Stage {
   const stage = (kind: StageKind, note: string | null = null): Stage => ({ kind, note })
-  // an answer the bot left without a reply is what to chase first, whatever else the item shows
-  if (item.yourAnswer?.noReply) return stage('no_reply')
   // a pull request closed without merging carries no work forward
   const prs = item.progress.prs.filter((pr) => pr.state !== 'closed')
   const unmerged = prs.filter((pr) => pr.state !== 'merged')

@@ -314,27 +314,53 @@ test('the English header counts with plurals, and the folds and snoozes read in 
   })
 })
 
-test('an answer with no reply yet is listed and counted under Needs you, with Show all work off', () => {
-  const noReply = (number: number, bot: string, flagged: boolean) =>
+test('stalled items sit in their own group under Needs you, even with Show all work off, and are not counted as yours', () => {
+  const stalled = (
+    number: number,
+    bot: string,
+    status: 'waiting' | 'in_progress' | 'planned',
+    kind: 'no_reply' | 'quiet' | null
+  ) =>
     item({
       number,
       bot,
-      status: 'waiting',
+      status,
       activityAt: NOW - DAY,
-      yourAnswer: { at: NOW - DAY, answers: [{ question: 'Arroser ?', reply: 'Oui' }], noReply: flagged }
+      stalled: kind === null ? null : { kind, at: NOW - DAY, nudgedAt: null }
     })
-  const view = buildView(
-    board([item({ number: 1, bot: 'Weeder' }), noReply(2, 'Seed Keeper', true), noReply(3, 'Planner', false)]),
-    chosen
+  const items = [
+    item({ number: 1, bot: 'Weeder' }),
+    stalled(2, 'Seed Keeper', 'waiting', 'no_reply'),
+    stalled(3, 'Planner', 'in_progress', 'quiet'),
+    stalled(4, 'Planner', 'planned', null)
+  ]
+  const view = buildView(board(items), chosen)
+  assert.deepEqual(rows(view), [
+    ['needs_you', [['Hier', [1]]]],
+    ['stalled', [['Hier', [3, 2]]]]
+  ])
+  assert.deepEqual(
+    view.sections.map((section) => section.label),
+    ['Besoin de toi', 'Au point mort']
   )
-  assert.deepEqual(rows(view), [['needs_you', [['Hier', [2, 1]]]]])
-  assert.equal(view.headline, "2 cartes t'attendent chez 2 bots")
+  assert.equal(view.headline, "1 carte t'attend")
   assert.deepEqual(
     view.bots.map((bot) => [bot.name, bot.needsYou]),
     [
-      ['Seed Keeper', 1],
       ['Weeder', 1],
-      ['Planner', 0]
+      ['Planner', 0],
+      ['Seed Keeper', 0]
     ]
   )
+  // an item is in one group only: Other work leaves the stalled ones out
+  assert.deepEqual(rows(buildView(board(items), { ...chosen, showAll: true })), [
+    ['needs_you', [['Hier', [1]]]],
+    ['stalled', [['Hier', [3, 2]]]],
+    ['other', [['Hier', [4]]]]
+  ])
+  // nothing stalled, no Stalled group
+  assert.deepEqual(rows(buildView(board([items[0]!, items[3]!]), chosen)), [['needs_you', [['Hier', [1]]]]])
+  // a snoozed stalled item goes to the snoozed list
+  const snoozed = buildView(board([{ ...items[2]!, snoozedUntil: NOW + DAY }]), chosen)
+  assert.deepEqual([rows(snoozed), snoozed.snoozed.map((row) => row.number)], [[], [3]])
 })

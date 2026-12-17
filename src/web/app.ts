@@ -9,7 +9,7 @@ import { detailsAfterBoardRead, detailsReading, type DetailState } from './detai
 import { parseInline } from './markdown'
 import { InlineText, Markdown } from './markdown-view'
 import { BriefScope, BriefSections, BriefWhy } from './brief-view'
-import { NamePill, RowMeta, YourAnswer } from './meta-view'
+import { NamePill, RowMeta, StallLine, YourAnswer, type NudgeState } from './meta-view'
 import { topicOf, type Hue } from '../topic'
 import {
   askOf,
@@ -783,6 +783,8 @@ function Row({
   onQuick,
   onAnswer,
   onUndo,
+  nudge,
+  onNudge,
   colors
 }: {
   item: BotItem
@@ -807,6 +809,8 @@ function Row({
   onQuick: () => void
   onAnswer: (answers: Answer[]) => void
   onUndo: () => void
+  nudge: NudgeState | undefined
+  onNudge: () => void
   /** The colours the Bot colors setting chooses, by name in lower case. */
   colors: Readonly<Record<string, Hue>>
 }) {
@@ -846,6 +850,11 @@ function Row({
             />`
       }
     </button>
+    ${
+      item.stalled
+        ? html`<${StallLine} stalled=${item.stalled} bot=${item.bot} now=${now} nudge=${nudge} onNudge=${onNudge} />`
+        : null
+    }
     ${
       expanded
         ? html`<div class="cardbar">
@@ -959,6 +968,8 @@ type RowActions = {
   onToggle: (item: BotItem) => void
   onOpenChat: (item: BotItem) => void
   onSnooze: (item: BotItem, until: number | null) => void
+  nudge: (item: BotItem) => NudgeState | undefined
+  onNudge: (item: BotItem) => void
 }
 
 /** One list of rows, as a section's day or the snoozed items show them. */
@@ -1001,12 +1012,14 @@ function Rows({
           onQuick=${() => actions.onQuick(item)}
           onAnswer=${(answers: Answer[]) => actions.onQuick(item, answers)}
           onUndo=${() => actions.onUndo(item)}
+          nudge=${actions.nudge(item)}
+          onNudge=${() => actions.onNudge(item)}
         />`
     )}
   </ul>`
 }
 
-/** Needs you or Other work: rows newest first under their day, the section's name only beside the other one. */
+/** Needs you, Stalled or Other work: rows newest first under their day, the section's name only beside another one. */
 function Section({
   section,
   board,
@@ -1261,6 +1274,28 @@ export function App() {
     }
   }
 
+  const [nudges, setNudges] = useState<Record<string, NudgeState>>({})
+  const nudgeKey = (item: BotItem) => `${item.bot}#${item.number}`
+  /** Asks a stalled item's bot to pick it back up; the row then says when, from the board the worker sends. */
+  async function nudge(item: BotItem): Promise<void> {
+    const key = nudgeKey(item)
+    if (nudges[key] === 'sending') return
+    setNudges((all) => ({ ...all, [key]: 'sending' }))
+    let outcome: NudgeState | null
+    try {
+      const answer = await orca.plugin.request('item.nudge', { number: item.number, bot: item.bot })
+      outcome = answer.sent ? null : { error: answer.reason ?? t().stall.notNudged }
+    } catch (failure) {
+      outcome = { error: failure instanceof Error ? failure.message : String(failure) }
+    }
+    setNudges((all) => {
+      const next = { ...all }
+      if (outcome) next[key] = outcome
+      else delete next[key]
+      return next
+    })
+  }
+
   async function snooze(item: BotItem, until: number | null): Promise<void> {
     if (until !== null) markSeen(item)
     try {
@@ -1296,8 +1331,8 @@ export function App() {
     setTopic(null)
     // the list widens to hold it, without changing what the switch remembers
     if (isSnoozed(item, Date.now())) setSnoozedOpen(true)
-    else if (!asksForYou(item)) setShowAll(true)
-    const key: SectionKey = asksForYou(item) ? 'needs_you' : 'other'
+    else if (!asksForYou(item) && !item.stalled) setShowAll(true)
+    const key: SectionKey = asksForYou(item) ? 'needs_you' : item.stalled ? 'stalled' : 'other'
     setUncapped((list) => (list.includes(key) ? list : [...list, key]))
     // unfold: false only selects the card, as J and K do, so its triage bar shows
     if (focus.unfold === false) {
@@ -1422,7 +1457,9 @@ export function App() {
     selected,
     onToggle: toggleItem,
     onOpenChat: openChat,
-    onSnooze: snooze
+    onSnooze: snooze,
+    nudge: (item: BotItem) => nudges[nudgeKey(item)],
+    onNudge: nudge
   }
   const scopeName = view.bot ?? view.teams.find((team) => team.id === view.team)?.name ?? null
   return html`<main>
@@ -1500,7 +1537,7 @@ export function App() {
                 key=${section.key}
                 section=${section}
                 board=${board}
-                titled=${showAll}
+                titled=${showAll || view.sections.length > 1 || section.key !== 'needs_you'}
                 actions=${actions}
                 onMore=${() => setUncapped((list) => toggle(list, section.key))}
               />`

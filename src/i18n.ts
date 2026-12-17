@@ -87,6 +87,18 @@ const en = {
   waitsOn: (note: string) => `Waiting on: ${note}`,
   more: (hidden: number) => `Show ${hidden} more`,
   otherWork: 'Other work',
+  stall: {
+    group: 'Stalled',
+    missedWake: (time: string) => `Missed its ${time} wake-up`,
+    quiet: ({ count, unit }: { count: number; unit: 'hour' | 'day' }) =>
+      `No activity for ${count} ${plural(count, unit, `${unit}s`)}, no worker running`,
+    noReply: (time: string) => `No reply to your ${time} answer`,
+    nudgedAt: (time: string) => `Nudged at ${time}`,
+    nudge: 'Nudge',
+    nudgeLabel: (bot: string) => `Nudge ${bot} to pick the work back up`,
+    nudgeTip: (bot: string) => `Ask ${bot} to check where the work stands and pick it back up`,
+    notNudged: 'The nudge was not sent'
+  },
   days: { today: 'Today', yesterday: 'Yesterday', earlier: 'Earlier' },
   stage: {
     no_reply: 'No reply yet',
@@ -131,6 +143,14 @@ const en = {
       `Carry on accordingly, then reply in this chat or update item ${number} with orca bot item comment or set.`
     ].join('\n'),
   answerSubject: (number: number) => `Your answer to item ${number}`,
+  nudgeBody: (number: number, title: string, why: string) =>
+    [
+      `Your owner nudged item ${number} "${title}" from the Bot Inbox panel: it looks stalled (${why}).`,
+      '',
+      'Check where the work stands and pick it back up, or say on the item why it is waiting, with orca bot item comment or set.'
+    ].join('\n'),
+  nudgeSubject: (number: number) => `Nudge on item ${number}`,
+  noLongerStalled: 'This item is no longer stalled',
   pickAnAnswer: 'Pick or write an answer',
   noLongerNeedsYou: 'This item no longer needs your answer',
   alreadyAnswered: (bot: string) => `You already answered; ${bot} has not read it yet`,
@@ -324,6 +344,17 @@ const fr: Strings = {
   waitsOn: (note) => `Attend : ${note}`,
   more: (hidden) => (hidden === 1 ? "Voir l'autre carte" : `Voir les ${hidden} autres`),
   otherWork: 'Autres travaux',
+  stall: {
+    group: 'Au point mort',
+    missedWake: (time) => `A manqué son réveil de ${time}`,
+    quiet: ({ count, unit }) => `Aucune activité depuis ${count} ${unit === 'hour' ? 'h' : 'j'}, aucun worker en cours`,
+    noReply: (time) => `Pas de réponse à ta réponse de ${time}`,
+    nudgedAt: (time) => `Relancé à ${time}`,
+    nudge: 'Relancer',
+    nudgeLabel: (bot) => `Relancer ${bot} pour qu'il reprenne le travail`,
+    nudgeTip: (bot) => `Demander à ${bot} de faire le point sur le travail et de le reprendre`,
+    notNudged: "La relance n'est pas partie"
+  },
   days: { today: 'Aujourd’hui', yesterday: 'Hier', earlier: 'Plus tôt' },
   stage: {
     no_reply: 'Pas encore de réponse',
@@ -368,6 +399,14 @@ const fr: Strings = {
       `Continue en conséquence, puis réponds dans ce chat ou mets la carte ${number} à jour avec orca bot item comment ou set.`
     ].join('\n'),
   answerSubject: (number) => `Ta réponse à la carte ${number}`,
+  nudgeBody: (number, title, why) =>
+    [
+      `Ton propriétaire relance la carte ${number} « ${title} » depuis le panneau Bot Inbox : elle semble au point mort (${why}).`,
+      '',
+      'Fais le point sur le travail et reprends-le, ou dis sur la carte pourquoi elle attend, avec orca bot item comment ou set.'
+    ].join('\n'),
+  nudgeSubject: (number) => `Relance de la carte ${number}`,
+  noLongerStalled: "Cette carte n'est plus au point mort",
   pickAnAnswer: 'Choisis ou écris une réponse',
   noLongerNeedsYou: "La carte n'attend plus ta réponse",
   alreadyAnswered: (bot) => `Tu as déjà répondu ; ${bot} ne l'a pas encore lu`,
@@ -546,6 +585,17 @@ const ko: Strings = {
   waitsOn: (note) => `기다리는 내용: ${note}`,
   more: (hidden) => `${hidden}개 더 보기`,
   otherWork: '다른 작업',
+  stall: {
+    group: '멈춤',
+    missedWake: (time) => `${time} 깨우기를 놓침`,
+    quiet: ({ count, unit }) => `${count}${unit === 'hour' ? '시간' : '일'} 동안 활동 없음, 실행 중인 워커 없음`,
+    noReply: (time) => `${time}에 보낸 내 답변에 아직 답장 없음`,
+    nudgedAt: (time) => `${time}에 재촉함`,
+    nudge: '재촉',
+    nudgeLabel: (bot) => `${bot}에게 작업을 다시 시작하도록 재촉`,
+    nudgeTip: (bot) => `${bot}에게 작업 상황을 확인하고 다시 시작하도록 요청`,
+    notNudged: '재촉을 보내지 못했습니다.'
+  },
   days: { today: '오늘', yesterday: '어제', earlier: '이전' },
   stage: {
     no_reply: '아직 답장 없음',
@@ -590,6 +640,14 @@ const ko: Strings = {
       `답변에 따라 진행한 뒤 이 채팅에 회신하거나 orca bot item comment 또는 set 명령으로 ${number}번 항목을 업데이트하세요.`
     ].join('\n'),
   answerSubject: (number) => `항목 ${number}에 대한 답변`,
+  nudgeBody: (number, title, why) =>
+    [
+      `소유자가 봇 받은편지함 패널에서 항목 ${number} 「${title}」을(를) 재촉했습니다. 작업이 멈춘 것 같습니다 (${why}).`,
+      '',
+      '작업 상황을 확인하고 다시 시작하거나, 왜 기다리는지 orca bot item comment 또는 set 명령으로 항목에 남기세요.'
+    ].join('\n'),
+  nudgeSubject: (number) => `항목 ${number} 재촉`,
+  noLongerStalled: '이 항목은 더 이상 멈춰 있지 않습니다.',
   pickAnAnswer: '답변을 선택하거나 입력하세요.',
   noLongerNeedsYou: '이 항목에는 더 이상 답변이 필요하지 않습니다.',
   alreadyAnswered: (bot) => `이미 답변을 보냈습니다. 아직 ${bot}에서 읽지 않았습니다.`,

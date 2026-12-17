@@ -10,8 +10,8 @@ import type { Board, BotItem, LinkedPr } from '../protocol'
 /** Rows a section shows before "Show N more". */
 export const ROW_CAP = 10
 
-/** What needs you, and with Show all work, everything else in one list under it. */
-export type SectionKey = 'needs_you' | 'other'
+/** What needs you, then what looks stuck, and with Show all work, everything else in one list under them. */
+export type SectionKey = 'needs_you' | 'stalled' | 'other'
 
 export type Choices = {
   /** The bot the list is narrowed to; never set with a group. */
@@ -120,7 +120,9 @@ export function buildView(board: Board, chosen: Choices): View {
   const waitingBots = new Set(shown.filter(asksForYou).map((item) => item.bot)).size
 
   const inNeedsYou = (item: BotItem) => asksForYou(item) || item.number === chosen.keep
-  const listed = chosen.showAll ? shown : shown.filter(inNeedsYou)
+  // an item sits in one group only: what needs you, else what is stalled, else other work
+  const inStalled = (item: BotItem) => !inNeedsYou(item) && item.stalled !== null
+  const listed = chosen.showAll ? shown : shown.filter((item) => inNeedsYou(item) || inStalled(item))
   const topicOfItem = new Map(listed.map((item) => [item, topicOf(item, board.areas)] as const))
   const topics = choices([...topicOfItem.values()]).map((name) => ({
     name,
@@ -133,7 +135,12 @@ export function buildView(board: Board, chosen: Choices): View {
   const strings = t()
   const sections: SectionView[] = [
     { key: 'needs_you' as const, label: strings.status.needs_you, items: listed.filter(inNeedsYou) },
-    { key: 'other' as const, label: strings.otherWork, items: listed.filter((item) => !inNeedsYou(item)) }
+    { key: 'stalled' as const, label: strings.stall.group, items: listed.filter(inStalled) },
+    {
+      key: 'other' as const,
+      label: strings.otherWork,
+      items: listed.filter((item) => !inNeedsYou(item) && !inStalled(item))
+    }
   ].flatMap(({ key, label, items }) => {
     const all = items.filter(inTopic).sort(newestFirst)
     if (!all.length) return []

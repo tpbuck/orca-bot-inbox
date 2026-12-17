@@ -38,6 +38,22 @@ export type BotItem = {
   prs: LinkedPr[]
   /** Set aside until then, in Orca or in this panel; null when it is not. */
   snoozedUntil: number | null
+  /** Why the item looks stuck, by the rules of src/stall.ts; null while its work moves. */
+  stalled: Stalled | null
+}
+
+/** Which rule found the item stuck, and the time the rule names. */
+export type Stall =
+  /** Waiting, and the time its linked wait or automation was due passed with nothing on the item since. */
+  | { kind: 'missed_wake'; at: number }
+  /** In progress with no worker running, and nothing on the item since `at`. */
+  | { kind: 'quiet'; at: number }
+  /** Your answer from this panel, sent at `at`, has had no reply. */
+  | { kind: 'no_reply'; at: number }
+
+export type Stalled = Stall & {
+  /** When you last nudged its bot from this panel, while the bot has done nothing since. */
+  nudgedAt: number | null
 }
 
 /**
@@ -69,6 +85,8 @@ export type Progress = {
   workerRunning: boolean
   /** The item links a published page: a claude.ai artifact or another web page. */
   pageLinked: boolean
+  /** When each active linked wait or automation is due to wake the bot, as Orca reckons it. */
+  wakesAt: number[]
 }
 
 export type PrProgress = {
@@ -143,6 +161,8 @@ declare module 'orca' {
       input: { number: number; answers: { question: string; reply: string }[]; bot?: string }
       output: { sent: boolean; reason?: string }
     }
+    /** Asks the bot of a stalled item, as mail on the item, to check where the work stands and pick it back up. */
+    'item.nudge': { input: { number: number; bot: string }; output: { sent: boolean; reason?: string } }
     /** Sets an item aside until a time, or brings it back with null; kept in the plugin's own store. */
     'item.snooze': { input: { number: number; until: number | null }; output: Board }
   }

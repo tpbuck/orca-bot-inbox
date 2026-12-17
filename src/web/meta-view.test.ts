@@ -2,7 +2,7 @@ import { assert, test } from 'orca/testing'
 import { item, NOW, DAY } from '../test-fixtures'
 import { nameHue, parseColors } from '../topic'
 import { draw, findAll, textOf, withClass, type Drawn } from './drawn'
-import { NamePill, RowMeta, YourAnswer } from './meta-view'
+import { NamePill, RowMeta, StallLine, YourAnswer } from './meta-view'
 
 const meta = (props: Partial<Parameters<typeof RowMeta>[0]> & { item: Parameters<typeof RowMeta>[0]['item'] }) =>
   draw(RowMeta({ topic: 'Seeds', room: null, showStatus: false, now: NOW, colors: {}, ...props }))[0] as Drawn
@@ -89,11 +89,53 @@ const answered = (noReply: boolean) => ({
   noReply
 })
 
-test('an answer with no reply yet shows the amber No reply yet badge on the row', () => {
+test('an answer with no reply yet puts no badge of its own on the row: the Stalled group says it', () => {
   const line = meta({ item: item({ number: 1, bot: 'Seed Keeper', status: 'waiting', yourAnswer: answered(true) }) })
-  const [stage] = findAll([line], withClass('stage'))
-  assert.ok(withClass('no_reply')(stage!))
-  assert.equal(textOf([stage!]), 'Pas encore de réponse')
+  assert.equal(findAll([line], withClass('no_reply')).length, 0)
+})
+
+const stallLine = (props: Partial<Parameters<typeof StallLine>[0]> = {}) =>
+  draw(
+    StallLine({
+      stalled: { kind: 'quiet', at: NOW - 3 * 3_600_000, nudgedAt: null },
+      bot: 'Seed Keeper',
+      now: NOW,
+      nudge: undefined,
+      onNudge: () => undefined,
+      ...props
+    })
+  )
+
+test('a stalled row says which rule caught it and offers a Nudge to its bot', () => {
+  let nudged = 0
+  const line = stallLine({ onNudge: () => nudged++ })
+  assert.equal(textOf(findAll(line, withClass('stall-why'))), 'Aucune activité depuis 3 h, aucun worker en cours')
+  const [button] = findAll(line, (node) => node.type === 'button')
+  assert.equal(textOf([button!]), 'Relancer')
+  assert.equal(button!.props['aria-label'], "Relancer Seed Keeper pour qu'il reprenne le travail")
+  ;(button!.props.onClick as () => void)()
+  assert.equal(nudged, 1)
+})
+
+test('a nudged row says when, in place of the button, until the bot acts', () => {
+  const at = new Date(NOW)
+  at.setHours(8, 40, 0, 0)
+  const line = stallLine({
+    stalled: { kind: 'missed_wake', at: at.getTime() - 3_600_000, nudgedAt: at.getTime() },
+    now: at.getTime() + 60_000
+  })
+  assert.equal(findAll(line, (node) => node.type === 'button').length, 0)
+  assert.equal(textOf(findAll(line, withClass('stall-nudged'))), 'Relancé à 08:40')
+})
+
+test('a nudge on its way disables the button, and one refused says why', () => {
+  const [sending] = findAll(stallLine({ nudge: 'sending' }), (node) => node.type === 'button')
+  assert.equal(sending!.props.disabled, true)
+  const failed = stallLine({ nudge: { error: 'hors ligne' } })
+  const [alert] = findAll(failed, (node) => node.props.role === 'alert')
+  assert.equal(alert!.props.title, 'hors ligne')
+  assert.equal(textOf([alert!]), "La relance n'est pas partie")
+  assert.equal(findAll(failed, (node) => node.type === 'button').length, 1)
 })
 
 test('the opened card shows your answer from Bot Inbox, with its time, and the flag while it has no reply', () => {

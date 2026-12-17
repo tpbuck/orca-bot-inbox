@@ -1,10 +1,11 @@
 // A row's meta line: its bot as a coloured name, where the work stands, its topic as a coloured name
 // when it is not the bot's own, and its deadline. Names are plain tints; stages keep bolder badges.
 import { html } from '../vendor/preact.mjs'
-import type { BotItem, YourAnswer as Answered } from '../protocol'
+import type { BotItem, Stalled, YourAnswer as Answered } from '../protocol'
 import { stageOf, type Stage } from '../stage'
 import { nameHue, sameName, type Hue } from '../topic'
 import { isSnoozed } from '../items'
+import { clock, nudgedLabel, stallLabel } from '../stall'
 import { t } from '../i18n'
 
 /** Where the item's work stands, coloured by what it asks of you: red broke, green can merge, blue moves, grey waits. */
@@ -71,8 +72,7 @@ export function RowMeta({
  */
 export function YourAnswer({ answer, now }: { answer: Answered; now: number }) {
   const strings = t()
-  const today = new Date(answer.at).toDateString() === new Date(now).toDateString()
-  const when = today ? strings.time(answer.at) : `${strings.dayLabel(answer.at)} ${strings.time(answer.at)}`
+  const when = clock(answer.at, now)
   return html`<section class="your-answer" aria-label=${strings.panel.yourAnswerFrom(when)}>
     <p class="your-answer-top">
       <span class="your-answer-head">${strings.panel.yourAnswerFrom(when)}</span>
@@ -83,4 +83,48 @@ export function YourAnswer({ answer, now }: { answer: Answered; now: number }) {
         html`<p class="your-reply"><span class="aq">${given.question}</span><span class="ar">${given.reply}</span></p>`
     )}
   </section>`
+}
+
+/** A nudge from the row: on its way, or refused with why. */
+export type NudgeState = 'sending' | { error: string }
+
+/**
+ * Under a stalled row: the rule that caught it, then a Nudge to its bot, or when the nudge left
+ * while the bot has done nothing since.
+ */
+export function StallLine({
+  stalled,
+  bot,
+  now,
+  nudge,
+  onNudge
+}: {
+  stalled: Stalled
+  bot: string
+  now: number
+  nudge: NudgeState | undefined
+  onNudge: () => void
+}) {
+  const strings = t().stall
+  return html`<div class="stallbar">
+    <span class="stall-why">${stallLabel(stalled, now)}</span>
+    ${
+      stalled.nudgedAt !== null
+        ? html`<span class="stall-nudged">${nudgedLabel(stalled.nudgedAt, now)}</span>`
+        : html`${
+              typeof nudge === 'object'
+                ? html`<span class="stall-error" role="alert" title=${nudge.error}>${strings.notNudged}</span>`
+                : null
+            }<button
+              class="nudge"
+              disabled=${nudge === 'sending'}
+              aria-busy=${nudge === 'sending'}
+              onClick=${onNudge}
+              data-tip=${strings.nudgeTip(bot)}
+              aria-label=${strings.nudgeLabel(bot)}
+            >
+              ${strings.nudge}
+            </button>`
+    }
+  </div>`
 }

@@ -1,6 +1,7 @@
 import { assert, test } from 'orca/testing'
 import type { PrProgress, Progress } from './protocol'
 import { firstWords, progressOf, stageOf } from './stage'
+import { item } from './test-fixtures'
 
 const pr = (fields: Partial<PrProgress> = {}): PrProgress => ({
   state: 'open',
@@ -8,7 +9,7 @@ const pr = (fields: Partial<PrProgress> = {}): PrProgress => ({
   changesRequested: false,
   ...fields
 })
-const NOTHING: Progress = { prs: [], workerRunning: false, pageLinked: false }
+const NOTHING: Progress = { prs: [], workerRunning: false, pageLinked: false, wakesAt: [] }
 const stage = (
   progress: Partial<Progress>,
   status: 'needs_you' | 'waiting' = 'needs_you',
@@ -99,7 +100,7 @@ test("Orca's links give the pull requests, the worker's own included once, a run
     },
     { kind: 'dispatch', ref: 'ctx_3', state: 'completed', pr: { shown: false, reason: 'server' } },
     { kind: 'url', ref: 'https://claude.ai/artifact/abc' },
-    { kind: 'automation', ref: 'a1' },
+    { kind: 'automation', ref: 'a1', active: true, wakesAt: 1_800_000_000_000 },
     { kind: 'file', ref: '/tmp/notes.md' }
   ])
   assert.deepEqual(progress, {
@@ -108,8 +109,26 @@ test("Orca's links give the pull requests, the worker's own included once, a run
       { state: 'draft', checks: 'neutral', changesRequested: false }
     ],
     workerRunning: true,
-    pageLinked: true
+    pageLinked: true,
+    wakesAt: [1_800_000_000_000]
   })
+})
+
+test('only an active wait or automation with a wake-up time gives one', () => {
+  const wakes = (links: unknown[]) => progressOf(links).wakesAt
+  // a wait is deleted once it has run: Orca then reads it inactive, with no time
+  assert.deepEqual(wakes([{ kind: 'automation', ref: 'a1', active: false }]), [])
+  // one waiting on an event with no deadline has no time either
+  assert.deepEqual(wakes([{ kind: 'automation', ref: 'a2', active: true }]), [])
+  assert.deepEqual(wakes([{ kind: 'automation', ref: 'a3', active: false, wakesAt: 5 }]), [])
+  assert.deepEqual(wakes([{ kind: 'automation', ref: 'a4', active: true, wakesAt: 'soon' }]), [])
+  assert.deepEqual(
+    wakes([
+      { kind: 'automation', ref: 'a5', active: true, wakesAt: 7 },
+      { kind: 'automation', ref: 'a6', active: true, wakesAt: 3 }
+    ]),
+    [7, 3]
+  )
 })
 
 test('a worker only queued or settled is not running, and a GitHub issue is no published page', () => {
@@ -126,14 +145,12 @@ test('a worker only queued or settled is not running, and a GitHub issue is no p
   assert.deepEqual(progressOf([null, 'pr', { kind: 'pr', pr: { state: 'weird' } }]), NOTHING)
 })
 
-test('an answer with no reply yet reads No reply yet, before anything else', () => {
-  const failing = { ...NOTHING, prs: [pr({ checks: 'failure' })] }
-  assert.deepEqual(stageOf({ status: 'waiting', waitsOn: 'CI', progress: failing, yourAnswer: { noReply: true } }), {
-    kind: 'no_reply',
-    note: null
+test('an answer with no reply yet sets no badge of its own: the Stalled group says it', () => {
+  const answered = item({
+    number: 1,
+    status: 'waiting',
+    progress: { ...NOTHING, prs: [pr({ checks: 'failure' })] },
+    yourAnswer: { at: 0, answers: [], noReply: true }
   })
-  assert.equal(
-    stageOf({ status: 'waiting', waitsOn: null, progress: failing, yourAnswer: { noReply: false } }).kind,
-    'fix_needed'
-  )
+  assert.equal(stageOf(answered).kind, 'fix_needed')
 })

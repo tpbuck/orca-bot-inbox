@@ -1,7 +1,7 @@
 // The plugin's worker: reads every bot's open items through the `orca` CLI, since no host method
 // lists them, and keeps reading them while Orca runs, to count what waits on you in the status bar
-// and notify what newly does. It changes and closes nothing; it sends your answers as mail to the bot,
-// and stores the snoozes and those answers.
+// and notify what newly does. It changes and closes nothing; it sends your answers and nudges as mail
+// to the bot, and stores the snoozes, those answers and those nudges.
 import type { OrcaWorkerApi } from 'orca/worker'
 import { isSnoozed, toBotItem } from './items.ts'
 import { toItemDetail } from './detail.ts'
@@ -12,6 +12,7 @@ import { run } from './server/exec.ts'
 import { storedGroups, type StoredGroup } from './server/groups.ts'
 import { orcaCommand } from './server/orca-cli.ts'
 import { areasOf, colorsOf } from './topic.ts'
+import { stallLabel, stallOf } from './stall.ts'
 
 /** Pages of 100, the CLI's maximum; a bot past this many open items is cut short. */
 const PAGE = 100
@@ -338,10 +339,15 @@ export function answeredFrom(stored: unknown): Answered {
 }
 
 /**
- * The store once an answer is added: a record stays while its item is open, or while its bot could
- * not be read, so the store never grows past the open items.
+ * A store of answers or nudges once one is added: a record stays while its item is open, or while
+ * its bot could not be read, so the store never grows past the open items.
  */
-export function recordAnswer(stored: Answered, read: Board | null, number: number, entry: Answered[string]): Answered {
+export function recordOpen<T extends { bot: string }>(
+  stored: Record<string, T>,
+  read: Board | null,
+  number: number,
+  entry: T
+): Record<string, T> {
   const open = new Set((read?.items ?? []).map((item) => `${item.bot}#${item.number}`))
   const unread = new Set((read?.failures ?? []).map((failure) => failure.bot))
   const kept = Object.fromEntries(
@@ -375,6 +381,68 @@ export function withAnswers(board: Board, answered: Answered, now: number): Boar
     }
   })
   return { ...board, items }
+}
+
+/** Nudges sent from this panel, by item number: when each left, and the bot whose item it is. */
+export type Nudges = Record<string, { at: number; bot: string }>
+
+/** The nudges the plugin's store holds, less any record not in the shape `recordOpen` writes. */
+export function nudgesFrom(stored: unknown): Nudges {
+  if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return {}
+  return Object.fromEntries(
+    Object.entries(stored as Record<string, Partial<Nudges[string]> | null>).filter(
+      ([, entry]) => !!entry && typeof entry.at === 'number' && typeof entry.bot === 'string'
+    )
+  ) as Nudges
+}
+
+/**
+ * Each item that looks stuck carries the rule that caught it, and the nudge sent to its bot while
+ * the bot has done nothing on the item since. Runs after `withAnswers`, whose flag is one rule.
+ */
+export function withStalls(board: Board, nudges: Nudges, now: number): Board {
+  const items = board.items.map((item) => {
+    const stall = stallOf(item, now)
+    if (!stall) return item.stalled === null ? item : { ...item, stalled: null }
+    const nudge = nudges[String(item.number)]
+    const nudgedAt = nudge && nudge.bot === item.bot && nudge.at > item.activityAt ? nudge.at : null
+    return { ...item, stalled: { ...stall, nudgedAt } }
+  })
+  return { ...board, items }
+}
+
+/**
+ * Asks the bot of a stalled item to check where its work stands and pick it back up, as mail on the
+ * item, the way an answer is sent: Orca lets only bots write on items, and the mail wakes the bot.
+ */
+export async function nudgeItem(
+  runner: Runner,
+  item: Pick<BotItem, 'number' | 'bot' | 'title'>,
+  why: string,
+  environment: Environment = null
+): Promise<void> {
+  await cli(
+    runner,
+    onServer(
+      [
+        'orchestration',
+        'send',
+        '--from',
+        'plugin:bot-inbox',
+        '--to',
+        `bot:${item.bot}`,
+        '--type',
+        'status',
+        '--item',
+        String(item.number),
+        '--subject',
+        t().nudgeSubject(item.number),
+        '--body',
+        t().nudgeBody(item.number, clean(item.title), why)
+      ],
+      environment
+    )
+  )
 }
 
 /** What waits on you now: the items that ask for you, less those set aside. */
@@ -454,6 +522,7 @@ const SETTLE_MS = 3_000
 const FRESH_MS = 15_000
 const SNOOZES_KEY = 'snoozes'
 const ANSWERS_KEY = 'answers'
+const NUDGES_KEY = 'nudges'
 const STATUS_ITEM = 'needs-you'
 
 export default function activate(orca: OrcaWorkerApi): void {
@@ -474,6 +543,10 @@ export default function activate(orca: OrcaWorkerApi): void {
     return answeredFrom(await orca.storage.get(ANSWERS_KEY).catch(() => null))
   }
 
+  async function nudges(): Promise<Nudges> {
+    return nudgesFrom(await orca.storage.get(NUDGES_KEY).catch(() => null))
+  }
+
   async function snoozes(): Promise<Snoozes> {
     const stored = await orca.storage.get(SNOOZES_KEY).catch(() => null)
     return stored && typeof stored === 'object' && !Array.isArray(stored) ? (stored as Snoozes) : {}
@@ -483,7 +556,8 @@ export default function activate(orca: OrcaWorkerApi): void {
   async function publish(raw: Board): Promise<Board> {
     const now = Date.now()
     latestRead = raw
-    const board = { ...withAnswers(withSnoozes(raw, await snoozes(), now), await answered(), now), areas, colors }
+    const answeredBoard = withAnswers(withSnoozes(raw, await snoozes(), now), await answered(), now)
+    const board = { ...withStalls(answeredBoard, await nudges(), now), areas, colors }
     latest = board
     const waiting = waitingOnYou(board, now)
     const unread = board.failures.map((failure) => failure.bot)
@@ -566,12 +640,21 @@ export default function activate(orca: OrcaWorkerApi): void {
       const { question, bot: itemBot, answers: replies } = result
       await orca.storage.set(
         ANSWERS_KEY,
-        recordAnswer(sent, latestRead, number, { question, at, bot: itemBot, answers: replies })
+        recordOpen(sent, latestRead, number, { question, at, bot: itemBot, answers: replies })
       )
       if (latestRead) await publish(latestRead)
     }
     // the bot picks it up within seconds: read again soon so the card leaves Needs you
     setTimeout(() => void read().catch(log), SETTLE_MS)
+    return { sent: true }
+  })
+  orca.panels.handle('item.nudge', async ({ number, bot }) => {
+    const item = latest?.items.find((row) => row.number === number && row.bot === bot)
+    if (!item?.stalled) return { sent: false, reason: t().noLongerStalled }
+    const at = Date.now()
+    await nudgeItem(orcaCli, item, stallLabel(item.stalled, at), await where({ bot, number }))
+    await orca.storage.set(NUDGES_KEY, recordOpen(await nudges(), latestRead, number, { at, bot }))
+    if (latestRead) await publish(latestRead)
     return { sent: true }
   })
   orca.panels.handle('item.snooze', async ({ number, until }) => {

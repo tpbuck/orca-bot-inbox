@@ -67,7 +67,7 @@ test('a CLI row keeps what the item shows and drops closed items', () => {
     createdAt: NOW - 3 * DAY,
     activityAt: NOW - 3 * DAY,
     scope: null,
-    progress: { prs: [], workerRunning: false, pageLinked: false },
+    progress: { prs: [], workerRunning: false, pageLinked: false, wakesAt: [] },
     chatId: 'chat-9',
     groupId: null,
     deadline: null,
@@ -76,7 +76,8 @@ test('a CLI row keeps what the item shows and drops closed items', () => {
     questionId: null,
     answeredAt: null,
     yourAnswer: null,
-    quickReply: null
+    quickReply: null,
+    stalled: null
   })
   assert.equal(toBotItem('Cofounder', { ...raw, status: 'done' }), null)
   assert.equal(toBotItem('Cofounder', { ...raw, status: 'canceled' }), null)
@@ -126,7 +127,8 @@ test("a CLI row carries its last activity, its brief's scope line and what its l
   assert.deepEqual(row?.progress, {
     prs: [{ state: 'merged', checks: 'success', changesRequested: false }],
     workerRunning: false,
-    pageLinked: true
+    pageLinked: true,
+    wakesAt: []
   })
   // no activity time: the creation stands for it; no brief: no scope
   const bare = toBotItem('Seed Keeper', {
