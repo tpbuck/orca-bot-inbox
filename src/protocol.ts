@@ -19,6 +19,8 @@ export type BotItem = {
   quickReply: { question: string; label: string } | null
   /** When an answer to that question left this panel, while the bot has not taken it yet. */
   answeredAt: number | null
+  /** The person's last answer from this panel, kept by the panel while the item stays open. */
+  yourAnswer: YourAnswer | null
   createdAt: number
   /** When anything last happened on the item: what the list sorts and groups by. */
   activityAt: number
@@ -36,6 +38,17 @@ export type BotItem = {
   prs: LinkedPr[]
   /** Set aside until then, in Orca or in this panel; null when it is not. */
   snoozedUntil: number | null
+}
+
+/**
+ * An answer sent from this panel. Orca lets only bots write on an item, so the panel keeps it: no
+ * one else sees it on the item, and the bot's reply is the only trace there.
+ */
+export type YourAnswer = {
+  at: number
+  answers: { question: string; reply: string }[]
+  /** Answered long enough ago, and the bot has written nothing on the item since. */
+  noReply: boolean
 }
 
 /** A pull request linked to an item; Orca fills its state when it has checked it, else only the ref. */

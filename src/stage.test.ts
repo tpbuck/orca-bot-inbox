@@ -125,3 +125,15 @@ test('a worker only queued or settled is not running, and a GitHub issue is no p
   assert.deepEqual(progressOf(undefined), NOTHING)
   assert.deepEqual(progressOf([null, 'pr', { kind: 'pr', pr: { state: 'weird' } }]), NOTHING)
 })
+
+test('an answer with no reply yet reads No reply yet, before anything else', () => {
+  const failing = { ...NOTHING, prs: [pr({ checks: 'failure' })] }
+  assert.deepEqual(stageOf({ status: 'waiting', waitsOn: 'CI', progress: failing, yourAnswer: { noReply: true } }), {
+    kind: 'no_reply',
+    note: null
+  })
+  assert.equal(
+    stageOf({ status: 'waiting', waitsOn: null, progress: failing, yourAnswer: { noReply: false } }).kind,
+    'fix_needed'
+  )
+})

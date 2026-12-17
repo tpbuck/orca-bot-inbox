@@ -1,6 +1,7 @@
 // The plugin's worker: reads every bot's open items through the `orca` CLI, since no host method
 // lists them, and keeps reading them while Orca runs, to count what waits on you in the status bar
-// and notify what newly does. It answers, changes and closes nothing; it stores only the snoozes.
+// and notify what newly does. It changes and closes nothing; it sends your answers as mail to the bot,
+// and stores the snoozes and those answers.
 import type { OrcaWorkerApi } from 'orca/worker'
 import { isSnoozed, toBotItem } from './items.ts'
 import { toItemDetail } from './detail.ts'
@@ -201,7 +202,7 @@ export async function answerItem(
   answers: readonly Answer[],
   alreadyAnswered: string | null = null,
   environment: Environment = null
-): Promise<{ sent: boolean; reason?: string; question?: string }> {
+): Promise<{ sent: true; question: string; bot: string; answers: Answer[] } | { sent: false; reason: string }> {
   const given = answers
     .map((answer) => ({ question: clean(answer.question), reply: clean(answer.reply).slice(0, MAX_REPLY) }))
     .filter((answer) => answer.reply)
@@ -237,7 +238,7 @@ export async function answerItem(
       environment
     )
   )
-  return { sent: true, question }
+  return { sent: true, question, bot, answers: given }
 }
 
 type OpenWorkspace = (workspaceId: string) => Promise<unknown>
@@ -308,23 +309,69 @@ export function withSnoozes(board: Board, snoozes: Snoozes, now: number): Board 
   return { ...board, items, snoozedHere }
 }
 
-/** Answers sent from this panel, by item number: the question they answered and when they left. */
-export type Answered = Record<string, { question: string; at: number }>
+/**
+ * Answers sent from this panel, by item number: the question they answered, when they left, the bot
+ * whose item it is, and the replies, which only this record keeps (Orca lets only bots write on items).
+ */
+export type Answered = Record<string, { question: string; at: number; bot: string; answers: Answer[] }>
+
+/** How long an answer may go without the bot writing on its item before the card says so. */
+export const NO_REPLY_AFTER = 30 * 60_000
+
+const isAnswer = (value: unknown): value is Answer =>
+  !!value && typeof (value as Answer).question === 'string' && typeof (value as Answer).reply === 'string'
+
+/** The answers the plugin's store holds, less any record not in the shape `recordAnswer` writes. */
+export function answeredFrom(stored: unknown): Answered {
+  if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return {}
+  return Object.fromEntries(
+    Object.entries(stored as Record<string, Partial<Answered[string]> | null>).filter(
+      ([, entry]) =>
+        !!entry &&
+        typeof entry.question === 'string' &&
+        typeof entry.at === 'number' &&
+        typeof entry.bot === 'string' &&
+        Array.isArray(entry.answers) &&
+        entry.answers.every(isAnswer)
+    )
+  ) as Answered
+}
 
 /**
- * An item whose current question this panel already answered waits on its bot, not on you, until
- * the bot moves it or asks something else; then the record no longer matches and is ignored.
+ * The store once an answer is added: a record stays while its item is open, or while its bot could
+ * not be read, so the store never grows past the open items.
  */
-export function withAnswers(board: Board, answered: Answered): Board {
+export function recordAnswer(stored: Answered, read: Board | null, number: number, entry: Answered[string]): Answered {
+  const open = new Set((read?.items ?? []).map((item) => `${item.bot}#${item.number}`))
+  const unread = new Set((read?.failures ?? []).map((failure) => failure.bot))
+  const kept = Object.fromEntries(
+    Object.entries(stored).filter(([key, sent]) => open.has(`${sent.bot}#${key}`) || unread.has(sent.bot))
+  )
+  return { ...kept, [String(number)]: entry }
+}
+
+/**
+ * Each item answered from this panel carries that answer. While the question answered is still the
+ * one asked, the item waits on its bot, not on you. An answer the bot has written nothing after on
+ * the item (no comment, move or new ask) for `NO_REPLY_AFTER` is flagged as having no reply yet.
+ */
+export function withAnswers(board: Board, answered: Answered, now: number): Board {
   const items = board.items.map((item) => {
     const sent = answered[String(item.number)]
-    if (!sent || item.status !== 'needs_you' || item.questionId === null || sent.question !== item.questionId)
-      return item
+    if (!sent || sent.bot !== item.bot) return item
+    const yourAnswer = {
+      at: sent.at,
+      answers: sent.answers,
+      noReply: item.activityAt <= sent.at && now - sent.at >= NO_REPLY_AFTER
+    }
+    if (item.status !== 'needs_you' || item.questionId === null || sent.question !== item.questionId)
+      return { ...item, yourAnswer }
     return {
       ...item,
       status: 'waiting' as const,
       answeredAt: sent.at,
-      waitsOn: t().readingYourAnswer(item.bot, t().time(sent.at))
+      waitsOn: t().readingYourAnswer(item.bot, t().time(sent.at)),
+      yourAnswer
     }
   })
   return { ...board, items }
@@ -424,8 +471,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   let colors = colorsOf(undefined)
 
   async function answered(): Promise<Answered> {
-    const stored = await orca.storage.get(ANSWERS_KEY).catch(() => null)
-    return stored && typeof stored === 'object' && !Array.isArray(stored) ? (stored as Answered) : {}
+    return answeredFrom(await orca.storage.get(ANSWERS_KEY).catch(() => null))
   }
 
   async function snoozes(): Promise<Snoozes> {
@@ -437,7 +483,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   async function publish(raw: Board): Promise<Board> {
     const now = Date.now()
     latestRead = raw
-    const board = { ...withAnswers(withSnoozes(raw, await snoozes(), now), await answered()), areas, colors }
+    const board = { ...withAnswers(withSnoozes(raw, await snoozes(), now), await answered(), now), areas, colors }
     latest = board
     const waiting = waitingOnYou(board, now)
     const unread = board.failures.map((failure) => failure.bot)
@@ -506,6 +552,8 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.panels.handle('board.load', () => (latest && Date.now() - latest.loadedAt < FRESH_MS ? latest : read()))
   orca.panels.handle('item.answer', async ({ number, answers, bot }) => {
     const sent = await answered()
+    // anything the bot writes on the item from the moment the answer leaves is its reply
+    const at = Date.now()
     const result = await answerItem(
       orcaCli,
       number,
@@ -513,17 +561,18 @@ export default function activate(orca: OrcaWorkerApi): void {
       sent[String(number)]?.question ?? null,
       await where({ bot, number })
     )
-    if (result.sent && result.question) {
-      // only what still matches an open question is kept, so the store never grows
-      const open = new Map((latestRead?.items ?? []).map((item) => [String(item.number), item.questionId]))
-      const kept = Object.fromEntries(Object.entries(sent).filter(([key, entry]) => open.get(key) === entry.question))
-      kept[String(number)] = { question: result.question, at: Date.now() }
-      await orca.storage.set(ANSWERS_KEY, kept)
+    if (!result.sent) return result
+    if (result.question) {
+      const { question, bot: itemBot, answers: replies } = result
+      await orca.storage.set(
+        ANSWERS_KEY,
+        recordAnswer(sent, latestRead, number, { question, at, bot: itemBot, answers: replies })
+      )
       if (latestRead) await publish(latestRead)
     }
     // the bot picks it up within seconds: read again soon so the card leaves Needs you
-    if (result.sent) setTimeout(() => void read().catch(log), SETTLE_MS)
-    return result
+    setTimeout(() => void read().catch(log), SETTLE_MS)
+    return { sent: true }
   })
   orca.panels.handle('item.snooze', async ({ number, until }) => {
     const now = Date.now()

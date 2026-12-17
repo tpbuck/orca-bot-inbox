@@ -89,6 +89,7 @@ const en = {
   otherWork: 'Other work',
   days: { today: 'Today', yesterday: 'Yesterday', earlier: 'Earlier' },
   stage: {
+    no_reply: 'No reply yet',
     merged: 'Merged',
     fix_needed: 'Fix needed',
     ready_to_merge: 'Ready to merge',
@@ -230,6 +231,7 @@ const en = {
     },
     older: (count: number) => `Show ${count} older`,
     you: 'You',
+    yourAnswerFrom: (time: string) => `Your answer from Bot Inbox · ${time}`,
     newSince: 'New since your last visit',
     newPrefix: 'New, ',
     prOf: (ref: string, label: string) => `${ref}: ${label}`,
@@ -324,6 +326,7 @@ const fr: Strings = {
   otherWork: 'Autres travaux',
   days: { today: 'Aujourd’hui', yesterday: 'Hier', earlier: 'Plus tôt' },
   stage: {
+    no_reply: 'Pas encore de réponse',
     merged: 'Mergée',
     fix_needed: 'À corriger',
     ready_to_merge: 'Prête à merger',
@@ -459,6 +462,7 @@ const fr: Strings = {
     },
     older: (count) => `Voir les ${count} plus anciens`,
     you: 'Toi',
+    yourAnswerFrom: (time) => `Ta réponse depuis Bot Inbox · ${time}`,
     newSince: 'Nouvelle depuis ton passage',
     newPrefix: 'Nouvelle, ',
     prOf: (ref, label) => `${ref} : ${label}`,
@@ -544,6 +548,7 @@ const ko: Strings = {
   otherWork: '다른 작업',
   days: { today: '오늘', yesterday: '어제', earlier: '이전' },
   stage: {
+    no_reply: '아직 답장 없음',
     merged: '병합됨',
     fix_needed: '수정 필요',
     ready_to_merge: '병합 준비됨',
@@ -679,6 +684,7 @@ const ko: Strings = {
     },
     older: (count) => `이전 기록 ${count}개 보기`,
     you: '나',
+    yourAnswerFrom: (time) => `봇 받은편지함에서 보낸 내 답변 · ${time}`,
     newSince: '지난 방문 이후 새 요청',
     newPrefix: '새 항목, ',
     prOf: (ref, label) => `${ref} · ${label}`,

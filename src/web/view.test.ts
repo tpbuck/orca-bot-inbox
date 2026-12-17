@@ -313,3 +313,28 @@ test('the English header counts with plurals, and the folds and snoozes read in 
     )
   })
 })
+
+test('an answer with no reply yet is listed and counted under Needs you, with Show all work off', () => {
+  const noReply = (number: number, bot: string, flagged: boolean) =>
+    item({
+      number,
+      bot,
+      status: 'waiting',
+      activityAt: NOW - DAY,
+      yourAnswer: { at: NOW - DAY, answers: [{ question: 'Arroser ?', reply: 'Oui' }], noReply: flagged }
+    })
+  const view = buildView(
+    board([item({ number: 1, bot: 'Weeder' }), noReply(2, 'Seed Keeper', true), noReply(3, 'Planner', false)]),
+    chosen
+  )
+  assert.deepEqual(rows(view), [['needs_you', [['Hier', [2, 1]]]]])
+  assert.equal(view.headline, "2 cartes t'attendent chez 2 bots")
+  assert.deepEqual(
+    view.bots.map((bot) => [bot.name, bot.needsYou]),
+    [
+      ['Seed Keeper', 1],
+      ['Weeder', 1],
+      ['Planner', 0]
+    ]
+  )
+})
