@@ -1,4 +1,5 @@
 import { assert, test } from 'orca/testing'
+import { t } from '../i18n'
 import { HUES } from '../topic'
 import { STYLES } from './style'
 
@@ -50,6 +51,39 @@ test('grey names are a neutral grey, like the Not started badge', () => {
     const [r, g, b] = channels(hueIn(css, 'grey') ?? '')
     assert.ok(r === g && g === b, `grey ${hueIn(css, 'grey')}`)
   }
+})
+
+/** A colour as a theme's block writes it, with its `var(--x)` looked up in that block, then in the dark one. */
+const resolve = (value: string, css: string): string => {
+  const name = /^var\((--[\w-]+)\)$/.exec(value.trim())?.[1]
+  if (!name) return value.trim()
+  const found =
+    new RegExp(`${name}: ([^;]+);`).exec(css)?.[1] ?? new RegExp(`${name}: ([^;]+);`).exec(block(':root'))?.[1]
+  return found ? resolve(found, css) : value
+}
+/** The last declaration of `property` in the rules naming `.stage.<kind>`, or in `.stage` itself. */
+const stageProperty = (kind: string, property: string) => {
+  const rules = STYLES.split('\n').filter((line) => new RegExp(`\\.stage\\.${kind}\\b[^{]*\\{`).test(line))
+  const pick = (css: string) => new RegExp(`(?:^|[;{ ])${property}: ([^;]+);`).exec(css)?.[1]
+  return (
+    rules
+      .map((rule) => pick(rule.slice(rule.indexOf('{'))))
+      .filter(Boolean)
+      .at(-1) ?? pick(block('.stage'))
+  )
+}
+
+test('every stage badge, the snoozed one too, is a solid fill under light text at 4.5:1 or more in both themes', () => {
+  const kinds = [...Object.keys(t().stage), 'snoozed']
+  for (const css of [block(':root'), block(':root.light')])
+    for (const kind of kinds) {
+      const fill = resolve(stageProperty(kind, 'background') ?? '', css)
+      const text = resolve(stageProperty(kind, 'color') ?? '', css)
+      assert.ok(/^#[0-9a-f]{6}$/.test(fill), `${kind} is filled solid: ${fill}`)
+      assert.ok(/^#[0-9a-f]{6}$/.test(text) && luminance(channels(text)) > 0.85, `${kind} has light text: ${text}`)
+      const ratio = contrast(channels(fill), channels(text))
+      assert.ok(ratio >= 4.5, `${kind} ${text} on ${fill}: ${ratio.toFixed(2)}:1`)
+    }
 })
 
 test('a name pill reads apart from a stage badge: lighter weight and no outline', () => {

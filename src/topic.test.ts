@@ -134,6 +134,19 @@ test('a name left out of the setting never takes a colour a chosen name uses', (
   for (const name of names) assert.ok(!['blue', 'green', 'pink', 'grey'].includes(nameHue(name, colors)), name)
 })
 
+test('red and orange, the colours of Fix needed and Waiting, are never picked for a name left out', () => {
+  const names = ['Seed Keeper', 'Weeder', 'Planner', 'Harvest', 'Garden Bot', 'Seeds', 'Compost', 'Sprinkler']
+  names.push('Greenhouse', 'Orchard', 'Beekeeper', 'Trellis', 'Mulch', 'Pruner', 'Seedling', 'Rain Gauge')
+  for (const colors of [{}, parseColors(DEFAULT_COLORS)])
+    for (const name of names) assert.ok(!['red', 'orange'].includes(nameHue(name, colors)), name)
+})
+
+test('red and orange stay available when the setting chooses them', () => {
+  const colors = parseColors('Seed Keeper = red; Weeder = orange')
+  assert.equal(nameHue('Seed Keeper', colors), 'red')
+  assert.equal(nameHue('Weeder', colors), 'orange')
+})
+
 test('a colour word the palette does not have falls back to the name’s own colour', () => {
   assert.equal(nameHue('Weeder', parseColors('Weeder = chartreuse')), nameHue('Weeder', {}))
 })
@@ -142,7 +155,7 @@ test('different names spread across the colours left free', () => {
   const names = ['Seed Keeper', 'Weeder', 'Planner', 'Harvest', 'Garden Bot', 'Seeds', 'Compost', 'Sprinkler']
   names.push('Greenhouse', 'Orchard', 'Beekeeper', 'Trellis', 'Mulch', 'Pruner', 'Seedling', 'Rain Gauge')
   const colors = parseColors(DEFAULT_COLORS)
-  const free = HUES.filter((hue) => !Object.values(colors).includes(hue))
+  const free = HUES.filter((hue) => !Object.values(colors).includes(hue) && hue !== 'red' && hue !== 'orange')
   const used = new Set(names.map((name) => nameHue(name, colors)))
   assert.ok(HUES.length >= 9, `a palette of ${HUES.length}`)
   assert.ok(used.size >= free.length - 1, `16 names use ${used.size} of ${free.length} free colours`)

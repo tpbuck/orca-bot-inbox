@@ -54,6 +54,9 @@ export type Hue = (typeof HUES)[number]
 /** The Bot colors setting's default: "Name = colour" pairs, split by semicolons. */
 export const DEFAULT_COLORS = 'TRACE = blue; TRACE platform = blue; FORTIFIED = green; Opal = pink; Orca setup = grey'
 
+/** Colours a name takes only when the setting chooses them: unchosen, they would read as Fix needed and Waiting. */
+const CHOSEN_ONLY: readonly Hue[] = ['red', 'orange']
+
 const isHue = (word: string): word is Hue => (HUES as readonly string[]).includes(word)
 
 /** The colour chosen for each name, keyed by the name in lower case; a colour not in HUES is left out. */
@@ -72,15 +75,17 @@ export const colorsOf = (setting: unknown): Record<string, Hue> =>
 
 /**
  * A name's colour, the same whatever its case: the one the setting chooses for it, else one picked
- * by an FNV-1a hash of the name from the colours no chosen name uses, so it is never mistaken for one.
+ * by an FNV-1a hash of the name from the colours no chosen name uses, so it is never mistaken for one,
+ * red and orange aside.
  */
 export function nameHue(name: string, colors: Readonly<Record<string, Hue>>): Hue {
   const key = botKey(name)
   const chosen = colors[key]
   if (chosen) return chosen
   const taken = new Set(Object.values(colors))
-  const free = HUES.filter((hue) => !taken.has(hue))
-  const pool = free.length ? free : HUES
+  const hashable = HUES.filter((hue) => !CHOSEN_ONLY.includes(hue))
+  const free = hashable.filter((hue) => !taken.has(hue))
+  const pool = free.length ? free : hashable
   let hash = 0x811c9dc5
   for (const char of key) hash = Math.imul(hash ^ char.codePointAt(0)!, 0x01000193)
   return pool[(hash >>> 0) % pool.length]!

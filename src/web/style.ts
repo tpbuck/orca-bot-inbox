@@ -24,6 +24,8 @@ export const STYLES = `
   /* bot and topic names: light inks on a dark theme, dark inks on a light one, each at least 4.5:1 on its own tint;
      grey is Orca's muted grey, one shade darker on a light theme to keep that contrast */
   --hue-blue: #93c5fd; --hue-green: #86efac; --hue-pink: #f9a8d4; --hue-purple: #c4b5fd; --hue-orange: #fdba74; --hue-teal: #5eead4; --hue-yellow: #fde047; --hue-red: #fca5a5; --hue-grey: #a1a1a1;
+  /* stage fills, each at least 4.5:1 under white text on either theme */
+  --on-fill: #ffffff; --fill-danger: #b91c1c; --fill-success: #15803d; --fill-moving: #1d4ed8; --fill-page: #0f766e; --fill-waiting: #b45309; --fill-merged: #6d28d9; --fill-idle: #525252;
   --hover-solid: color-mix(in srgb, var(--orca-accent, #404040) 55%, var(--surface));
   color-scheme: dark;
 }
@@ -107,14 +109,15 @@ main { padding: 10px 8px 16px; display: flex; flex-direction: column; gap: 12px;
 .item .meta { grid-column: 2 / 4; display: flex; flex-wrap: wrap; align-items: center; gap: 3px 6px; margin-top: 3px; font-size: 11px; color: var(--muted-fg); }
 .item .meta > span { overflow-wrap: anywhere; }
 .due.overdue { color: var(--danger-ink); font-weight: 500; }
-/* where the work stands: red broke, green can merge, blue moves, amber waits outside, grey nothing for you yet */
-.stage { display: inline-block; max-width: 100%; padding: 0 6px; border-radius: 4px; background: var(--muted); color: var(--fg); font-size: 10.5px; font-weight: 600; line-height: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.stage.merged { background: transparent; box-shadow: inset 0 0 0 1px var(--input); color: var(--muted-fg); }
-.stage.fix_needed { background: color-mix(in srgb, var(--destructive) 22%, transparent); color: var(--danger-ink); }
-.stage.ready_to_merge { background: color-mix(in srgb, var(--success) 20%, transparent); color: var(--success-ink); }
-.stage.checks_running, .stage.being_built { background: color-mix(in srgb, var(--fresh) 20%, transparent); color: var(--moving-ink); }
-.stage.waiting { background: color-mix(in srgb, var(--needs) 22%, transparent); color: var(--waiting-ink); }
-.stage.not_started, .stage.snoozed { color: var(--muted-fg); }
+/* where the work stands, as a solid fill under white text: red broke, green can merge, blue moves, teal has a page,
+   amber waits outside, purple is merged, grey nothing for you yet; name labels stay soft tints beside them */
+.stage { display: inline-block; max-width: 100%; padding: 0 6px; border-radius: 4px; background: var(--fill-idle); color: var(--on-fill); font-size: 10.5px; font-weight: 600; line-height: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stage.merged { background: var(--fill-merged); }
+.stage.fix_needed { background: var(--fill-danger); }
+.stage.ready_to_merge { background: var(--fill-success); }
+.stage.checks_running, .stage.being_built { background: var(--fill-moving); }
+.stage.mockup_ready { background: var(--fill-page); }
+.stage.waiting { background: var(--fill-waiting); }
 /* a bot or topic name: a plain tint in its own colour, square like a stage but in normal weight, so a stage's bolder badge stands apart */
 .name { display: inline-block; max-width: 100%; padding: 0 6px; border-radius: 3px; background: color-mix(in srgb, var(--hue) 16%, transparent); color: var(--hue); font-size: 10.5px; font-weight: 400; line-height: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .name.hue-blue { --hue: var(--hue-blue); }
