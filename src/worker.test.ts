@@ -120,6 +120,7 @@ test("a snooze kept here holds until its date and wins over Orca's earlier one; 
     areas: {},
     colors: {},
     watchdogs: [],
+    codeHealth: [],
     items: [item({ number: 1 }), item({ number: 2, snoozedUntil: NOW + DAY }), item({ number: 3 })]
   }
   const snoozed = withSnoozes(board, { '1': NOW + 2 * DAY, '2': NOW + 3 * DAY, '3': NOW - 1 }, NOW)
@@ -289,6 +290,7 @@ test('an answered card waits on its bot until the bot asks something else or mov
     areas: {},
     colors: {},
     watchdogs: [],
+    codeHealth: [],
     items: [
       item({ number: 1, questionId: 'e1', quickReply: { question: 'Q', label: 'Oui' } }),
       item({ number: 2, questionId: 'e9' }),
@@ -331,6 +333,7 @@ const answerBoard = (items: BotItem[]): Board => ({
   areas: {},
   colors: {},
   watchdogs: [],
+  codeHealth: [],
   items
 })
 const sentAt = NOW - 31 * MINUTE
@@ -633,6 +636,7 @@ test('on a Korean machine the bot gets its answer in Korean, and the status bar 
         areas: {},
         colors: {},
         watchdogs: [],
+        codeHealth: [],
         items: [item({ number: 1, bot: '매니저', questionId: 'e1' })]
       },
       { '1': { question: 'e1', at: NOW - 60_000, bot: '매니저', answers: [] } },
@@ -723,6 +727,7 @@ test('an item, a chat or a bot of the last read names the server to ask', async 
     areas: {},
     colors: {},
     watchdogs: [],
+    codeHealth: [],
     groups: [],
     servers: { Reviewer: 'build-mac' },
     items: [

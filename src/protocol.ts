@@ -157,6 +157,34 @@ export type MachineWatchdog =
   | { machine: Machine; state: 'missing' }
   | { machine: Machine; state: 'failed'; reason: string }
 
+/** One count of a project's quality-baseline.json (lower is better), with how it moved in 30 days. */
+export type CodeMetric = {
+  /** As the baseline names it: `design:errors`, `smell:long-function`. */
+  key: string
+  value: number
+  /** Now less 30 days ago; null for a count the baseline did not hold then. */
+  change: number | null
+  /** The commits to the baseline on main in those 30 days that raised it, oldest first. */
+  rises: { by: number; title: string; url: string }[]
+}
+
+/** One project's code health, as read with `gh api`, or why it could not be. */
+export type CodeHealth = { name: string; repo: string } & (
+  | {
+      state: 'read'
+      metrics: CodeMetric[]
+      /** The last commit to docs/architecture/CURRENT.md, the written standards; null when there is none. */
+      reviewedAt: number | null
+      /** The latest factory-quality run on a pull request into main that checked anything; null when none ran. */
+      heartbeat: number | null
+    }
+  /** No quality-baseline.json on main. */
+  | { state: 'missing' }
+  /** Not read yet since the worker started or the setting changed. */
+  | { state: 'reading' }
+  | { state: 'failed'; reason: string }
+)
+
 /** A bot group, as Orca's Bots sidebar lists it: its name and its members, by bot name, in order. */
 export type BotGroup = { id: string; name: string; members: string[] }
 
@@ -184,6 +212,8 @@ export type Board = {
   colors: Record<string, Hue>
   /** Each machine's factory watchdog, laptop first, as last read. */
   watchdogs: MachineWatchdog[]
+  /** Each project of the Code health repos setting, in its order, as last read (at most hourly). */
+  codeHealth: CodeHealth[]
 }
 
 declare module 'orca' {

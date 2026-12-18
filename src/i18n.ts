@@ -103,6 +103,31 @@ const en = {
     nudgeTip: (bot: string) => `Ask ${bot} to check where the work stands and pick it back up`,
     notNudged: 'The nudge was not sent'
   },
+  numberLocale: 'en-US',
+  codeHealth: {
+    title: 'Code health',
+    noRepos:
+      'Code health: list projects in the "Code health repos" setting, as "Name = owner/repo" pairs split by semicolons.',
+    standards: (violations: string, exceptions: string, anyViolation: boolean) =>
+      anyViolation
+        ? `standards ${violations} violations, ${exceptions} exceptions`
+        : `standards ${exceptions} exceptions`,
+    reviewed: (date: string) => `, reviewed ${date}`,
+    duplication: (lines: string) => `duplication ${lines} lines`,
+    clones: (clones: string) => `${clones} clones`,
+    design: (errors: string) => `design ${errors}`,
+    smells: (smells: string) => `smells ${smells}`,
+    words: (errors: string) => `words ${errors}`,
+    checked: (date: string) => `checked ${date}`,
+    neverChecked: 'quality check never ran',
+    missing: 'no quality-baseline.json on main',
+    reading: 'reading…',
+    unreadable: (reason: string) => `could not be read: ${reason}`,
+    inWindow: (change: string) => `${change} in 30 days`,
+    unchanged: 'no change in 30 days',
+    newInWindow: 'new in 30 days',
+    raisedBy: 'Raised by'
+  },
   health: {
     title: 'Health',
     watchdogStalls: 'Stuck agents the watchdogs report',
@@ -390,6 +415,29 @@ const fr: Strings = {
     nudgeTip: (bot) => `Demander à ${bot} de faire le point sur le travail et de le reprendre`,
     notNudged: "La relance n'est pas partie"
   },
+  numberLocale: 'fr-FR',
+  codeHealth: {
+    title: 'Santé du code',
+    noRepos:
+      'Santé du code : liste les projets dans le réglage « Code health repos », en paires « Nom = propriétaire/dépôt » séparées par des points-virgules.',
+    standards: (violations, exceptions, anyViolation) =>
+      anyViolation ? `règles ${violations} violations, ${exceptions} exceptions` : `règles ${exceptions} exceptions`,
+    reviewed: (date) => `, revues le ${date}`,
+    duplication: (lines) => `duplication ${lines} lignes`,
+    clones: (clones) => `${clones} clones`,
+    design: (errors) => `design ${errors}`,
+    smells: (smells) => `odeurs ${smells}`,
+    words: (errors) => `mots ${errors}`,
+    checked: (date) => `vérifié le ${date}`,
+    neverChecked: "le contrôle qualité n'a jamais tourné",
+    missing: 'pas de quality-baseline.json sur main',
+    reading: 'lecture…',
+    unreadable: (reason) => `illisible : ${reason}`,
+    inWindow: (change) => `${change} en 30 jours`,
+    unchanged: 'inchangé en 30 jours',
+    newInWindow: 'nouveau en 30 jours',
+    raisedBy: 'Monté par'
+  },
   health: {
     title: 'État',
     watchdogStalls: 'Agents bloqués signalés par les veilles',
@@ -656,6 +704,29 @@ const ko: Strings = {
     nudgeLabel: (bot) => `${bot}에게 작업을 다시 시작하도록 재촉`,
     nudgeTip: (bot) => `${bot}에게 작업 상황을 확인하고 다시 시작하도록 요청`,
     notNudged: '재촉을 보내지 못했습니다.'
+  },
+  numberLocale: 'ko-KR',
+  codeHealth: {
+    title: '코드 상태',
+    noRepos:
+      '코드 상태: "Code health repos" 설정에 프로젝트를 "이름 = 소유자/저장소" 쌍으로, 세미콜론으로 구분해 적으세요.',
+    standards: (violations, exceptions, anyViolation) =>
+      anyViolation ? `기준 위반 ${violations}, 예외 ${exceptions}` : `기준 예외 ${exceptions}`,
+    reviewed: (date) => `, ${date} 검토`,
+    duplication: (lines) => `중복 ${lines}줄`,
+    clones: (clones) => `클론 ${clones}개`,
+    design: (errors) => `디자인 ${errors}`,
+    smells: (smells) => `냄새 ${smells}`,
+    words: (errors) => `용어 ${errors}`,
+    checked: (date) => `${date} 확인`,
+    neverChecked: '품질 검사가 실행된 적 없음',
+    missing: 'main에 quality-baseline.json 없음',
+    reading: '읽는 중…',
+    unreadable: (reason) => `읽을 수 없음: ${reason}`,
+    inWindow: (change) => `30일 동안 ${change}`,
+    unchanged: '30일 동안 변화 없음',
+    newInWindow: '30일 안에 새로 생김',
+    raisedBy: '올린 커밋'
   },
   health: {
     title: '상태',

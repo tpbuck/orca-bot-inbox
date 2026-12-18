@@ -91,6 +91,13 @@
         "description": "The colour of a bot or topic name, as \"Name = colour\" pairs split by semicolons. Colours: blue, green, pink, purple, orange, teal, yellow, red, grey. A name left out, or given another colour, takes one no listed name uses.",
         "type": "string",
         "default": "TRACE = blue; TRACE platform = blue; FORTIFIED = green; Opal = pink; Orca setup = grey"
+      },
+      {
+        "key": "codeHealthRepos",
+        "title": "Code health repos",
+        "description": "The projects whose code health shows at the top of the panel, as \"Name = owner/repo\" pairs split by semicolons. Each needs a quality-baseline.json on main; it is read hourly with your gh login.",
+        "type": "string",
+        "default": ""
       }
     ]
   },
