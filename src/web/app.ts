@@ -1252,14 +1252,7 @@ export function App() {
       setExpanded(after.expanded)
       if (after.readBoard) void refresh()
       if (answer.sent) {
-        say(
-          t().panel.quickSent(
-            answers.map((answer) => answer.reply).join(', '),
-            item.bot,
-            item.number,
-            t().status.waiting
-          )
-        )
+        say(t().panel.quickSent(answers.map((answer) => answer.reply).join(', '), item.bot, item.number))
         // the list keeps its place: once the card has folded, the row after it is in view, with the keyboard if it had it
         const next = rows[at + 1] ?? rows[at - 1]
         if (hadFocus) next?.focus({ preventScroll: true })
@@ -1510,11 +1503,13 @@ export function App() {
         <p class="since">
           ${fresh.length ? html`<strong class="fresh-count">${strings.unread(fresh.length)}</strong>${view.oldest ? ' · ' : ''}` : null}${
             view.oldest
-              ? html`${fresh.length ? view.oldest.before.charAt(0).toLowerCase() + view.oldest.before.slice(1) : view.oldest.before}<button
-                    class="oldest"
-                    onClick=${() => openOldest(view.oldest!)}
-                  >
-                    ${view.oldest.title}</button
+              ? html`${fresh.length ? view.oldest.before.charAt(0).toLowerCase() + view.oldest.before.slice(1) : view.oldest.before}<a
+                    href=${`#item-${view.oldest.number}`}
+                    onClick=${(event: Event) => {
+                      event.preventDefault()
+                      openOldest(view.oldest!)
+                    }}
+                    >${view.oldest.title}</a
                   >${view.oldest.after}`
               : fresh.length
                 ? null

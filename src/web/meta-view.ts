@@ -107,7 +107,7 @@ export function SentReplies({
       return html`<li>
         ${
           label === sent
-            ? html`<div class="reply static sent">
+            ? html`<div class="reply static mine">
                 ${inner}<span class="sent-at">${t().panel.sentAt(clock(at, now))}</span>
               </div>`
             : html`<button class="reply dim" onClick=${() => onPick(label)}>${inner}</button>`

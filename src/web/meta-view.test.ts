@@ -192,7 +192,7 @@ test('a question answered here marks your reply as sent, and dims the others wit
     rows.map((row) => textOf(findAll([row], withClass('label')))),
     ['Oui, toute l’équipe', 'Pas encore']
   )
-  const [sent] = findAll(list, withClass('sent'))
+  const [sent] = findAll(list, withClass('mine'))
   assert.equal(textOf(findAll([sent!], withClass('label'))), 'Pas encore')
   assert.equal(textOf(findAll([sent!], withClass('sent-at'))), 'Envoyée à 11:20')
   assert.equal(sent!.type, 'div')
@@ -208,7 +208,7 @@ test('your own words take the Other place, and another reply picked changes the 
     rows.map((row) => textOf(findAll([row], withClass('label')))),
     ['Oui, toute l’équipe', 'Pas encore', 'Seulement les chefs d’équipe']
   )
-  assert.ok(findAll([rows[2]!], withClass('sent')).length === 1)
+  assert.ok(findAll([rows[2]!], withClass('mine')).length === 1)
   const buttons = findAll(list, (node) => node.type === 'button')
   assert.equal(buttons.length, 2)
   ;(buttons[0]!.props.onClick as () => void)()
