@@ -1,7 +1,7 @@
 // The panel: a header that says what waits on you, a strip of bot tiles to filter by, then the
 // items grouped by status. A press unfolds an item; its bot's chat is one more press away.
 import { html, useEffect, useMemo, useRef, useState } from '../vendor/preact.mjs'
-import { asksForYou, whenLabel } from '../items'
+import { asksForYou, hasYourAnswer, whenLabel } from '../items'
 import { t } from '../i18n'
 import type { Board, BotItem, FocusRequest, LinkedPr } from '../protocol'
 import { plainText } from '../detail'
@@ -24,6 +24,7 @@ import {
   type BotChip,
   type Choices,
   type GroupChip,
+  type Oldest,
   type SectionKey,
   type SectionView,
   type TopicChip
@@ -811,7 +812,7 @@ function Row({
 }) {
   // what waits on you gets a bar under the row, shown on hover or keyboard focus: one card moves at a time
   const triage = !expanded && item.status === 'needs_you' && !isSnoozed(item, now)
-  const ask = askOf(item)
+  const ask = askOf(item, now)
   const strings = t().panel
   return html`<li
     id=${`item-${item.number}`}
@@ -1253,6 +1254,16 @@ export function App() {
     if (details[item.number]?.status !== 'ready') await readDetail(item)
   }
 
+  /** The header's oldest ask, unfolded where it sits in Needs you, past the section's cap and any other topic. */
+  function openOldest(oldest: Oldest): void {
+    const item = board?.items.find((one) => one.number === oldest.number && one.bot === oldest.bot)
+    if (!item) return
+    if (topic !== null && topicOf(item, board!.areas) !== topic) setTopic(null)
+    setUncapped((list) => (list.includes('needs_you') ? list : [...list, 'needs_you']))
+    if (expanded !== item.number) void toggleItem(item)
+    setTimeout(() => document.getElementById(`item-${item.number}`)?.scrollIntoView({ block: 'start' }), 100)
+  }
+
   async function readDetail(item: BotItem): Promise<void> {
     setDetails((all) => detailsReading(all, item.number))
     try {
@@ -1330,9 +1341,10 @@ export function App() {
     setScope(EVERY_BOT)
     setTopic(null)
     // the list widens to hold it, without changing what the switch remembers
+    const mine = asksForYou(item) || hasYourAnswer(item)
     if (isSnoozed(item, Date.now())) setSnoozedOpen(true)
-    else if (!asksForYou(item) && !item.stalled) setShowAll(true)
-    const key: SectionKey = asksForYou(item) ? 'needs_you' : item.stalled ? 'stalled' : 'other'
+    else if (!mine && !item.stalled) setShowAll(true)
+    const key: SectionKey = mine ? 'needs_you' : item.stalled ? 'stalled' : 'other'
     setUncapped((list) => (list.includes(key) ? list : [...list, key]))
     // unfold: false only selects the card, as J and K do, so its triage bar shows
     if (focus.unfold === false) {
@@ -1468,8 +1480,20 @@ export function App() {
       <div class="header-text">
         <p class="headline">${view.headline ?? (scopeName ? strings.nothingFor(scopeName) : strings.nothing)}</p>
         <p class="since">
-          ${fresh.length ? html`<strong class="fresh-count">${strings.unread(fresh.length)}</strong>${view.since ? ' · ' : ''}` : null}${view.since ? (fresh.length ? view.since.charAt(0).toLowerCase() + view.since.slice(1) : view.since) : fresh.length ? null : strings.carryOn}
+          ${fresh.length ? html`<strong class="fresh-count">${strings.unread(fresh.length)}</strong>${view.oldest ? ' · ' : ''}` : null}${
+            view.oldest
+              ? html`${fresh.length ? view.oldest.before.charAt(0).toLowerCase() + view.oldest.before.slice(1) : view.oldest.before}<button
+                    class="oldest"
+                    onClick=${() => openOldest(view.oldest!)}
+                  >
+                    ${view.oldest.title}</button
+                  >${view.oldest.after}`
+              : fresh.length
+                ? null
+                : strings.carryOn
+          }
         </p>
+        ${view.answered ? html`<p class="since">${view.answered}</p>` : null}
       </div>
       <div class="header-tools">
         <button class="switch" role="switch" aria-checked=${showAll} onClick=${switchShowAll}>

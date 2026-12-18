@@ -154,8 +154,8 @@ test("filters by one bot or a group's members, and counts what needs you", () =>
     applyFilters(items, { bots: ['Cofounder', 'Security Officer'] }).map((row) => row.number),
     [1]
   )
-  assert.deepEqual(needsYou(items), { count: 2, oldestAt: NOW - 7 * DAY })
-  assert.deepEqual(needsYou([]), { count: 0, oldestAt: null })
+  assert.deepEqual(needsYou(items), { count: 2, oldest: items[0] })
+  assert.deepEqual(needsYou([]), { count: 0, oldest: null })
   assert.deepEqual(choices(['Écrire', 'Bot', null, 'Bot']), ['Bot', 'Écrire'])
 })
 

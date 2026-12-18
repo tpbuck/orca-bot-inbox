@@ -50,6 +50,10 @@ main { padding: 10px 8px 16px; display: flex; flex-direction: column; gap: 12px;
 .header-tools { display: flex; align-items: center; gap: 2px; }
 .headline { margin: 0; font-size: 13px; font-weight: 600; line-height: 1.35; }
 .since { margin: 1px 0 0; font-size: 11px; color: var(--muted-fg); }
+/* the oldest ask's title, one press from its card */
+.since .oldest { padding: 0; border: 0; background: none; color: var(--fg); font: inherit; text-decoration: underline; text-decoration-color: var(--border); text-underline-offset: 2px; cursor: pointer; }
+.since .oldest:hover { text-decoration-color: currentColor; }
+.since .oldest:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; border-radius: 2px; }
 .icon-button { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border: 0; border-radius: 6px; background: transparent; color: var(--muted-fg); cursor: pointer; }
 .icon-button:hover { background: var(--hover); color: var(--fg); }
 .icon-button:disabled { opacity: .5; cursor: default; }
