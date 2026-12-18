@@ -32,7 +32,7 @@ test('the times that make a watchdog stale are tuned in one place', () => {
   assert.deepEqual(WATCHDOG_STALE_AFTER, {
     laptopChecked: 15 * MINUTE,
     nasChecked: 45 * MINUTE,
-    nasRan: 15 * MINUTE
+    nasRunBeforeCheck: 15 * MINUTE
   })
 })
 
@@ -135,10 +135,6 @@ test('a watchdog past its time is flagged stale', async () => {
   }
   const laptop: MachineWatchdog = { ...nas, machine: 'laptop', lastRunAt: null }
   await inLanguage('en', () => {
-    // the NAS's last run over 15 minutes old
-    const ranLate = watchdogLine({ ...nas, lastRunAt: now - 16 * MINUTE }, now)
-    assert.equal(ranLate.text, 'NAS watchdog · ran 16m ago · checked 2:20 PM · stale')
-    assert.equal(ranLate.warn, true)
     // the NAS's check over 45 minutes old, the laptop's over 15
     assert.equal(watchdogLine({ ...nas, checkedAt: now - 46 * MINUTE }, now).warn, true)
     assert.equal(watchdogLine({ ...nas, checkedAt: now - 44 * MINUTE }, now).warn, false)
@@ -150,6 +146,29 @@ test('a watchdog past its time is flagged stale', async () => {
       warn: true,
       note: null
     })
+  })
+})
+
+test('the NAS copies its file every 15 minutes: a healthy cycle is never stale, a watchdog that stopped is', async () => {
+  // copied at 14:00 with a run at 13:56, read at 14:14 just before the next copy: the run looks 18 minutes old
+  const healthy: MachineWatchdog = {
+    machine: 'nas',
+    state: 'reporting',
+    checkedAt: at(14, 0),
+    lastRunAt: at(13, 56),
+    stalls: [],
+    error: null
+  }
+  await inLanguage('en', () => {
+    assert.deepEqual(watchdogLine(healthy, at(14, 14)), {
+      text: 'NAS watchdog · ran 18m ago · checked 2:00 PM',
+      warn: false,
+      note: null
+    })
+    // copied at 14:00, but the watchdog's last run was 13:30: it was already 30 minutes late when copied
+    const dead = watchdogLine({ ...healthy, lastRunAt: at(13, 30) }, at(14, 5))
+    assert.equal(dead.text, 'NAS watchdog · ran 35m ago · checked 2:00 PM · stale')
+    assert.equal(dead.warn, true)
   })
 })
 

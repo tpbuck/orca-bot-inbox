@@ -12,9 +12,13 @@ const MINUTE = 60_000
 export const WATCHDOG_STALE_AFTER = {
   /** The laptop's watchdog writes its file every few minutes. */
   laptopChecked: 15 * MINUTE,
-  /** The NAS writes its file less often than its watchdog runs. */
+  /** The NAS copies its file every 15 minutes, so its check time may be that much older and more. */
   nasChecked: 45 * MINUTE,
-  nasRan: 15 * MINUTE
+  /**
+   * How long before the copy the NAS's watchdog may have last run. Its lateness is measured when the
+   * file was copied, not now: between copies the last run looks older on every healthy cycle.
+   */
+  nasRunBeforeCheck: 15 * MINUTE
 }
 
 const timeOf = (value: unknown): number | null => {
@@ -82,7 +86,7 @@ function isStale(watchdog: Extract<MachineWatchdog, { state: 'reporting' }>, now
   return (
     now - watchdog.checkedAt > WATCHDOG_STALE_AFTER.nasChecked ||
     watchdog.lastRunAt === null ||
-    now - watchdog.lastRunAt > WATCHDOG_STALE_AFTER.nasRan
+    watchdog.checkedAt - watchdog.lastRunAt > WATCHDOG_STALE_AFTER.nasRunBeforeCheck
   )
 }
 
