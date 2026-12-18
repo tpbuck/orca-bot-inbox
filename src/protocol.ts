@@ -122,8 +122,11 @@ export type Deadline = {
   overdue: boolean
 }
 
-/** One item to unfold, optionally with its description or history folds open. */
-export type FocusRequest = { number: number; open?: ('detail' | 'history')[]; unfold?: boolean }
+/**
+ * One item to unfold, optionally with its description or history folds open. Its bot tells it from the
+ * item of the same number on another computer; without it, the number is this computer's item.
+ */
+export type FocusRequest = { number: number; bot?: string; open?: ('detail' | 'history')[]; unfold?: boolean }
 
 export type ItemDetail = {
   /** What the bot asks, at most five, each with the replies it offers (the recommended one marked). */

@@ -130,10 +130,19 @@ test('a long section shows its first rows, then the rest on demand, and can fold
 
 test('an unfolded card answered from here stays in Needs you while it is open, so it does not vanish', () => {
   const answered = board([item({ number: 1 }), item({ number: 2, status: 'waiting' })])
-  assert.deepEqual(rows(buildView(answered, { ...chosen, keep: 2 })), [['needs_you', [['Hier', [2, 1]]]]])
+  assert.deepEqual(rows(buildView(answered, { ...chosen, keep: 'Cofounder#2' })), [['needs_you', [['Hier', [2, 1]]]]])
   assert.deepEqual(
-    buildView(answered, { ...chosen, keep: 2, showAll: true }).sections.map((section) => section.count),
+    buildView(answered, { ...chosen, keep: 'Cofounder#2', showAll: true }).sections.map((section) => section.count),
     [2]
+  )
+  // the item of the same number on the other computer is not the card kept open
+  const twins = board([
+    item({ number: 2, status: 'waiting' }),
+    item({ number: 2, bot: 'Greenhouse', status: 'waiting' })
+  ])
+  assert.deepEqual(
+    buildView(twins, { ...chosen, keep: 'Greenhouse#2' }).sections[0]!.days[0]!.rows.map((row) => row.bot),
+    ['Greenhouse']
   )
 })
 

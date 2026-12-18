@@ -302,6 +302,25 @@ export function toClosedItem(bot: string, raw: RawItem): ClosedItem | null {
   }
 }
 
+/** An item as the panel tells it apart: by its bot and number. Each computer counts its items from 1, a bot lives on one. */
+export type ItemKey = string
+
+export const itemKey = (item: { bot: string; number: number }): ItemKey => `${item.bot}#${item.number}`
+
+/**
+ * The item a request names: by its bot and number; a number alone, as a command gives it, is this
+ * computer's own item, else the only item with that number. `servers` names each other computer's bots.
+ */
+export function findItem<T extends { bot: string; number: number }>(
+  items: readonly T[],
+  ref: { number: number; bot?: string },
+  servers: Readonly<Record<string, string>> = {}
+): T | undefined {
+  const numbered = items.filter((item) => item.number === ref.number)
+  if (ref.bot !== undefined) return numbered.find((item) => item.bot === ref.bot)
+  return numbered.find((item) => !servers[item.bot]) ?? (numbered.length === 1 ? numbered[0] : undefined)
+}
+
 /** The bots whose items to show: one bot, a group's members, or every bot with null. */
 export type Filters = { bots: readonly string[] | null }
 

@@ -9,6 +9,8 @@ import {
   deadlineOf,
   shorten,
   needsYou,
+  findItem,
+  itemKey,
   toBotItem,
   toClosedItem
 } from './items'
@@ -339,4 +341,19 @@ test('the Language setting wins over the machine, and auto or anything else foll
   assert.equal(localeLanguage('fr@euro'), 'fr')
   assert.equal(localeLanguage('kok-IN'), 'en')
   assert.equal(localeLanguage('en-US'), 'en')
+})
+
+test('the laptop and the NAS each count items from 1: an item is found by its bot and number', () => {
+  const here = item({ number: 70, bot: 'Seed Keeper', title: 'Plant the beans' })
+  const there = item({ number: 70, bot: 'Greenhouse', title: 'Water the tomatoes' })
+  const items = [here, there]
+  const servers = { Greenhouse: 'nas' }
+  assert.notEqual(itemKey(here), itemKey(there))
+  assert.equal(findItem(items, { number: 70, bot: 'Greenhouse' }, servers), there)
+  assert.equal(findItem(items, { number: 70, bot: 'Seed Keeper' }, servers), here)
+  assert.equal(findItem(items, { number: 70, bot: 'Weeder' }, servers), undefined)
+  // a number alone, as a command gives it, is this computer's own
+  assert.equal(findItem(items, { number: 70 }, servers), here)
+  assert.equal(findItem([there], { number: 70 }, servers), there)
+  assert.equal(findItem(items, { number: 71 }, servers), undefined)
 })

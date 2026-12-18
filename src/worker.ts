@@ -867,7 +867,12 @@ export default function activate(orca: OrcaWorkerApi): void {
     )
   )
   orca.panels.handle('item.focus', (request) => {
-    orca.panels.post('item.focus', { number: request.number, open: request.open ?? [], unfold: request.unfold })
+    orca.panels.post('item.focus', {
+      number: request.number,
+      bot: request.bot,
+      open: request.open ?? [],
+      unfold: request.unfold
+    })
     return { posted: true }
   })
 }

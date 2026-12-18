@@ -77,23 +77,23 @@ test('a request with no items says so, and keeps its stage', () => {
 })
 
 test('what waits on you in a request is one press from its card', () => {
-  const opened: number[] = []
+  const opened: { bot: string; number: number }[] = []
   const waiting = item({ number: 7, title: 'Pick the seed list' })
-  const drawn = card({ row: row({ waiting, moreWaiting: 2 }), onOpenItem: (number) => opened.push(number) })
+  const drawn = card({ row: row({ waiting, moreWaiting: 2 }), onOpenItem: (ref) => opened.push(ref) })
   const [line] = findAll(drawn, withClass('request-waiting'))
   assert.equal(textOf([line!]), "T'attend : Pick the seed list et 2 autres")
   const [link] = findAll([line!], (node) => node.type === 'a')
   ;(link!.props.onClick as (event: { preventDefault: () => void }) => void)({ preventDefault: () => undefined })
-  assert.deepEqual(opened, [7])
+  assert.deepEqual(opened, [{ bot: 'Cofounder', number: 7 }])
 })
 
 test('unfolded, a request lists its items with their bots and statuses; an open one opens its card', () => {
-  const opened: number[] = []
+  const opened: { bot: string; number: number }[] = []
   const toggled: string[] = []
   const drawn = card({
     open: true,
     onToggle: () => toggled.push('uid-1'),
-    onOpenItem: (number) => opened.push(number),
+    onOpenItem: (ref) => opened.push(ref),
     row: row({
       children: [
         { bot: 'Weeder', number: 2, title: 'Weed the beds', status: 'in_progress', open: true },
@@ -124,7 +124,7 @@ test('unfolded, a request lists its items with their bots and statuses; an open 
   ;(findAll([items[0]!], (node) => node.type === 'a')[0]!.props.onClick as (event: unknown) => void)({
     preventDefault: () => undefined
   })
-  assert.deepEqual(opened, [2])
+  assert.deepEqual(opened, [{ bot: 'Weeder', number: 2 }])
 })
 
 const list = (props: Partial<Parameters<typeof RequestsList>[0]> = {}) =>

@@ -5,14 +5,18 @@ import { REQUEST_STAGES, type RequestRow, type RequestsView } from '../request'
 import type { Hue } from '../topic'
 import { t } from '../i18n'
 import { NamePill } from './meta-view'
+import { itemKey } from '../items'
 
-/** A link inside a sentence that runs `go` instead of following its href. */
-function ItemLink({ number, label, go }: { number: number; label: string; go: (number: number) => void }) {
+/** An open item, by the bot whose item it is and its number: each computer counts its items from 1. */
+export type ItemRef = { bot: string; number: number }
+
+/** A link inside a sentence that opens an item's card instead of following its href. */
+function ItemLink({ item, label, go }: { item: ItemRef; label: string; go: (item: ItemRef) => void }) {
   return html`<a
-    href=${`#item-${number}`}
+    href=${`#item-${itemKey(item)}`}
     onClick=${(event: Event) => {
       event.preventDefault()
-      go(number)
+      go({ bot: item.bot, number: item.number })
     }}
     >${label}</a
   >`
@@ -47,8 +51,8 @@ export function RequestCard({
   colors: Readonly<Record<string, Hue>>
   chevron?: unknown
   onToggle: () => void
-  /** Opens an open item's card in the list, by number. */
-  onOpenItem: (number: number) => void
+  /** Opens an open item's card in the list. */
+  onOpenItem: (item: ItemRef) => void
 }) {
   const strings = t()
   return html`<li class=${open ? 'request open' : 'request'}>
@@ -68,7 +72,7 @@ export function RequestCard({
       row.waiting
         ? html`<p class="request-waiting">
             ${strings.requests.waiting}<${ItemLink}
-              number=${row.waiting.number}
+              item=${row.waiting}
               label=${row.waiting.title}
               go=${onOpenItem}
             />${row.moreWaiting ? strings.requests.moreWaiting(row.moreWaiting) : ''}
@@ -80,11 +84,11 @@ export function RequestCard({
         ? html`<ul class="request-items" aria-label=${strings.requests.itemsOf(row.title)}>
             ${row.children.map(
               (child) =>
-                html`<li class="request-item" key=${`${child.bot}#${child.number}`}>
+                html`<li class="request-item" key=${itemKey(child)}>
                   <span class="child-title"
                     >${
                       child.open
-                        ? html`<${ItemLink} number=${child.number} label=${child.title} go=${onOpenItem} />`
+                        ? html`<${ItemLink} item=${child} label=${child.title} go=${onOpenItem} />`
                         : child.title
                     }</span
                   >
@@ -119,7 +123,7 @@ export function RequestsList({
   chevron?: unknown
   onToggle: (uid: string) => void
   onToggleReleased: () => void
-  onOpenItem: (number: number) => void
+  onOpenItem: (item: ItemRef) => void
 }) {
   const strings = t().requests
   const cards = (rows: RequestRow[]) =>
