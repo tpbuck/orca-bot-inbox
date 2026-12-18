@@ -3,7 +3,7 @@
 // and notify what newly does. It changes and closes nothing; it sends your answers and nudges as mail
 // to the bot, and stores the snoozes, those answers and those nudges.
 import type { OrcaWorkerApi } from 'orca/worker'
-import { isSnoozed, itemKey, toBotItem, toClosedItem, type ItemKey } from './items.ts'
+import { isItemKey, isSnoozed, itemKey, toBotItem, toClosedItem, type ItemKey } from './items.ts'
 import { toItemDetail } from './detail.ts'
 import { resolveLanguage, setLanguage, t } from './i18n.ts'
 import type { Board, BotGroup, BotItem, ClosedItem, CodeHealth, ItemDetail, MachineWatchdog } from './protocol.ts'
@@ -407,7 +407,7 @@ export type Snoozes = Record<ItemKey, number>
 export function snoozesFrom(stored: unknown): Snoozes {
   if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return {}
   return Object.fromEntries(
-    Object.entries(stored).filter(([key, until]) => key.includes('#') && typeof until === 'number')
+    Object.entries(stored).filter(([key, until]) => isItemKey(key) && typeof until === 'number')
   ) as Snoozes
 }
 
@@ -424,10 +424,10 @@ export function withSnoozes(board: Board, snoozes: Snoozes, now: number): Board 
 }
 
 /**
- * Answers sent from this panel, by item number: the question they answered, when they left, the bot
+ * Answers sent from this panel, by item key (bot and number): the question they answered, when they left, the bot
  * whose item it is, and the replies, which only this record keeps (Orca lets only bots write on items).
  */
-export type Answered = Record<string, { question: string; at: number; bot: string; answers: Answer[] }>
+export type Answered = Record<ItemKey, { question: string; at: number; bot: string; answers: Answer[] }>
 
 /** How long an answer may go without the bot writing on its item before the card says so. */
 export const NO_REPLY_AFTER = 30 * 60_000
@@ -435,12 +435,13 @@ export const NO_REPLY_AFTER = 30 * 60_000
 const isAnswer = (value: unknown): value is Answer =>
   !!value && typeof (value as Answer).question === 'string' && typeof (value as Answer).reply === 'string'
 
-/** The answers the plugin's store holds, less any record not in the shape `recordAnswer` writes. */
+/** The answers the plugin's store holds, less any record not in the shape `recordOpen` writes or not kept by item key. */
 export function answeredFrom(stored: unknown): Answered {
   if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return {}
   return Object.fromEntries(
     Object.entries(stored as Record<string, Partial<Answered[string]> | null>).filter(
-      ([, entry]) =>
+      ([key, entry]) =>
+        isItemKey(key) &&
         !!entry &&
         typeof entry.question === 'string' &&
         typeof entry.at === 'number' &&
@@ -452,21 +453,19 @@ export function answeredFrom(stored: unknown): Answered {
 }
 
 /**
- * A store of answers or nudges once one is added: a record stays while its item is open, or while
- * its bot could not be read, so the store never grows past the open items.
+ * A store of answers or nudges once one is added, by item key: a record stays while its item is
+ * open, or while its bot could not be read, so the store never grows past the open items.
  */
 export function recordOpen<T extends { bot: string }>(
-  stored: Record<string, T>,
+  stored: Record<ItemKey, T>,
   read: Board | null,
   number: number,
   entry: T
-): Record<string, T> {
-  const open = new Set((read?.items ?? []).map((item) => `${item.bot}#${item.number}`))
+): Record<ItemKey, T> {
+  const open = new Set((read?.items ?? []).map(itemKey))
   const unread = new Set((read?.failures ?? []).map((failure) => failure.bot))
-  const kept = Object.fromEntries(
-    Object.entries(stored).filter(([key, sent]) => open.has(`${sent.bot}#${key}`) || unread.has(sent.bot))
-  )
-  return { ...kept, [String(number)]: entry }
+  const kept = Object.fromEntries(Object.entries(stored).filter(([key, sent]) => open.has(key) || unread.has(sent.bot)))
+  return { ...kept, [itemKey({ bot: entry.bot, number })]: entry }
 }
 
 /**
@@ -477,8 +476,8 @@ export function recordOpen<T extends { bot: string }>(
  */
 export function withAnswers(board: Board, answered: Answered, now: number): Board {
   const items = board.items.map((item) => {
-    const sent = answered[String(item.number)]
-    if (!sent || sent.bot !== item.bot) return item
+    const sent = answered[itemKey(item)]
+    if (!sent) return item
     const yourAnswer = {
       at: sent.at,
       answers: sent.answers,
@@ -500,15 +499,15 @@ export function withAnswers(board: Board, answered: Answered, now: number): Boar
   return { ...board, items }
 }
 
-/** Nudges sent from this panel, by item number: when each left, and the bot whose item it is. */
-export type Nudges = Record<string, { at: number; bot: string }>
+/** Nudges sent from this panel, by item key (bot and number): when each left, and the bot whose item it is. */
+export type Nudges = Record<ItemKey, { at: number; bot: string }>
 
-/** The nudges the plugin's store holds, less any record not in the shape `recordOpen` writes. */
+/** The nudges the plugin's store holds, less any record not in the shape `recordOpen` writes or not kept by item key. */
 export function nudgesFrom(stored: unknown): Nudges {
   if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return {}
   return Object.fromEntries(
     Object.entries(stored as Record<string, Partial<Nudges[string]> | null>).filter(
-      ([, entry]) => !!entry && typeof entry.at === 'number' && typeof entry.bot === 'string'
+      ([key, entry]) => isItemKey(key) && !!entry && typeof entry.at === 'number' && typeof entry.bot === 'string'
     )
   ) as Nudges
 }
@@ -521,8 +520,8 @@ export function withStalls(board: Board, nudges: Nudges, now: number): Board {
   const items = board.items.map((item) => {
     const stall = stallOf(item, now)
     if (!stall) return item.stalled === null ? item : { ...item, stalled: null }
-    const nudge = nudges[String(item.number)]
-    const nudgedAt = nudge && nudge.bot === item.bot && nudge.at > item.activityAt ? nudge.at : null
+    const nudge = nudges[itemKey(item)]
+    const nudgedAt = nudge && nudge.at > item.activityAt ? nudge.at : null
     return { ...item, stalled: { ...stall, nudgedAt } }
   })
   return { ...board, items }
@@ -825,7 +824,8 @@ export default function activate(orca: OrcaWorkerApi): void {
       orcaCli,
       number,
       answers,
-      sent[String(number)] ?? null,
+      // an answer sent without its bot matches no earlier answer
+      (bot ? sent[itemKey({ bot, number })] : undefined) ?? null,
       await where({ bot, number })
     )
     if (!result.sent) return result

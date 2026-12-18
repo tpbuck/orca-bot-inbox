@@ -1,5 +1,5 @@
 // Which asks the person has read, kept in the plugin's store by item key, so the panel marks the rest unread.
-import { itemKey } from '../items'
+import { isItemKey, itemKey } from '../items'
 import type { BotItem } from '../protocol'
 
 /** The ask each read item showed when it was read, by item key. */
@@ -23,6 +23,6 @@ export function markSeen(seen: Seen, item: BotItem): Seen {
 export function seenFrom(stored: unknown): Seen | null {
   if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return null
   return Object.fromEntries(
-    Object.entries(stored).filter(([key, mark]) => key.includes('#') && typeof mark === 'string')
+    Object.entries(stored).filter(([key, mark]) => isItemKey(key) && typeof mark === 'string')
   ) as Seen
 }

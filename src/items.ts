@@ -307,6 +307,9 @@ export type ItemKey = string
 
 export const itemKey = (item: { bot: string; number: number }): ItemKey => `${item.bot}#${item.number}`
 
+/** A stored key made by `itemKey`; a key of a number alone was stored before the computers' items were told apart. */
+export const isItemKey = (key: string) => key.includes('#')
+
 /**
  * The item a request names: by its bot and number; a number alone, as a command gives it, is this
  * computer's own item, else the only item with that number. `servers` names each other computer's bots.
