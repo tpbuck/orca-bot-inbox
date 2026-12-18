@@ -207,6 +207,7 @@ button.answered:hover .change, button.answered:focus-visible .change { opacity: 
 /* a question answered here, not read yet: your reply marked with when it left, the others dimmed, a press away from a change */
 .reply.dim { color: var(--muted-fg); }
 .reply.mine { background: color-mix(in srgb, var(--fg) 8%, transparent); font-weight: 600; }
+.reply.mine .label { padding: 7px 0; white-space: normal; overflow-wrap: anywhere; }
 .sent-at { flex: none; font-size: 11.5px; font-weight: 500; color: var(--success); }
 .sent-at::before { content: '✓ '; }
 .sent { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 12px; color: var(--success); }
