@@ -774,9 +774,13 @@ export default function activate(orca: OrcaWorkerApi): void {
 
     // as the code health: never waited on, and the board is sent again once a pull request's changes
     function refreshQuality(board: Board): void {
-      void quality.refresh(board.items.flatMap((item) => qualityPrs(item, codeRepos))).then((changed) => {
-        if (changed && latestRead) void publish(latestRead).catch(log)
-      })
+      void quality.refresh(board.items.flatMap((item) => qualityPrs(item, codeRepos))).then(
+        (changed) => {
+          if (changed && latestRead) void publish(latestRead).catch(log)
+        },
+        (error: unknown) =>
+          orca.log(`pull request quality not read: ${error instanceof Error ? error.message : String(error)}`)
+      )
     }
 
     // the watchdogs are read beside the bots, so a slow NAS adds nothing to the read
