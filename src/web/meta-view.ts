@@ -76,17 +76,21 @@ export function RowMeta({
 
 /** What each of the item's pull requests does to the code health counts, one line each, above what the bot asks. */
 export function QualityLines({ qualities }: { qualities: readonly PrQuality[] }) {
-  return qualityLines(qualities).map(
-    (line) =>
-      html`<p class="quality">
-        ${line.lead}${' '}${line.parts.map(
-          (part, at) =>
-            html`${at ? ' · ' : ''}<span class=${part.warn ? 'part warn' : 'part'} title=${part.title ?? undefined}
-                >${part.text}</span
-              >`
-        )}
-      </p>`
-  )
+  if (!qualities.length) return null
+  // one block: the lines of several pull requests sit together, not spaced like the card's sections
+  return html`<div class="qualities">
+    ${qualityLines(qualities).map(
+      (line) =>
+        html`<p class="quality">
+          ${line.lead}${' '}${line.parts.map(
+            (part, at) =>
+              html`${at ? ' · ' : ''}<span class=${part.warn ? 'part warn' : 'part'} title=${part.title ?? undefined}
+                  >${part.text}</span
+                >`
+          )}
+        </p>`
+    )}
+  </div>`
 }
 
 /**

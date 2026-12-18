@@ -286,6 +286,7 @@ li.expanded .item:focus-visible { outline-offset: -2px; border-radius: 8px 8px 0
 .scope { margin: 0; font-size: 11.5px; font-weight: 600; color: var(--fg); overflow-wrap: anywhere; }
 .scope-label { color: var(--needs); }
 /* what each linked pull request does to the code health counts, above the merge question; worse counts amber */
+.qualities { display: flex; flex-direction: column; gap: 1px; }
 .quality { margin: 0; font-size: 11px; line-height: 1.4; color: var(--muted-fg); overflow-wrap: anywhere; }
 .quality .part { display: inline-block; max-width: 100%; }
 .quality .warn { color: var(--waiting-ink); }

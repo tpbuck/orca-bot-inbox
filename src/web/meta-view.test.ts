@@ -103,8 +103,11 @@ test('a row whose pull requests made nothing worse, or were not measured, has no
 test('the card writes one quality line per pull request, the worse counts amber', () => {
   const lines = draw(QualityLines({ qualities: [worse] }))
   assert.equal(textOf(lines), 'Qualité : design 141 → 147 · duplication 812 → 800 lignes')
-  const [line] = findAll(lines, withClass('quality'))
-  assert.ok(line)
+  assert.equal(findAll(lines, withClass('quality')).length, 1)
+  const two = draw(QualityLines({ qualities: [worse, { repo: 'example/garden-app', number: 43, state: 'running' }] }))
+  // several lines stay one block in the card
+  assert.equal(two.length, 1)
+  assert.equal(findAll(two, withClass('quality')).length, 2)
   assert.deepEqual(
     findAll(lines, withClass('warn')).map((part) => [textOf([part]), part.props.title]),
     [['design 141 → 147', 'design:errors 141 → 147']]
