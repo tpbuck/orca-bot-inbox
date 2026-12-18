@@ -1,0 +1,194 @@
+import { assert, test } from 'orca/testing'
+import type { Board, ClosedItem } from './protocol'
+import { DAY, NOW, item } from './test-fixtures'
+import { buildRequests, partOfLine, partOfRequest, requestStageOf, stageStep } from './request'
+
+const PLANNER = '00000000-0000-4000-8000-00000000000a'
+const SWAP = '00000000-0000-4000-8000-00000000000b'
+
+const board = (items: Board['items'], closed: ClosedItem[] = []): Board => ({
+  loadedAt: NOW,
+  failures: [],
+  unreached: [],
+  items,
+  closed,
+  groups: [],
+  avatars: {},
+  snoozedHere: [],
+  areas: {},
+  colors: {},
+  watchdogs: [],
+  codeHealth: []
+})
+
+const closed = (fields: Partial<ClosedItem> & Pick<ClosedItem, 'number'>): ClosedItem => ({
+  bot: 'Cofounder',
+  uid: `closed-${fields.number}`,
+  title: `Carte ${fields.number}`,
+  status: 'done',
+  closedAt: NOW - DAY,
+  activityAt: fields.closedAt ?? NOW - DAY,
+  request: null,
+  partOf: null,
+  ...fields
+})
+
+test('a request names its stage on a line of its description', () => {
+  assert.equal(requestStageOf('Plant beds in rows.\n\nRequest stage: designed\n'), 'designed')
+  assert.equal(requestStageOf('- **Request stage:** Built'), 'Built')
+  assert.equal(requestStageOf('Request stage: `merged`.'), 'merged')
+  assert.equal(requestStageOf('No stage here.'), null)
+  assert.equal(requestStageOf(null), null)
+  assert.equal(requestStageOf('Request stage:   '), null)
+})
+
+test('a smaller item names its request by title and uid, and the uid is what counts', () => {
+  assert.deepEqual(partOfRequest(`Weed the beds.\nPart of request: Garden planner (${PLANNER})`), {
+    title: 'Garden planner',
+    uid: PLANNER
+  })
+  // a title may hold brackets of its own: the last ones hold the uid
+  assert.deepEqual(partOfRequest(`**Part of request:** Seed swap (spring) (${SWAP})`), {
+    title: 'Seed swap (spring)',
+    uid: SWAP
+  })
+  assert.equal(partOfRequest('Part of request: Garden planner'), null)
+  assert.equal(partOfRequest(null), null)
+})
+
+test('the five stages are steps in order, whatever their case; any other word is none', () => {
+  assert.deepEqual(
+    ['agreed', 'Designed', 'BUILT', 'merged', 'released', 'shipped'].map(stageStep),
+    [0, 1, 2, 3, 4, null]
+  )
+})
+
+test('each open request lists its items on either computer, open and closed, and counts the done ones', () => {
+  const view = buildRequests(
+    board(
+      [
+        item({ number: 1, bot: 'Seed Keeper', uid: PLANNER, title: 'Garden planner', request: { stage: 'built' } }),
+        item({ number: 2, bot: 'Weeder', status: 'in_progress', partOf: { uid: PLANNER, title: 'Garden planner' } }),
+        item({ number: 3, bot: 'Seed Keeper', status: 'planned', partOf: { uid: PLANNER, title: 'Old name' } })
+      ],
+      [
+        closed({ number: 4, bot: 'Weeder', partOf: { uid: PLANNER, title: 'Garden planner' } }),
+        closed({ number: 5, bot: 'Weeder', status: 'canceled', partOf: { uid: PLANNER, title: 'Garden planner' } })
+      ]
+    ),
+    NOW
+  )
+  assert.equal(view.open.length, 1)
+  const [row] = view.open
+  assert.equal(row!.title, 'Garden planner')
+  assert.equal(row!.bot, 'Seed Keeper')
+  assert.equal(row!.stage, 'built')
+  assert.equal(row!.step, 2)
+  assert.deepEqual(
+    row!.children.map((child) => [child.number, child.bot, child.status, child.open]),
+    [
+      [2, 'Weeder', 'in_progress', true],
+      [3, 'Seed Keeper', 'planned', true],
+      [4, 'Weeder', 'done', false],
+      [5, 'Weeder', 'canceled', false]
+    ]
+  )
+  // a canceled item is shown, but is not work the request still counts on
+  assert.deepEqual([row!.done, row!.total], [1, 3])
+})
+
+test('a request with no items still shows its stage', () => {
+  const view = buildRequests(
+    board([item({ number: 1, uid: PLANNER, title: 'Garden planner', request: { stage: 'agreed' } })]),
+    NOW
+  )
+  assert.deepEqual(
+    view.open.map((row) => [row.stage, row.step, row.children.length, row.done, row.total]),
+    [['agreed', 0, 0, 0, 0]]
+  )
+})
+
+test('a stage word outside the five is kept as written, with no step', () => {
+  const view = buildRequests(
+    board([item({ number: 1, uid: PLANNER, request: { stage: 'Half-built' } })]),
+    NOW
+  )
+  assert.deepEqual([view.open[0]!.stage, view.open[0]!.step], ['Half-built', null])
+})
+
+test('a request names what waits on you in it: itself or one of its items, the oldest first', () => {
+  const view = buildRequests(
+    board([
+      item({ number: 1, status: 'in_progress', uid: PLANNER, request: { stage: 'designed' } }),
+      item({ number: 2, createdAt: NOW - DAY, partOf: { uid: PLANNER, title: 'x' } }),
+      item({ number: 3, createdAt: NOW - 3 * DAY, partOf: { uid: PLANNER, title: 'x' } }),
+      item({ number: 4, createdAt: NOW - 9 * DAY, snoozedUntil: NOW + DAY, partOf: { uid: PLANNER, title: 'x' } })
+    ]),
+    NOW
+  )
+  assert.equal(view.open[0]!.waiting?.number, 3)
+  assert.equal(view.open[0]!.moreWaiting, 1)
+})
+
+test('requests with something waiting on you come first, then the latest activity', () => {
+  const view = buildRequests(
+    board([
+      item({ number: 1, status: 'planned', uid: 'a', request: { stage: 'agreed' }, activityAt: NOW - DAY }),
+      item({ number: 2, status: 'planned', uid: 'b', request: { stage: 'agreed' }, activityAt: NOW - 5 * DAY }),
+      item({ number: 3, status: 'planned', uid: 'c', request: { stage: 'agreed' }, activityAt: NOW - 3 * DAY }),
+      // an item's activity is its request's too
+      item({ number: 4, status: 'in_progress', activityAt: NOW - 60_000, partOf: { uid: 'c', title: 'c' } }),
+      item({ number: 5, status: 'needs_you', activityAt: NOW - 9 * DAY, partOf: { uid: 'b', title: 'b' } })
+    ]),
+    NOW
+  )
+  assert.deepEqual(
+    view.open.map((row) => row.number),
+    [2, 3, 1]
+  )
+})
+
+test('a request released in the last seven days sits in Released, newest first; an older or canceled one is gone', () => {
+  const view = buildRequests(
+    board(
+      [item({ number: 9, partOf: { uid: SWAP, title: 'Seed swap' } })],
+      [
+        closed({ number: 1, uid: PLANNER, request: { stage: 'released' }, closedAt: NOW - 2 * DAY }),
+        closed({ number: 2, uid: SWAP, request: { stage: 'released' }, closedAt: NOW - DAY }),
+        closed({ number: 3, uid: 'old', request: { stage: 'released' }, closedAt: NOW - 8 * DAY }),
+        closed({ number: 4, uid: 'dropped', status: 'canceled', request: { stage: 'built' }, closedAt: NOW - DAY })
+      ]
+    ),
+    NOW
+  )
+  assert.deepEqual(view.open, [])
+  assert.deepEqual(
+    view.released.map((row) => [row.number, row.children.map((child) => child.number)]),
+    [
+      [2, [9]],
+      [1, []]
+    ]
+  )
+})
+
+test('an item names the request it belongs to by that request’s own title, open or released', () => {
+  const requests = board(
+    [
+      item({ number: 1, uid: PLANNER, title: 'Garden planner', request: { stage: 'built' } }),
+      item({ number: 2, partOf: { uid: PLANNER, title: 'Planner' } }),
+      item({ number: 3, partOf: { uid: SWAP, title: 'Swap' } }),
+      item({ number: 4 })
+    ],
+    [closed({ number: 5, uid: SWAP, title: 'Seed swap', request: { stage: 'released' } })]
+  )
+  const [, two, three, four] = requests.items
+  assert.deepEqual(partOfLine(two!, requests), { title: 'Garden planner', found: true })
+  assert.deepEqual(partOfLine(three!, requests), { title: 'Seed swap', found: true })
+  assert.equal(partOfLine(four!, requests), null)
+})
+
+test('an item whose request Bot Inbox cannot see keeps the title it gives, marked not found', () => {
+  const requests = board([item({ number: 2, partOf: { uid: 'gone', title: 'Compost rota' } })])
+  assert.deepEqual(partOfLine(requests.items[0]!, requests), { title: 'Compost rota', found: false })
+  assert.deepEqual(buildRequests(requests, NOW), { open: [], released: [] })
+})

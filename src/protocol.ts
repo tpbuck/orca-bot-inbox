@@ -40,6 +40,22 @@ export type BotItem = {
   snoozedUntil: number | null
   /** Why the item looks stuck, by the rules of src/stall.ts; null while its work moves. */
   stalled: Stalled | null
+  /** Orca's id for the item, the same on every computer: what a "Part of request:" line names. */
+  uid: string | null
+  /** Set when the item is a request: the word of its description's "Request stage:" line, as written. */
+  request: { stage: string } | null
+  /** The request the item's description says it is part of. */
+  partOf: PartOf | null
+}
+
+/** A "Part of request: <title> (<uid>)" line: the uid matches, the title is for people. */
+export type PartOf = { uid: string; title: string }
+
+/** A closed item that is a request or part of one, kept so a request can show its done items and its release. */
+export type ClosedItem = Pick<BotItem, 'bot' | 'number' | 'title' | 'activityAt' | 'request' | 'partOf'> & {
+  uid: string
+  status: 'done' | 'canceled'
+  closedAt: number
 }
 
 /** Which rule found the item stuck, and the time the rule names. */
@@ -190,6 +206,8 @@ export type BotGroup = { id: string; name: string; members: string[] }
 
 export type Board = {
   items: BotItem[]
+  /** The recently closed items that are requests or part of one, as last read (every few minutes). */
+  closed: ClosedItem[]
   /** Bots whose items could not be read, with why. */
   failures: { bot: string; reason: string }[]
   /**
