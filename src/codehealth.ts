@@ -61,7 +61,7 @@ export function trendOf(
 }
 
 /** The groups the line shows, in its order: each takes the counts its test picks. */
-const GROUPS = [
+export const GROUPS = [
   { id: 'standards', picks: (key: string) => key === 'architecture:violations' || key === 'architecture:exceptions' },
   { id: 'duplication', picks: (key: string) => key === 'duplication:lines' },
   { id: 'design', picks: (key: string) => key === 'design:errors' },
@@ -80,8 +80,21 @@ export type CodeHealthDetail = {
 export type CodeHealthView = { name: string; parts: CodeHealthPart[]; details: CodeHealthDetail[] }
 
 const arrow = (change: number) => (change > 0 ? `↑${count(change)}` : `↓${count(-change)}`)
-const count = (value: number) => value.toLocaleString(t().numberLocale)
+export const count = (value: number) => value.toLocaleString(t().numberLocale)
 const sum = (metrics: readonly CodeMetric[]) => metrics.reduce((total, metric) => total + metric.value, 0)
+
+/**
+ * A group's name around its amount, as the line writes it: `design 141`, `duplication 812 lines`. `amount`
+ * gives one count's by its key, or the group's total for null; standards name their two counts.
+ */
+export function groupLabel(id: GroupId, amount: (key: string | null) => string, anyViolation: boolean): string {
+  const strings = t().codeHealth
+  return id === 'standards'
+    ? strings.standards(amount('architecture:violations'), amount('architecture:exceptions'), anyViolation)
+    : strings[id](amount(null))
+}
+
+export type GroupId = (typeof GROUPS)[number]['id']
 
 /** "Garden · standards 12 exceptions, reviewed Dec 17 · duplication 812 lines ↓64 · design 141 ↑6 · …" */
 export function codeHealthLine(health: CodeHealth, now: number): CodeHealthView {
@@ -101,13 +114,8 @@ export function codeHealthLine(health: CodeHealth, now: number): CodeHealthView 
     const changes = metrics.flatMap((metric) => (metric.change === null ? [] : [metric.change]))
     const change = changes.reduce((total, one) => total + one, 0)
     const label =
-      group.id === 'standards'
-        ? strings.standards(
-            count(valueOf('architecture:violations')),
-            count(valueOf('architecture:exceptions')),
-            valueOf('architecture:violations') > 0
-          ) + (health.reviewedAt === null ? '' : strings.reviewed(t().shortDate(health.reviewedAt)))
-        : strings[group.id](count(sum(metrics)))
+      groupLabel(group.id, (key) => count(key ? valueOf(key) : sum(metrics)), valueOf('architecture:violations') > 0) +
+      (group.id === 'standards' && health.reviewedAt !== null ? strings.reviewed(t().shortDate(health.reviewedAt)) : '')
     const clones = health.metrics.find((metric) => metric.key === 'duplication:clones')
     return [
       {

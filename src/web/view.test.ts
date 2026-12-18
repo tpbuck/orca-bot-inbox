@@ -15,6 +15,7 @@ const board = (items: Board['items'], avatars: Board['avatars'] = {}, groups: Bo
   colors: {},
   watchdogs: [],
   codeHealth: [],
+  quality: {},
   closed: []
 })
 const chosen = { bot: null, group: null, topic: null, showAll: false, uncapped: [], keep: null }

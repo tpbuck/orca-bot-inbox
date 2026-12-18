@@ -128,6 +128,17 @@ const en = {
     newInWindow: 'new in 30 days',
     raisedBy: 'Raised by'
   },
+  quality: {
+    line: (pr: number | null) => (pr === null ? 'Quality:' : `Quality of #${pr}:`),
+    noChange: 'no change',
+    notMeasured: { draft: 'not measured (draft)', running: 'not measured (running)', none: 'not measured (no result)' },
+    reading: 'reading…',
+    unreadable: (reason: string) => `could not be read: ${reason}`,
+    unmeasured: 'not measured',
+    notInBaseline: 'not in baseline',
+    worse: 'quality ↑',
+    worseTitle: (parts: string) => `Quality worse: ${parts}`
+  },
   health: {
     title: 'Health',
     watchdogStalls: 'Stuck agents the watchdogs report',
@@ -462,6 +473,21 @@ const fr: Strings = {
     newInWindow: 'nouveau en 30 jours',
     raisedBy: 'Monté par'
   },
+  quality: {
+    line: (pr) => (pr === null ? 'Qualité :' : `Qualité de #${pr} :`),
+    noChange: 'aucun changement',
+    notMeasured: {
+      draft: 'non mesurée (brouillon)',
+      running: 'non mesurée (en cours)',
+      none: 'non mesurée (aucun résultat)'
+    },
+    reading: 'lecture…',
+    unreadable: (reason) => `illisible : ${reason}`,
+    unmeasured: 'non mesuré',
+    notInBaseline: 'absent de la référence',
+    worse: 'qualité ↑',
+    worseTitle: (parts) => `Qualité dégradée : ${parts}`
+  },
   health: {
     title: 'État',
     watchdogStalls: 'Agents bloqués signalés par les veilles',
@@ -769,6 +795,17 @@ const ko: Strings = {
     unchanged: '30일 동안 변화 없음',
     newInWindow: '30일 안에 새로 생김',
     raisedBy: '올린 커밋'
+  },
+  quality: {
+    line: (pr) => (pr === null ? '품질:' : `#${pr} 품질:`),
+    noChange: '변화 없음',
+    notMeasured: { draft: '측정 안 됨 (초안)', running: '측정 안 됨 (실행 중)', none: '측정 안 됨 (결과 없음)' },
+    reading: '읽는 중…',
+    unreadable: (reason) => `읽을 수 없음: ${reason}`,
+    unmeasured: '측정 안 됨',
+    notInBaseline: '기준에 없음',
+    worse: '품질 ↑',
+    worseTitle: (parts) => `품질 나빠짐: ${parts}`
   },
   health: {
     title: '상태',

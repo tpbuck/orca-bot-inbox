@@ -18,7 +18,8 @@ const board = (items: Board['items'], closed: ClosedItem[] = []): Board => ({
   areas: {},
   colors: {},
   watchdogs: [],
-  codeHealth: []
+  codeHealth: [],
+  quality: {}
 })
 
 const closed = (fields: Partial<ClosedItem> & Pick<ClosedItem, 'number'>): ClosedItem => ({
