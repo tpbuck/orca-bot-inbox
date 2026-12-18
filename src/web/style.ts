@@ -288,7 +288,7 @@ li.expanded .item:focus-visible { outline-offset: -2px; border-radius: 8px 8px 0
 /* what each linked pull request does to the code health counts, above the merge question; worse counts amber */
 .quality { margin: 0; font-size: 11px; line-height: 1.4; color: var(--muted-fg); overflow-wrap: anywhere; }
 .quality .part { display: inline-block; max-width: 100%; }
-.quality .warn { color: var(--waiting-ink); font-weight: 500; }
+.quality .warn { color: var(--waiting-ink); }
 .brief-box .q { font-size: 15px; line-height: 1.35; }
 .brief-box .replies { background: var(--surface); }
 .brief-box .replies li.recommended .reply { background: var(--needs); color: #1c1200; font-weight: 600; }
