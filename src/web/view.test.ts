@@ -593,13 +593,18 @@ test('each code health repo has its line under the watchdogs, in the setting’s
     )
 })
 
-test('with no code health repo listed, one plain line says where to list them', async () => {
+test('with no code health repo listed, one plain line says where the setting is and how to fill it', async () => {
   await inLanguage('en', () => {
     assert.equal(
       buildView(board([]), chosen).health.codeHealthHint,
-      'Code health: list projects in the "Code health repos" setting, as "Name = owner/repo" pairs split by semicolons.'
+      'Code health: list projects in the "Code health repos" setting (Settings, Plugins, Bot Inbox), as "Name = owner/repo" pairs split by semicolons.'
     )
   })
+  // Orca's menus are in English whatever the panel speaks: every language names them as they read
+  for (const language of ['fr', 'ko'] as const)
+    await inLanguage(language, () => {
+      assert.ok(buildView(board([]), chosen).health.codeHealthHint!.includes('(Settings, Plugins, Bot Inbox)'))
+    })
   const listed = {
     ...board([]),
     codeHealth: [{ name: 'Garden', repo: 'example/garden-app', state: 'reading' as const }]
