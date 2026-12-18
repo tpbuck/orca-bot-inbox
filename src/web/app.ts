@@ -6,6 +6,7 @@ import { t } from '../i18n'
 import type { Board, BotItem, FocusRequest, LinkedPr } from '../protocol'
 import { plainText } from '../detail'
 import { detailsAfterBoardRead, detailsReading, type DetailState } from './details'
+import { afterAnswer } from './answering'
 import { parseInline } from './markdown'
 import { InlineText, Markdown } from './markdown-view'
 import { BriefScope, BriefSections, BriefWhy } from './brief-view'
@@ -1197,6 +1198,7 @@ export function App() {
     clearTimeout(timers.current[key])
     delete timers.current[key]
     setAnnounce(null)
+    setExpanded(afterAnswer(expanded, item.number, 'undone').expanded)
     setQuick((all) => {
       const next = { ...all }
       delete next[key]
@@ -1223,18 +1225,22 @@ export function App() {
         ...all,
         [key]: answer.sent ? 'sent' : { error: answer.reason ?? t().panel.notSent }
       }))
+      const after = afterAnswer(latest.current.expanded, item.number, answer.sent ? 'sent' : 'refused')
+      setExpanded(after.expanded)
+      if (after.readBoard) void refresh()
       if (answer.sent) {
-        // an unfolded card says it is sent itself
-        if (latest.current.expanded !== item.number)
-          say(
-            t().panel.quickSent(
-              answers.map((answer) => answer.reply).join(', '),
-              item.bot,
-              item.number,
-              t().status.waiting
-            )
+        say(
+          t().panel.quickSent(
+            answers.map((answer) => answer.reply).join(', '),
+            item.bot,
+            item.number,
+            t().status.waiting
           )
-        if (hadFocus) (rows[at + 1] ?? rows[at - 1])?.focus()
+        )
+        // the list keeps its place: once the card has folded, the row after it is in view, with the keyboard if it had it
+        const next = rows[at + 1] ?? rows[at - 1]
+        if (hadFocus) next?.focus({ preventScroll: true })
+        if (hadFocus || after.readBoard) setTimeout(() => next?.scrollIntoView({ block: 'nearest' }))
       }
     } catch (failure) {
       setQuick((all) => ({ ...all, [key]: { error: failure instanceof Error ? failure.message : String(failure) } }))
