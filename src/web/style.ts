@@ -124,6 +124,8 @@ main { padding: 10px 8px 16px; display: flex; flex-direction: column; gap: 12px;
 .item .meta { grid-column: 2 / 4; display: flex; flex-wrap: wrap; align-items: center; gap: 3px 6px; margin-top: 3px; font-size: 11px; color: var(--muted-fg); }
 .item .meta > span { overflow-wrap: anywhere; }
 .due.overdue { color: var(--danger-ink); font-weight: 500; }
+/* a pull request that makes a code health count worse: amber words, as the code health line's rises */
+.quality-worse { color: var(--waiting-ink); font-weight: 500; }
 /* where the work stands, as a solid fill under white text: red broke, green can merge, blue moves, teal has a page,
    amber waits outside, purple is merged, grey nothing for you yet; name labels stay soft tints beside them */
 .stage { display: inline-block; max-width: 100%; padding: 0 6px; border-radius: 4px; background: var(--fill-idle); color: var(--on-fill); font-size: 10.5px; font-weight: 600; line-height: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -283,6 +285,10 @@ li.expanded .item:focus-visible { outline-offset: -2px; border-radius: 8px 8px 0
 .decision.brief-box.settled { border-color: var(--border); background: color-mix(in srgb, var(--fg) 3%, var(--surface)); }
 .scope { margin: 0; font-size: 11.5px; font-weight: 600; color: var(--fg); overflow-wrap: anywhere; }
 .scope-label { color: var(--needs); }
+/* what each linked pull request does to the code health counts, above the merge question; worse counts amber */
+.quality { margin: 0; font-size: 11px; line-height: 1.4; color: var(--muted-fg); overflow-wrap: anywhere; }
+.quality .part { display: inline-block; max-width: 100%; }
+.quality .warn { color: var(--waiting-ink); font-weight: 500; }
 .brief-box .q { font-size: 15px; line-height: 1.35; }
 .brief-box .replies { background: var(--surface); }
 .brief-box .replies li.recommended .reply { background: var(--needs); color: #1c1200; font-weight: 600; }

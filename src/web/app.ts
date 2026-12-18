@@ -3,7 +3,7 @@
 import { html, useEffect, useMemo, useRef, useState } from '../vendor/preact.mjs'
 import { asksForYou, findItem, hasYourAnswer, itemKey, whenLabel, type ItemKey } from '../items'
 import { t } from '../i18n'
-import type { Board, BotItem, FocusRequest, LinkedPr } from '../protocol'
+import type { Board, BotItem, FocusRequest, LinkedPr, PrQuality } from '../protocol'
 import { plainText } from '../detail'
 import { detailsAfterBoardRead, detailsReading, type DetailState } from './details'
 import { afterAnswer } from './answering'
@@ -12,7 +12,7 @@ import { InlineText, LinkedText, Markdown } from './markdown-view'
 import { HistoryEvent } from './history-view'
 import { BriefScope, BriefSections, BriefWhy } from './brief-view'
 import type { CodeHealthView } from '../codehealth'
-import { NamePill, RowMeta, SentReplies, StallLine, YouSaid, type NudgeState } from './meta-view'
+import { NamePill, QualityLines, RowMeta, SentReplies, StallLine, YouSaid, type NudgeState } from './meta-view'
 import { readNotice } from './read-notice'
 import { isFresh as isFreshAsk, markSeen as markRead, seenFrom, type Seen } from './seen'
 import { buildRequests, partOfLine } from '../request'
@@ -404,7 +404,8 @@ function Detail({
   onAnswer,
   onUndo,
   folds = [],
-  colors
+  colors,
+  quality
 }: {
   item: BotItem
   /** The group whose room the item was raised in, by name. */
@@ -419,6 +420,8 @@ function Detail({
   folds?: FocusRequest['open']
   /** The colours the Bot colors setting chooses, by name in lower case. */
   colors: Readonly<Record<string, Hue>>
+  /** What the item's pull requests do to the code health counts: shown beside what the bot asks before a merge. */
+  quality: PrQuality[]
 }) {
   const strings = t().panel
   const [explained, setExplained] = useState(false)
@@ -617,6 +620,7 @@ function Detail({
         ${waitLine(item)}
       </p>
       ${brief ? html`<${BriefScope} brief=${brief} />` : null}
+      <${QualityLines} qualities=${quality} />
       ${
         asks
           ? detail.decisions.map((decision, index) => {
@@ -803,6 +807,7 @@ function Row({
   openNote,
   folds,
   snoozedHere,
+  quality,
   fresh,
   quick,
   answers,
@@ -831,6 +836,8 @@ function Row({
   openNote: string | null
   folds: { open: FocusRequest['open']; seq: number } | null
   snoozedHere: boolean
+  /** What the item's pull requests do to the code health counts. */
+  quality: PrQuality[]
   fresh: boolean
   quick: QuickState | undefined
   answers: Answer[] | undefined
@@ -880,6 +887,7 @@ function Row({
               showStatus=${showStatus}
               now=${now}
               colors=${colors}
+              quality=${quality}
             />`
       }
     </button>
@@ -977,6 +985,7 @@ function Row({
             onUndo=${onUndo}
             folds=${folds?.open ?? []}
             colors=${colors}
+            quality=${quality}
           />`
         : null
     }
@@ -1036,6 +1045,7 @@ function Rows({
           openNote=${actions.openNote?.key === itemKey(item) ? actions.openNote.text : null}
           folds=${actions.foldsOpen?.key === itemKey(item) ? actions.foldsOpen : null}
           snoozedHere=${board.snoozedHere.includes(itemKey(item))}
+          quality=${board.quality[itemKey(item)] ?? []}
           fresh=${actions.fresh(item)}
           quick=${actions.quick(item)}
           answers=${actions.answers(item)}

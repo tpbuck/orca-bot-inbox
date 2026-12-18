@@ -1,7 +1,8 @@
 // A row's meta line: its bot as a coloured name, where the work stands, its topic as a coloured name
 // when it is not the bot's own, and its deadline. Names are plain tints; stages keep bolder badges.
 import { html } from '../vendor/preact.mjs'
-import type { BotItem, Stalled, YourAnswer as Answered } from '../protocol'
+import type { BotItem, PrQuality, Stalled, YourAnswer as Answered } from '../protocol'
+import { qualityLines, qualityWorse } from '../quality'
 import { stageOf, type Stage } from '../stage'
 import { nameHue, sameName, type Hue } from '../topic'
 import { isSnoozed } from '../items'
@@ -37,7 +38,8 @@ export function RowMeta({
   room,
   showStatus,
   now,
-  colors
+  colors,
+  quality = []
 }: {
   item: BotItem
   topic: string
@@ -47,9 +49,12 @@ export function RowMeta({
   showStatus: boolean
   now: number
   colors: Readonly<Record<string, Hue>>
+  /** What the item's pull requests do to the code health counts, as the board holds it by item key. */
+  quality?: readonly PrQuality[]
 }) {
   const strings = t()
   const stage = stageOf(item)
+  const worse = qualityWorse(quality)
   return html`<span class="meta">
     <${NamePill} name=${item.bot} label=${room ? strings.panel.inGroup(item.bot, room) : item.bot} colors=${colors} />
     ${
@@ -58,6 +63,7 @@ export function RowMeta({
         : html`<${StageBadge} stage=${stage} />`
     }
     ${showStatus && stage.kind !== 'waiting' ? html`<span class="status">${strings.status[item.status]}</span>` : null}
+    ${worse ? html`<span class="quality-worse" title=${worse}>${strings.quality.worse}</span>` : null}
     ${sameName(topic, item.bot) ? null : html`<${NamePill} name=${topic} colors=${colors} />`}
     ${
       item.deadline
@@ -66,6 +72,21 @@ export function RowMeta({
         : null
     }
   </span>`
+}
+
+/** What each of the item's pull requests does to the code health counts, one line each, above what the bot asks. */
+export function QualityLines({ qualities }: { qualities: readonly PrQuality[] }) {
+  return qualityLines(qualities).map(
+    (line) =>
+      html`<p class="quality">
+        ${line.lead}${' '}${line.parts.map(
+          (part, at) =>
+            html`${at ? ' · ' : ''}<span class=${part.warn ? 'part warn' : 'part'} title=${part.title ?? undefined}
+                >${part.text}</span
+              >`
+        )}
+      </p>`
+  )
 }
 
 /**

@@ -2,7 +2,8 @@ import { assert, test } from 'orca/testing'
 import { inLanguage, item, NOW, DAY } from '../test-fixtures'
 import { nameHue, parseColors } from '../topic'
 import { draw, findAll, textOf, withClass, type Drawn } from './drawn'
-import { NamePill, RowMeta, SentReplies, StallLine, YouSaid } from './meta-view'
+import { NamePill, QualityLines, RowMeta, SentReplies, StallLine, YouSaid } from './meta-view'
+import type { PrQuality } from '../protocol'
 
 const meta = (props: Partial<Parameters<typeof RowMeta>[0]> & { item: Parameters<typeof RowMeta>[0]['item'] }) =>
   draw(RowMeta({ topic: 'Seeds', room: null, showStatus: false, now: NOW, colors: {}, ...props }))[0] as Drawn
@@ -67,6 +68,48 @@ test('the deadline stays last, and a snoozed row says until when in place of its
   const snoozed = meta({ item: item({ number: 2, bot: 'Seed Keeper', snoozedUntil: NOW + DAY }) })
   assert.equal(parts(snoozed)[1]![0], 'stage')
   assert.ok(findAll([snoozed], withClass('snoozed')).length === 1)
+})
+
+const worse: PrQuality = {
+  repo: 'example/garden-app',
+  number: 42,
+  state: 'measured',
+  head: 'a1b2c3d',
+  metrics: [
+    { key: 'design:errors', base: 141, current: 147, worse: true },
+    { key: 'duplication:lines', base: 812, current: 800, worse: false }
+  ]
+}
+
+test('a row whose pull request makes a count worse carries a small amber mark after its stage', () => {
+  const line = meta({ item: item({ number: 1, bot: 'Seed Keeper' }), quality: [worse] })
+  assert.deepEqual(parts(line), [
+    ['name', 'Seed Keeper'],
+    ['stage', 'Pas commencée'],
+    ['quality-worse', 'qualité ↑'],
+    ['name', 'Seeds']
+  ])
+  const [mark] = findAll([line], withClass('quality-worse'))
+  assert.equal(mark!.props.title, 'Qualité dégradée : design 141 → 147')
+})
+
+test('a row whose pull requests made nothing worse, or were not measured, has no mark', () => {
+  const better: PrQuality = { ...worse, metrics: [{ key: 'design:errors', base: 141, current: 140, worse: false }] }
+  const draft: PrQuality = { repo: 'example/garden-app', number: 42, state: 'draft' }
+  for (const quality of [undefined, [better], [draft]])
+    assert.equal(findAll([meta({ item: item({ number: 1 }), quality })], withClass('quality-worse')).length, 0)
+})
+
+test('the card writes one quality line per pull request, the worse counts amber', () => {
+  const lines = draw(QualityLines({ qualities: [worse] }))
+  assert.equal(textOf(lines), 'Qualité : design 141 → 147 · duplication 812 → 800 lignes')
+  const [line] = findAll(lines, withClass('quality'))
+  assert.ok(line)
+  assert.deepEqual(
+    findAll(lines, withClass('warn')).map((part) => [textOf([part]), part.props.title]),
+    [['design 141 → 147', 'design:errors 141 → 147']]
+  )
+  assert.equal(draw(QualityLines({ qualities: [] })).length, 0)
 })
 
 test('in Other work the status sits after the stage, before the topic', () => {
