@@ -86,6 +86,16 @@ main { padding: 10px 8px 16px; display: flex; flex-direction: column; gap: 12px;
 .health { margin: 0 6px; display: flex; flex-direction: column; gap: 1px; font-size: 11px; line-height: 1.4; color: var(--muted-fg); }
 .health p { margin: 0; overflow-wrap: anywhere; }
 .health .warn { color: var(--waiting-ink); }
+.code-health { margin: 0; }
+.code-health:first-of-type { margin-top: 4px; }
+/* a part ("duplication 812 lines ↓64") wraps whole, onto the next line, unless it is wider than the panel */
+.code-health .part { display: inline-block; max-width: 100%; }
+.code-health summary { cursor: pointer; list-style: none; overflow-wrap: anywhere; }
+.code-health summary::-webkit-details-marker { display: none; }
+.code-health summary:hover, .code-name { color: var(--fg); }
+.code-metrics { list-style: none; margin: 3px 0 5px; padding: 0 0 0 10px; display: flex; flex-direction: column; gap: 2px; }
+.code-metrics code { font-size: 10.5px; }
+.code-metrics .rise { padding-left: 10px; overflow-wrap: anywhere; }
 
 .notice { margin: 0 4px; padding: 8px 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--muted); font-size: 11px; }
 .notice.danger { border-color: color-mix(in srgb, var(--destructive) 45%, transparent); }

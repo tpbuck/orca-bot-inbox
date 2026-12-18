@@ -6,7 +6,7 @@ import type { OrcaWorkerApi } from 'orca/worker'
 import { isSnoozed, toBotItem } from './items.ts'
 import { toItemDetail } from './detail.ts'
 import { resolveLanguage, setLanguage, t } from './i18n.ts'
-import type { Board, BotGroup, BotItem, ItemDetail, MachineWatchdog } from './protocol.ts'
+import type { Board, BotGroup, BotItem, CodeHealth, ItemDetail, MachineWatchdog } from './protocol.ts'
 import { botAvatars } from './server/avatars.ts'
 import { run } from './server/exec.ts'
 import { storedGroups, type StoredGroup } from './server/groups.ts'
@@ -14,6 +14,8 @@ import { orcaCommand } from './server/orca-cli.ts'
 import { areasOf, colorsOf } from './topic.ts'
 import { stallLabel, stallOf } from './stall.ts'
 import { laptopWatchdog, nasWatchdog } from './server/watchdogs.ts'
+import { readCodeHealth } from './server/codehealth.ts'
+import { codeHealthReposOf, type CodeRepo } from './codehealth.ts'
 
 /** Pages of 100, the CLI's maximum; a bot past this many open items is cut short. */
 const PAGE = 100
@@ -185,7 +187,8 @@ export async function loadBoard(
     areas: {},
     colors: {},
     // read on their own clock, slower than the bots: `publish` puts the last read on each board
-    watchdogs: []
+    watchdogs: [],
+    codeHealth: []
   }
 }
 
@@ -588,7 +591,8 @@ const fingerprint = (board: Board) =>
     board.groups,
     board.areas,
     board.colors,
-    board.watchdogs
+    board.watchdogs,
+    board.codeHealth
   ])
 
 /** Shows this plugin's panel: no host method does, so the CLI opens it by the key Orca gave the plugin. */
@@ -610,6 +614,9 @@ const STATUS_ITEM = 'needs-you'
 const WATCHDOGS_EVERY_MS = 60_000
 /** The NAS answers within ConnectTimeout or not at all: the read gives up soon after. */
 const NAS_TIMEOUT_MS = 10_000
+/** The baselines change with a merge, a few times a day at most: read hourly, not with every read of the bots. */
+const CODE_HEALTH_EVERY_MS = 60 * 60_000
+const GH_TIMEOUT_MS = 20_000
 
 export default function activate(orca: OrcaWorkerApi): void {
   let latest: Board | null = null
@@ -624,6 +631,22 @@ export default function activate(orca: OrcaWorkerApi): void {
   // the Bot areas and Bot colors settings, read with the language before each read they change
   let areas = areasOf(undefined)
   let colors = colorsOf(undefined)
+  // the Code health repos setting: each project's line says it is reading until its first read
+  let codeRepos: CodeRepo[] = []
+  let codeHealth: CodeHealth[] = []
+  let codeHealthRead: () => Promise<CodeHealth[]> = async () => []
+  const setCodeRepos = (repos: CodeRepo[]) => {
+    if (JSON.stringify(repos) === JSON.stringify(codeRepos) && codeHealth.length) return
+    codeRepos = repos
+    codeHealth = repos.map((repo) => ({ ...repo, state: 'reading' as const }))
+    codeHealthRead = cachedFor(CODE_HEALTH_EVERY_MS, async () => {
+      const found: CodeHealth[] = []
+      // one repo at a time: each already asks GitHub for a dozen files at once
+      for (const repo of repos)
+        found.push(await readCodeHealth((args) => run('gh', args, undefined, GH_TIMEOUT_MS), repo, Date.now()))
+      return found
+    })
+  }
   const watchdogs = cachedFor<MachineWatchdog[]>(WATCHDOGS_EVERY_MS, () =>
     Promise.all([laptopWatchdog(), nasWatchdog((args) => run('ssh', args, undefined, NAS_TIMEOUT_MS))])
   )
@@ -646,7 +669,13 @@ export default function activate(orca: OrcaWorkerApi): void {
     const now = Date.now()
     latestRead = raw
     const answeredBoard = withAnswers(withSnoozes(raw, await snoozes(), now), await answered(), now)
-    const board = { ...withStalls(answeredBoard, await nudges(), now), areas, colors, watchdogs: await watchdogs() }
+    const board = {
+      ...withStalls(answeredBoard, await nudges(), now),
+      areas,
+      colors,
+      watchdogs: await watchdogs(),
+      codeHealth
+    }
     latest = board
     const waiting = waitingOnYou(board, now)
     const unread = board.failures.map((failure) => failure.bot)
@@ -665,8 +694,19 @@ export default function activate(orca: OrcaWorkerApi): void {
   }
 
   function read(): Promise<Board> {
+    // hourly at most, and never waited on: the line says it is reading until the first read lands
+    function refreshCodeHealth(): void {
+      const reading = codeHealthRead
+      void reading().then((found) => {
+        if (reading !== codeHealthRead || JSON.stringify(found) === JSON.stringify(codeHealth)) return
+        codeHealth = found
+        if (latestRead) void publish(latestRead).catch(log)
+      })
+    }
+
     // the watchdogs are read beside the bots, so a slow NAS adds nothing to the read
     void watchdogs()
+    refreshCodeHealth()
     // a read of the groups that fails keeps the last ones, so a moment's lock does not clear the filter
     inFlight ??= loadBoard(orcaCli, botAvatars, () =>
       storedGroups().then(
@@ -697,6 +737,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     setLanguage(resolveLanguage(await orca.settings.get('language').catch(() => undefined)))
     areas = areasOf(await orca.settings.get('areas').catch(() => undefined))
     colors = colorsOf(await orca.settings.get('colors').catch(() => undefined))
+    setCodeRepos(codeHealthReposOf(await orca.settings.get('codeHealthRepos').catch(() => undefined)))
   }
   void applySettings()
     .then(() => read())

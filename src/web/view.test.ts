@@ -13,7 +13,8 @@ const board = (items: Board['items'], avatars: Board['avatars'] = {}, groups: Bo
   snoozedHere: [],
   areas: {},
   colors: {},
-  watchdogs: []
+  watchdogs: [],
+  codeHealth: []
 })
 const chosen = { bot: null, group: null, topic: null, showAll: false, uncapped: [], keep: null }
 /** Each section's rows as numbers, under their day headings. */
@@ -562,4 +563,22 @@ test("a watchdog's stalls are rows of their own in the Stalled group, and count 
     false
   )
   assert.match(narrowed.health.stalled, /^1 au point mort/)
+})
+
+test('each code health repo has its line under the watchdogs, in the setting’s order, whatever the filters', () => {
+  const shown = {
+    ...board([item({ number: 9, bot: 'Planner' })]),
+    codeHealth: [
+      { name: 'Garden', repo: 'example/garden-app', state: 'missing' as const },
+      { name: 'Seeds', repo: 'example/seed-shelf', state: 'reading' as const }
+    ]
+  }
+  for (const choice of [chosen, { ...chosen, bot: 'Planner' }])
+    assert.deepEqual(
+      buildView(shown, choice).health.codeHealth.map((line) => [line.name, line.parts[0]!.text]),
+      [
+        ['Garden', 'pas de quality-baseline.json sur main'],
+        ['Seeds', 'lecture…']
+      ]
+    )
 })

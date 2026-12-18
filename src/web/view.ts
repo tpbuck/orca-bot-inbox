@@ -12,6 +12,7 @@ import {
 } from '../items'
 import { clock } from '../stall'
 import { machineStallLabel, stalledLine, watchdogLine, type HealthLine } from '../watchdog'
+import { codeHealthLine, type CodeHealthView } from '../codehealth'
 import { byDay, newestFirst, type Day } from '../grouping'
 import { topicOf } from '../topic'
 import { language, t } from '../i18n'
@@ -76,8 +77,8 @@ export type Oldest = { number: number; bot: string; title: string; before: strin
 const OLDEST_TITLE = 60
 
 export type View = {
-  /** The lines always at the top: what is stalled, then each machine's watchdog. */
-  health: { stalled: string; watchdogs: HealthLine[] }
+  /** The lines always at the top: what is stalled, each machine's watchdog, then each project's code health. */
+  health: { stalled: string; watchdogs: HealthLine[]; codeHealth: CodeHealthView[] }
   headline: string | null
   oldest: Oldest | null
   /** How many carry your answer that their bot has not read yet, as a line under the headline. */
@@ -204,7 +205,8 @@ export function buildView(board: Board, chosen: Choices): View {
   return {
     health: {
       stalled: stalledLine(stalledCount, board.loadedAt, now),
-      watchdogs: board.watchdogs.map((watchdog) => watchdogLine(watchdog, now))
+      watchdogs: board.watchdogs.map((watchdog) => watchdogLine(watchdog, now)),
+      codeHealth: board.codeHealth.map((health) => codeHealthLine(health, now))
     },
     headline:
       count === 0

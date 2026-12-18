@@ -11,6 +11,7 @@ import { parseInline } from './markdown'
 import { InlineText, LinkedText, Markdown } from './markdown-view'
 import { HistoryEvent } from './history-view'
 import { BriefScope, BriefSections, BriefWhy } from './brief-view'
+import type { CodeHealthView } from '../codehealth'
 import { NamePill, RowMeta, SentReplies, StallLine, YouSaid, type NudgeState } from './meta-view'
 import { readNotice } from './read-notice'
 import { topicOf, type Hue } from '../topic'
@@ -1113,6 +1114,42 @@ function Section({
     }
   </section>`
 }
+/** A project's code health on one line; unfolded, each count with its 30-day change and the commits that raised it. */
+function CodeHealthLine({ line }: { line: CodeHealthView }) {
+  const summary = html`<span class="code-name">${line.name}</span>${line.parts.map(
+      (part) =>
+        html` · <span class=${part.warn ? 'part warn' : 'part'} title=${part.title ?? undefined}>${part.text}</span>`
+    )}`
+  if (!line.details.length) return html`<p class="code-health">${summary}</p>`
+  return html`<details class="code-health">
+    <summary>${summary}</summary>
+    <ul class="code-metrics" aria-label=${t().codeHealth.title}>
+      ${line.details.map(
+        (metric) =>
+          html`<li key=${metric.key}>
+            <span class=${metric.warn ? 'warn' : ''}
+              ><code>${metric.key}</code> ${metric.value} · ${metric.change}</span
+            >
+            ${metric.rises.map(
+              (rise) =>
+                html`<div class="rise">
+                  ${rise.by}${' '}<a
+                    href=${rise.url}
+                    title=${rise.url}
+                    onClick=${(event: MouseEvent) => {
+                      event.preventDefault()
+                      void orca.shell?.openExternal(rise.url)
+                    }}
+                    >${rise.title}</a
+                  >
+                </div>`
+            )}
+          </li>`
+      )}
+    </ul>
+  </details>`
+}
+
 const toggle = (list: SectionKey[], key: SectionKey) =>
   list.includes(key) ? list.filter((one) => one !== key) : [...list, key]
 
@@ -1558,6 +1595,7 @@ export function App() {
           html`<p class=${line.warn ? 'warn' : ''}>${line.text}</p>
             ${line.note ? html`<p class="warn">${line.note}</p>` : null}`
       )}
+      ${view.health.codeHealth.map((line) => html`<${CodeHealthLine} line=${line} />`)}
     </div>
     ${
       keysShown
