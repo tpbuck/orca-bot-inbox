@@ -12,6 +12,7 @@ import { InlineText, LinkedText, Markdown } from './markdown-view'
 import { HistoryEvent } from './history-view'
 import { BriefScope, BriefSections, BriefWhy } from './brief-view'
 import { NamePill, RowMeta, StallLine, YourAnswer, type NudgeState } from './meta-view'
+import { readNotice } from './read-notice'
 import { topicOf, type Hue } from '../topic'
 import {
   askOf,
@@ -1443,6 +1444,7 @@ export function App() {
   }
 
   const fresh = board.items.filter((item) => isFresh(item) && !isSnoozed(item, board.loadedAt))
+  const notice = readNotice(board)
   const actions: RowActions = {
     expanded,
     details,
@@ -1516,10 +1518,11 @@ export function App() {
       />
     </div>
     ${
-      board.failures.length
+      notice
         ? html`<div class="notice" role="status">
-            <strong>${strings.partial}</strong
-            >${board.failures.map((failure) => html`<div>${strings.failure(failure.bot, failure.reason)}</div>`)}
+            ${notice.heading ? html`<strong>${notice.heading}</strong>` : null}${notice.lines.map(
+              (line) => html`<div>${line}</div>`
+            )}
           </div>`
         : null
     }

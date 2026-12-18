@@ -127,3 +127,33 @@ test('run executes commands, reports first stderr line without CR, and rejects m
     (error: unknown) => error instanceof CommandError && error.message.includes('is not installed or not on the PATH')
   )
 })
+
+test('a command run with --json that fails keeps the reason its JSON envelope gives on stdout', async () => {
+  const script =
+    'process.stdout.write(JSON.stringify({ ok: false, error: { message: "Orca server NAS is busy" } })); process.exit(1)'
+  await assert.rejects(
+    run(process.execPath, ['-e', script]),
+    (error: unknown) => error instanceof CommandError && error.message === 'Orca server NAS is busy'
+  )
+})
+
+test('a command that runs too long says it timed out, in seconds', async () => {
+  await assert.rejects(
+    run(process.execPath, ['-e', 'setTimeout(() => {}, 10_000)'], undefined, 1_000),
+    (error: unknown) => error instanceof CommandError && error.message === 'timed out after 1 s'
+  )
+})
+
+test('a command that fails without a word says its exit code, not its command line', async () => {
+  await assert.rejects(
+    run(process.execPath, ['-e', 'process.exit(3)']),
+    (error: unknown) => error instanceof CommandError && error.message === 'exited with code 3'
+  )
+})
+
+test('a long reason is cut to one short line', async () => {
+  await assert.rejects(
+    run(process.execPath, ['-e', 'process.stderr.write("x".repeat(500)); process.exit(1)']),
+    (error: unknown) => error instanceof CommandError && error.message === `${'x'.repeat(159)}…`
+  )
+})

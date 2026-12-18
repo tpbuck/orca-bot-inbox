@@ -131,6 +131,11 @@ export type Board = {
   items: BotItem[]
   /** Bots whose items could not be read, with why. */
   failures: { bot: string; reason: string }[]
+  /**
+   * Computers with more than one bot none of which could be read, each said once: its paired server's
+   * name (null for this computer), its bots, and the first bot's reason. Their bots are in `failures` too.
+   */
+  unreached: { server: string | null; bots: string[]; reason: string }[]
   loadedAt: number
   /** The bot groups on this computer, in the sidebar's order. */
   groups: BotGroup[]

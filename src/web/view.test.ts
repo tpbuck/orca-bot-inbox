@@ -6,6 +6,7 @@ import { buildView, moreLabel, prSummary, ROW_CAP, snoozeChoices, type View } fr
 const board = (items: Board['items'], avatars: Board['avatars'] = {}, groups: Board['groups'] = []): Board => ({
   loadedAt: NOW,
   failures: [],
+  unreached: [],
   items,
   groups,
   avatars,

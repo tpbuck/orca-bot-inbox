@@ -132,9 +132,30 @@ export function firstStderrLine(stderr: string, fallback: string): string {
   )
 }
 
+const MAX_REASON = 160
+
+/** A reason short enough for one line of the panel: its first line, cut with an ellipsis past `MAX_REASON`. */
+export function shortLine(text: string): string {
+  const line = firstStderrLine(text, '')
+  return line.length > MAX_REASON ? `${line.slice(0, MAX_REASON - 1)}…` : line
+}
+
+/** The message of the `{ ok: false, error: { message } }` envelope a CLI run with `--json` prints on stdout. */
+export function envelopeError(stdout: string): string | null {
+  try {
+    const message = (JSON.parse(stdout) as { error?: { message?: unknown } } | null)?.error?.message
+    return typeof message === 'string' && message.trim() ? message : null
+  } catch {
+    return null
+  }
+}
+
 export class CommandError extends Error {}
 
-/** Runs a CLI and rejects with its first stderr line, so the panel can say why. */
+/**
+ * Runs a CLI and rejects with why it failed, in one short line, so the panel can say it: its first
+ * stderr line, else the error its `--json` envelope gives on stdout, else its exit code.
+ */
 export function run(command: string, args: string[], input?: string, timeoutMs = 20_000): Promise<string> {
   return new Promise((resolve, reject) => {
     const executable = which(command)
@@ -150,9 +171,9 @@ export function run(command: string, args: string[], input?: string, timeoutMs =
           code === 'ENOENT'
             ? `${command} is not installed or not on the PATH`
             : error.killed
-              ? `${command} timed out after ${timeoutMs} ms`
-              : firstStderrLine(stderr, error.message)
-        reject(new CommandError(cause))
+              ? `timed out after ${Math.round(timeoutMs / 1000)} s`
+              : firstStderrLine(stderr, envelopeError(stdout) ?? `exited with code ${code}`)
+        reject(new CommandError(shortLine(cause)))
       }
     )
     if (input !== undefined) child.stdin?.end(input)

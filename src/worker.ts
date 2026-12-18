@@ -18,6 +18,8 @@ import { stallLabel, stallOf } from './stall.ts'
 const PAGE = 100
 const MAX_PAGES = 5
 const PARALLEL = 3
+/** A read that fails is tried once more after this pause: a busy server often answers a moment later. */
+const RETRY_AFTER_MS = 2_000
 
 type Runner = (args: string[]) => Promise<string>
 
@@ -117,10 +119,22 @@ async function openItems(
   return { items, cut: cursor !== null }
 }
 
+/** The computers, by their bots, none of whose bots could be read; a computer of one bot is that bot's own line. */
+export function unreachedComputers(bots: readonly BotRef[], errors: ReadonlyMap<string, string>): Board['unreached'] {
+  const computers = new Map<Environment, string[]>()
+  for (const bot of bots) computers.set(bot.environment, [...(computers.get(bot.environment) ?? []), bot.name])
+  return [...computers].flatMap(([server, names]) =>
+    names.length > 1 && names.every((name) => errors.has(name))
+      ? [{ server, bots: names, reason: errors.get(names[0]!)! }]
+      : []
+  )
+}
+
 export async function loadBoard(
   runner: Runner = orcaCli,
   avatars: (names: string[]) => Promise<Board['avatars']> = botAvatars,
-  groups: () => Promise<StoredGroup[]> = storedGroups
+  groups: () => Promise<StoredGroup[]> = storedGroups,
+  retryAfterMs = RETRY_AFTER_MS
 ): Promise<Board> {
   const bots = await botRefs(runner)
   const byId = new Map(bots.map((bot) => [bot.id, bot.name] as const))
@@ -129,25 +143,38 @@ export async function loadBoard(
   for (const bot of bots) if (bot.environment) servers[bot.name] = bot.environment
   const items: BotItem[] = []
   const failures: Board['failures'] = []
+  // the bots whose items could not be read at all, with why: a cut-off bot was read
+  const errors = new Map<string, string>()
   for (let at = 0; at < bots.length; at += PARALLEL) {
     await Promise.all(
       bots.slice(at, at + PARALLEL).map(({ name: bot, environment }) =>
-        openItems(runner, bot, environment).then(
-          (found) => {
-            items.push(...found.items)
-            if (found.cut) failures.push({ bot, reason: t().cutAt(PAGE * MAX_PAGES) })
-          },
-          (error: unknown) =>
-            void failures.push({ bot, reason: error instanceof Error ? error.message : String(error) })
-        )
+        openItems(runner, bot, environment)
+          .catch(async () => {
+            await new Promise((resolve) => setTimeout(resolve, retryAfterMs))
+            return openItems(runner, bot, environment)
+          })
+          .then(
+            (found) => {
+              items.push(...found.items)
+              if (found.cut) failures.push({ bot, reason: t().cutAt(PAGE * MAX_PAGES) })
+            },
+            (error: unknown) => {
+              const reason = error instanceof Error ? error.message : String(error)
+              errors.set(bot, reason)
+              failures.push({ bot, reason })
+            }
+          )
       )
     )
   }
+  // a retried read finishes late: the lines keep the order the bots are listed in
+  failures.sort((a, b) => names.indexOf(a.bot) - names.indexOf(b.bot))
   const stored = await groups().catch(() => [])
   const shown = boardGroups(stored, byId)
   return {
     items: withGroups(items, stored, shown),
     failures,
+    unreached: unreachedComputers(bots, errors),
     loadedAt: Date.now(),
     groups: shown,
     avatars: await avatars(names).catch(() => ({})),
@@ -157,6 +184,16 @@ export async function loadBoard(
     areas: {},
     colors: {}
   }
+}
+
+/**
+ * The last read's items of each computer that could not be reached, kept on the board while the
+ * panel says it shows what was read before: a busy server does not empty the list.
+ */
+export function withLastRead(board: Board, last: Board | null): Board {
+  const lost = new Set(board.unreached.flatMap((computer) => computer.bots))
+  const kept = (last?.items ?? []).filter((item) => lost.has(item.bot))
+  return kept.length ? { ...board, items: [...board.items, ...kept] } : board
 }
 
 /**
@@ -507,7 +544,15 @@ export function notificationOf(items: readonly BotItem[]): { title: string; body
 
 /** What a read changed, without the time it was made: a panel hears of a change, not of every read. */
 const fingerprint = (board: Board) =>
-  JSON.stringify([board.items, board.failures, board.snoozedHere, board.groups, board.areas, board.colors])
+  JSON.stringify([
+    board.items,
+    board.failures,
+    board.unreached,
+    board.snoozedHere,
+    board.groups,
+    board.areas,
+    board.colors
+  ])
 
 /** Shows this plugin's panel: no host method does, so the CLI opens it by the key Orca gave the plugin. */
 async function openPanel(runner: Runner): Promise<void> {
@@ -583,7 +628,7 @@ export default function activate(orca: OrcaWorkerApi): void {
         () => groups
       )
     )
-      .then(publish)
+      .then((board) => publish(withLastRead(board, latestRead)))
       .finally(() => {
         inFlight = null
       })

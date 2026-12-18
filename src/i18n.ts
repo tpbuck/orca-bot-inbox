@@ -283,6 +283,9 @@ const en = {
     carryOn: 'The bots carry on; their next request lands here.',
     partial: 'Some bots could not be read',
     failure: (bot: string, reason: string) => `${bot}: ${reason}`,
+    unreached: (computer: string, reason: string) =>
+      `Couldn't reach ${computer}: ${reason}. Showing what was read before; trying again at the next refresh.`,
+    thisComputer: 'this computer',
     refreshFailed: 'Last refresh failed',
     noneFiltered: 'No items for this filter',
     pickOther: 'Pick another topic or bot.',
@@ -532,6 +535,9 @@ const fr: Strings = {
     carryOn: 'Les bots continuent ; leur prochaine demande arrive ici.',
     partial: 'Lecture incomplète',
     failure: (bot, reason) => `${bot} : ${reason}`,
+    unreached: (computer, reason) =>
+      `Impossible de joindre ${computer} : ${reason}. Affichage de la dernière lecture ; nouvel essai au prochain rafraîchissement.`,
+    thisComputer: 'cet ordinateur',
     refreshFailed: 'Dernier rafraîchissement en échec',
     noneFiltered: 'Aucune carte pour ce filtre',
     pickOther: 'Choisis un autre sujet ou un autre bot.',
@@ -774,6 +780,9 @@ const ko: Strings = {
     carryOn: '봇이 다음 요청을 보내면 여기에 표시됩니다.',
     partial: '일부 봇을 읽지 못했습니다.',
     failure: (bot, reason) => `${bot} · ${reason}`,
+    unreached: (computer, reason) =>
+      `${computer}에 연결하지 못했습니다 · ${reason}. 이전에 읽은 항목을 표시하며, 다음 갱신 때 다시 시도합니다.`,
+    thisComputer: '이 컴퓨터',
     refreshFailed: '최근 갱신 실패',
     noneFiltered: '필터에 맞는 항목이 없습니다',
     pickOther: '다른 주제나 봇을 선택하세요.',
