@@ -400,6 +400,8 @@ kbd { font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px;
 .stage-strip .step { width: 14px; height: 6px; border-radius: 2px; background: var(--input); }
 .stage-strip .step.done { background: var(--success); }
 .stage-strip .step.current { background: var(--fresh); }
+/* released is the last step: the request is through, so it fills like the steps done */
+.stage-strip .step.current:last-child { background: var(--success); }
 .stage-name { color: var(--fg); font-weight: 500; }
 .request-waiting { margin: -4px 6px 4px 24px; font-size: 11.5px; color: var(--waiting-ink); overflow-wrap: anywhere; }
 .request-items { list-style: none; margin: 0 6px 6px 24px; padding: 0 0 0 8px; border-left: 1px solid var(--border); display: flex; flex-direction: column; gap: 4px; }
