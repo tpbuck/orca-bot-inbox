@@ -223,8 +223,8 @@ export type Board = {
   groups: BotGroup[]
   /** Each bot's mascot as Orca draws it, a data URL keyed by bot name; a bot without one is left out. */
   avatars: Record<string, string>
-  /** Items this panel set aside, which it can bring back; one set aside in Orca is only shown. */
-  snoozedHere: number[]
+  /** Items this panel set aside, by item key (bot and number), which it can bring back; one set aside in Orca is only shown. */
+  snoozedHere: string[]
   /** The paired Orca server each bot of another computer lives on, by bot name; this computer's bots are left out. */
   servers?: Record<string, string>
   /** The area each bot belongs to, from the plugin's settings, keyed by the bot's name in lower case. */
@@ -255,7 +255,7 @@ declare module 'orca' {
     /** Asks the bot of a stalled item, as mail on the item, to check where the work stands and pick it back up. */
     'item.nudge': { input: { number: number; bot: string }; output: { sent: boolean; reason?: string } }
     /** Sets an item aside until a time, or brings it back with null; kept in the plugin's own store. */
-    'item.snooze': { input: { number: number; until: number | null }; output: Board }
+    'item.snooze': { input: { number: number; bot: string; until: number | null }; output: Board }
   }
   interface PluginPanelEvents {
     'item.focus': FocusRequest

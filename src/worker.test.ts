@@ -201,12 +201,16 @@ test("a snooze kept here holds until its date and wins over Orca's earlier one; 
     closed: [],
     items: [item({ number: 1 }), item({ number: 2, snoozedUntil: NOW + DAY }), item({ number: 3 })]
   }
-  const snoozed = withSnoozes(board, { '1': NOW + 2 * DAY, '2': NOW + 3 * DAY, '3': NOW - 1 }, NOW)
+  const snoozed = withSnoozes(
+    board,
+    { 'Cofounder#1': NOW + 2 * DAY, 'Cofounder#2': NOW + 3 * DAY, 'Cofounder#3': NOW - 1 },
+    NOW
+  )
   assert.deepEqual(
     snoozed.items.map((row) => row.snoozedUntil),
     [NOW + 2 * DAY, NOW + 3 * DAY, null]
   )
-  assert.deepEqual(snoozed.snoozedHere, [1, 2])
+  assert.deepEqual(snoozed.snoozedHere, ['Cofounder#1', 'Cofounder#2'])
   assert.deepEqual(
     waitingOnYou(snoozed, NOW).map((row) => row.number),
     [3]
@@ -218,12 +222,56 @@ test("a snooze kept here holds until its date and wins over Orca's earlier one; 
   )
 })
 
+test('snoozing item 70 on one computer leaves item 70 on the other waiting on you', async () => {
+  const { withSnoozes, waitingOnYou } = await import('./worker')
+  const board = {
+    loadedAt: NOW,
+    failures: [],
+    unreached: [],
+    groups: [],
+    avatars: {},
+    snoozedHere: [],
+    areas: {},
+    colors: {},
+    watchdogs: [],
+    codeHealth: [],
+    closed: [],
+    servers: { Greenhouse: 'nas' },
+    items: [item({ number: 70, bot: 'Seed Keeper' }), item({ number: 70, bot: 'Greenhouse' })]
+  }
+  const snoozed = withSnoozes(board, { 'Greenhouse#70': NOW + DAY }, NOW)
+  assert.deepEqual(
+    snoozed.items.map((row) => [row.bot, row.snoozedUntil]),
+    [
+      ['Seed Keeper', null],
+      ['Greenhouse', NOW + DAY]
+    ]
+  )
+  assert.deepEqual(snoozed.snoozedHere, ['Greenhouse#70'])
+  assert.deepEqual(
+    waitingOnYou(snoozed, NOW).map((row) => row.bot),
+    ['Seed Keeper']
+  )
+})
+
+test('snoozes read back from storage keep only those kept by bot and number; the old number-only ones are dropped', async () => {
+  const { snoozesFrom } = await import('./worker')
+  assert.deepEqual(snoozesFrom({ '70': NOW + DAY, 'Greenhouse#70': NOW + DAY, 'Weeder#3': 'soon' }), {
+    'Greenhouse#70': NOW + DAY
+  })
+  assert.deepEqual(snoozesFrom(null), {})
+  assert.deepEqual(snoozesFrom([1, 2]), {})
+})
+
 test('the first read notifies nothing; later, one arrival names its bot and several are summed up', async () => {
   const { arrivals, notificationOf, attentionLine } = await import('./worker')
   const a = item({ number: 1, bot: 'Cofounder', title: 'Choisir' })
   const b = item({ number: 2, bot: 'Release Manager' })
   assert.deepEqual(arrivals(null, [a]), [])
-  assert.deepEqual(arrivals(new Map([[1, 'Cofounder']]), [a, b]), [b])
+  assert.deepEqual(arrivals(new Map([['Cofounder#1', 'Cofounder']]), [a, b]), [b])
+  // the same number on the other computer is news of its own
+  const twin = item({ number: 1, bot: 'Greenhouse' })
+  assert.deepEqual(arrivals(new Map([['Cofounder#1', 'Cofounder']]), [a, twin]), [twin])
   assert.deepEqual(notificationOf([a]), { title: 'Cofounder a besoin de toi', body: '1 Choisir' })
   assert.deepEqual(notificationOf([a, b]), {
     title: "2 nouvelles cartes t'attendent",
@@ -244,13 +292,13 @@ test('an unreadable bot keeps its items known, so its answer is no flood, and th
   const b = item({ number: 2, bot: 'Broken' })
   const known = nextKnown(
     new Map([
-      [1, 'Cofounder'],
-      [2, 'Broken']
+      ['Cofounder#1', 'Cofounder'],
+      ['Broken#2', 'Broken']
     ]),
     [a],
     ['Broken']
   )
-  assert.deepEqual([...known.keys()], [1, 2])
+  assert.deepEqual([...known.keys()], ['Cofounder#1', 'Broken#2'])
   assert.deepEqual(arrivals(known, [a, b]), [])
   assert.deepEqual(attentionLine([a], ['Broken']), {
     text: 'Bots 1+',

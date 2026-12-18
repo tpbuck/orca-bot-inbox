@@ -14,6 +14,7 @@ import { BriefScope, BriefSections, BriefWhy } from './brief-view'
 import type { CodeHealthView } from '../codehealth'
 import { NamePill, RowMeta, SentReplies, StallLine, YouSaid, type NudgeState } from './meta-view'
 import { readNotice } from './read-notice'
+import { isFresh as isFreshAsk, markSeen as markRead, seenFrom, type Seen } from './seen'
 import { buildRequests, partOfLine } from '../request'
 import { PartOfLine, RequestsList, type ItemRef } from './requests-view'
 import { topicOf, type Hue } from '../topic'
@@ -1034,7 +1035,7 @@ function Rows({
           detail=${actions.details[itemKey(item)]}
           openNote=${actions.openNote?.key === itemKey(item) ? actions.openNote.text : null}
           folds=${actions.foldsOpen?.key === itemKey(item) ? actions.foldsOpen : null}
-          snoozedHere=${board.snoozedHere.includes(item.number)}
+          snoozedHere=${board.snoozedHere.includes(itemKey(item))}
           fresh=${actions.fresh(item)}
           quick=${actions.quick(item)}
           answers=${actions.answers(item)}
@@ -1238,17 +1239,13 @@ export function App() {
   }
 
   // unread: a card whose current question was never opened, answered or set aside here
-  const [seen, setSeen] = useState<Record<string, string> | null>(null)
-  const seenKey = (item: BotItem) => item.questionId ?? `${item.status}:${item.createdAt}`
+  const [seen, setSeen] = useState<Seen | null>(null)
   const isFresh = (item: BotItem) =>
-    seen !== null &&
-    item.status === 'needs_you' &&
-    !isSnoozed(item, Date.now()) &&
-    seen[String(item.number)] !== seenKey(item)
+    seen !== null && item.status === 'needs_you' && !isSnoozed(item, Date.now()) && isFreshAsk(seen, item)
   function markSeen(item: BotItem): void {
     setSeen((all) => {
-      if (!all || all[String(item.number)] === seenKey(item)) return all
-      const next = { ...all, [String(item.number)]: seenKey(item) }
+      const next = all && markRead(all, item)
+      if (!next || next === all) return all
       void orca.host.call('storage.set', { key: SEEN_KEY, value: next }).catch(() => undefined)
       return next
     })
@@ -1258,10 +1255,9 @@ export function App() {
   useEffect(() => {
     orca.host.call('storage.get', { key: SEEN_KEY }).then(
       (stored) => {
-        const value = stored.value
-        const valid = value && typeof value === 'object' && !Array.isArray(value)
-        setSeen(valid ? (value as Record<string, string>) : {})
-        setSeenState(valid ? 'ready' : 'first')
+        const found = seenFrom(stored.value)
+        setSeen(found ?? {})
+        setSeenState(found ? 'ready' : 'first')
       },
       // without the store, nothing is marked unread rather than everything
       () => setSeenState('unavailable')
@@ -1269,9 +1265,7 @@ export function App() {
   }, [])
   useEffect(() => {
     if (seenState !== 'first' || !board) return
-    const first = Object.fromEntries(
-      board.items.filter((item) => item.status === 'needs_you').map((item) => [String(item.number), seenKey(item)])
-    )
+    const first = board.items.filter((item) => item.status === 'needs_you').reduce<Seen>(markRead, {})
     setSeen(first)
     setSeenState('ready')
     void orca.host.call('storage.set', { key: SEEN_KEY, value: first }).catch(() => undefined)
@@ -1416,7 +1410,7 @@ export function App() {
   async function snooze(item: BotItem, until: number | null): Promise<void> {
     if (until !== null) markSeen(item)
     try {
-      setBoard(await orca.plugin.request('item.snooze', { number: item.number, until }))
+      setBoard(await orca.plugin.request('item.snooze', { number: item.number, bot: item.bot, until }))
       // set aside, it leaves its group: fold it rather than follow it to Snoozed
       if (until !== null) setExpanded(null)
     } catch (failure) {
