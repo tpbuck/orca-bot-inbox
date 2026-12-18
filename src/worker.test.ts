@@ -384,6 +384,29 @@ test('the flag clears as soon as the bot comments, moves the item or asks again'
   )
 })
 
+test('once the bot writes after your answer, the answer is read: no longer pending, and the item is not yours again', async () => {
+  const { withAnswers, waitingOnYou } = await import('./worker')
+  // the bot commented after the answer, on the same question
+  const shown = withAnswers(
+    answerBoard([
+      item({
+        number: 7,
+        bot: 'Seed Keeper',
+        questionId: 'e1',
+        activityAt: sentAt + 18_000,
+        quickReply: { question: 'Q', label: 'Oui' }
+      })
+    ]),
+    { '7': record() },
+    NOW
+  ).items[0]!
+  assert.deepEqual(
+    [shown.status, shown.answeredAt, shown.waitsOn, shown.quickReply, shown.yourAnswer?.noReply],
+    ['waiting', null, null, null, false]
+  )
+  assert.deepEqual(waitingOnYou(answerBoard([shown]), NOW), [])
+})
+
 test("an answer is tied to its bot: another bot's item of the same number, on another computer, is left alone", async () => {
   const { withAnswers } = await import('./worker')
   const board = {

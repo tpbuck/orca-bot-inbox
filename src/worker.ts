@@ -406,8 +406,9 @@ export function recordOpen<T extends { bot: string }>(
 
 /**
  * Each item answered from this panel carries that answer. While the question answered is still the
- * one asked, the item waits on its bot, not on you. An answer the bot has written nothing after on
- * the item (no comment, move or new ask) for `NO_REPLY_AFTER` is flagged as having no reply yet.
+ * one asked, the item waits on its bot, not on you, and the answer is pending until the bot writes
+ * on the item. An answer the bot has written nothing after on the item (no comment, move or new ask)
+ * for `NO_REPLY_AFTER` is flagged as having no reply yet.
  */
 export function withAnswers(board: Board, answered: Answered, now: number): Board {
   const items = board.items.map((item) => {
@@ -420,6 +421,8 @@ export function withAnswers(board: Board, answered: Answered, now: number): Boar
     }
     if (item.status !== 'needs_you' || item.questionId === null || sent.question !== item.questionId)
       return { ...item, yourAnswer }
+    // the bot wrote on the item since: it has read the answer and the move is still its own
+    if (item.activityAt > sent.at) return { ...item, status: 'waiting' as const, quickReply: null, yourAnswer }
     return {
       ...item,
       status: 'waiting' as const,
