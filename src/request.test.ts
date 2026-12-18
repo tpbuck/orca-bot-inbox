@@ -57,10 +57,14 @@ test('a smaller item names its request by title and uid, and the uid is what cou
 })
 
 test('the five stages are steps in order, whatever their case; any other word is none', () => {
-  assert.deepEqual(
-    ['agreed', 'Designed', 'BUILT', 'merged', 'released', 'shipped'].map(stageStep),
-    [0, 1, 2, 3, 4, null]
-  )
+  assert.deepEqual(['agreed', 'Designed', 'BUILT', 'merged', 'released', 'shipped'].map(stageStep), [
+    0,
+    1,
+    2,
+    3,
+    4,
+    null
+  ])
 })
 
 test('each open request lists its items on either computer, open and closed, and counts the done ones', () => {
@@ -109,10 +113,7 @@ test('a request with no items still shows its stage', () => {
 })
 
 test('a stage word outside the five is kept as written, with no step', () => {
-  const view = buildRequests(
-    board([item({ number: 1, uid: PLANNER, request: { stage: 'Half-built' } })]),
-    NOW
-  )
+  const view = buildRequests(board([item({ number: 1, uid: PLANNER, request: { stage: 'Half-built' } })]), NOW)
   assert.deepEqual([view.open[0]!.stage, view.open[0]!.step], ['Half-built', null])
 })
 

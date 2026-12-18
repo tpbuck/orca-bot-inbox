@@ -1,8 +1,9 @@
 // Pure logic shared by the worker (reading the CLI's JSON) and the panel (grouping and sorting).
-import type { BotItem, Deadline, ItemStatus, LinkedPr } from './protocol'
+import type { BotItem, ClosedItem, Deadline, ItemStatus, LinkedPr } from './protocol'
 import { language, t, type RelativeDay } from './i18n.ts'
 import { parseBrief } from './brief.ts'
 import { progressOf } from './stage.ts'
+import { partOfRequest, requestStageOf } from './request-lines.ts'
 
 /** The statuses of an open item. */
 const OPEN = new Set<string>(['needs_you', 'in_progress', 'waiting', 'planned'] satisfies ItemStatus[])
@@ -170,6 +171,9 @@ function quickReplyOf(raw: RawItem['question']): BotItem['quickReply'] {
 }
 type RawItem = {
   number?: unknown
+  uid?: unknown
+  description?: unknown
+  closedAt?: unknown
   status?: unknown
   title?: unknown
   createdAt?: unknown
@@ -260,7 +264,41 @@ export function toBotItem(bot: string, raw: RawItem, now = Date.now()): BotItem 
     prs: linkedPrs(raw.links),
     snoozedUntil: typeof raw.snoozedUntil === 'number' && raw.snoozedUntil > now ? raw.snoozedUntil : null,
     // the worker sets it once your answers and nudges are applied
-    stalled: null
+    stalled: null,
+    ...requestFields(raw)
+  }
+}
+
+/** What the row's description says of the request it is or belongs to, and the uid that ties them. */
+function requestFields(raw: RawItem): Pick<BotItem, 'uid' | 'request' | 'partOf'> {
+  const description = text(raw.description)
+  const stage = requestStageOf(description)
+  return {
+    uid: text(raw.uid),
+    request: stage === null ? null : { stage },
+    partOf: partOfRequest(description)
+  }
+}
+
+/** One closed row of `orca bot item list --json`, kept only when it is a request or part of one. */
+export function toClosedItem(bot: string, raw: RawItem): ClosedItem | null {
+  const { uid, request, partOf } = requestFields(raw)
+  const title = text(raw.title)
+  const status = raw.status
+  if ((status !== 'done' && status !== 'canceled') || typeof raw.number !== 'number' || !title || !uid) return null
+  if (!request && !partOf) return null
+  const closedAt =
+    typeof raw.closedAt === 'number' ? raw.closedAt : typeof raw.createdAt === 'number' ? raw.createdAt : 0
+  return {
+    bot,
+    number: raw.number,
+    uid,
+    title,
+    status,
+    closedAt,
+    activityAt: typeof raw.lastActivityAt === 'number' ? raw.lastActivityAt : closedAt,
+    request,
+    partOf
   }
 }
 

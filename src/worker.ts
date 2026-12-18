@@ -3,10 +3,10 @@
 // and notify what newly does. It changes and closes nothing; it sends your answers and nudges as mail
 // to the bot, and stores the snoozes, those answers and those nudges.
 import type { OrcaWorkerApi } from 'orca/worker'
-import { isSnoozed, toBotItem } from './items.ts'
+import { isSnoozed, toBotItem, toClosedItem } from './items.ts'
 import { toItemDetail } from './detail.ts'
 import { resolveLanguage, setLanguage, t } from './i18n.ts'
-import type { Board, BotGroup, BotItem, CodeHealth, ItemDetail, MachineWatchdog } from './protocol.ts'
+import type { Board, BotGroup, BotItem, ClosedItem, CodeHealth, ItemDetail, MachineWatchdog } from './protocol.ts'
 import { botAvatars } from './server/avatars.ts'
 import { run } from './server/exec.ts'
 import { storedGroups, type StoredGroup } from './server/groups.ts'
@@ -101,25 +101,56 @@ export function withGroups(
   })
 }
 
-async function openItems(
+/** A bot's rows of `orca bot item list`, page after page up to `pages`, each kept as `keep` makes it. */
+async function listedItems<T>(
   runner: Runner,
   bot: string,
-  environment: Environment = null
-): Promise<{ items: BotItem[]; cut: boolean }> {
-  const items: BotItem[] = []
+  environment: Environment,
+  keep: (bot: string, raw: Parameters<typeof toClosedItem>[1]) => T | null,
+  { pages = MAX_PAGES, status }: { pages?: number; status?: string } = {}
+): Promise<{ items: T[]; cut: boolean }> {
+  const items: T[] = []
   let cursor: string | null = null
-  for (let page = 0; page < MAX_PAGES; page++) {
+  for (let page = 0; page < pages; page++) {
     const args = ['bot', 'item', 'list', '--bot', bot, '--limit', String(PAGE)]
+    if (status) args.push('--status', status)
     if (cursor) args.push('--cursor', cursor)
     const result = await cli<{ items?: unknown[]; nextCursor?: unknown }>(runner, onServer(args, environment))
     for (const raw of result.items ?? []) {
-      const item = toBotItem(bot, raw as Parameters<typeof toBotItem>[1])
+      const item = keep(bot, raw as Parameters<typeof toClosedItem>[1])
       if (item) items.push(item)
     }
     cursor = typeof result.nextCursor === 'string' ? result.nextCursor : null
     if (!cursor) break
   }
   return { items, cut: cursor !== null }
+}
+
+const openItems = (runner: Runner, bot: string, environment: Environment = null) =>
+  listedItems(runner, bot, environment, (name, raw) => toBotItem(name, raw))
+
+/** The closed items a request still shows are the newest closed: two pages of each bot reach them. */
+const CLOSED_PAGES = 2
+
+/**
+ * Every bot's recently closed items that are requests or part of one, read on the server each bot
+ * lives on. A bot that cannot be read keeps the closed items `last` held for it.
+ */
+export async function loadClosed(runner: Runner = orcaCli, last: readonly ClosedItem[] = []): Promise<ClosedItem[]> {
+  const bots = await botRefs(runner)
+  const found: ClosedItem[][] = []
+  for (let at = 0; at < bots.length; at += PARALLEL)
+    found.push(
+      ...(await Promise.all(
+        bots.slice(at, at + PARALLEL).map(({ name, environment }) =>
+          listedItems(runner, name, environment, toClosedItem, { pages: CLOSED_PAGES, status: 'done,canceled' }).then(
+            (read) => read.items,
+            () => last.filter((item) => item.bot === name)
+          )
+        )
+      ))
+    )
+  return found.flat()
 }
 
 /** The computers, by their bots, none of whose bots could be read; a computer of one bot is that bot's own line. */
@@ -188,7 +219,9 @@ export async function loadBoard(
     colors: {},
     // read on their own clock, slower than the bots: `publish` puts the last read on each board
     watchdogs: [],
-    codeHealth: []
+    codeHealth: [],
+    // read on their own clock, slower than the open items: `publish` puts the last read on each board
+    closed: []
   }
 }
 
@@ -592,7 +625,8 @@ const fingerprint = (board: Board) =>
     board.areas,
     board.colors,
     board.watchdogs,
-    board.codeHealth
+    board.codeHealth,
+    board.closed
   ])
 
 /** Shows this plugin's panel: no host method does, so the CLI opens it by the key Orca gave the plugin. */
@@ -617,6 +651,8 @@ const NAS_TIMEOUT_MS = 10_000
 /** The baselines change with a merge, a few times a day at most: read hourly, not with every read of the bots. */
 const CODE_HEALTH_EVERY_MS = 60 * 60_000
 const GH_TIMEOUT_MS = 20_000
+/** A request's closed items change only when one closes: read every two minutes, not with every read. */
+const CLOSED_EVERY_MS = 2 * 60_000
 
 export default function activate(orca: OrcaWorkerApi): void {
   let latest: Board | null = null
@@ -647,6 +683,9 @@ export default function activate(orca: OrcaWorkerApi): void {
       return found
     })
   }
+  // the closed items tied to requests, as last read: the board shows them from the first read on
+  let closed: ClosedItem[] = []
+  const closedRead = cachedFor(CLOSED_EVERY_MS, () => loadClosed(orcaCli, closed))
   const watchdogs = cachedFor<MachineWatchdog[]>(WATCHDOGS_EVERY_MS, () =>
     Promise.all([laptopWatchdog(), nasWatchdog((args) => run('ssh', args, undefined, NAS_TIMEOUT_MS))])
   )
@@ -674,7 +713,8 @@ export default function activate(orca: OrcaWorkerApi): void {
       areas,
       colors,
       watchdogs: await watchdogs(),
-      codeHealth
+      codeHealth,
+      closed
     }
     latest = board
     const waiting = waitingOnYou(board, now)
@@ -704,9 +744,23 @@ export default function activate(orca: OrcaWorkerApi): void {
       })
     }
 
+    // as the code health: never waited on, and the board is sent again once they change
+    function refreshClosed(): void {
+      void closedRead().then(
+        (found) => {
+          if (JSON.stringify(found) === JSON.stringify(closed)) return
+          closed = found
+          if (latestRead) void publish(latestRead).catch(log)
+          // a failed read keeps the last closed items; the bots' own read speaks for the status bar
+        },
+        (error: unknown) => orca.log(`closed items not read: ${error instanceof Error ? error.message : String(error)}`)
+      )
+    }
+
     // the watchdogs are read beside the bots, so a slow NAS adds nothing to the read
     void watchdogs()
     refreshCodeHealth()
+    refreshClosed()
     // a read of the groups that fails keeps the last ones, so a moment's lock does not clear the filter
     inFlight ??= loadBoard(orcaCli, botAvatars, () =>
       storedGroups().then(

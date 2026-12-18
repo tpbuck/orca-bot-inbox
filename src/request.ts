@@ -1,48 +1,13 @@
-// Requests: one feature the person asked for, which bots split into smaller items, on either computer.
-// Bots write two lines into item descriptions: a request has "Request stage: <stage>", and each item
-// for it has "Part of request: <title> (<uid>)". The uid ties them; the title is for people.
+// Requests: one feature the person asked for, which bots split into smaller items, on either computer,
+// tied by the uid each item's "Part of request:" line names (see src/request-lines.ts).
 import type { Board, BotItem, ClosedItem, ItemStatus, PartOf } from './protocol'
 import { asksForYou, isSnoozed } from './items.ts'
+import { stageStep } from './request-lines.ts'
 
-/** A request's stages in order; it closes once released to the people it is for. */
-export const REQUEST_STAGES = ['agreed', 'designed', 'built', 'merged', 'released'] as const
+export { partOfRequest, requestStageOf, stageStep } from './request-lines.ts'
 
 /** How long a released request stays in the Released group. */
 const RELEASED_FOR_MS = 7 * 86_400_000
-
-/** `Label: value` on a line of its own, the label maybe bold and the line maybe a list item. */
-const labelled = (label: string, value: string) =>
-  new RegExp(String.raw`^[ \t]*(?:[-*+][ \t]+)?[*_]{0,2}${label}[ \t]*(?::[*_]{0,2}|[*_]{0,2}:)[ \t]*${value}$`, 'im')
-const STAGE_LINE = labelled('Request stage', '(.*)')
-const PART_OF_LINE = labelled('Part of request', String.raw`(.+?)[ \t]*\(([^()\s]+)\)[ \t]*\.?[ \t\r]*`)
-
-/** A value without the Markdown marks or the full stop a bot may put around it. */
-const bare = (value: string) =>
-  value
-    .trim()
-    .replace(/\.$/, '')
-    .replace(/^[*_`]+|[*_`]+$/g, '')
-    .trim()
-
-/** The word of the description's "Request stage:" line, as written; null when it has none. */
-export function requestStageOf(description: string | null): string | null {
-  const found = description === null ? null : STAGE_LINE.exec(description)
-  return (found && bare(found[1]!)) || null
-}
-
-/** The request the description's "Part of request:" line names; null when it has none or no uid. */
-export function partOfRequest(description: string | null): PartOf | null {
-  const found = description === null ? null : PART_OF_LINE.exec(description)
-  if (!found) return null
-  const title = bare(found[1]!)
-  return title ? { uid: found[2]!, title } : null
-}
-
-/** Where a stage sits among the five, 0 to 4; null for a word that is not one of them. */
-export function stageStep(stage: string): number | null {
-  const at = (REQUEST_STAGES as readonly string[]).indexOf(stage.toLowerCase())
-  return at < 0 ? null : at
-}
 
 /** An item of a request, open or closed, as its unfolded row lists it. */
 export type RequestChild = {
@@ -108,7 +73,11 @@ function requestRow(request: Requested, open: readonly BotItem[], closed: readon
     total: children.filter((child) => child.status !== 'canceled').length,
     waiting: waiting[0] ?? null,
     moreWaiting: Math.max(0, waiting.length - 1),
-    activityAt: Math.max(request.activityAt, ...openChildren.map((c) => c.activityAt), ...closedChildren.map((c) => c.activityAt))
+    activityAt: Math.max(
+      request.activityAt,
+      ...openChildren.map((c) => c.activityAt),
+      ...closedChildren.map((c) => c.activityAt)
+    )
   }
 }
 
@@ -124,7 +93,9 @@ const byNumber = (a: { number: number }, b: { number: number }) => a.number - b.
 export function buildRequests(board: Board, now: number): RequestsView {
   const open = board.items
     .flatMap((entry) =>
-      entry.request && entry.uid ? [requestRow({ ...entry, uid: entry.uid, stage: entry.request.stage }, board.items, board.closed, now)] : []
+      entry.request && entry.uid
+        ? [requestRow({ ...entry, uid: entry.uid, stage: entry.request.stage }, board.items, board.closed, now)]
+        : []
     )
     .sort(
       (a, b) =>

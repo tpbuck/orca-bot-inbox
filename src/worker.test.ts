@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { loadBoard, openChat } from './worker'
+import { loadBoard, loadClosed, openChat } from './worker'
 import { DAY, NOW, inLanguage, item } from './test-fixtures'
 import type { Answered } from './worker'
 import type { Board, BotItem } from './protocol'
@@ -36,6 +36,83 @@ test('reads every bot, follows cursors, and names a bot that failed', async () =
   assert.ok(calls.every((args) => args.at(-1) === '--json'))
   assert.ok(
     calls.every((args) => ['list', 'item'].includes(args[1]) && !['set', 'done', 'cancel', 'comment'].includes(args[2]))
+  )
+})
+
+test('reads the closed items of every bot on its own server, and keeps those tied to a request', async () => {
+  const calls: string[][] = []
+  const runner = async (args: string[]) => {
+    calls.push(args)
+    if (args[1] === 'list')
+      return envelope({ bots: [{ name: 'Seed Keeper' }, { name: 'Weeder', server: { name: 'nas', on: 'nas' } }] })
+    const bot = args[args.indexOf('--bot') + 1]
+    const page = args.includes('--cursor') ? 2 : 1
+    const row = (number: number, description: string) => ({
+      number,
+      uid: `uid-${number}`,
+      status: 'done',
+      title: `Item ${number}`,
+      createdAt: 1,
+      closedAt: 2,
+      description
+    })
+    if (bot === 'Seed Keeper')
+      return envelope(
+        page === 1
+          ? { items: [row(1, 'Request stage: released'), row(2, 'Nothing')], nextCursor: 'next' }
+          : { items: [row(3, 'Part of request: Planner (uid-1)')], nextCursor: 'again' }
+      )
+    return envelope({ items: [row(4, 'Part of request: Planner (uid-1)')], nextCursor: null })
+  }
+  const closed = await loadClosed(runner)
+  assert.deepEqual(
+    closed.map((entry) => [entry.bot, entry.number]),
+    [
+      ['Seed Keeper', 1],
+      ['Seed Keeper', 3],
+      ['Weeder', 4]
+    ]
+  )
+  const reads = calls.filter((args) => args[1] === 'item')
+  assert.ok(reads.every((args) => args.includes('--status') && args[args.indexOf('--status') + 1] === 'done,canceled'))
+  // two pages at most: the newest closed are what a request still shows
+  assert.equal(reads.filter((args) => args.includes('Seed Keeper')).length, 2)
+  assert.deepEqual(reads.find((args) => args.includes('Weeder'))!.slice(-3), ['--environment', 'nas', '--json'])
+})
+
+test('a bot whose closed items cannot be read keeps those of the last read', async () => {
+  const last = [
+    {
+      bot: 'Weeder',
+      number: 4,
+      uid: 'uid-4',
+      title: 'Item 4',
+      status: 'done' as const,
+      closedAt: 2,
+      activityAt: 2,
+      request: null,
+      partOf: { uid: 'uid-1', title: 'Planner' }
+    },
+    {
+      bot: 'Seed Keeper',
+      number: 9,
+      uid: 'uid-9',
+      title: 'Item 9',
+      status: 'done' as const,
+      closedAt: 2,
+      activityAt: 2,
+      request: { stage: 'released' },
+      partOf: null
+    }
+  ]
+  const runner = async (args: string[]) => {
+    if (args[1] === 'list') return envelope({ bots: [{ name: 'Seed Keeper' }, { name: 'Weeder' }] })
+    if (args.includes('Weeder')) throw new Error('unreachable')
+    return envelope({ items: [], nextCursor: null })
+  }
+  assert.deepEqual(
+    (await loadClosed(runner, last)).map((entry) => [entry.bot, entry.number]),
+    [['Weeder', 4]]
   )
 })
 
@@ -121,6 +198,7 @@ test("a snooze kept here holds until its date and wins over Orca's earlier one; 
     colors: {},
     watchdogs: [],
     codeHealth: [],
+    closed: [],
     items: [item({ number: 1 }), item({ number: 2, snoozedUntil: NOW + DAY }), item({ number: 3 })]
   }
   const snoozed = withSnoozes(board, { '1': NOW + 2 * DAY, '2': NOW + 3 * DAY, '3': NOW - 1 }, NOW)
@@ -291,6 +369,7 @@ test('an answered card waits on its bot until the bot asks something else or mov
     colors: {},
     watchdogs: [],
     codeHealth: [],
+    closed: [],
     items: [
       item({ number: 1, questionId: 'e1', quickReply: { question: 'Q', label: 'Oui' } }),
       item({ number: 2, questionId: 'e9' }),
@@ -334,6 +413,7 @@ const answerBoard = (items: BotItem[]): Board => ({
   colors: {},
   watchdogs: [],
   codeHealth: [],
+  closed: [],
   items
 })
 const sentAt = NOW - 31 * MINUTE
@@ -637,6 +717,7 @@ test('on a Korean machine the bot gets its answer in Korean, and the status bar 
         colors: {},
         watchdogs: [],
         codeHealth: [],
+        closed: [],
         items: [item({ number: 1, bot: '매니저', questionId: 'e1' })]
       },
       { '1': { question: 'e1', at: NOW - 60_000, bot: '매니저', answers: [] } },
@@ -728,6 +809,7 @@ test('an item, a chat or a bot of the last read names the server to ask', async 
     colors: {},
     watchdogs: [],
     codeHealth: [],
+    closed: [],
     groups: [],
     servers: { Reviewer: 'build-mac' },
     items: [
