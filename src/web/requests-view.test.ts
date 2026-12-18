@@ -1,0 +1,194 @@
+import { assert, test } from 'orca/testing'
+import { NOW, DAY, inLanguage, item } from '../test-fixtures'
+import type { RequestRow } from '../request'
+import { draw, findAll, textOf, withClass, type Drawn } from './drawn'
+import { PartOfLine, RequestCard, RequestsList, StageStrip } from './requests-view'
+
+const row = (fields: Partial<RequestRow> = {}): RequestRow => ({
+  uid: 'uid-1',
+  bot: 'Seed Keeper',
+  number: 1,
+  title: 'Garden planner',
+  stage: 'built',
+  step: 2,
+  children: [],
+  done: 0,
+  total: 0,
+  waiting: null,
+  moreWaiting: 0,
+  activityAt: NOW - DAY,
+  ...fields
+})
+
+const card = (props: Partial<Parameters<typeof RequestCard>[0]> = {}) =>
+  draw(
+    RequestCard({
+      row: row(),
+      open: false,
+      colors: {},
+      onToggle: () => undefined,
+      onOpenItem: () => undefined,
+      ...props
+    })
+  )
+
+test('a known stage is a five-step strip, done up to it, and named beside it', () => {
+  const drawn = draw(StageStrip({ stage: 'built', step: 2 }))
+  const steps = findAll(drawn, withClass('step'))
+  assert.equal(steps.length, 5)
+  assert.deepEqual(
+    steps.map((step) => String(step.props.class)),
+    ['step done', 'step done', 'step current', 'step', 'step']
+  )
+  assert.deepEqual(
+    steps.map((step) => step.props.title),
+    ['Convenue', 'Conçue', 'Construite', 'Fusionnée', 'Livrée']
+  )
+  assert.equal(findAll(drawn, withClass('stage-strip'))[0]!.props['aria-label'], 'Étape : Construite')
+  assert.equal(textOf(findAll(drawn, withClass('stage-name'))), 'Construite')
+})
+
+test('a stage word outside the five shows as written, with no strip', () => {
+  const drawn = draw(StageStrip({ stage: 'Half-built', step: null }))
+  assert.equal(findAll(drawn, withClass('stage-strip')).length, 0)
+  assert.equal(textOf(findAll(drawn, withClass('stage-name'))), 'Half-built')
+})
+
+test('a request row shows its bot, title, stage and how many of its items are done', () => {
+  const children = [2, 3, 4].map((number) => ({
+    bot: 'Weeder',
+    number,
+    title: `Step ${number}`,
+    status: number === 4 ? ('done' as const) : ('planned' as const),
+    open: number !== 4
+  }))
+  const drawn = card({ row: row({ children, done: 1, total: 3 }) })
+  assert.equal(textOf(findAll(drawn, withClass('name'))), 'Seed Keeper')
+  assert.equal(textOf(findAll(drawn, withClass('request-title'))), 'Garden planner')
+  assert.equal(findAll(drawn, withClass('stage-strip')).length, 1)
+  assert.equal(textOf(findAll(drawn, withClass('request-count'))), '1 sur 3 cartes faites')
+  assert.equal(findAll(drawn, withClass('request-items')).length, 0)
+})
+
+test('a request with no items says so, and keeps its stage', () => {
+  const drawn = card()
+  assert.equal(textOf(findAll(drawn, withClass('request-count'))), "Aucune carte pour l'instant")
+  assert.equal(findAll(drawn, withClass('stage-strip')).length, 1)
+})
+
+test('what waits on you in a request is one press from its card', () => {
+  const opened: { bot: string; number: number }[] = []
+  const waiting = item({ number: 7, title: 'Pick the seed list' })
+  const drawn = card({ row: row({ waiting, moreWaiting: 2 }), onOpenItem: (ref) => opened.push(ref) })
+  const [line] = findAll(drawn, withClass('request-waiting'))
+  assert.equal(textOf([line!]), "T'attend : Pick the seed list et 2 autres")
+  const [link] = findAll([line!], (node) => node.type === 'a')
+  ;(link!.props.onClick as (event: { preventDefault: () => void }) => void)({ preventDefault: () => undefined })
+  assert.deepEqual(opened, [{ bot: 'Cofounder', number: 7 }])
+})
+
+test('unfolded, a request lists its items with their bots and statuses; an open one opens its card', () => {
+  const opened: { bot: string; number: number }[] = []
+  const toggled: string[] = []
+  const drawn = card({
+    open: true,
+    onToggle: () => toggled.push('uid-1'),
+    onOpenItem: (ref) => opened.push(ref),
+    row: row({
+      children: [
+        { bot: 'Weeder', number: 2, title: 'Weed the beds', status: 'in_progress', open: true },
+        { bot: 'Weeder', number: 4, title: 'Buy a hoe', status: 'done', open: false }
+      ],
+      done: 1,
+      total: 2
+    })
+  })
+  const [head] = findAll(drawn, withClass('request-head'))
+  assert.equal(head!.props['aria-expanded'], true)
+  ;(head!.props.onClick as () => void)()
+  assert.deepEqual(toggled, ['uid-1'])
+  const items = findAll(drawn, withClass('request-item'))
+  assert.deepEqual(
+    items.map((entry) => [
+      textOf(findAll([entry], withClass('name'))),
+      textOf(findAll([entry], withClass('child-title'))),
+      textOf(findAll([entry], withClass('child-status')))
+    ]),
+    [
+      ['Weeder', 'Weed the beds', 'En cours'],
+      ['Weeder', 'Buy a hoe', 'Terminée']
+    ]
+  )
+  assert.equal(findAll([items[0]!], (node) => node.type === 'a').length, 1)
+  assert.equal(findAll([items[1]!], (node) => node.type === 'a').length, 0)
+  ;(findAll([items[0]!], (node) => node.type === 'a')[0]!.props.onClick as (event: unknown) => void)({
+    preventDefault: () => undefined
+  })
+  assert.deepEqual(opened, [{ bot: 'Weeder', number: 2 }])
+})
+
+const list = (props: Partial<Parameters<typeof RequestsList>[0]> = {}) =>
+  draw(
+    RequestsList({
+      view: { open: [], released: [] },
+      unfolded: [],
+      releasedOpen: false,
+      colors: {},
+      onToggle: () => undefined,
+      onToggleReleased: () => undefined,
+      onOpenItem: () => undefined,
+      ...props
+    })
+  )
+
+test('with no request, one sentence says how requests appear', async () => {
+  await inLanguage('en', () => {
+    const drawn = list()
+    assert.equal(
+      textOf(findAll(drawn, withClass('empty'))),
+      'No requests openA bot opens a request when you ask it for a feature, and the items it splits it into show under it here.'
+    )
+  })
+})
+
+test('released requests wait folded under one line, and unfold on a press', () => {
+  const folded = list({ view: { open: [row()], released: [row({ uid: 'uid-2', title: 'Seed swap' })] } })
+  assert.equal(findAll(folded, withClass('empty')).length, 0)
+  assert.equal(textOf(findAll(folded, withClass('snoozed-head'))), 'Livrées cette semaine (1)')
+  assert.deepEqual(
+    findAll(folded, withClass('request-title')).map((node) => textOf([node])),
+    ['Garden planner']
+  )
+  const unfolded = list({
+    view: { open: [], released: [row({ uid: 'uid-2', title: 'Seed swap' })] },
+    releasedOpen: true
+  })
+  assert.equal(findAll(unfolded, withClass('empty')).length, 0)
+  assert.deepEqual(
+    findAll(unfolded, withClass('request-title')).map((node) => textOf([node])),
+    ['Seed swap']
+  )
+})
+
+test('each request unfolds on its own', () => {
+  const drawn = list({
+    view: { open: [row(), row({ uid: 'uid-2', title: 'Seed swap' })], released: [] },
+    unfolded: ['uid-2']
+  })
+  assert.deepEqual(
+    findAll(drawn, withClass('request-head')).map((head) => head.props['aria-expanded']),
+    [false, true]
+  )
+})
+
+test('an item of a request names it in a small line, and says when the request cannot be found', async () => {
+  assert.equal(
+    textOf(draw(PartOfLine({ line: { title: 'Garden planner', found: true } }))),
+    'Fait partie de Garden planner'
+  )
+  await inLanguage('en', () => {
+    const drawn = draw(PartOfLine({ line: { title: 'Compost rota', found: false } }))
+    assert.equal(textOf(drawn), 'Part of Compost rota · request not found')
+    assert.ok(withClass('part-of')(drawn[0] as Drawn))
+  })
+})

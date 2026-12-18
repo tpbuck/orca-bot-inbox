@@ -9,7 +9,10 @@ import {
   deadlineOf,
   shorten,
   needsYou,
-  toBotItem
+  findItem,
+  itemKey,
+  toBotItem,
+  toClosedItem
 } from './items'
 import { DAY, NOW, inLanguage, item } from './test-fixtures'
 
@@ -77,7 +80,10 @@ test('a CLI row keeps what the item shows and drops closed items', () => {
     answeredAt: null,
     yourAnswer: null,
     quickReply: null,
-    stalled: null
+    stalled: null,
+    uid: null,
+    request: null,
+    partOf: null
   })
   assert.equal(toBotItem('Cofounder', { ...raw, status: 'done' }), null)
   assert.equal(toBotItem('Cofounder', { ...raw, status: 'canceled' }), null)
@@ -94,6 +100,45 @@ test('a CLI row keeps what the item shows and drops closed items', () => {
   assert.equal(waiting?.waitsOn, 'rappel du 02/12')
   assert.equal(waiting?.deadline?.label, 'Le 02/12')
   assert.equal(toBotItem('Bot Father', { ...raw, question: { gist: 'Une seule ligne' } })?.question, 'Une seule ligne')
+})
+
+test('a CLI row carries its uid, and the request lines of its description', () => {
+  const raw = { number: 92, status: 'planned', title: 'Seed list', createdAt: NOW, uid: 'uid-92' }
+  const request = toBotItem('Seed Keeper', { ...raw, description: 'Plan the beds.\nRequest stage: designed' })
+  assert.deepEqual([request?.uid, request?.request, request?.partOf], ['uid-92', { stage: 'designed' }, null])
+  const part = toBotItem('Weeder', { ...raw, description: 'Part of request: Garden planner (uid-7)' })
+  assert.deepEqual([part?.request, part?.partOf], [null, { uid: 'uid-7', title: 'Garden planner' }])
+})
+
+test('a closed CLI row is kept, slim, only when it is a request or part of one', () => {
+  const raw = {
+    number: 93,
+    uid: 'uid-93',
+    status: 'done',
+    title: 'Garden planner',
+    createdAt: NOW - 9 * DAY,
+    lastActivityAt: NOW - 2 * DAY,
+    closedAt: NOW - 2 * DAY,
+    description: 'Request stage: released'
+  }
+  assert.deepEqual(toClosedItem('Seed Keeper', raw), {
+    bot: 'Seed Keeper',
+    number: 93,
+    uid: 'uid-93',
+    title: 'Garden planner',
+    status: 'done',
+    closedAt: NOW - 2 * DAY,
+    activityAt: NOW - 2 * DAY,
+    request: { stage: 'released' },
+    partOf: null
+  })
+  assert.equal(
+    toClosedItem('Weeder', { ...raw, status: 'canceled', description: 'Part of request: G (uid-1)' })?.status,
+    'canceled'
+  )
+  assert.equal(toClosedItem('Seed Keeper', { ...raw, description: 'Nothing to tie it.' }), null)
+  assert.equal(toClosedItem('Seed Keeper', { ...raw, status: 'in_progress' }), null)
+  assert.equal(toClosedItem('Seed Keeper', { ...raw, uid: undefined }), null)
 })
 
 test("a CLI row carries its last activity, its brief's scope line and what its links say of the work", () => {
@@ -296,4 +341,19 @@ test('the Language setting wins over the machine, and auto or anything else foll
   assert.equal(localeLanguage('fr@euro'), 'fr')
   assert.equal(localeLanguage('kok-IN'), 'en')
   assert.equal(localeLanguage('en-US'), 'en')
+})
+
+test('the laptop and the NAS each count items from 1: an item is found by its bot and number', () => {
+  const here = item({ number: 70, bot: 'Seed Keeper', title: 'Plant the beans' })
+  const there = item({ number: 70, bot: 'Greenhouse', title: 'Water the tomatoes' })
+  const items = [here, there]
+  const servers = { Greenhouse: 'nas' }
+  assert.notEqual(itemKey(here), itemKey(there))
+  assert.equal(findItem(items, { number: 70, bot: 'Greenhouse' }, servers), there)
+  assert.equal(findItem(items, { number: 70, bot: 'Seed Keeper' }, servers), here)
+  assert.equal(findItem(items, { number: 70, bot: 'Weeder' }, servers), undefined)
+  // a number alone, as a command gives it, is this computer's own
+  assert.equal(findItem(items, { number: 70 }, servers), here)
+  assert.equal(findItem([there], { number: 70 }, servers), there)
+  assert.equal(findItem(items, { number: 71 }, servers), undefined)
 })

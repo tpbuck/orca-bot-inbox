@@ -40,6 +40,22 @@ export type BotItem = {
   snoozedUntil: number | null
   /** Why the item looks stuck, by the rules of src/stall.ts; null while its work moves. */
   stalled: Stalled | null
+  /** Orca's id for the item, the same on every computer: what a "Part of request:" line names. */
+  uid: string | null
+  /** Set when the item is a request: the word of its description's "Request stage:" line, as written. */
+  request: { stage: string } | null
+  /** The request the item's description says it is part of. */
+  partOf: PartOf | null
+}
+
+/** A "Part of request: <title> (<uid>)" line: the uid matches, the title is for people. */
+export type PartOf = { uid: string; title: string }
+
+/** A closed item that is a request or part of one, kept so a request can show its done items and its release. */
+export type ClosedItem = Pick<BotItem, 'bot' | 'number' | 'title' | 'activityAt' | 'request' | 'partOf'> & {
+  uid: string
+  status: 'done' | 'canceled'
+  closedAt: number
 }
 
 /** Which rule found the item stuck, and the time the rule names. */
@@ -106,8 +122,11 @@ export type Deadline = {
   overdue: boolean
 }
 
-/** One item to unfold, optionally with its description or history folds open. */
-export type FocusRequest = { number: number; open?: ('detail' | 'history')[]; unfold?: boolean }
+/**
+ * One item to unfold, optionally with its description or history folds open. Its bot tells it from the
+ * item of the same number on another computer; without it, the number is this computer's item.
+ */
+export type FocusRequest = { number: number; bot?: string; open?: ('detail' | 'history')[]; unfold?: boolean }
 
 export type ItemDetail = {
   /** What the bot asks, at most five, each with the replies it offers (the recommended one marked). */
@@ -190,6 +209,8 @@ export type BotGroup = { id: string; name: string; members: string[] }
 
 export type Board = {
   items: BotItem[]
+  /** The recently closed items that are requests or part of one, as last read (every few minutes). */
+  closed: ClosedItem[]
   /** Bots whose items could not be read, with why. */
   failures: { bot: string; reason: string }[]
   /**
@@ -202,8 +223,8 @@ export type Board = {
   groups: BotGroup[]
   /** Each bot's mascot as Orca draws it, a data URL keyed by bot name; a bot without one is left out. */
   avatars: Record<string, string>
-  /** Items this panel set aside, which it can bring back; one set aside in Orca is only shown. */
-  snoozedHere: number[]
+  /** Items this panel set aside, by item key (bot and number), which it can bring back; one set aside in Orca is only shown. */
+  snoozedHere: string[]
   /** The paired Orca server each bot of another computer lives on, by bot name; this computer's bots are left out. */
   servers?: Record<string, string>
   /** The area each bot belongs to, from the plugin's settings, keyed by the bot's name in lower case. */
@@ -234,7 +255,7 @@ declare module 'orca' {
     /** Asks the bot of a stalled item, as mail on the item, to check where the work stands and pick it back up. */
     'item.nudge': { input: { number: number; bot: string }; output: { sent: boolean; reason?: string } }
     /** Sets an item aside until a time, or brings it back with null; kept in the plugin's own store. */
-    'item.snooze': { input: { number: number; until: number | null }; output: Board }
+    'item.snooze': { input: { number: number; bot: string; until: number | null }; output: Board }
   }
   interface PluginPanelEvents {
     'item.focus': FocusRequest

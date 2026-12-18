@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { loadBoard, openChat } from './worker'
+import { loadBoard, loadClosed, openChat } from './worker'
 import { DAY, NOW, inLanguage, item } from './test-fixtures'
 import type { Answered } from './worker'
 import type { Board, BotItem } from './protocol'
@@ -36,6 +36,83 @@ test('reads every bot, follows cursors, and names a bot that failed', async () =
   assert.ok(calls.every((args) => args.at(-1) === '--json'))
   assert.ok(
     calls.every((args) => ['list', 'item'].includes(args[1]) && !['set', 'done', 'cancel', 'comment'].includes(args[2]))
+  )
+})
+
+test('reads the closed items of every bot on its own server, and keeps those tied to a request', async () => {
+  const calls: string[][] = []
+  const runner = async (args: string[]) => {
+    calls.push(args)
+    if (args[1] === 'list')
+      return envelope({ bots: [{ name: 'Seed Keeper' }, { name: 'Weeder', server: { name: 'nas', on: 'nas' } }] })
+    const bot = args[args.indexOf('--bot') + 1]
+    const page = args.includes('--cursor') ? 2 : 1
+    const row = (number: number, description: string) => ({
+      number,
+      uid: `uid-${number}`,
+      status: 'done',
+      title: `Item ${number}`,
+      createdAt: 1,
+      closedAt: 2,
+      description
+    })
+    if (bot === 'Seed Keeper')
+      return envelope(
+        page === 1
+          ? { items: [row(1, 'Request stage: released'), row(2, 'Nothing')], nextCursor: 'next' }
+          : { items: [row(3, 'Part of request: Planner (uid-1)')], nextCursor: 'again' }
+      )
+    return envelope({ items: [row(4, 'Part of request: Planner (uid-1)')], nextCursor: null })
+  }
+  const closed = await loadClosed(runner)
+  assert.deepEqual(
+    closed.map((entry) => [entry.bot, entry.number]),
+    [
+      ['Seed Keeper', 1],
+      ['Seed Keeper', 3],
+      ['Weeder', 4]
+    ]
+  )
+  const reads = calls.filter((args) => args[1] === 'item')
+  assert.ok(reads.every((args) => args.includes('--status') && args[args.indexOf('--status') + 1] === 'done,canceled'))
+  // two pages at most: the newest closed are what a request still shows
+  assert.equal(reads.filter((args) => args.includes('Seed Keeper')).length, 2)
+  assert.deepEqual(reads.find((args) => args.includes('Weeder'))!.slice(-3), ['--environment', 'nas', '--json'])
+})
+
+test('a bot whose closed items cannot be read keeps those of the last read', async () => {
+  const last = [
+    {
+      bot: 'Weeder',
+      number: 4,
+      uid: 'uid-4',
+      title: 'Item 4',
+      status: 'done' as const,
+      closedAt: 2,
+      activityAt: 2,
+      request: null,
+      partOf: { uid: 'uid-1', title: 'Planner' }
+    },
+    {
+      bot: 'Seed Keeper',
+      number: 9,
+      uid: 'uid-9',
+      title: 'Item 9',
+      status: 'done' as const,
+      closedAt: 2,
+      activityAt: 2,
+      request: { stage: 'released' },
+      partOf: null
+    }
+  ]
+  const runner = async (args: string[]) => {
+    if (args[1] === 'list') return envelope({ bots: [{ name: 'Seed Keeper' }, { name: 'Weeder' }] })
+    if (args.includes('Weeder')) throw new Error('unreachable')
+    return envelope({ items: [], nextCursor: null })
+  }
+  assert.deepEqual(
+    (await loadClosed(runner, last)).map((entry) => [entry.bot, entry.number]),
+    [['Weeder', 4]]
   )
 })
 
@@ -121,14 +198,19 @@ test("a snooze kept here holds until its date and wins over Orca's earlier one; 
     colors: {},
     watchdogs: [],
     codeHealth: [],
+    closed: [],
     items: [item({ number: 1 }), item({ number: 2, snoozedUntil: NOW + DAY }), item({ number: 3 })]
   }
-  const snoozed = withSnoozes(board, { '1': NOW + 2 * DAY, '2': NOW + 3 * DAY, '3': NOW - 1 }, NOW)
+  const snoozed = withSnoozes(
+    board,
+    { 'Cofounder#1': NOW + 2 * DAY, 'Cofounder#2': NOW + 3 * DAY, 'Cofounder#3': NOW - 1 },
+    NOW
+  )
   assert.deepEqual(
     snoozed.items.map((row) => row.snoozedUntil),
     [NOW + 2 * DAY, NOW + 3 * DAY, null]
   )
-  assert.deepEqual(snoozed.snoozedHere, [1, 2])
+  assert.deepEqual(snoozed.snoozedHere, ['Cofounder#1', 'Cofounder#2'])
   assert.deepEqual(
     waitingOnYou(snoozed, NOW).map((row) => row.number),
     [3]
@@ -140,12 +222,56 @@ test("a snooze kept here holds until its date and wins over Orca's earlier one; 
   )
 })
 
+test('snoozing item 70 on one computer leaves item 70 on the other waiting on you', async () => {
+  const { withSnoozes, waitingOnYou } = await import('./worker')
+  const board = {
+    loadedAt: NOW,
+    failures: [],
+    unreached: [],
+    groups: [],
+    avatars: {},
+    snoozedHere: [],
+    areas: {},
+    colors: {},
+    watchdogs: [],
+    codeHealth: [],
+    closed: [],
+    servers: { Greenhouse: 'nas' },
+    items: [item({ number: 70, bot: 'Seed Keeper' }), item({ number: 70, bot: 'Greenhouse' })]
+  }
+  const snoozed = withSnoozes(board, { 'Greenhouse#70': NOW + DAY }, NOW)
+  assert.deepEqual(
+    snoozed.items.map((row) => [row.bot, row.snoozedUntil]),
+    [
+      ['Seed Keeper', null],
+      ['Greenhouse', NOW + DAY]
+    ]
+  )
+  assert.deepEqual(snoozed.snoozedHere, ['Greenhouse#70'])
+  assert.deepEqual(
+    waitingOnYou(snoozed, NOW).map((row) => row.bot),
+    ['Seed Keeper']
+  )
+})
+
+test('snoozes read back from storage keep only those kept by bot and number; the old number-only ones are dropped', async () => {
+  const { snoozesFrom } = await import('./worker')
+  assert.deepEqual(snoozesFrom({ '70': NOW + DAY, 'Greenhouse#70': NOW + DAY, 'Weeder#3': 'soon' }), {
+    'Greenhouse#70': NOW + DAY
+  })
+  assert.deepEqual(snoozesFrom(null), {})
+  assert.deepEqual(snoozesFrom([1, 2]), {})
+})
+
 test('the first read notifies nothing; later, one arrival names its bot and several are summed up', async () => {
   const { arrivals, notificationOf, attentionLine } = await import('./worker')
   const a = item({ number: 1, bot: 'Cofounder', title: 'Choisir' })
   const b = item({ number: 2, bot: 'Release Manager' })
   assert.deepEqual(arrivals(null, [a]), [])
-  assert.deepEqual(arrivals(new Map([[1, 'Cofounder']]), [a, b]), [b])
+  assert.deepEqual(arrivals(new Map([['Cofounder#1', 'Cofounder']]), [a, b]), [b])
+  // the same number on the other computer is news of its own
+  const twin = item({ number: 1, bot: 'Greenhouse' })
+  assert.deepEqual(arrivals(new Map([['Cofounder#1', 'Cofounder']]), [a, twin]), [twin])
   assert.deepEqual(notificationOf([a]), { title: 'Cofounder a besoin de toi', body: '1 Choisir' })
   assert.deepEqual(notificationOf([a, b]), {
     title: "2 nouvelles cartes t'attendent",
@@ -166,13 +292,13 @@ test('an unreadable bot keeps its items known, so its answer is no flood, and th
   const b = item({ number: 2, bot: 'Broken' })
   const known = nextKnown(
     new Map([
-      [1, 'Cofounder'],
-      [2, 'Broken']
+      ['Cofounder#1', 'Cofounder'],
+      ['Broken#2', 'Broken']
     ]),
     [a],
     ['Broken']
   )
-  assert.deepEqual([...known.keys()], [1, 2])
+  assert.deepEqual([...known.keys()], ['Cofounder#1', 'Broken#2'])
   assert.deepEqual(arrivals(known, [a, b]), [])
   assert.deepEqual(attentionLine([a], ['Broken']), {
     text: 'Bots 1+',
@@ -291,6 +417,7 @@ test('an answered card waits on its bot until the bot asks something else or mov
     colors: {},
     watchdogs: [],
     codeHealth: [],
+    closed: [],
     items: [
       item({ number: 1, questionId: 'e1', quickReply: { question: 'Q', label: 'Oui' } }),
       item({ number: 2, questionId: 'e9' }),
@@ -300,8 +427,8 @@ test('an answered card waits on its bot until the bot asks something else or mov
   const shown = withAnswers(
     board,
     {
-      '1': { question: 'e1', at, bot: 'Cofounder', answers: [] },
-      '2': { question: 'e2', at, bot: 'Cofounder', answers: [] }
+      'Cofounder#1': { question: 'e1', at, bot: 'Cofounder', answers: [] },
+      'Cofounder#2': { question: 'e2', at, bot: 'Cofounder', answers: [] }
     },
     NOW
   )
@@ -334,6 +461,7 @@ const answerBoard = (items: BotItem[]): Board => ({
   colors: {},
   watchdogs: [],
   codeHealth: [],
+  closed: [],
   items
 })
 const sentAt = NOW - 31 * MINUTE
@@ -350,7 +478,7 @@ test('an answer from this panel stays on its card, with when it left and what it
   const { withAnswers } = await import('./worker')
   const shown = withAnswers(
     answerBoard([item({ number: 7, bot: 'Seed Keeper', questionId: 'e1', activityAt: sentAt - MINUTE })]),
-    { '7': record() },
+    { 'Seed Keeper#7': record() },
     NOW
   )
   assert.deepEqual(shown.items[0]!.yourAnswer, { at: sentAt, answers: given, noReply: true })
@@ -361,7 +489,7 @@ test('no reply yet once 30 minutes pass with nothing newer from the bot on the i
   const card = (at: number, activityAt: number) =>
     withAnswers(
       answerBoard([item({ number: 7, bot: 'Seed Keeper', questionId: 'e1', activityAt })]),
-      { '7': record({ at }) },
+      { 'Seed Keeper#7': record({ at }) },
       NOW
     ).items[0]!.yourAnswer!.noReply
   assert.equal(card(NOW - 30 * MINUTE, NOW - 40 * MINUTE), true)
@@ -379,7 +507,11 @@ test('the flag clears as soon as the bot comments, moves the item or asks again'
     // a new ask
     item({ number: 3, bot: 'Seed Keeper', questionId: 'e5', activityAt: after })
   ]
-  const shown = withAnswers(answerBoard(items), { '1': record(), '2': record(), '3': record() }, NOW)
+  const shown = withAnswers(
+    answerBoard(items),
+    { 'Seed Keeper#1': record(), 'Seed Keeper#2': record(), 'Seed Keeper#3': record() },
+    NOW
+  )
   assert.deepEqual(
     shown.items.map((row) => [row.number, row.status, row.yourAnswer?.noReply]),
     [
@@ -403,7 +535,7 @@ test('once the bot writes after your answer, the answer is read: no longer pendi
         quickReply: { question: 'Q', label: 'Oui' }
       })
     ]),
-    { '7': record() },
+    { 'Seed Keeper#7': record() },
     NOW
   ).items[0]!
   assert.deepEqual(
@@ -422,12 +554,31 @@ test("an answer is tied to its bot: another bot's item of the same number, on an
     ]),
     servers: { 'Seed Keeper': 'garden-nas' }
   }
-  const shown = withAnswers(board, { '7': record() }, NOW)
+  const shown = withAnswers(board, { 'Seed Keeper#7': record() }, NOW)
   assert.deepEqual(
     shown.items.map((row) => [row.bot, row.status, row.yourAnswer?.noReply ?? null]),
     [
       ['Seed Keeper', 'waiting', true],
       ['Weeder', 'needs_you', null]
+    ]
+  )
+})
+
+test('answering item 70 on each computer keeps both records, each on its own card', async () => {
+  const { recordOpen, withAnswers } = await import('./worker')
+  const read = answerBoard([
+    item({ number: 70, bot: 'Seed Keeper', questionId: 'e1', activityAt: sentAt - MINUTE }),
+    item({ number: 70, bot: 'Greenhouse', questionId: 'e2', activityAt: sentAt - MINUTE })
+  ])
+  const here = record({ bot: 'Seed Keeper', question: 'e1', answers: [{ question: 'Q', reply: 'Beans' }] })
+  const there = record({ bot: 'Greenhouse', question: 'e2', answers: [{ question: 'Q', reply: 'Tomatoes' }] })
+  const stored = recordOpen(recordOpen({}, read, 70, here), read, 70, there)
+  assert.deepEqual(stored, { 'Seed Keeper#70': here, 'Greenhouse#70': there })
+  assert.deepEqual(
+    withAnswers(read, stored, NOW).items.map((row) => [row.bot, row.yourAnswer?.answers[0]?.reply]),
+    [
+      ['Seed Keeper', 'Beans'],
+      ['Greenhouse', 'Tomatoes']
     ]
   )
 })
@@ -439,15 +590,15 @@ test('answering records the replies, the bot and when it left; records of closed
     failures: [{ bot: 'Pruner', reason: 'hors ligne' }]
   }
   const stored: Answered = {
-    '8': record({ bot: 'Weeder' }),
-    '9': record({ bot: 'Seed Keeper' }),
-    '10': record({ bot: 'Pruner' })
+    'Weeder#8': record({ bot: 'Weeder' }),
+    'Seed Keeper#9': record({ bot: 'Seed Keeper' }),
+    'Pruner#10': record({ bot: 'Pruner' })
   }
   assert.deepEqual(recordOpen(stored, read, 7, record({ at: NOW })), {
-    '7': record({ at: NOW }),
-    '8': record({ bot: 'Weeder' }),
+    'Seed Keeper#7': record({ at: NOW }),
+    'Weeder#8': record({ bot: 'Weeder' }),
     // a bot that could not be read keeps its records until it can
-    '10': record({ bot: 'Pruner' })
+    'Pruner#10': record({ bot: 'Pruner' })
   })
 })
 
@@ -485,16 +636,39 @@ test('a nudge shows on its stalled item until the bot acts, and is tied to its b
   const shown = withStalls(
     answerBoard([quiet(1, 'Seed Keeper'), quiet(2, 'Seed Keeper'), quiet(3, 'Seed Keeper')]),
     {
-      '1': { at: nudged, bot: 'Seed Keeper' },
+      'Seed Keeper#1': { at: nudged, bot: 'Seed Keeper' },
       // a nudge older than the bot's last move was answered by it
-      '2': { at: NOW - 4 * HOUR, bot: 'Seed Keeper' },
-      '3': { at: nudged, bot: 'Weeder' }
+      'Seed Keeper#2': { at: NOW - 4 * HOUR, bot: 'Seed Keeper' },
+      'Weeder#3': { at: nudged, bot: 'Weeder' }
     },
     NOW
   )
   assert.deepEqual(
     shown.items.map((row) => row.stalled?.nudgedAt),
     [nudged, null, null]
+  )
+})
+
+test('nudging item 70 on each computer keeps both records, each on its own stalled card', async () => {
+  const { recordOpen, withStalls } = await import('./worker')
+  const progress = { prs: [], workerRunning: false, pageLinked: false, wakesAt: [] }
+  const quiet = (bot: string) => item({ number: 70, bot, status: 'in_progress', activityAt: NOW - 3 * HOUR, progress })
+  const read = answerBoard([quiet('Seed Keeper'), quiet('Greenhouse')])
+  const [first, second] = [NOW - 20 * MINUTE, NOW - 10 * MINUTE]
+  const stored = recordOpen(recordOpen({}, read, 70, { at: first, bot: 'Seed Keeper' }), read, 70, {
+    at: second,
+    bot: 'Greenhouse'
+  })
+  assert.deepEqual(stored, {
+    'Seed Keeper#70': { at: first, bot: 'Seed Keeper' },
+    'Greenhouse#70': { at: second, bot: 'Greenhouse' }
+  })
+  assert.deepEqual(
+    withStalls(read, stored, NOW).items.map((row) => [row.bot, row.stalled?.nudgedAt]),
+    [
+      ['Seed Keeper', first],
+      ['Greenhouse', second]
+    ]
   )
 })
 
@@ -539,25 +713,37 @@ test('a nudge goes to the bot as mail on its item, on the server the bot lives o
   assert.deepEqual(send.slice(-3), ['--environment', 'garden-nas', '--json'])
 })
 
-test('nudges read back from storage keep only well-formed records', async () => {
+test('nudges read back from storage keep only well-formed records kept by bot and number', async () => {
   const { nudgesFrom } = await import('./worker')
   assert.deepEqual(nudgesFrom(null), {})
   assert.deepEqual(nudgesFrom([{ at: NOW, bot: 'Weeder' }]), {})
   assert.deepEqual(
-    nudgesFrom({ '7': { at: NOW, bot: 'Weeder' }, '8': { at: 'now', bot: 'Weeder' }, '9': { at: NOW } }),
+    nudgesFrom({
+      'Weeder#7': { at: NOW, bot: 'Weeder' },
+      'Weeder#8': { at: 'now', bot: 'Weeder' },
+      'Weeder#9': { at: NOW },
+      // kept by number alone, before the laptop's and the NAS's items were told apart: dropped
+      '10': { at: NOW, bot: 'Weeder' }
+    }),
     {
-      '7': { at: NOW, bot: 'Weeder' }
+      'Weeder#7': { at: NOW, bot: 'Weeder' }
     }
   )
 })
 
-test('answers read back from storage keep only well-formed records', async () => {
+test('answers read back from storage keep only well-formed records kept by bot and number', async () => {
   const { answeredFrom } = await import('./worker')
   assert.deepEqual(answeredFrom(null), {})
   assert.deepEqual(answeredFrom([record()]), {})
   assert.deepEqual(
-    answeredFrom({ '7': record(), '8': { question: 'e1', at: NOW }, '9': { ...record(), answers: 'Oui' } }),
-    { '7': record() }
+    answeredFrom({
+      'Seed Keeper#7': record(),
+      'Seed Keeper#8': { question: 'e1', at: NOW },
+      'Seed Keeper#9': { ...record(), answers: 'Oui' },
+      // kept by number alone, before the laptop's and the NAS's items were told apart: dropped
+      '10': record()
+    }),
+    { 'Seed Keeper#7': record() }
   )
 })
 
@@ -637,9 +823,10 @@ test('on a Korean machine the bot gets its answer in Korean, and the status bar 
         colors: {},
         watchdogs: [],
         codeHealth: [],
+        closed: [],
         items: [item({ number: 1, bot: '매니저', questionId: 'e1' })]
       },
-      { '1': { question: 'e1', at: NOW - 60_000, bot: '매니저', answers: [] } },
+      { '매니저#1': { question: 'e1', at: NOW - 60_000, bot: '매니저', answers: [] } },
       NOW
     )
     assert.match(waitingBoard.items[0]!.waitsOn!, /^매니저의 내 답변 확인 \(.+ 전송\)$/)
@@ -728,6 +915,7 @@ test('an item, a chat or a bot of the last read names the server to ask', async 
     colors: {},
     watchdogs: [],
     codeHealth: [],
+    closed: [],
     groups: [],
     servers: { Reviewer: 'build-mac' },
     items: [

@@ -225,6 +225,30 @@ const en = {
   editedFields: (fields: string) => `Edited: ${fields}`,
   edited: 'Edited',
 
+  requests: {
+    inbox: 'Inbox',
+    tab: 'Requests',
+    views: 'Inbox or requests',
+    stages: {
+      agreed: 'Agreed',
+      designed: 'Designed',
+      built: 'Built',
+      merged: 'Merged',
+      released: 'Released'
+    } as Record<string, string>,
+    stageOf: (stage: string) => `Stage: ${stage}`,
+    itemsDone: (done: number, total: number) => `${done} of ${total} ${plural(total, 'item', 'items')} done`,
+    noItems: 'No items yet',
+    waiting: 'Waiting on you: ',
+    moreWaiting: (count: number) => ` and ${count} more`,
+    itemsOf: (title: string) => `Items of ${title}`,
+    released: (count: number) => `Released this week (${count})`,
+    partOf: (title: string) => `Part of ${title}`,
+    notFound: 'request not found',
+    none: 'No requests open',
+    howTheyAppear:
+      'A bot opens a request when you ask it for a feature, and the items it splits it into show under it here.'
+  },
   panel: {
     title: 'Bot Inbox',
     filterByBot: 'Filter by bot or group',
@@ -526,6 +550,24 @@ const fr: Strings = {
   editedFields: (fields) => `Modifiée : ${fields}`,
   edited: 'Modifiée',
 
+  requests: {
+    inbox: 'Boîte',
+    tab: 'Demandes',
+    views: 'Boîte ou demandes',
+    stages: { agreed: 'Convenue', designed: 'Conçue', built: 'Construite', merged: 'Fusionnée', released: 'Livrée' },
+    stageOf: (stage) => `Étape : ${stage}`,
+    itemsDone: (done, total) => `${done} sur ${total} ${plural(total, 'carte faite', 'cartes faites')}`,
+    noItems: "Aucune carte pour l'instant",
+    waiting: "T'attend : ",
+    moreWaiting: (count) => (count === 1 ? ' et une autre' : ` et ${count} autres`),
+    itemsOf: (title) => `Cartes de ${title}`,
+    released: (count) => `Livrées cette semaine (${count})`,
+    partOf: (title) => `Fait partie de ${title}`,
+    notFound: 'demande introuvable',
+    none: 'Aucune demande ouverte',
+    howTheyAppear:
+      "Un bot ouvre une demande quand tu lui demandes une fonctionnalité, et les cartes qu'il en tire s'affichent dessous, ici."
+  },
   panel: {
     title: 'Bot Inbox',
     filterByBot: 'Filtrer par bot ou groupe',
@@ -816,6 +858,23 @@ const ko: Strings = {
   editedFields: (fields) => `수정한 필드: ${fields}`,
   edited: '수정됨',
 
+  requests: {
+    inbox: '받은함',
+    tab: '요청',
+    views: '받은함 또는 요청',
+    stages: { agreed: '합의됨', designed: '설계됨', built: '구현됨', merged: '병합됨', released: '출시됨' },
+    stageOf: (stage) => `단계: ${stage}`,
+    itemsDone: (done, total) => `${total}개 중 ${done}개 완료`,
+    noItems: '아직 항목 없음',
+    waiting: '답변 필요: ',
+    moreWaiting: (count) => ` 외 ${count}개`,
+    itemsOf: (title) => `${title}의 항목`,
+    released: (count) => `이번 주 출시됨 (${count})`,
+    partOf: (title) => `${title}의 일부`,
+    notFound: '요청을 찾을 수 없음',
+    none: '열린 요청 없음',
+    howTheyAppear: '기능을 요청하면 봇이 요청을 열고, 그 요청에서 나뉜 항목이 여기 아래에 보입니다.'
+  },
   panel: {
     title: '봇 받은편지함',
     filterByBot: '봇 또는 그룹으로 필터링',

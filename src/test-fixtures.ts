@@ -39,6 +39,9 @@ export function item(fields: Partial<BotItem> & Pick<BotItem, 'number'>): BotIte
     yourAnswer: null,
     quickReply: null,
     stalled: null,
+    uid: null,
+    request: null,
+    partOf: null,
     ...fields
   }
 }
