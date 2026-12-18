@@ -6,13 +6,14 @@ import type { OrcaWorkerApi } from 'orca/worker'
 import { isSnoozed, toBotItem } from './items.ts'
 import { toItemDetail } from './detail.ts'
 import { resolveLanguage, setLanguage, t } from './i18n.ts'
-import type { Board, BotGroup, BotItem, ItemDetail } from './protocol.ts'
+import type { Board, BotGroup, BotItem, ItemDetail, MachineWatchdog } from './protocol.ts'
 import { botAvatars } from './server/avatars.ts'
 import { run } from './server/exec.ts'
 import { storedGroups, type StoredGroup } from './server/groups.ts'
 import { orcaCommand } from './server/orca-cli.ts'
 import { areasOf, colorsOf } from './topic.ts'
 import { stallLabel, stallOf } from './stall.ts'
+import { laptopWatchdog, nasWatchdog } from './server/watchdogs.ts'
 
 /** Pages of 100, the CLI's maximum; a bot past this many open items is cut short. */
 const PAGE = 100
@@ -182,7 +183,27 @@ export async function loadBoard(
     servers,
     // the Bot areas and Bot colors settings are the worker's to read: `publish` puts them on each board it sends
     areas: {},
-    colors: {}
+    colors: {},
+    // read on their own clock, slower than the bots: `publish` puts the last read on each board
+    watchdogs: []
+  }
+}
+
+/**
+ * A read made at most once per `everyMs`: asks in between get the last result, two asks at once
+ * share one read, and a read that fails is not kept, so the next ask tries again.
+ */
+export function cachedFor<T>(everyMs: number, read: () => Promise<T>, now: () => number = Date.now): () => Promise<T> {
+  let last: { at: number; value: Promise<T> } | null = null
+  return () => {
+    if (last && now() - last.at < everyMs) return last.value
+    const value = read()
+    const kept = { at: now(), value }
+    last = kept
+    value.catch(() => {
+      if (last === kept) last = null
+    })
+    return value
   }
 }
 
@@ -566,7 +587,8 @@ const fingerprint = (board: Board) =>
     board.snoozedHere,
     board.groups,
     board.areas,
-    board.colors
+    board.colors,
+    board.watchdogs
   ])
 
 /** Shows this plugin's panel: no host method does, so the CLI opens it by the key Orca gave the plugin. */
@@ -584,6 +606,10 @@ const SNOOZES_KEY = 'snoozes'
 const ANSWERS_KEY = 'answers'
 const NUDGES_KEY = 'nudges'
 const STATUS_ITEM = 'needs-you'
+/** The watchdogs write their files every few minutes: once a minute is enough, and spares the NAS an ssh per read. */
+const WATCHDOGS_EVERY_MS = 60_000
+/** The NAS answers within ConnectTimeout or not at all: the read gives up soon after. */
+const NAS_TIMEOUT_MS = 10_000
 
 export default function activate(orca: OrcaWorkerApi): void {
   let latest: Board | null = null
@@ -598,6 +624,9 @@ export default function activate(orca: OrcaWorkerApi): void {
   // the Bot areas and Bot colors settings, read with the language before each read they change
   let areas = areasOf(undefined)
   let colors = colorsOf(undefined)
+  const watchdogs = cachedFor<MachineWatchdog[]>(WATCHDOGS_EVERY_MS, () =>
+    Promise.all([laptopWatchdog(), nasWatchdog((args) => run('ssh', args, undefined, NAS_TIMEOUT_MS))])
+  )
 
   async function answered(): Promise<Answered> {
     return answeredFrom(await orca.storage.get(ANSWERS_KEY).catch(() => null))
@@ -617,7 +646,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     const now = Date.now()
     latestRead = raw
     const answeredBoard = withAnswers(withSnoozes(raw, await snoozes(), now), await answered(), now)
-    const board = { ...withStalls(answeredBoard, await nudges(), now), areas, colors }
+    const board = { ...withStalls(answeredBoard, await nudges(), now), areas, colors, watchdogs: await watchdogs() }
     latest = board
     const waiting = waitingOnYou(board, now)
     const unread = board.failures.map((failure) => failure.bot)
@@ -636,6 +665,8 @@ export default function activate(orca: OrcaWorkerApi): void {
   }
 
   function read(): Promise<Board> {
+    // the watchdogs are read beside the bots, so a slow NAS adds nothing to the read
+    void watchdogs()
     // a read of the groups that fails keeps the last ones, so a moment's lock does not clear the filter
     inFlight ??= loadBoard(orcaCli, botAvatars, () =>
       storedGroups().then(

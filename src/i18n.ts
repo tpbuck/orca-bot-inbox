@@ -103,6 +103,22 @@ const en = {
     nudgeTip: (bot: string) => `Ask ${bot} to check where the work stands and pick it back up`,
     notNudged: 'The nudge was not sent'
   },
+  health: {
+    title: 'Health',
+    watchdogStalls: 'Stuck agents the watchdogs report',
+    stalledNone: (time: string) => `None stalled · checked ${time}`,
+    stalledSome: (count: number, time: string) => `${count} stalled · checked ${time}`,
+    machine: { laptop: 'Laptop watchdog', nas: 'NAS watchdog' },
+    machineName: { laptop: 'Laptop', nas: 'NAS' },
+    ran: (age: string) => `ran ${age} ago`,
+    neverRan: 'never ran',
+    checked: (time: string) => `checked ${time}`,
+    stale: 'stale',
+    notReporting: 'not reporting',
+    unreadable: (reason: string) => `could not be read: ${reason}`,
+    notStatus: 'its status file is not in the shape the panel reads',
+    kinds: { tool_call: 'Tool call stuck', idle: 'Gone quiet', stalled: 'Stopped mid-work' }
+  },
   days: { today: 'Today', yesterday: 'Yesterday', earlier: 'Earlier' },
   stage: {
     no_reply: 'No reply yet',
@@ -374,6 +390,22 @@ const fr: Strings = {
     nudgeTip: (bot) => `Demander à ${bot} de faire le point sur le travail et de le reprendre`,
     notNudged: "La relance n'est pas partie"
   },
+  health: {
+    title: 'État',
+    watchdogStalls: 'Agents bloqués signalés par les veilles',
+    stalledNone: (time) => `Rien au point mort · vérifié à ${time}`,
+    stalledSome: (count, time) => `${count} au point mort · vérifié à ${time}`,
+    machine: { laptop: 'Veille du portable', nas: 'Veille du NAS' },
+    machineName: { laptop: 'Portable', nas: 'NAS' },
+    ran: (age) => `passée il y a ${age}`,
+    neverRan: 'jamais passée',
+    checked: (time) => `vérifié à ${time}`,
+    stale: 'en retard',
+    notReporting: 'ne rend pas compte',
+    unreadable: (reason) => `illisible : ${reason}`,
+    notStatus: "son fichier d'état n'a pas la forme que lit le panneau",
+    kinds: { tool_call: 'Appel d’outil bloqué', idle: 'Silencieux', stalled: 'Arrêté en plein travail' }
+  },
   days: { today: 'Aujourd’hui', yesterday: 'Hier', earlier: 'Plus tôt' },
   stage: {
     no_reply: 'Pas encore de réponse',
@@ -624,6 +656,22 @@ const ko: Strings = {
     nudgeLabel: (bot) => `${bot}에게 작업을 다시 시작하도록 재촉`,
     nudgeTip: (bot) => `${bot}에게 작업 상황을 확인하고 다시 시작하도록 요청`,
     notNudged: '재촉을 보내지 못했습니다.'
+  },
+  health: {
+    title: '상태',
+    watchdogStalls: '감시가 알린 멈춘 에이전트',
+    stalledNone: (time) => `멈춘 항목 없음 · ${time} 확인`,
+    stalledSome: (count, time) => `${count}개 멈춤 · ${time} 확인`,
+    machine: { laptop: '노트북 감시', nas: 'NAS 감시' },
+    machineName: { laptop: '노트북', nas: 'NAS' },
+    ran: (age) => `${age} 전 실행`,
+    neverRan: '실행된 적 없음',
+    checked: (time) => `${time} 확인`,
+    stale: '오래됨',
+    notReporting: '보고 없음',
+    unreadable: (reason) => `읽을 수 없음: ${reason}`,
+    notStatus: '상태 파일 형식을 패널이 읽을 수 없습니다',
+    kinds: { tool_call: '도구 호출 멈춤', idle: '조용해짐', stalled: '작업 중 멈춤' }
   },
   days: { today: '오늘', yesterday: '어제', earlier: '이전' },
   stage: {

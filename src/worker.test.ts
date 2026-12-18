@@ -119,6 +119,7 @@ test("a snooze kept here holds until its date and wins over Orca's earlier one; 
     snoozedHere: [],
     areas: {},
     colors: {},
+    watchdogs: [],
     items: [item({ number: 1 }), item({ number: 2, snoozedUntil: NOW + DAY }), item({ number: 3 })]
   }
   const snoozed = withSnoozes(board, { '1': NOW + 2 * DAY, '2': NOW + 3 * DAY, '3': NOW - 1 }, NOW)
@@ -287,6 +288,7 @@ test('an answered card waits on its bot until the bot asks something else or mov
     snoozedHere: [],
     areas: {},
     colors: {},
+    watchdogs: [],
     items: [
       item({ number: 1, questionId: 'e1', quickReply: { question: 'Q', label: 'Oui' } }),
       item({ number: 2, questionId: 'e9' }),
@@ -328,6 +330,7 @@ const answerBoard = (items: BotItem[]): Board => ({
   snoozedHere: [],
   areas: {},
   colors: {},
+  watchdogs: [],
   items
 })
 const sentAt = NOW - 31 * MINUTE
@@ -629,6 +632,7 @@ test('on a Korean machine the bot gets its answer in Korean, and the status bar 
         snoozedHere: [],
         areas: {},
         colors: {},
+        watchdogs: [],
         items: [item({ number: 1, bot: '매니저', questionId: 'e1' })]
       },
       { '1': { question: 'e1', at: NOW - 60_000, bot: '매니저', answers: [] } },
@@ -718,6 +722,7 @@ test('an item, a chat or a bot of the last read names the server to ask', async 
     snoozedHere: [],
     areas: {},
     colors: {},
+    watchdogs: [],
     groups: [],
     servers: { Reviewer: 'build-mac' },
     items: [
@@ -902,4 +907,28 @@ test("a computer that cannot be reached keeps the last read's items on the board
     withLastRead(alone, last).items.map((row) => row.number),
     [2]
   )
+})
+
+test('a slow read is made at most once in its time, two asks at once share it, and a failed one is tried again', async () => {
+  const { cachedFor } = await import('./worker')
+  let reads = 0
+  let now = NOW
+  let fail = false
+  const read = cachedFor(
+    60_000,
+    async () => {
+      reads++
+      if (fail) throw new Error('down')
+      return reads
+    },
+    () => now
+  )
+  assert.deepEqual(await Promise.all([read(), read()]), [1, 1])
+  now += 59_000
+  assert.equal(await read(), 1)
+  now += 2_000
+  fail = true
+  await assert.rejects(read(), /down/)
+  fail = false
+  assert.equal(await read(), 3)
 })

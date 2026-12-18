@@ -124,6 +124,39 @@ export type ItemDetail = {
   brief: Brief | null
 }
 
+/** A computer whose factory watchdog writes a status file: this laptop, or the NAS (read over ssh). */
+export type Machine = 'laptop' | 'nas'
+
+/** A coding agent the watchdog found stuck, as its status file lists it. */
+export type MachineStall = {
+  session: string
+  /** `tool_call`, `idle` or `stalled`; a kind added later is kept as written. */
+  kind: string
+  /** When the stall began; null when the file gives no time the panel can read. */
+  since: number | null
+  /** The watchdog's own sentence on it, up to about 250 characters. */
+  detail: string
+  repo: string
+  branch: string
+}
+
+/** What one machine's watchdog status file said, or why it could not be read. */
+export type MachineWatchdog =
+  | {
+      machine: Machine
+      state: 'reporting'
+      /** When the watchdog wrote the file. */
+      checkedAt: number
+      /** When the watchdog last ran: the NAS's file says so, null when it never ran or on the laptop. */
+      lastRunAt: number | null
+      stalls: MachineStall[]
+      /** The watchdog's own sentence on what went wrong, when it wrote one. */
+      error: string | null
+    }
+  /** No status file: the watchdog is not reporting. */
+  | { machine: Machine; state: 'missing' }
+  | { machine: Machine; state: 'failed'; reason: string }
+
 /** A bot group, as Orca's Bots sidebar lists it: its name and its members, by bot name, in order. */
 export type BotGroup = { id: string; name: string; members: string[] }
 
@@ -149,6 +182,8 @@ export type Board = {
   areas: Record<string, string>
   /** The colour chosen for each bot or topic name, from the plugin's settings, keyed by the name in lower case. */
   colors: Record<string, Hue>
+  /** Each machine's factory watchdog, laptop first, as last read. */
+  watchdogs: MachineWatchdog[]
 }
 
 declare module 'orca' {
