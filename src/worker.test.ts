@@ -21,7 +21,8 @@ test('reads every bot, follows cursors, and names a bot that failed', async () =
   const board = await loadBoard(
     runner,
     async (names) => ({ [names[0]]: 'data:image/svg+xml;base64,AA' }),
-    async () => []
+    async () => [],
+    0
   )
   assert.deepEqual(
     board.items.map((row) => [row.bot, row.number]),
@@ -112,6 +113,7 @@ test("a snooze kept here holds until its date and wins over Orca's earlier one; 
   const board = {
     loadedAt: NOW,
     failures: [],
+    unreached: [],
     groups: [],
     avatars: {},
     snoozedHere: [],
@@ -251,6 +253,7 @@ test('an answered card waits on its bot until the bot asks something else or mov
   const board = {
     loadedAt: NOW,
     failures: [],
+    unreached: [],
     groups: [],
     avatars: {},
     snoozedHere: [],
@@ -289,6 +292,7 @@ const MINUTE = 60_000
 const answerBoard = (items: BotItem[]): Board => ({
   loadedAt: NOW,
   failures: [],
+  unreached: [],
   groups: [],
   avatars: {},
   snoozedHere: [],
@@ -566,6 +570,7 @@ test('on a Korean machine the bot gets its answer in Korean, and the status bar 
       {
         loadedAt: NOW,
         failures: [],
+        unreached: [],
         groups: [],
         avatars: {},
         snoozedHere: [],
@@ -655,6 +660,7 @@ test('an item, a chat or a bot of the last read names the server to ask', async 
   const board = {
     loadedAt: NOW,
     failures: [],
+    unreached: [],
     avatars: {},
     snoozedHere: [],
     areas: {},
@@ -739,4 +745,108 @@ test("a paired server's chat is found on that server and opened here, a Git work
   opened.length = 0
   await openChat(runner, open, 'worker-chat', [], 'build-mac', async () => [])
   assert.deepEqual(opened, ['repo-1::/Users/alice/projects/demo-app'])
+})
+
+/** Bots on this computer and on a paired server named NAS, each read by `read`; every call is counted. */
+const nasRunner = (read: (bot: string, attempt: number) => unknown) => {
+  const attempts: Record<string, number> = {}
+  const runner = async (args: string[]) => {
+    if (args[1] === 'list')
+      return envelope({
+        bots: [
+          { name: 'Gardener' },
+          { name: 'Lighthouse', server: { name: 'NAS', on: 'NAS' } },
+          { name: 'Tidewatch', server: { name: 'NAS', on: 'NAS' } }
+        ]
+      })
+    const bot = args[args.indexOf('--bot') + 1]!
+    attempts[bot] = (attempts[bot] ?? 0) + 1
+    return envelope({ items: [read(bot, attempts[bot]!)].flat().filter(Boolean) })
+  }
+  return { runner, attempts }
+}
+const load = (runner: (args: string[]) => Promise<string>) =>
+  loadBoard(
+    runner,
+    async () => ({}),
+    async () => [],
+    0
+  )
+const row = (number: number) => ({ number, status: 'needs_you', title: 'T', createdAt: 1 })
+
+test('a bot whose read fails is read once more before it is reported', async () => {
+  const { runner, attempts } = nasRunner((bot, attempt) => {
+    if (bot === 'Lighthouse' && attempt === 1) throw new Error('Orca server NAS is busy')
+    return bot === 'Lighthouse' ? row(4) : null
+  })
+  const board = await load(runner)
+  assert.deepEqual(board.failures, [])
+  assert.deepEqual(board.unreached, [])
+  assert.deepEqual(
+    board.items.map((item) => [item.bot, item.number]),
+    [['Lighthouse', 4]]
+  )
+  assert.deepEqual(attempts, { Gardener: 1, Lighthouse: 2, Tidewatch: 1 })
+})
+
+test('a bot that fails twice is reported with the reason of its last read, alone on its line', async () => {
+  const { runner, attempts } = nasRunner((bot, attempt) => {
+    if (bot === 'Lighthouse') throw new Error(attempt === 1 ? 'first' : 'timed out after 20 s')
+    return null
+  })
+  const board = await load(runner)
+  assert.deepEqual(board.failures, [{ bot: 'Lighthouse', reason: 'timed out after 20 s' }])
+  assert.deepEqual(board.unreached, [])
+  assert.equal(attempts.Lighthouse, 2)
+})
+
+test('when no bot of a computer can be read, the board names that computer once, with the reason', async () => {
+  const { runner } = nasRunner((bot) => {
+    if (bot !== 'Gardener') throw new Error('Orca server NAS is busy')
+    return row(1)
+  })
+  const board = await load(runner)
+  assert.deepEqual(board.unreached, [
+    { server: 'NAS', bots: ['Lighthouse', 'Tidewatch'], reason: 'Orca server NAS is busy' }
+  ])
+  // each bot stays unread, so its answers, nudges and known items are kept until it reads again
+  assert.deepEqual(
+    board.failures.map((failure) => failure.bot),
+    ['Lighthouse', 'Tidewatch']
+  )
+})
+
+test("a computer that cannot be reached keeps the last read's items on the board", async () => {
+  const { withLastRead } = await import('./worker')
+  const last = {
+    ...answerBoard([
+      item({ number: 1, bot: 'Gardener' }),
+      item({ number: 4, bot: 'Lighthouse' }),
+      item({ number: 5, bot: 'Tidewatch' })
+    ]),
+    unreached: []
+  }
+  const now = {
+    ...answerBoard([item({ number: 2, bot: 'Gardener' })]),
+    failures: [
+      { bot: 'Lighthouse', reason: 'busy' },
+      { bot: 'Tidewatch', reason: 'busy' }
+    ],
+    unreached: [{ server: 'NAS', bots: ['Lighthouse', 'Tidewatch'], reason: 'busy' }]
+  }
+  assert.deepEqual(
+    withLastRead(now, last).items.map((row) => [row.bot, row.number]),
+    [
+      ['Gardener', 2],
+      ['Lighthouse', 4],
+      ['Tidewatch', 5]
+    ]
+  )
+  assert.equal(withLastRead(now, null), now)
+  // a bot that fails alone is not carried: its line says only that it could not be read
+  const alone = { ...now, unreached: [] }
+  assert.deepEqual(
+    withLastRead(alone, last).items.map((row) => row.number),
+    [2]
+  )
 })
