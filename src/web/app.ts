@@ -8,7 +8,8 @@ import { plainText } from '../detail'
 import { detailsAfterBoardRead, detailsReading, type DetailState } from './details'
 import { afterAnswer } from './answering'
 import { parseInline } from './markdown'
-import { InlineText, Markdown } from './markdown-view'
+import { InlineText, LinkedText, Markdown } from './markdown-view'
+import { HistoryEvent } from './history-view'
 import { BriefScope, BriefSections, BriefWhy } from './brief-view'
 import { NamePill, RowMeta, StallLine, YourAnswer, type NudgeState } from './meta-view'
 import { topicOf, type Hue } from '../topic'
@@ -619,7 +620,7 @@ function Detail({
                 </div>`
               // a question still to come, or left without an answer, waits as one muted line
               if (!isOpen && (canAnswer || given))
-                return html`<p class="upcoming">${number}${plainText(decision.question)}</p>`
+                return html`<p class="upcoming">${number}<${LinkedText} text=${plainText(decision.question)} /></p>`
               const keyClass = `k tabular${isOpen ? ' key' : ''}`
               const replies = shownReplies(decision.replies)
               return html`<div class=${`ask-block${isOpen ? ' open' : ''}`}>
@@ -691,7 +692,7 @@ function Detail({
               </div>`
             })
           : item.waitsOn
-            ? html`<p class="q waits">${item.waitsOn}</p>`
+            ? html`<p class="q waits"><${LinkedText} text=${item.waitsOn} /></p>`
             : null
       }
       ${detail.moreDecisions ? html`<p class="muted small">${strings.moreQuestions(detail.moreDecisions)}</p>` : null}
@@ -740,15 +741,7 @@ function Detail({
             onToggle=${() => setHistoryOpen(!showHistory)}
           >
             <ol class="events">
-              ${history.map(
-                (event) =>
-                  html`<li title=${event.text}>
-                    <span class="muted tabular when">${whenLabel(event.at, now)}</span>
-                    <span class="clamp2"
-                      >${event.who === 'owner' ? html`<strong>${strings.you} · </strong>` : null}${event.text}</span
-                    >
-                  </li>`
-              )}
+              ${history.map((event) => html`<${HistoryEvent} event=${event} now=${now} />`)}
             </ol>
             ${
               detail.history.length > HISTORY_SHOWN

@@ -275,8 +275,9 @@ li.expanded .item:focus-visible { outline-offset: -2px; border-radius: 8px 8px 0
 .risk-lines dt { font-weight: 600; }
 .risk-lines dd { margin: 0; overflow-wrap: anywhere; }
 @media (max-width: 440px) { .risk-lines { grid-template-columns: minmax(0, 1fr); gap: 0; } .risk-lines dd { margin-bottom: 6px; } }
-.md a { color: var(--fresh); text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; cursor: pointer; }
-.md a:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; border-radius: 2px; }
+/* a web link anywhere in a card, in a bot text, a history line or your answer: it opens in the browser */
+a { color: var(--fresh); text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; cursor: pointer; }
+a:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; border-radius: 2px; }
 
 .fold { border-top: 1px solid var(--border); padding-top: 6px; }
 .fold-head { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 28px; padding: 4px 6px; margin: 0 -6px; border-radius: 6px; border: 0; background: none; text-align: left; cursor: pointer; font-size: 11.5px; }

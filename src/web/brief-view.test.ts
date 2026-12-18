@@ -87,3 +87,11 @@ test('the decision box carries the scope above the question and the why under th
     assert.deepEqual([draw(BriefScope({ brief: none })), draw(BriefWhy({ brief: none }))], [[], []])
   })
 })
+
+test('a URL in the scope is a link', () => {
+  const scoped = { ...brief, scope: 'Garden app, https://example.com/garden' }
+  assert.deepEqual(
+    findAll(draw(BriefScope({ brief: scoped })), (node) => node.type === 'a').map((link) => link.props.href),
+    ['https://example.com/garden']
+  )
+})

@@ -7,6 +7,7 @@ import { nameHue, sameName, type Hue } from '../topic'
 import { isSnoozed } from '../items'
 import { clock, nudgedLabel, stallLabel } from '../stall'
 import { t } from '../i18n'
+import { LinkedText } from './markdown-view'
 
 /** Where the item's work stands, coloured by what it asks of you: red broke, green can merge, blue moves, grey waits. */
 export function StageBadge({ stage }: { stage: Stage }) {
@@ -80,7 +81,10 @@ export function YourAnswer({ answer, now }: { answer: Answered; now: number }) {
     </p>
     ${answer.answers.map(
       (given) =>
-        html`<p class="your-reply"><span class="aq">${given.question}</span><span class="ar">${given.reply}</span></p>`
+        html`<p class="your-reply">
+          <span class="aq"><${LinkedText} text=${given.question} /></span
+          ><span class="ar"><${LinkedText} text=${given.reply} /></span>
+        </p>`
     )}
   </section>`
 }
