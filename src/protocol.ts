@@ -216,8 +216,14 @@ export type QualityMetric = {
   worse: boolean
 }
 
-/** What a linked, open pull request's factory-quality run says of its head, or why it says nothing. */
-export type PrQuality = { repo: string; number: number } & (
+/** One check GitHub runs on a pull request's head, by name, as `gh pr view` lists it. */
+export type PrCheck = { name: string; state: 'pass' | 'fail' | 'running' | 'skipped' | 'cancelled' }
+
+/**
+ * What a linked, open pull request's factory-quality run says of its head, or why it says nothing.
+ * `checks` names the head's checks, from the same read; absent when the pull request could not be read.
+ */
+export type PrQuality = { repo: string; number: number; checks?: PrCheck[] } & (
   | { state: 'measured'; head: string; metrics: QualityMetric[] }
   /** A draft runs no check. */
   | { state: 'draft' }

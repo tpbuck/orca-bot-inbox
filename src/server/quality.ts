@@ -3,7 +3,7 @@
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { PrQuality, QualityMetric } from '../protocol.ts'
+import type { PrCheck, PrQuality, QualityMetric } from '../protocol.ts'
 import { prKey, type PrRef } from '../quality.ts'
 
 type Gh = (args: string[]) => Promise<string>
@@ -52,6 +52,41 @@ async function artifactOf(gh: Gh, repo: string, runId: number): Promise<QualityM
   }
 }
 
+/** What a CheckRun's conclusion, or a commit status's state, says once it is done. */
+const DONE: Record<string, PrCheck['state']> = {
+  SUCCESS: 'pass',
+  NEUTRAL: 'skipped',
+  SKIPPED: 'skipped',
+  CANCELLED: 'cancelled',
+  FAILURE: 'fail',
+  ERROR: 'fail',
+  TIMED_OUT: 'fail',
+  ACTION_REQUIRED: 'fail',
+  STARTUP_FAILURE: 'fail',
+  STALE: 'fail'
+}
+
+/**
+ * The head's checks, from `statusCheckRollup`: each CheckRun by its name, each commit status by its
+ * context. A check run again is listed once per run, so the latest run of each name speaks.
+ */
+export function checksOf(rollup: unknown): PrCheck[] | null {
+  if (!Array.isArray(rollup)) return null
+  const latest = new Map<string, { check: PrCheck; startedAt: string }>()
+  for (const raw of rollup as Record<string, unknown>[]) {
+    const run = raw?.__typename === 'CheckRun'
+    const name = run ? raw.name : raw?.context
+    if (typeof name !== 'string' || !name) continue
+    const finished = run ? raw.status === 'COMPLETED' : raw.state !== 'PENDING' && raw.state !== 'EXPECTED'
+    const state = finished ? (DONE[String(run ? raw.conclusion : raw.state)] ?? 'fail') : 'running'
+    const startedAt = typeof raw.startedAt === 'string' ? raw.startedAt : ''
+    const key = `${run ? String(raw.workflowName ?? '') : 'status'}/${name}`
+    const before = latest.get(key)
+    if (!before || startedAt > before.startedAt) latest.set(key, { check: { name, state }, startedAt })
+  }
+  return [...latest.values()].map((entry) => entry.check)
+}
+
 const reasonOf = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
 /**
@@ -62,13 +97,16 @@ export async function readPrQuality(gh: Gh, pr: PrRef, measured: Map<string, PrQ
   const { repo, number } = pr
   try {
     const view = JSON.parse(
-      await gh(['pr', 'view', String(number), '-R', repo, '--json', 'headRefOid,isDraft,state'])
-    ) as { headRefOid?: unknown; isDraft?: unknown; state?: unknown }
+      await gh(['pr', 'view', String(number), '-R', repo, '--json', 'headRefOid,isDraft,state,statusCheckRollup'])
+    ) as { headRefOid?: unknown; isDraft?: unknown; state?: unknown; statusCheckRollup?: unknown }
     if (view.state !== 'OPEN') return null
-    if (view.isDraft === true) return { repo, number, state: 'draft' }
+    // the checks move while the head stays: they come with every read, never from what was kept
+    const found = checksOf(view.statusCheckRollup)
+    const checks = found ? { checks: found } : {}
+    if (view.isDraft === true) return { repo, number, ...checks, state: 'draft' }
     const head = typeof view.headRefOid === 'string' ? view.headRefOid : ''
     const known = measured.get(headKey(repo, head))
-    if (known) return known
+    if (known) return { ...known, ...checks }
     const runs = JSON.parse(
       await gh([
         'run',
@@ -85,15 +123,15 @@ export async function readPrQuality(gh: Gh, pr: PrRef, measured: Map<string, PrQ
     ) as { databaseId?: unknown; conclusion?: unknown; status?: unknown }[]
     // newest first: a run started again replaces the one before
     const run = runs[0]
-    if (!run || typeof run.databaseId !== 'number') return { repo, number, state: 'none' }
-    if (run.status !== 'completed') return { repo, number, state: 'running' }
-    if (UNCHECKED.has(String(run.conclusion))) return { repo, number, state: 'none' }
+    if (!run || typeof run.databaseId !== 'number') return { repo, number, ...checks, state: 'none' }
+    if (run.status !== 'completed') return { repo, number, ...checks, state: 'running' }
+    if (UNCHECKED.has(String(run.conclusion))) return { repo, number, ...checks, state: 'none' }
     const metrics = await artifactOf(gh, repo, run.databaseId)
     // a run started again may still leave one: only a measured head is kept
-    if (!metrics) return { repo, number, state: 'none' }
+    if (!metrics) return { repo, number, ...checks, state: 'none' }
     const quality: PrQuality = { repo, number, state: 'measured', head, metrics }
     measured.set(headKey(repo, head), quality)
-    return quality
+    return { ...quality, ...checks }
   } catch (error) {
     return { repo, number, state: 'failed', reason: reasonOf(error) }
   }

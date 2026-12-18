@@ -59,7 +59,15 @@ test('an open pull request reads the factory-quality run of its head, and its ar
       { key: 'smell:retired-rule', base: 3, current: null, worse: false }
     ]
   })
-  assert.deepEqual(calls[0], ['pr', 'view', '42', '-R', 'example/garden-app', '--json', 'headRefOid,isDraft,state'])
+  assert.deepEqual(calls[0], [
+    'pr',
+    'view',
+    '42',
+    '-R',
+    'example/garden-app',
+    '--json',
+    'headRefOid,isDraft,state,statusCheckRollup'
+  ])
   assert.deepEqual(calls[1], [
     'run',
     'list',
@@ -187,6 +195,106 @@ test('counts of another shape are left out, and only a true worse is worse', asy
   assert.deepEqual(quality?.state === 'measured' && quality.metrics, [
     { key: 'design:errors', base: 1, current: 2, worse: false }
   ])
+})
+
+/** A check as `gh pr view --json statusCheckRollup` lists it: a CheckRun of a workflow, or a commit status. */
+const checkRun = (name: string, status: string, conclusion: string, startedAt = '2026-11-25T10:00:00Z') => ({
+  __typename: 'CheckRun',
+  name,
+  workflowName: 'ci',
+  status,
+  conclusion,
+  startedAt,
+  detailsUrl: `https://github.com/example/garden-app/actions/runs/1/job/${name}`
+})
+
+test('the same read of the pull request names each of its checks: passed, failed, running, skipped or cancelled', async () => {
+  const rollup = [
+    checkRun('lint', 'COMPLETED', 'SUCCESS'),
+    checkRun('e2e', 'COMPLETED', 'FAILURE'),
+    checkRun('build', 'IN_PROGRESS', ''),
+    checkRun('label', 'COMPLETED', 'SKIPPED'),
+    checkRun('deploy', 'COMPLETED', 'CANCELLED'),
+    checkRun('types', 'COMPLETED', 'TIMED_OUT'),
+    checkRun('docs', 'QUEUED', ''),
+    checkRun('notes', 'COMPLETED', 'NEUTRAL'),
+    { __typename: 'StatusContext', context: 'coverage', state: 'ERROR', targetUrl: 'https://example.com/coverage' },
+    { __typename: 'StatusContext', context: 'preview', state: 'PENDING', targetUrl: '' },
+    { __typename: 'StatusContext', context: 'license', state: 'SUCCESS', targetUrl: '' },
+    // not a check the panel can name: left out
+    { __typename: 'CheckRun', status: 'COMPLETED', conclusion: 'SUCCESS' }
+  ]
+  const { gh, calls } = fakeGh({
+    view: { headRefOid: HEAD, isDraft: false, state: 'OPEN', statusCheckRollup: rollup },
+    runs: completed
+  })
+  const quality = await readPrQuality(gh, PR, new Map())
+  assert.deepEqual(quality?.checks, [
+    { name: 'lint', state: 'pass' },
+    { name: 'e2e', state: 'fail' },
+    { name: 'build', state: 'running' },
+    { name: 'label', state: 'skipped' },
+    { name: 'deploy', state: 'cancelled' },
+    { name: 'types', state: 'fail' },
+    { name: 'docs', state: 'running' },
+    { name: 'notes', state: 'skipped' },
+    { name: 'coverage', state: 'fail' },
+    { name: 'preview', state: 'running' },
+    { name: 'license', state: 'pass' }
+  ])
+  // no call of its own: the checks come with the pull request
+  assert.equal(calls.filter((args) => args[0] === 'pr').length, 1)
+})
+
+test('a check run again is named once, by its latest run', async () => {
+  const { gh } = fakeGh({
+    view: {
+      headRefOid: HEAD,
+      isDraft: false,
+      state: 'OPEN',
+      statusCheckRollup: [
+        checkRun('e2e', 'COMPLETED', 'FAILURE', '2026-11-25T10:00:00Z'),
+        checkRun('e2e', 'COMPLETED', 'SUCCESS', '2026-11-25T11:00:00Z'),
+        checkRun('lint', 'IN_PROGRESS', '', '2026-11-25T12:00:00Z'),
+        checkRun('lint', 'COMPLETED', 'FAILURE', '2026-11-25T09:00:00Z')
+      ]
+    },
+    runs: completed
+  })
+  assert.deepEqual((await readPrQuality(gh, PR, new Map()))?.checks, [
+    { name: 'e2e', state: 'pass' },
+    { name: 'lint', state: 'running' }
+  ])
+})
+
+test('a head already measured still carries the checks of this read, and a draft its own', async () => {
+  const measured = new Map<string, PrQuality>()
+  await readPrQuality(fakeGh({ runs: completed }).gh, PR, measured)
+  const later = fakeGh({
+    view: {
+      headRefOid: HEAD,
+      isDraft: false,
+      state: 'OPEN',
+      statusCheckRollup: [checkRun('e2e', 'COMPLETED', 'FAILURE')]
+    },
+    runs: completed
+  })
+  const again = await readPrQuality(later.gh, PR, measured)
+  assert.equal(again?.state, 'measured')
+  assert.deepEqual(again?.checks, [{ name: 'e2e', state: 'fail' }])
+  const draft = fakeGh({
+    view: {
+      headRefOid: HEAD,
+      isDraft: true,
+      state: 'OPEN',
+      statusCheckRollup: [checkRun('lint', 'COMPLETED', 'SUCCESS')]
+    }
+  })
+  assert.deepEqual(await readPrQuality(draft.gh, PR, new Map()), {
+    ...PR,
+    state: 'draft',
+    checks: [{ name: 'lint', state: 'pass' }]
+  })
 })
 
 const one = { repo: 'example/garden-app', number: 1 }
