@@ -8,6 +8,7 @@ import { isSnoozed } from '../items'
 import { clock, nudgedLabel, stallLabel } from '../stall'
 import { t } from '../i18n'
 import { LinkedText } from './markdown-view'
+import { plainText } from '../detail'
 
 /** Where the item's work stands, coloured by what it asks of you: red broke, green can merge, blue moves, grey waits. */
 export function StageBadge({ stage }: { stage: Stage }) {
@@ -68,25 +69,52 @@ export function RowMeta({
 }
 
 /**
- * What you answered from this panel, with when, in the opened card: Orca lets only bots write on an
- * item, so this panel's own record is where it shows. Flagged while the bot has not replied.
+ * What you answered from this panel, once its bot has written since: one line above what the bot
+ * asks now, so the card reads in the order of the conversation. Orca lets only bots write on an item,
+ * so this panel's own record is where it shows.
  */
-export function YourAnswer({ answer, now }: { answer: Answered; now: number }) {
-  const strings = t()
-  const when = clock(answer.at, now)
-  return html`<section class="your-answer" aria-label=${strings.panel.yourAnswerFrom(when)}>
-    <p class="your-answer-top">
-      <span class="your-answer-head">${strings.panel.yourAnswerFrom(when)}</span>
-      ${answer.noReply ? html`<${StageBadge} stage=${{ kind: 'no_reply', note: null }} />` : null}
-    </p>
-    ${answer.answers.map(
-      (given) =>
-        html`<p class="your-reply">
-          <span class="aq"><${LinkedText} text=${given.question} /></span
-          ><span class="ar"><${LinkedText} text=${given.reply} /></span>
-        </p>`
-    )}
-  </section>`
+export function YouSaid({ answer, now }: { answer: Answered; now: number }) {
+  return html`<p class="you-said">
+    ${t().panel.youSaid(clock(answer.at, now))}<span class="said"
+      ><${LinkedText} text=${answer.answers.map((given) => given.reply).join(' · ')}
+    /></span>
+  </p>`
+}
+
+/**
+ * The replies of a question answered here that its bot has not read: yours marked with when it left,
+ * in the Other place when you wrote it, the others dimmed and still a press away from changing it.
+ */
+export function SentReplies({
+  replies,
+  sent,
+  at,
+  now,
+  onPick
+}: {
+  replies: { label: string; recommended: boolean }[]
+  sent: string | undefined
+  at: number
+  now: number
+  onPick: (label: string) => void
+}) {
+  const labels = replies.map((reply) => plainText(reply.label))
+  const shown = sent === undefined || labels.includes(sent) ? labels : [...labels, sent]
+  return html`<ol class="replies" aria-label=${t().panel.botAsks}>
+    ${shown.map((label, index) => {
+      const inner = html`<span class="k tabular" aria-hidden="true">${index + 1}</span>
+        <span class="label" title=${label}>${label}</span>`
+      return html`<li>
+        ${
+          label === sent
+            ? html`<div class="reply static sent">
+                ${inner}<span class="sent-at">${t().panel.sentAt(clock(at, now))}</span>
+              </div>`
+            : html`<button class="reply dim" onClick=${() => onPick(label)}>${inner}</button>`
+        }
+      </li>`
+    })}
+  </ol>`
 }
 
 /** A nudge from the row: on its way, or refused with why. */

@@ -225,20 +225,30 @@ const MAX_REPLY = 1000
 const clean = (text: string) => text.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '').trim()
 
 /** The message the bot reads in the item's chat: whose answer it is, to what, and what to do with it. */
-export function answerBody(number: number, title: string, answers: readonly Answer[]): string {
-  return t().answerBody(number, title, answers)
+export function answerBody(
+  number: number,
+  title: string,
+  answers: readonly Answer[],
+  replaces: string | null = null
+): string {
+  return t().answerBody(number, title, answers, replaces)
 }
+
+const sameReplies = (a: readonly Answer[], b: readonly Answer[]) =>
+  a.length === b.length && a.every((answer, at) => answer.question === b[at]!.question && answer.reply === b[at]!.reply)
 
 /**
  * Sends the person's answer into the chat that owns the item, as Orca's mail between bots does: no
  * host or CLI call answers a question as the owner, so the bot reads it as a message and goes on.
- * The item is read again first, so an answer never lands on a question already settled.
+ * The item is read again first, so an answer never lands on a question already settled. `earlier`
+ * is the answer this panel sent last on the item: the same replies to the same question are not sent
+ * twice, and other replies change it, the message saying they replace it.
  */
 export async function answerItem(
   runner: Runner,
   number: number,
   answers: readonly Answer[],
-  alreadyAnswered: string | null = null,
+  earlier: Pick<Answered[string], 'question' | 'at' | 'answers'> | null = null,
   environment: Environment = null
 ): Promise<{ sent: true; question: string; bot: string; answers: Answer[] } | { sent: false; reason: string }> {
   const given = answers
@@ -251,7 +261,8 @@ export async function answerItem(
   const bot = item?.owner?.name
   if (item?.status !== 'needs_you' || typeof bot !== 'string') return { sent: false, reason: t().noLongerNeedsYou }
   const question = typeof item.question?.eventId === 'string' ? item.question.eventId : ''
-  if (question && question === alreadyAnswered) return { sent: false, reason: t().alreadyAnswered(bot) }
+  const changes = question !== '' && question === earlier?.question
+  if (changes && sameReplies(given, earlier.answers)) return { sent: false, reason: t().alreadyAnswered(bot) }
   const title = typeof item.title === 'string' ? item.title : ''
   // on a paired server the item and its bot live there: the mail is sent there, as by a bot of it
   await cli(
@@ -271,7 +282,7 @@ export async function answerItem(
         '--subject',
         t().answerSubject(number),
         '--body',
-        answerBody(number, title, given)
+        answerBody(number, title, given, changes ? t().time(earlier.at) : null)
       ],
       environment
     )
@@ -413,6 +424,7 @@ export function withAnswers(board: Board, answered: Answered, now: number): Boar
       ...item,
       status: 'waiting' as const,
       answeredAt: sent.at,
+      quickReply: null,
       waitsOn: t().readingYourAnswer(item.bot, t().time(sent.at)),
       yourAnswer
     }
@@ -677,7 +689,7 @@ export default function activate(orca: OrcaWorkerApi): void {
       orcaCli,
       number,
       answers,
-      sent[String(number)]?.question ?? null,
+      sent[String(number)] ?? null,
       await where({ bot, number })
     )
     if (!result.sent) return result

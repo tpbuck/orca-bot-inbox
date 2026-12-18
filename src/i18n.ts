@@ -134,7 +134,12 @@ const en = {
   },
 
   cutAt: (count: number) => `cut off at ${count} items`,
-  answerBody: (number: number, title: string, answers: readonly { question: string; reply: string }[]) =>
+  answerBody: (
+    number: number,
+    title: string,
+    answers: readonly { question: string; reply: string }[],
+    replaces: string | null = null
+  ) =>
     [
       `Answer from your owner to item ${number} "${title}", sent from the Bot Inbox panel.`,
       '',
@@ -144,6 +149,7 @@ const en = {
           : `Question: ${answer.question}\nAnswer: ${answer.reply}`
       ),
       '',
+      ...(replaces ? [`This replaces the answer sent at ${replaces}.`, ''] : []),
       `Carry on accordingly, then reply in this chat or update item ${number} with orca bot item comment or set.`
     ].join('\n'),
   answerSubject: (number: number) => `Your answer to item ${number}`,
@@ -255,7 +261,9 @@ const en = {
     },
     older: (count: number) => `Show ${count} older`,
     you: 'You',
-    yourAnswerFrom: (time: string) => `Your answer from Bot Inbox · ${time}`,
+    youSaid: (time: string) => `You said at ${time}: `,
+    sentAt: (time: string) => `Sent ${time}`,
+    changeAnswer: 'Change your answer: pick another reply.',
     newSince: 'New since your last visit',
     newPrefix: 'New, ',
     prOf: (ref: string, label: string) => `${ref}: ${label}`,
@@ -397,7 +405,7 @@ const fr: Strings = {
   },
 
   cutAt: (count) => `coupé à ${count} cartes`,
-  answerBody: (number, title, answers) =>
+  answerBody: (number, title, answers, replaces = null) =>
     [
       `Réponse de ton propriétaire à la carte ${number} « ${title} », envoyée depuis le panneau Bot Inbox.`,
       '',
@@ -407,6 +415,7 @@ const fr: Strings = {
           : `Question : ${answer.question}\nRéponse : ${answer.reply}`
       ),
       '',
+      ...(replaces ? [`Elle remplace celle envoyée à ${replaces}.`, ''] : []),
       `Continue en conséquence, puis réponds dans ce chat ou mets la carte ${number} à jour avec orca bot item comment ou set.`
     ].join('\n'),
   answerSubject: (number) => `Ta réponse à la carte ${number}`,
@@ -512,7 +521,9 @@ const fr: Strings = {
     },
     older: (count) => `Voir les ${count} plus anciens`,
     you: 'Toi',
-    yourAnswerFrom: (time) => `Ta réponse depuis Bot Inbox · ${time}`,
+    youSaid: (time) => `Tu as dit à ${time} : `,
+    sentAt: (time) => `Envoyée à ${time}`,
+    changeAnswer: 'Pour changer ta réponse, choisis-en une autre.',
     newSince: 'Nouvelle depuis ton passage',
     newPrefix: 'Nouvelle, ',
     prOf: (ref, label) => `${ref} : ${label}`,
@@ -644,7 +655,7 @@ const ko: Strings = {
   },
 
   cutAt: (count) => `${count}개까지만 표시`,
-  answerBody: (number, title, answers) =>
+  answerBody: (number, title, answers, replaces = null) =>
     [
       `항목 ${number} 「${title}」에 대한 소유자의 답변입니다. 봇 받은편지함 패널에서 보냈습니다.`,
       '',
@@ -654,6 +665,7 @@ const ko: Strings = {
           : `질문: ${answer.question}\n답변: ${answer.reply}`
       ),
       '',
+      ...(replaces ? [`${replaces}에 보낸 답변을 대신합니다.`, ''] : []),
       `답변에 따라 진행한 뒤 이 채팅에 회신하거나 orca bot item comment 또는 set 명령으로 ${number}번 항목을 업데이트하세요.`
     ].join('\n'),
   answerSubject: (number) => `항목 ${number}에 대한 답변`,
@@ -759,7 +771,9 @@ const ko: Strings = {
     },
     older: (count) => `이전 기록 ${count}개 보기`,
     you: '나',
-    yourAnswerFrom: (time) => `봇 받은편지함에서 보낸 내 답변 · ${time}`,
+    youSaid: (time) => `${time}에 내가 한 답변: `,
+    sentAt: (time) => `${time} 전송됨`,
+    changeAnswer: '답변을 바꾸려면 다른 답을 고르세요.',
     newSince: '지난 방문 이후 새 요청',
     newPrefix: '새 항목, ',
     prOf: (ref, label) => `${ref} · ${label}`,

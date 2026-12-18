@@ -11,7 +11,7 @@ import { parseInline } from './markdown'
 import { InlineText, LinkedText, Markdown } from './markdown-view'
 import { HistoryEvent } from './history-view'
 import { BriefScope, BriefSections, BriefWhy } from './brief-view'
-import { NamePill, RowMeta, StallLine, YourAnswer, type NudgeState } from './meta-view'
+import { NamePill, RowMeta, SentReplies, StallLine, YouSaid, type NudgeState } from './meta-view'
 import { readNotice } from './read-notice'
 import { topicOf, type Hue } from '../topic'
 import {
@@ -433,6 +433,19 @@ function Detail({
   const given = quick !== undefined && typeof quick === 'string'
   const failed = quick !== undefined && typeof quick !== 'string' ? quick.error : null
   const canAnswer = item.status === 'needs_you' && decisions.length > 0 && !given
+  // your answer its bot has not read: marked among the replies, where another pick changes it
+  const sentHere = item.answeredAt !== null && !given ? item.yourAnswer : null
+  const sentReply = (index: number) =>
+    sentHere?.answers.find((answer) => answer.question === plainText(decisions[index]!.question))?.reply
+  function changeSent(index: number, reply: string): void {
+    onAnswer(
+      decisions.flatMap((decision, at) => {
+        const kept = at === index ? reply : sentReply(at)
+        return kept ? [{ question: plainText(decision.question), reply: kept }] : []
+      })
+    )
+    setFocusNext('undo')
+  }
   // per question, the reply held for it, picked or typed; the rest stays open
   const [held, setHeld] = useState<Record<number, string>>(() =>
     Object.fromEntries(
@@ -588,7 +601,11 @@ function Detail({
     <p class="visually-hidden" role="status" aria-live="polite">
       ${quick === 'pending' ? leaves : quick === 'sent' ? strings.sentTo(item.bot) : ''}
     </p>
-    <section class=${`decision${brief ? ' brief-box' : ''}`} aria-label=${asks ? strings.botAsks : strings.itemStands}>
+    ${item.yourAnswer && item.answeredAt === null ? html`<${YouSaid} answer=${item.yourAnswer} now=${now} />` : null}
+    <section
+      class=${`decision${brief ? ' brief-box' : ''}${sentHere ? ' settled' : ''}`}
+      aria-label=${asks ? strings.botAsks : strings.itemStands}
+    >
       <p class="who">
         <span class=${`dot ${item.status}`}></span
         ><${NamePill} name=${item.bot} label=${room ? strings.inGroup(item.bot, room) : item.bot} colors=${colors} />
@@ -600,6 +617,17 @@ function Detail({
           ? detail.decisions.map((decision, index) => {
               const several = detail.decisions.length > 1
               const number = several ? html`<span class="q-n tabular">${index + 1}.</span>` : null
+              if (sentHere)
+                return html`<div class="ask-block">
+                  <p class="q">${number}<${InlineText} parts=${parseInline(decision.question)} /></p>
+                  <${SentReplies}
+                    replies=${shownReplies(decision.replies)}
+                    sent=${sentReply(index)}
+                    at=${sentHere.at}
+                    now=${now}
+                    onPick=${(reply: string) => changeSent(index, reply)}
+                  />
+                </div>`
               const reply = replyAt(index)
               const isOpen = index === openIndex
               // an answered question folds to one line, and stays one press away from a change
@@ -697,6 +725,7 @@ function Detail({
             ? html`<p class="q waits"><${LinkedText} text=${item.waitsOn} /></p>`
             : null
       }
+      ${sentHere && asks ? html`<p class="muted small">${strings.changeAnswer}</p>` : null}
       ${detail.moreDecisions ? html`<p class="muted small">${strings.moreQuestions(detail.moreDecisions)}</p>` : null}
       ${
         asks
@@ -705,7 +734,6 @@ function Detail({
       }
       ${brief ? html`<${BriefWhy} brief=${brief} />` : null}
     </section>
-    ${item.yourAnswer ? html`<${YourAnswer} answer=${item.yourAnswer} now=${now} />` : null}
     ${brief ? html`<${BriefSections} brief=${brief} />` : null}
     ${
       detail.explanation && !brief
