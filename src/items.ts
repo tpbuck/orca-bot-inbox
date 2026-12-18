@@ -195,31 +195,48 @@ const PR_REF = /^([\w.-]+\/[\w.-]+)#(\d+)$/
 const PR_STATES = new Set(['open', 'draft', 'merged', 'closed'])
 const CHECKS = new Set(['success', 'failure', 'pending'])
 
-/** The item's pull request links, each with the state Orca cached for it, once per pull request. */
+/** A pull request's address on GitHub, with anything after its number: `https://github.com/acme/app/pull/12/files`. */
+const PR_URL = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)(?:[/?#].*)?$/
+
+/**
+ * The item's pull request links, each with the state Orca cached for it, once per pull request: a
+ * `pr:` link, or a link to its GitHub address, which takes the state of a `pr:` link to the same one.
+ */
 export function linkedPrs(links: unknown): LinkedPr[] {
   if (!Array.isArray(links)) return []
-  const seen = new Set<string>()
-  return (links as RawLink[]).flatMap((link) => {
-    const match = link?.kind === 'pr' && typeof link.ref === 'string' ? PR_REF.exec(link.ref) : null
-    if (!match || seen.has(link.ref as string)) return []
-    seen.add(link.ref as string)
+  const found = new Map<string, LinkedPr>()
+  const byRef = new Set<string>()
+  for (const link of links as RawLink[]) {
+    const isPr = link?.kind === 'pr'
+    const match =
+      typeof link?.ref !== 'string'
+        ? null
+        : isPr
+          ? PR_REF.exec(link.ref)
+          : link.kind === 'url'
+            ? PR_URL.exec(link.ref)
+            : null
+    if (!match) continue
     const [, repo, number] = match as unknown as [string, string, string]
-    const pr = link.pr ?? null
+    const key = `${repo}#${number}`
+    // the first `pr:` link speaks for the pull request; an address only stands in until one does
+    if (byRef.has(key) || (found.has(key) && !isPr)) continue
+    if (isPr) byRef.add(key)
+    const pr = isPr ? (link.pr ?? null) : null
     const url =
       typeof pr?.url === 'string' && pr.url.startsWith('https://')
         ? pr.url
         : `https://github.com/${repo}/pull/${number}`
-    return [
-      {
-        repo,
-        number: Number(number),
-        url,
-        title: text(pr?.title),
-        state: typeof pr?.state === 'string' && PR_STATES.has(pr.state) ? (pr.state as LinkedPr['state']) : null,
-        checks: typeof pr?.checks === 'string' && CHECKS.has(pr.checks) ? (pr.checks as LinkedPr['checks']) : null
-      }
-    ]
-  })
+    found.set(key, {
+      repo,
+      number: Number(number),
+      url,
+      title: text(pr?.title),
+      state: typeof pr?.state === 'string' && PR_STATES.has(pr.state) ? (pr.state as LinkedPr['state']) : null,
+      checks: typeof pr?.checks === 'string' && CHECKS.has(pr.checks) ? (pr.checks as LinkedPr['checks']) : null
+    })
+  }
+  return [...found.values()]
 }
 
 const text = (value: unknown): string | null => (typeof value === 'string' && value.trim() ? value.trim() : null)

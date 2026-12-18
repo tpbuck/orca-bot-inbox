@@ -246,6 +246,23 @@ test("an item's pull requests keep Orca's cached state, and one Orca never check
   ])
 })
 
+test('a pull request linked by its GitHub address is a pull request, once, with the state its pr: ref carries', () => {
+  const prs = linkedPrs([
+    { kind: 'url', ref: 'https://github.com/acme/app/pull/12' },
+    { kind: 'pr', ref: 'acme/app#12', pr: { title: 'Fix', state: 'open' } },
+    { kind: 'url', ref: 'https://github.com/acme/web/pull/7/files' },
+    { kind: 'url', ref: 'https://github.com/acme/web/issues/8' },
+    { kind: 'url', ref: 'https://example.com/acme/web/pull/9' }
+  ])
+  assert.deepEqual(
+    prs.map((pr) => [pr.repo, pr.number, pr.url, pr.state]),
+    [
+      ['acme/app', 12, 'https://github.com/acme/app/pull/12', 'open'],
+      ['acme/web', 7, 'https://github.com/acme/web/pull/7', null]
+    ]
+  )
+})
+
 test('a snooze set in Orca holds until its date, and one already over is dropped', () => {
   const raw = { number: 3, status: 'needs_you', title: 'Trois', createdAt: NOW - DAY }
   assert.equal(toBotItem('Cofounder', { ...raw, snoozedUntil: NOW + DAY }, NOW)?.snoozedUntil, NOW + DAY)
