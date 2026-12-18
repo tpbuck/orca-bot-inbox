@@ -106,6 +106,8 @@ const en = {
   numberLocale: 'en-US',
   codeHealth: {
     title: 'Code health',
+    noRepos:
+      'Code health: list projects in the "Code health repos" setting, as "Name = owner/repo" pairs split by semicolons.',
     standards: (violations: string, exceptions: string, anyViolation: boolean) =>
       anyViolation
         ? `standards ${violations} violations, ${exceptions} exceptions`
@@ -416,6 +418,8 @@ const fr: Strings = {
   numberLocale: 'fr-FR',
   codeHealth: {
     title: 'Santé du code',
+    noRepos:
+      'Santé du code : liste les projets dans le réglage « Code health repos », en paires « Nom = propriétaire/dépôt » séparées par des points-virgules.',
     standards: (violations, exceptions, anyViolation) =>
       anyViolation ? `règles ${violations} violations, ${exceptions} exceptions` : `règles ${exceptions} exceptions`,
     reviewed: (date) => `, revues le ${date}`,
@@ -704,6 +708,8 @@ const ko: Strings = {
   numberLocale: 'ko-KR',
   codeHealth: {
     title: '코드 상태',
+    noRepos:
+      '코드 상태: "Code health repos" 설정에 프로젝트를 "이름 = 소유자/저장소" 쌍으로, 세미콜론으로 구분해 적으세요.',
     standards: (violations, exceptions, anyViolation) =>
       anyViolation ? `기준 위반 ${violations}, 예외 ${exceptions}` : `기준 예외 ${exceptions}`,
     reviewed: (date) => `, ${date} 검토`,

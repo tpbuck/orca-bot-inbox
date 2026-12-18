@@ -97,7 +97,7 @@
         "title": "Code health repos",
         "description": "The projects whose code health shows at the top of the panel, as \"Name = owner/repo\" pairs split by semicolons. Each needs a quality-baseline.json on main; it is read hourly with your gh login.",
         "type": "string",
-        "default": "TRACE = software-aei/trace-app; Opal = software-aei/opal-app; Staffing Guidance = software-aei/division-capacity-report"
+        "default": ""
       }
     ]
   },

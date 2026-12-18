@@ -6,10 +6,8 @@ import { t } from './i18n.ts'
 
 const DAY = 86_400_000
 
-/** The Code health repos setting's default: "Name = owner/repo" pairs, split by semicolons. */
-export const DEFAULT_CODE_HEALTH_REPOS =
-  'TRACE = software-aei/trace-app; Opal = software-aei/opal-app; ' +
-  'Staffing Guidance = software-aei/division-capacity-report'
+/** The Code health repos setting's default: no project, until the person lists theirs as "Name = owner/repo" pairs. */
+export const DEFAULT_CODE_HEALTH_REPOS = ''
 
 /** How far back a count's change is measured. */
 export const TREND_DAYS = 30
@@ -85,7 +83,7 @@ const arrow = (change: number) => (change > 0 ? `↑${count(change)}` : `↓${co
 const count = (value: number) => value.toLocaleString(t().numberLocale)
 const sum = (metrics: readonly CodeMetric[]) => metrics.reduce((total, metric) => total + metric.value, 0)
 
-/** "TRACE · standards 18 exceptions, reviewed Dec 17 · duplication 1,146 lines ↓82 · design 232 ↑7 · …" */
+/** "Garden · standards 12 exceptions, reviewed Dec 17 · duplication 812 lines ↓64 · design 141 ↑6 · …" */
 export function codeHealthLine(health: CodeHealth, now: number): CodeHealthView {
   const strings = t().codeHealth
   const alone = (text: string, warn: boolean) => ({

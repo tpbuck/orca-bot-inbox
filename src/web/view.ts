@@ -78,7 +78,13 @@ const OLDEST_TITLE = 60
 
 export type View = {
   /** The lines always at the top: what is stalled, each machine's watchdog, then each project's code health. */
-  health: { stalled: string; watchdogs: HealthLine[]; codeHealth: CodeHealthView[] }
+  health: {
+    stalled: string
+    watchdogs: HealthLine[]
+    codeHealth: CodeHealthView[]
+    /** Where to list projects, while the Code health repos setting names none. */
+    codeHealthHint: string | null
+  }
   headline: string | null
   oldest: Oldest | null
   /** How many carry your answer that their bot has not read yet, as a line under the headline. */
@@ -206,7 +212,8 @@ export function buildView(board: Board, chosen: Choices): View {
     health: {
       stalled: stalledLine(stalledCount, board.loadedAt, now),
       watchdogs: board.watchdogs.map((watchdog) => watchdogLine(watchdog, now)),
-      codeHealth: board.codeHealth.map((health) => codeHealthLine(health, now))
+      codeHealth: board.codeHealth.map((health) => codeHealthLine(health, now)),
+      codeHealthHint: board.codeHealth.length ? null : strings.codeHealth.noRepos
     },
     headline:
       count === 0

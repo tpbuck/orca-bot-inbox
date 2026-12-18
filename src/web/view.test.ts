@@ -582,3 +582,17 @@ test('each code health repo has its line under the watchdogs, in the setting’s
       ]
     )
 })
+
+test('with no code health repo listed, one plain line says where to list them', async () => {
+  await inLanguage('en', () => {
+    assert.equal(
+      buildView(board([]), chosen).health.codeHealthHint,
+      'Code health: list projects in the "Code health repos" setting, as "Name = owner/repo" pairs split by semicolons.'
+    )
+  })
+  const listed = {
+    ...board([]),
+    codeHealth: [{ name: 'Garden', repo: 'example/garden-app', state: 'reading' as const }]
+  }
+  assert.equal(buildView(listed, chosen).health.codeHealthHint, null)
+})

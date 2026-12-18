@@ -1596,6 +1596,7 @@ export function App() {
             ${line.note ? html`<p class="warn">${line.note}</p>` : null}`
       )}
       ${view.health.codeHealth.map((line) => html`<${CodeHealthLine} line=${line} />`)}
+      ${view.health.codeHealthHint ? html`<p class="code-health">${view.health.codeHealthHint}</p>` : null}
     </div>
     ${
       keysShown

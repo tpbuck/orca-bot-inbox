@@ -11,20 +11,14 @@ import {
 } from './codehealth'
 import type { CodeHealth } from './protocol'
 
-test('the Code health repos setting is "Name = owner/repo" pairs, in order, defaulting to the three factory projects', () => {
-  assert.deepEqual(codeHealthReposOf(undefined), [
-    { name: 'TRACE', repo: 'software-aei/trace-app' },
-    { name: 'Opal', repo: 'software-aei/opal-app' },
-    { name: 'Staffing Guidance', repo: 'software-aei/division-capacity-report' }
-  ])
-  assert.equal(codeHealthReposOf(undefined).length, codeHealthReposOf(DEFAULT_CODE_HEALTH_REPOS).length)
+test('the Code health repos setting is "Name = owner/repo" pairs, in order, and lists no project until the person names one', () => {
+  assert.equal(DEFAULT_CODE_HEALTH_REPOS, '')
+  assert.deepEqual(codeHealthReposOf(undefined), [])
   // a repo without a name is named by the repo; a part that is not owner/repo is skipped
   assert.deepEqual(codeHealthReposOf(' Garden = example/garden-app ;example/seed-shelf; Weeds = nope; ;'), [
     { name: 'Garden', repo: 'example/garden-app' },
     { name: 'seed-shelf', repo: 'example/seed-shelf' }
   ])
-  // emptied by the person, no line is read
-  assert.deepEqual(codeHealthReposOf(''), [])
 })
 
 test("the manifest's Code health repos default is the list the worker falls back to", () => {
