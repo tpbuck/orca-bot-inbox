@@ -142,7 +142,24 @@ test('the opened card shows your answer from Bot Inbox, with its time, and the f
   const card = draw(YourAnswer({ answer: answered(true), now: NOW }))
   assert.equal(textOf(findAll(card, withClass('your-answer-head'))), 'Ta réponse depuis Bot Inbox · 11:20')
   assert.equal(textOf(findAll(card, withClass('no_reply'))), 'Pas encore de réponse')
-  assert.equal(textOf(findAll(card, withClass('aq'))), 'Arroser les semis ?')
+  assert.equal(textOf(findAll(card, withClass('aq'))), 'Arroser les semis\u00a0?')
   assert.equal(textOf(findAll(card, withClass('ar'))), 'Oui, ce soir')
   assert.equal(findAll(draw(YourAnswer({ answer: answered(false), now: NOW })), withClass('no_reply')).length, 0)
+})
+
+test('your answer draws a URL you wrote as a link', () => {
+  const card = draw(
+    YourAnswer({
+      answer: {
+        at: NOW,
+        noReply: false,
+        answers: [{ question: 'Quel modèle ?', reply: 'Celui de https://example.com/m' }]
+      },
+      now: NOW
+    })
+  )
+  assert.deepEqual(
+    findAll(card, (node) => node.type === 'a').map((link) => link.props.href),
+    ['https://example.com/m']
+  )
 })

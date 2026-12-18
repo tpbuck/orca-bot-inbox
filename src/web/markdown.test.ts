@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { parseInline, parseMarkdown } from './markdown'
+import { linkUrls, parseInline, parseMarkdown } from './markdown'
 
 test('blocks: headings, paragraphs joined across lines, lists, code, rules and quotes', () => {
   const blocks = parseMarkdown(
@@ -25,13 +25,13 @@ test('blocks: headings, paragraphs joined across lines, lists, code, rules and q
   assert.deepEqual(blocks[4], { kind: 'code', text: 'x = 1' })
 })
 
-test('inline: bold, italics and code, links reduced to their text, no markup passed through', () => {
+test('inline: bold, italics, code and links, no markup passed through', () => {
   assert.deepEqual(parseInline('**Le problème.** voir `cmd` et [PR 140](https://x) *vite* <b>'), [
     { kind: 'strong', text: 'Le problème.' },
     { kind: 'text', text: ' voir ' },
     { kind: 'code', text: 'cmd' },
     { kind: 'text', text: ' et ' },
-    { kind: 'text', text: 'PR 140' },
+    { kind: 'link', text: 'PR 140', href: 'https://x' },
     { kind: 'text', text: ' ' },
     { kind: 'em', text: 'vite' },
     { kind: 'text', text: ' <b>' }
@@ -46,14 +46,9 @@ test('a French question mark stays on the line of its word, and code keeps its s
   ])
 })
 
-test('with links on, http and https links and bare URLs become links; anything else stays text', () => {
+test('http and https links and bare URLs become links; anything else stays text', () => {
   assert.deepEqual(
-    parseInline(
-      'See [PR 12](https://github.com/example/garden/pull/12), [notes](file:///tmp/x) and `https://in.code`',
-      {
-        links: true
-      }
-    ),
+    parseInline('See [PR 12](https://github.com/example/garden/pull/12), [notes](file:///tmp/x) and `https://in.code`'),
     [
       { kind: 'text', text: 'See ' },
       { kind: 'link', text: 'PR 12', href: 'https://github.com/example/garden/pull/12' },
@@ -63,21 +58,31 @@ test('with links on, http and https links and bare URLs become links; anything e
       { kind: 'code', text: 'https://in.code' }
     ]
   )
-  assert.deepEqual(parseInline('Merge it (http://example.com/a?b=1)? Then javascript:alert(1).', { links: true }), [
+  assert.deepEqual(parseInline('Merge it (http://example.com/a?b=1)? Then javascript:alert(1).'), [
     { kind: 'text', text: 'Merge it (' },
     { kind: 'link', text: 'http://example.com/a?b=1', href: 'http://example.com/a?b=1' },
     { kind: 'text', text: ')? Then javascript:alert(1).' }
   ])
-  assert.deepEqual(parseInline('Open https://example.com/x.', { links: true }), [
+  assert.deepEqual(parseInline('Open https://example.com/x.'), [
     { kind: 'text', text: 'Open ' },
     { kind: 'link', text: 'https://example.com/x', href: 'https://example.com/x' },
     { kind: 'text', text: '.' }
   ])
 })
 
-test('links stay text unless asked for, and blocks pass the choice down', () => {
-  assert.deepEqual(parseInline('https://example.com'), [{ kind: 'text', text: 'https://example.com' }])
-  assert.deepEqual(parseMarkdown('- https://example.com/a', { links: true }), [
+test('a URL in any block becomes a link', () => {
+  assert.deepEqual(parseInline('https://example.com'), [
+    { kind: 'link', text: 'https://example.com', href: 'https://example.com' }
+  ])
+  assert.deepEqual(parseMarkdown('Mockup: https://example.com/m.')[0], {
+    kind: 'paragraph',
+    inline: [
+      { kind: 'text', text: 'Mockup: ' },
+      { kind: 'link', text: 'https://example.com/m', href: 'https://example.com/m' },
+      { kind: 'text', text: '.' }
+    ]
+  })
+  assert.deepEqual(parseMarkdown('- https://example.com/a'), [
     {
       kind: 'list',
       ordered: false,
@@ -88,6 +93,17 @@ test('links stay text unless asked for, and blocks pass the choice down', () => 
 
 test('a URL followed by a long run of punctuation is read in linear time', () => {
   const started = performance.now()
-  parseInline(`https://example.com/${'.'.repeat(50_000)}x ${'?'.repeat(50_000)}`, { links: true })
+  parseInline(`https://example.com/${'.'.repeat(50_000)}x ${'?'.repeat(50_000)}`)
   assert.ok(performance.now() - started < 1000)
+})
+
+test('plain text gets its URLs linked and nothing else read as Markdown', () => {
+  assert.deepEqual(linkUrls('*Mockup* (https://example.com/m), then https://example.com/pull/7.'), [
+    { kind: 'text', text: '*Mockup* (' },
+    { kind: 'link', text: 'https://example.com/m', href: 'https://example.com/m' },
+    { kind: 'text', text: '), then ' },
+    { kind: 'link', text: 'https://example.com/pull/7', href: 'https://example.com/pull/7' },
+    { kind: 'text', text: '.' }
+  ])
+  assert.deepEqual(linkUrls('No link here ?'), [{ kind: 'text', text: 'No link here\u00a0?' }])
 })

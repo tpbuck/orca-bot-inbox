@@ -93,3 +93,8 @@ test('a name pill reads apart from a stage badge: lighter weight and no outline'
   assert.ok(!/box-shadow|border:/.test(name), 'names have no outline')
   assert.ok(/border-radius: [34]px/.test(name), 'names have square corners')
 })
+
+test('a link looks the same wherever it is drawn, not only inside Markdown', () => {
+  assert.match(block('a'), /color: var\(--fresh\); text-decoration: underline;/)
+  assert.ok(!STYLES.includes('.md a {'))
+})

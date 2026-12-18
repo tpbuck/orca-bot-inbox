@@ -1,6 +1,6 @@
 // Parsed Markdown drawn as Preact elements, so no bot text ever reaches the page as HTML.
 import { html } from '../vendor/preact.mjs'
-import { parseMarkdown, type Inline } from './markdown'
+import { linkUrls, parseMarkdown, type Inline } from './markdown'
 
 /** A web link opens in the browser, as the panel's pull requests do; never inside the panel. */
 function openOutside(event: MouseEvent, href: string): void {
@@ -27,10 +27,14 @@ export function InlineText({ parts }: { parts: Inline[] }) {
   )
 }
 
-/** With `links`, web links are drawn as links; otherwise a link shows its text only. */
-export function Markdown({ source, links = false }: { source: string; links?: boolean }) {
+/** A line of plain text, its web URLs drawn as links. */
+export function LinkedText({ text }: { text: string }) {
+  return html`<${InlineText} parts=${linkUrls(text)} />`
+}
+
+export function Markdown({ source }: { source: string }) {
   return html`<div class="md">
-    ${parseMarkdown(source, { links }).map((block) => {
+    ${parseMarkdown(source).map((block) => {
       switch (block.kind) {
         case 'heading':
           return html`<p class=${`md-h md-h${Math.min(block.level, 3)}`}><${InlineText} parts=${block.inline} /></p>`

@@ -3,8 +3,6 @@
 
 export type Inline =
   { kind: 'text' | 'strong' | 'em' | 'code'; text: string } | { kind: 'link'; text: string; href: string }
-/** With `links`, http and https links and bare URLs become links; otherwise a link keeps its text only. */
-export type InlineOptions = { links?: boolean }
 export type Block =
   | { kind: 'heading'; level: number; inline: Inline[] }
   | { kind: 'paragraph'; inline: Inline[] }
@@ -25,9 +23,8 @@ const WEB = /^https?:\/\//i
 const BARE_URL = /https?:\/\/[^\s<>()[\]"'`]+/gi
 const CLOSING = '.,;:!?'
 
-/** Plain text, its bare URLs made links when links are on. */
-function plain(text: string, links: boolean): Inline[] {
-  if (!links) return [{ kind: 'text', text: keepMarksAttached(text) }]
+/** Plain text, its bare http and https URLs made links and nothing else read as Markdown. */
+export function linkUrls(text: string): Inline[] {
   const parts: Inline[] = []
   let at = 0
   for (const match of text.matchAll(BARE_URL)) {
@@ -42,12 +39,12 @@ function plain(text: string, links: boolean): Inline[] {
   return parts
 }
 
-/** Bold, italics and code; a link keeps its text unless links are on, and only a web link ever opens. */
-export function parseInline(text: string, { links = false }: InlineOptions = {}): Inline[] {
+/** Bold, italics, code and links; only a web link opens, any other keeps its text. */
+export function parseInline(text: string): Inline[] {
   const parts: Inline[] = []
   let at = 0
   for (const match of text.matchAll(INLINE)) {
-    if (match.index! > at) parts.push(...plain(text.slice(at, match.index), links))
+    if (match.index! > at) parts.push(...linkUrls(text.slice(at, match.index)))
     const token = match[0]
     if (match[1]) parts.push({ kind: 'code', text: token.slice(1, -1) })
     else if (match[2] || match[3]) parts.push({ kind: 'strong', text: keepMarksAttached(token.slice(2, -2)) })
@@ -55,26 +52,26 @@ export function parseInline(text: string, { links = false }: InlineOptions = {})
     else {
       const [, label, href] = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(token)!
       parts.push(
-        links && WEB.test(href!.trim())
+        WEB.test(href!.trim())
           ? { kind: 'link', text: keepMarksAttached(label!), href: href!.trim() }
           : { kind: 'text', text: keepMarksAttached(label!) }
       )
     }
     at = match.index! + token.length
   }
-  if (at < text.length) parts.push(...plain(text.slice(at), links))
+  if (at < text.length) parts.push(...linkUrls(text.slice(at)))
   return parts
 }
 
 const BULLET = /^\s*[-*+]\s+(.*)$/
 const NUMBERED = /^\s*\d+[.)]\s+(.*)$/
 
-export function parseMarkdown(source: string, options: InlineOptions = {}): Block[] {
+export function parseMarkdown(source: string): Block[] {
   const blocks: Block[] = []
   const lines = source.replace(/\r\n?/g, '\n').split('\n')
   let paragraph: string[] = []
   const flush = () => {
-    if (paragraph.length) blocks.push({ kind: 'paragraph', inline: parseInline(paragraph.join(' '), options) })
+    if (paragraph.length) blocks.push({ kind: 'paragraph', inline: parseInline(paragraph.join(' ')) })
     paragraph = []
   }
   for (let at = 0; at < lines.length; at++) {
@@ -89,7 +86,7 @@ export function parseMarkdown(source: string, options: InlineOptions = {}): Bloc
     const heading = /^(#{1,6})\s+(.*)$/.exec(line)
     if (heading) {
       flush()
-      blocks.push({ kind: 'heading', level: heading[1].length, inline: parseInline(heading[2].trim(), options) })
+      blocks.push({ kind: 'heading', level: heading[1].length, inline: parseInline(heading[2].trim()) })
       continue
     }
     if (/^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/.test(line)) {
@@ -99,7 +96,7 @@ export function parseMarkdown(source: string, options: InlineOptions = {}): Bloc
     }
     if (/^\s*>/.test(line)) {
       flush()
-      blocks.push({ kind: 'quote', inline: parseInline(line.replace(/^\s*>\s?/, ''), options) })
+      blocks.push({ kind: 'quote', inline: parseInline(line.replace(/^\s*>\s?/, '')) })
       continue
     }
     const item = BULLET.exec(line) ?? NUMBERED.exec(line)
@@ -107,8 +104,8 @@ export function parseMarkdown(source: string, options: InlineOptions = {}): Bloc
       flush()
       const ordered = NUMBERED.test(line)
       const last = blocks[blocks.length - 1]
-      if (last?.kind === 'list' && last.ordered === ordered) last.items.push(parseInline(item[1], options))
-      else blocks.push({ kind: 'list', ordered, items: [parseInline(item[1], options)] })
+      if (last?.kind === 'list' && last.ordered === ordered) last.items.push(parseInline(item[1]))
+      else blocks.push({ kind: 'list', ordered, items: [parseInline(item[1])] })
       continue
     }
     if (!line.trim()) {
