@@ -4,7 +4,7 @@ import type { Board, BotItem, ClosedItem, ItemStatus, PartOf } from './protocol'
 import { asksForYou, isSnoozed } from './items.ts'
 import { stageStep } from './request-lines.ts'
 
-export { partOfRequest, requestStageOf, stageStep } from './request-lines.ts'
+export { partOfRequest, REQUEST_STAGES, requestStageOf, stageStep } from './request-lines.ts'
 
 /** How long a released request stays in the Released group. */
 const RELEASED_FOR_MS = 7 * 86_400_000

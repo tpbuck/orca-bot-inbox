@@ -380,4 +380,33 @@ kbd { font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px;
 .pr-ci.success { color: var(--success); }
 .pr-ci.failure { color: var(--destructive); }
 .prs-more { align-self: flex-start; margin: 2px 6px 0; }
+/* Inbox or Requests: two tabs under the health lines, the one shown filled like a picked topic */
+.tabs { display: flex; gap: 5px; padding: 0 4px; }
+.tabs .topic .n { font-variant-numeric: tabular-nums; }
+.tabs .topic:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+/* an item of a request names it under its ask, small and muted */
+.item .part-of { grid-column: 2 / 4; margin-top: 1px; font-size: 11px; color: var(--muted-fg); overflow-wrap: anywhere; }
+.item .part-of .not-found { font-style: italic; }
+/* a request: its title, then its bot, its five-step stage strip and how many of its items are done */
+.requests { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
+.request-head { display: grid; grid-template-columns: 12px minmax(0, 1fr); gap: 2px 6px; width: 100%; padding: 8px 6px; border: 0; border-radius: 7px; background: transparent; text-align: left; cursor: pointer; }
+.request-head:hover { background: var(--hover); }
+.request-head:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+.request-head .chevron { color: var(--muted-fg); padding-top: 2px; transition: transform .12s; }
+.request-head[aria-expanded="true"] .chevron { transform: rotate(90deg); }
+.request-title { font-size: 12.5px; font-weight: 500; line-height: 1.35; overflow-wrap: anywhere; }
+.request .meta { grid-column: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 3px 6px; margin-top: 3px; font-size: 11px; color: var(--muted-fg); }
+.stage-strip { display: inline-flex; gap: 2px; }
+.stage-strip .step { width: 14px; height: 6px; border-radius: 2px; background: var(--input); }
+.stage-strip .step.done { background: var(--success); }
+.stage-strip .step.current { background: var(--fresh); }
+.stage-name { color: var(--fg); font-weight: 500; }
+.request-waiting { margin: -4px 6px 4px 24px; font-size: 11.5px; color: var(--waiting-ink); overflow-wrap: anywhere; }
+.request-items { list-style: none; margin: 0 6px 6px 24px; padding: 0 0 0 8px; border-left: 1px solid var(--border); display: flex; flex-direction: column; gap: 4px; }
+.request-item { display: flex; flex-direction: column; gap: 2px; font-size: 12px; }
+.request-item .meta { margin: 0; }
+.child-status { font-weight: 600; }
+.child-status.needs_you { color: var(--waiting-ink); }
+.child-status.done { color: var(--success-ink); }
+.child-status.canceled { text-decoration: line-through; }
 `

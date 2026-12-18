@@ -14,6 +14,8 @@ import { BriefScope, BriefSections, BriefWhy } from './brief-view'
 import type { CodeHealthView } from '../codehealth'
 import { NamePill, RowMeta, SentReplies, StallLine, YouSaid, type NudgeState } from './meta-view'
 import { readNotice } from './read-notice'
+import { buildRequests, partOfLine } from '../request'
+import { PartOfLine, RequestsList } from './requests-view'
 import { topicOf, type Hue } from '../topic'
 import {
   askOf,
@@ -34,6 +36,7 @@ import {
 const REFRESH_EVERY_MS = 3 * 60_000
 const SEEN_KEY = 'seen'
 const SHOW_ALL_KEY = 'showAll'
+const TAB_KEY = 'tab'
 /** The replies a question lists before it points to the chat for the rest. */
 const MAX_REPLIES = 5
 /** The replies a question shows, the recommended first, as Orca orders them; the others keep the bot's order. */
@@ -791,6 +794,7 @@ function Row({
   item,
   room,
   topic,
+  partOf,
   showStatus,
   now,
   expanded,
@@ -816,6 +820,8 @@ function Row({
   /** The group whose room the item was raised in, by name. */
   room: string | null
   topic: string
+  /** The request the item is part of, by title, when its description names one. */
+  partOf: { title: string; found: boolean } | null
   /** Its status beside the stage, in Other work, where statuses mix. */
   showStatus: boolean
   now: number
@@ -862,6 +868,7 @@ function Row({
       >
       <span class="age tabular">${whenLabel(item.activityAt, now)}</span>
       ${expanded || !ask ? null : html`<span class="ask clamp2">${ask}</span>`}
+      ${partOf ? html`<${PartOfLine} line=${partOf} />` : null}
       ${
         expanded
           ? null
@@ -1019,6 +1026,7 @@ function Rows({
           item=${item}
           room=${board.groups.find((entry) => entry.id === item.groupId)?.name ?? null}
           topic=${topicOf(item, board.areas)}
+          partOf=${partOfLine(item, board)}
           colors=${board.colors}
           showStatus=${showStatus}
           now=${board.loadedAt}
@@ -1173,6 +1181,25 @@ export function App() {
     const next = !showAll
     setShowAll(next)
     void orca.host.call('storage.set', { key: SHOW_ALL_KEY, value: next }).catch(() => undefined)
+  }
+  // the list of items, or the requests they belong to; remembered in the plugin's store, as Show all work
+  const [tab, setTab] = useState<'inbox' | 'requests'>('inbox')
+  useEffect(() => {
+    orca.host.call('storage.get', { key: TAB_KEY }).then(
+      (stored) => setTab(stored.value === 'requests' ? 'requests' : 'inbox'),
+      () => undefined
+    )
+  }, [])
+  function switchTab(next: 'inbox' | 'requests'): void {
+    setTab(next)
+    void orca.host.call('storage.set', { key: TAB_KEY, value: next }).catch(() => undefined)
+  }
+  const [unfoldedRequests, setUnfoldedRequests] = useState<string[]>([])
+  const [releasedOpen, setReleasedOpen] = useState(false)
+  /** An item a request names, shown unfolded in the list, the way another surface asks for one. */
+  function openFromRequest(number: number): void {
+    switchTab('inbox')
+    setFocus({ number })
   }
   const [expanded, setExpanded] = useState<number | null>(null)
   const [details, setDetails] = useState<Record<number, DetailState>>({})
@@ -1449,6 +1476,7 @@ export function App() {
     () => (board ? buildView(board, { ...scope, topic, showAll, uncapped, keep }) : null),
     [board, scope, topic, showAll, uncapped, keep]
   )
+  const requests = useMemo(() => (board ? buildRequests(board, board.loadedAt) : null), [board])
 
   // the keyboard walks the rows on screen, top to bottom; a row's own keys act on the selected card
   const [keysShown, setKeysShown] = useState(false)
@@ -1549,6 +1577,17 @@ export function App() {
     nudge: (item: BotItem) => nudges[nudgeKey(item)],
     onNudge: nudge
   }
+  // why some bots could not be read, and why the last refresh failed: above the list or the requests
+  const notices = html`${
+    notice
+      ? html`<div class="notice" role="status">
+          ${notice.heading ? html`<strong>${notice.heading}</strong>` : null}${notice.lines.map(
+            (line) => html`<div>${line}</div>`
+          )}
+        </div>`
+      : null
+  }
+  ${error ? html`<div class="notice danger" role="alert"><strong>${strings.refreshFailed}</strong>${error}</div>` : null}`
   const scopeName = view.bot ?? view.teams.find((team) => team.id === view.team)?.name ?? null
   return html`<main>
     <div class="header">
@@ -1619,63 +1658,95 @@ export function App() {
         : null
     }
     <p class="announce" role="status" aria-live="polite">${announce ?? ''}</p>
-    <div class="filters">
-      <${TopicChips} topics=${view.topics} total=${view.total} current=${view.topic} onPick=${setTopic} />
-      <${BotMenu}
-        bots=${view.bots}
-        teams=${view.teams}
-        current=${{ bot: view.bot, group: view.team }}
-        onPick=${setScope}
-      />
+    <div class="tabs" role="tablist" aria-label=${t().requests.views}>
+      <button
+        class="topic"
+        role="tab"
+        aria-selected=${tab === 'inbox'}
+        aria-pressed=${tab === 'inbox'}
+        onClick=${() => switchTab('inbox')}
+      >
+        ${t().requests.inbox}
+      </button>
+      <button
+        class="topic"
+        role="tab"
+        aria-selected=${tab === 'requests'}
+        aria-pressed=${tab === 'requests'}
+        onClick=${() => switchTab('requests')}
+      >
+        ${t().requests.tab}${requests?.open.length ? html`<span class="n">${requests.open.length}</span>` : null}
+      </button>
     </div>
     ${
-      notice
-        ? html`<div class="notice" role="status">
-            ${notice.heading ? html`<strong>${notice.heading}</strong>` : null}${notice.lines.map(
-              (line) => html`<div>${line}</div>`
-            )}
-          </div>`
-        : null
-    }
-    ${error ? html`<div class="notice danger" role="alert"><strong>${strings.refreshFailed}</strong>${error}</div>` : null}
-    ${
-      view.empty
-        ? html`<div class="empty">
-            <strong>${view.empty === 'filtered' ? strings.noneFiltered : strings.nothing}</strong>
-            <span class="muted">${view.empty === 'filtered' ? strings.pickOther : strings.carryOn}</span>
-          </div>`
-        : view.sections.map(
-            (section) =>
-              html`<${Section}
-                key=${section.key}
-                section=${section}
-                board=${board}
-                titled=${showAll || view.sections.length > 1 || section.key !== 'needs_you'}
-                actions=${actions}
-                onMore=${() => setUncapped((list) => toggle(list, section.key))}
-              />`
-          )
-    }
-    ${
-      view.snoozed.length
-        ? html`<section class="snoozed">
-            <button class="snoozed-head" aria-expanded=${snoozedOpen} onClick=${() => setSnoozedOpen(!snoozedOpen)}>
-              <span class="chevron"><${Icon} name="chevron" size=${12} /></span>
-              <${Icon} name="clock" size=${13} />${strings.snoozedCount(view.snoozed.length)}
-            </button>
+      tab === 'requests'
+        ? html`${notices}
+            <${RequestsList}
+              view=${requests!}
+              unfolded=${unfoldedRequests}
+              releasedOpen=${releasedOpen}
+              colors=${board.colors}
+              chevron=${html`<${Icon} name="chevron" size=${12} />`}
+              onToggle=${(uid: string) =>
+                setUnfoldedRequests((list) =>
+                  list.includes(uid) ? list.filter((one) => one !== uid) : [...list, uid]
+                )}
+              onToggleReleased=${() => setReleasedOpen(!releasedOpen)}
+              onOpenItem=${openFromRequest}
+            />`
+        : html`<div class="filters">
+              <${TopicChips} topics=${view.topics} total=${view.total} current=${view.topic} onPick=${setTopic} />
+              <${BotMenu}
+                bots=${view.bots}
+                teams=${view.teams}
+                current=${{ bot: view.bot, group: view.team }}
+                onPick=${setScope}
+              />
+            </div>
+            ${notices}
             ${
-              snoozedOpen
-                ? html`<${Rows}
-                    items=${view.snoozed}
-                    label=${t().snoozedGroup}
-                    board=${board}
-                    showStatus=${true}
-                    actions=${actions}
-                  />`
-                : null
+              view.empty
+                ? html`<div class="empty">
+                    <strong>${view.empty === 'filtered' ? strings.noneFiltered : strings.nothing}</strong>
+                    <span class="muted">${view.empty === 'filtered' ? strings.pickOther : strings.carryOn}</span>
+                  </div>`
+                : view.sections.map(
+                    (section) =>
+                      html`<${Section}
+                        key=${section.key}
+                        section=${section}
+                        board=${board}
+                        titled=${showAll || view.sections.length > 1 || section.key !== 'needs_you'}
+                        actions=${actions}
+                        onMore=${() => setUncapped((list) => toggle(list, section.key))}
+                      />`
+                  )
             }
-          </section>`
-        : null
+            ${
+              view.snoozed.length
+                ? html`<section class="snoozed">
+                    <button
+                      class="snoozed-head"
+                      aria-expanded=${snoozedOpen}
+                      onClick=${() => setSnoozedOpen(!snoozedOpen)}
+                    >
+                      <span class="chevron"><${Icon} name="chevron" size=${12} /></span>
+                      <${Icon} name="clock" size=${13} />${strings.snoozedCount(view.snoozed.length)}
+                    </button>
+                    ${
+                      snoozedOpen
+                        ? html`<${Rows}
+                            items=${view.snoozed}
+                            label=${t().snoozedGroup}
+                            board=${board}
+                            showStatus=${true}
+                            actions=${actions}
+                          />`
+                        : null
+                    }
+                  </section>`
+                : null
+            }`
     }
   </main>`
 }

@@ -1,0 +1,168 @@
+// The Requests view: one row per open request, with its stage as a five-step strip and how many of
+// its items are done; unfolded, its items. Stateless: the panel keeps what is unfolded.
+import { html } from '../vendor/preact.mjs'
+import { REQUEST_STAGES, type RequestRow, type RequestsView } from '../request'
+import type { Hue } from '../topic'
+import { t } from '../i18n'
+import { NamePill } from './meta-view'
+
+/** A link inside a sentence that runs `go` instead of following its href. */
+function ItemLink({ number, label, go }: { number: number; label: string; go: (number: number) => void }) {
+  return html`<a
+    href=${`#item-${number}`}
+    onClick=${(event: Event) => {
+      event.preventDefault()
+      go(number)
+    }}
+    >${label}</a
+  >`
+}
+
+/** The stage: five steps filled up to it and its name, or the word as written when it is none of the five. */
+export function StageStrip({ stage, step }: { stage: string; step: number | null }) {
+  const strings = t().requests
+  if (step === null) return html`<span class="stage-name">${stage}</span>`
+  const name = strings.stages[REQUEST_STAGES[step]!]!
+  return html`<span class="stage-strip" role="img" aria-label=${strings.stageOf(name)}>
+      ${REQUEST_STAGES.map(
+        (each, at) =>
+          html`<span
+            class=${at < step ? 'step done' : at === step ? 'step current' : 'step'}
+            title=${strings.stages[each]}
+          ></span>`
+      )} </span
+    ><span class="stage-name">${name}</span>`
+}
+
+export function RequestCard({
+  row,
+  open,
+  colors,
+  chevron = null,
+  onToggle,
+  onOpenItem
+}: {
+  row: RequestRow
+  open: boolean
+  colors: Readonly<Record<string, Hue>>
+  chevron?: unknown
+  onToggle: () => void
+  /** Opens an open item's card in the list, by number. */
+  onOpenItem: (number: number) => void
+}) {
+  const strings = t()
+  return html`<li class=${open ? 'request open' : 'request'}>
+    <button class="request-head" aria-expanded=${open} onClick=${onToggle}>
+      <span class="chevron">${chevron}</span>
+      <span class="request-title">${row.title}</span>
+      <span class="meta">
+        <${NamePill} name=${row.bot} colors=${colors} />
+        <${StageStrip} stage=${row.stage} step=${row.step} />
+        <span aria-hidden="true">·</span>
+        <span class="request-count">
+          ${row.children.length ? strings.requests.itemsDone(row.done, row.total) : strings.requests.noItems}
+        </span>
+      </span>
+    </button>
+    ${
+      row.waiting
+        ? html`<p class="request-waiting">
+            ${strings.requests.waiting}<${ItemLink}
+              number=${row.waiting.number}
+              label=${row.waiting.title}
+              go=${onOpenItem}
+            />${row.moreWaiting ? strings.requests.moreWaiting(row.moreWaiting) : ''}
+          </p>`
+        : null
+    }
+    ${
+      open && row.children.length
+        ? html`<ul class="request-items" aria-label=${strings.requests.itemsOf(row.title)}>
+            ${row.children.map(
+              (child) =>
+                html`<li class="request-item" key=${`${child.bot}#${child.number}`}>
+                  <span class="child-title"
+                    >${
+                      child.open
+                        ? html`<${ItemLink} number=${child.number} label=${child.title} go=${onOpenItem} />`
+                        : child.title
+                    }</span
+                  >
+                  <span class="meta">
+                    <${NamePill} name=${child.bot} colors=${colors} />
+                    <span class=${`child-status ${child.status}`}>${strings.status[child.status]}</span>
+                  </span>
+                </li>`
+            )}
+          </ul>`
+        : null
+    }
+  </li>`
+}
+
+/** The open requests, then those released this week behind one folded line; one sentence when there are neither. */
+export function RequestsList({
+  view,
+  unfolded,
+  releasedOpen,
+  colors,
+  chevron = null,
+  onToggle,
+  onToggleReleased,
+  onOpenItem
+}: {
+  view: RequestsView
+  /** The requests unfolded, by uid. */
+  unfolded: readonly string[]
+  releasedOpen: boolean
+  colors: Readonly<Record<string, Hue>>
+  chevron?: unknown
+  onToggle: (uid: string) => void
+  onToggleReleased: () => void
+  onOpenItem: (number: number) => void
+}) {
+  const strings = t().requests
+  const cards = (rows: RequestRow[]) =>
+    html`<ul class="requests">
+      ${rows.map(
+        (row) =>
+          html`<${RequestCard}
+            key=${row.uid}
+            row=${row}
+            open=${unfolded.includes(row.uid)}
+            colors=${colors}
+            chevron=${chevron}
+            onToggle=${() => onToggle(row.uid)}
+            onOpenItem=${onOpenItem}
+          />`
+      )}
+    </ul>`
+  return html`${
+    view.open.length
+      ? cards(view.open)
+      : view.released.length
+        ? null
+        : html`<div class="empty">
+            <strong>${strings.none}</strong>
+            <span class="muted">${strings.howTheyAppear}</span>
+          </div>`
+  }
+  ${
+    view.released.length
+      ? html`<section class="snoozed">
+          <button class="snoozed-head" aria-expanded=${releasedOpen} onClick=${onToggleReleased}>
+            <span class="chevron">${chevron}</span>${strings.released(view.released.length)}
+          </button>
+          ${releasedOpen ? cards(view.released) : null}
+        </section>`
+      : null
+  }`
+}
+
+/** Under an item of a request: the request's title, and when Bot Inbox cannot see the request, that it is not found. */
+export function PartOfLine({ line }: { line: { title: string; found: boolean } }) {
+  const strings = t().requests
+  return html`<span class="part-of">
+    ${strings.partOf(line.title)}${line.found ? '' : html` · <span class="not-found">${strings.notFound}</span>`}
+  </span>`
+}
