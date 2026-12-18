@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import type { Board, LinkedPr } from '../protocol'
+import type { Board, LinkedPr, MachineStall, MachineWatchdog } from '../protocol'
 import { DAY, NOW, inLanguage, item } from '../test-fixtures'
 import { askOf, buildView, moreLabel, prSummary, ROW_CAP, snoozeChoices, type View } from './view'
 
@@ -12,7 +12,8 @@ const board = (items: Board['items'], avatars: Board['avatars'] = {}, groups: Bo
   avatars,
   snoozedHere: [],
   areas: {},
-  colors: {}
+  colors: {},
+  watchdogs: []
 })
 const chosen = { bot: null, group: null, topic: null, showAll: false, uncapped: [], keep: null }
 /** Each section's rows as numbers, under their day headings. */
@@ -475,4 +476,90 @@ test('a long title in the oldest line is cut at a word', () => {
     buildView(board([item({ number: 1, title })]), chosen).oldest?.title,
     'Choisir le calendrier d’arrosage des semis de tomates pour…'
   )
+})
+
+const machineStall = (fields: Partial<MachineStall> = {}): MachineStall => ({
+  session: 'sess-1',
+  kind: 'stalled',
+  since: NOW - 40 * 60_000,
+  detail: 'The agent stopped after writing "Running the tests now".',
+  repo: 'example-app',
+  branch: 'feature/login',
+  ...fields
+})
+const nasWith = (stalls: MachineStall[]): MachineWatchdog => ({
+  machine: 'nas',
+  state: 'reporting',
+  checkedAt: NOW - 5 * 60_000,
+  lastRunAt: NOW - 3 * 60_000,
+  stalls,
+  error: null
+})
+
+test('the health lines are always there: what is stalled, and each watchdog, even when all is fine', async () => {
+  const quiet = { ...board([]), watchdogs: [{ machine: 'laptop' as const, state: 'missing' as const }, nasWith([])] }
+  await inLanguage('en', () => {
+    const view = buildView(quiet, chosen)
+    assert.equal(
+      view.health.stalled,
+      `None stalled · checked ${new Date(NOW).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`
+    )
+    assert.deepEqual(
+      view.health.watchdogs.map((line) => [line.text.split(' · ').slice(0, 2).join(' · '), line.warn]),
+      [
+        ['Laptop watchdog · not reporting', true],
+        ['NAS watchdog · ran 3m ago', false]
+      ]
+    )
+  })
+})
+
+test("a watchdog's stalls are rows of their own in the Stalled group, and count in the stalled line", async () => {
+  const stuck = item({ number: 3, status: 'in_progress', stalled: { kind: 'quiet', at: NOW - DAY, nudgedAt: null } })
+  const shown = {
+    ...board([stuck]),
+    watchdogs: [
+      nasWith([
+        machineStall(),
+        machineStall({ kind: 'tool_call', repo: 'other-app', branch: 'main', since: NOW - 2 * 3_600_000 })
+      ])
+    ]
+  }
+  await inLanguage('en', () => {
+    const view = buildView(shown, chosen)
+    assert.match(view.health.stalled, /^3 stalled · checked /)
+    const section = view.sections.find((one) => one.key === 'stalled')!
+    assert.equal(section.count, 3)
+    assert.deepEqual(section.machineStalls, [
+      {
+        key: 'nas:sess-1:example-app/feature/login',
+        label: 'Stopped mid-work · example-app/feature/login · 40m',
+        machine: 'NAS',
+        detail: 'The agent stopped after writing "Running the tests now".'
+      },
+      {
+        key: 'nas:sess-1:other-app/main',
+        label: 'Tool call stuck · other-app/main · 2h',
+        machine: 'NAS',
+        detail: 'The agent stopped after writing "Running the tests now".'
+      }
+    ])
+  })
+  // with no stalled item, the watchdog's stalls still make the group
+  const onlyMachines = buildView({ ...board([]), watchdogs: [nasWith([machineStall()])] }, chosen)
+  assert.deepEqual(
+    onlyMachines.sections.map((section) => [section.key, section.count, section.machineStalls.length]),
+    [['stalled', 1, 1]]
+  )
+  assert.equal(onlyMachines.empty, null)
+  // a bot, a group or a topic narrows the list to bot items: the watchdog's rows step aside, the line stays
+  const narrowed = buildView(
+    { ...board([item({ number: 9, bot: 'Planner' })]), watchdogs: [nasWith([machineStall()])] },
+    { ...chosen, bot: 'Planner' }
+  )
+  assert.equal(
+    narrowed.sections.some((section) => section.machineStalls.length),
+    false
+  )
+  assert.match(narrowed.health.stalled, /^1 au point mort/)
 })

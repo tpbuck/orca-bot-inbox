@@ -1088,6 +1088,23 @@ function Section({
           />`
     )}
     ${
+      section.machineStalls.length
+        ? html`<ul class="rows" aria-label=${t().health.watchdogStalls}>
+            ${section.machineStalls.map(
+              (stall) =>
+                html`<li key=${stall.key}>
+                  <details class="machine-stall" title=${stall.detail}>
+                    <summary>
+                      <span class="stall-why">${stall.label}</span><span class="muted">${stall.machine}</span>
+                    </summary>
+                    ${stall.detail ? html`<p>${stall.detail}</p>` : null}
+                  </details>
+                </li>`
+            )}
+          </ul>`
+        : null
+    }
+    ${
       section.hidden > 0 || section.canCollapse
         ? html`<button class="more" onClick=${onMore}>
             ${section.hidden > 0 ? moreLabel(section.hidden) : strings.panel.showLess}
@@ -1533,6 +1550,14 @@ export function App() {
         </button>
         ${refreshButton}
       </div>
+    </div>
+    <div class="health" role="group" aria-label=${t().health.title}>
+      <p>${view.health.stalled}</p>
+      ${view.health.watchdogs.map(
+        (line) =>
+          html`<p class=${line.warn ? 'warn' : ''}>${line.text}</p>
+            ${line.note ? html`<p class="warn">${line.note}</p>` : null}`
+      )}
     </div>
     ${
       keysShown

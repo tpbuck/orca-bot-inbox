@@ -11,12 +11,13 @@ import {
   whenLabel
 } from '../items'
 import { clock } from '../stall'
+import { machineStallLabel, stalledLine, watchdogLine, type HealthLine } from '../watchdog'
 import { byDay, newestFirst, type Day } from '../grouping'
 import { topicOf } from '../topic'
 import { language, t } from '../i18n'
 
 export { isSnoozed }
-import type { Board, BotItem, LinkedPr } from '../protocol'
+import type { Board, BotItem, LinkedPr, MachineStall } from '../protocol'
 
 /** Rows a section shows before "Show N more". */
 export const ROW_CAP = 10
@@ -61,7 +62,12 @@ export type SectionView = {
   hidden: number
   /** Unfolded past its cap, so "Show less" can fold it back. */
   canCollapse: boolean
+  /** The stuck agents the machines' watchdogs report, in the Stalled group only, under its items. */
+  machineStalls: MachineStallRow[]
 }
+
+/** A watchdog's stall as its row shows it: "Stopped mid-work · example-app/feature/login · 40m". */
+export type MachineStallRow = { key: string; label: string; machine: string; detail: string }
 
 /** The oldest ask still open, which the header names and opens: the title sits between `before` and `after`. */
 export type Oldest = { number: number; bot: string; title: string; before: string; after: string }
@@ -70,6 +76,8 @@ export type Oldest = { number: number; bot: string; title: string; before: strin
 const OLDEST_TITLE = 60
 
 export type View = {
+  /** The lines always at the top: what is stalled, then each machine's watchdog. */
+  health: { stalled: string; watchdogs: HealthLine[] }
   headline: string | null
   oldest: Oldest | null
   /** How many carry your answer that their bot has not read yet, as a line under the headline. */
@@ -154,6 +162,11 @@ export function buildView(board: Board, chosen: Choices): View {
   const inTopic = (item: BotItem) => topic === null || topicOfItem.get(item) === topic
 
   const strings = t()
+  const machineStalls = board.watchdogs.flatMap((watchdog) =>
+    watchdog.state === 'reporting' ? watchdog.stalls.map((stall) => machineStallRow(watchdog.machine, stall, now)) : []
+  )
+  // a bot, group or topic narrows the list to bot items: the watchdogs' rows belong to none of them
+  const narrowed = bot !== null || team !== null || topic !== null
   const sections: SectionView[] = [
     { key: 'needs_you' as const, label: strings.status.needs_you, items: listed.filter(inNeedsYou) },
     { key: 'stalled' as const, label: strings.stall.group, items: listed.filter(inStalled) },
@@ -164,17 +177,19 @@ export function buildView(board: Board, chosen: Choices): View {
     }
   ].flatMap(({ key, label, items }) => {
     const all = items.filter(inTopic).sort(newestFirst)
-    if (!all.length) return []
+    const machines = key === 'stalled' && !narrowed ? machineStalls : []
+    if (!all.length && !machines.length) return []
     const uncapped = chosen.uncapped.includes(key)
     const rows = uncapped ? all : all.slice(0, ROW_CAP)
     return [
       {
         key,
         label,
-        count: key === 'needs_you' ? all.filter((item) => !hasYourAnswer(item)).length : all.length,
+        count: key === 'needs_you' ? all.filter((item) => !hasYourAnswer(item)).length : all.length + machines.length,
         days: byDay(rows, now).map((day) => ({ ...day, label: strings.days[day.day], rows: day.items })),
         hidden: all.length - rows.length,
-        canCollapse: uncapped && all.length > ROW_CAP
+        canCollapse: uncapped && all.length > ROW_CAP,
+        machineStalls: machines
       }
     ]
   })
@@ -183,7 +198,14 @@ export function buildView(board: Board, chosen: Choices): View {
     .sort((a, b) => (a.snoozedUntil ?? 0) - (b.snoozedUntil ?? 0) || a.number - b.number)
 
   const everyBot = `${strings.needYou(count)}${waitingBots > 1 ? strings.acrossBots(waitingBots) : ''}`
+  // the lines speak for the whole board, whatever the list is narrowed to
+  const stalledCount =
+    board.items.filter((item) => item.stalled !== null && !isSnoozed(item, now)).length + machineStalls.length
   return {
+    health: {
+      stalled: stalledLine(stalledCount, board.loadedAt, now),
+      watchdogs: board.watchdogs.map((watchdog) => watchdogLine(watchdog, now))
+    },
     headline:
       count === 0
         ? null
@@ -217,6 +239,17 @@ export function buildView(board: Board, chosen: Choices): View {
     sections,
     snoozed,
     empty: sections.length ? null : bot !== null || team !== null || topic !== null ? 'filtered' : 'none'
+  }
+}
+
+function machineStallRow(machine: 'laptop' | 'nas', stall: MachineStall, now: number): MachineStallRow {
+  const where = stall.branch ? `${stall.repo}/${stall.branch}` : stall.repo
+  const parts = [machineStallLabel(stall.kind), where, stall.since === null ? '' : ageLabel(stall.since, now)]
+  return {
+    key: `${machine}:${stall.session}:${where}`,
+    label: parts.filter(Boolean).join(' · '),
+    machine: t().health.machineName[machine],
+    detail: stall.detail
   }
 }
 

@@ -82,6 +82,11 @@ main { padding: 10px 8px 16px; display: flex; flex-direction: column; gap: 12px;
 .from .caret { position: absolute; right: 0; pointer-events: none; color: var(--muted-fg); font-size: 10px; }
 
 
+/* the health lines, always under the header: quiet muted text, amber only where a check is late or failed */
+.health { margin: 0 6px; display: flex; flex-direction: column; gap: 1px; font-size: 11px; line-height: 1.4; color: var(--muted-fg); }
+.health p { margin: 0; overflow-wrap: anywhere; }
+.health .warn { color: var(--waiting-ink); }
+
 .notice { margin: 0 4px; padding: 8px 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--muted); font-size: 11px; }
 .notice.danger { border-color: color-mix(in srgb, var(--destructive) 45%, transparent); }
 .notice strong { display: block; margin-bottom: 2px; }
@@ -131,6 +136,14 @@ main { padding: 10px 8px 16px; display: flex; flex-direction: column; gap: 12px;
 .name.hue-yellow { --hue: var(--hue-yellow); }
 .name.hue-red { --hue: var(--hue-red); }
 .name.hue-grey { --hue: var(--hue-grey); }
+
+/* a stuck agent a watchdog reports, under the Stalled group's items: its kind, repo and age; its sentence unfolds */
+.machine-stall { padding: 5px 6px 5px 21px; border-radius: 7px; font-size: 11.5px; }
+.machine-stall summary { cursor: pointer; list-style: none; display: flex; flex-wrap: wrap; gap: 2px 6px; }
+.machine-stall summary::-webkit-details-marker { display: none; }
+.machine-stall summary:hover { color: var(--fg); }
+.machine-stall .stall-why { overflow-wrap: anywhere; }
+.machine-stall p { margin: 3px 0 0; color: var(--muted-fg); line-height: 1.4; overflow-wrap: anywhere; }
 
 /* under a stalled row, in line with its title: the rule that caught it in amber, then Nudge or when it was nudged */
 .stallbar { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 8px; margin: -5px 0 3px; padding: 0 6px 0 21px; font-size: 11px; }
