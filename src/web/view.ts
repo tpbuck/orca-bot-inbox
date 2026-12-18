@@ -1,5 +1,16 @@
 // What the panel draws, computed from the board and the person's choices, with no DOM: tested in Node.
-import { ageLabel, applyFilters, asksForYou, choices, isSnoozed, needsYou, whenLabel } from '../items'
+import {
+  ageLabel,
+  applyFilters,
+  asksForYou,
+  choices,
+  hasYourAnswer,
+  isSnoozed,
+  needsYou,
+  shorten,
+  whenLabel
+} from '../items'
+import { clock } from '../stall'
 import { byDay, newestFirst, type Day } from '../grouping'
 import { topicOf } from '../topic'
 import { language, t } from '../i18n'
@@ -52,9 +63,17 @@ export type SectionView = {
   canCollapse: boolean
 }
 
+/** The oldest ask still open, which the header names and opens: the title sits between `before` and `after`. */
+export type Oldest = { number: number; bot: string; title: string; before: string; after: string }
+
+/** How long an item title the header line keeps. */
+const OLDEST_TITLE = 60
+
 export type View = {
   headline: string | null
-  since: string | null
+  oldest: Oldest | null
+  /** How many carry your answer that their bot has not read yet, as a line under the headline. */
+  answered: string | null
   bots: BotChip[]
   bot: string | null
   teams: GroupChip[]
@@ -116,10 +135,12 @@ export function buildView(board: Board, chosen: Choices): View {
     bots: bot !== null ? [bot] : chosenTeam ? chosenTeam.members : null
   })
   const shown = filtered.filter((item) => !isSnoozed(item, now))
-  const { count, oldestAt } = needsYou(shown)
+  const { count, oldest } = needsYou(shown)
   const waitingBots = new Set(shown.filter(asksForYou).map((item) => item.bot)).size
+  const answered = shown.filter(hasYourAnswer).length
 
-  const inNeedsYou = (item: BotItem) => asksForYou(item) || item.number === chosen.keep
+  // an ask you answered keeps its place until its bot reads the answer, without counting as yours
+  const inNeedsYou = (item: BotItem) => asksForYou(item) || hasYourAnswer(item) || item.number === chosen.keep
   // an item sits in one group only: what needs you, else what is stalled, else other work
   const inStalled = (item: BotItem) => !inNeedsYou(item) && item.stalled !== null
   const listed = chosen.showAll ? shown : shown.filter((item) => inNeedsYou(item) || inStalled(item))
@@ -150,7 +171,7 @@ export function buildView(board: Board, chosen: Choices): View {
       {
         key,
         label,
-        count: all.length,
+        count: key === 'needs_you' ? all.filter((item) => !hasYourAnswer(item)).length : all.length,
         days: byDay(rows, now).map((day) => ({ ...day, label: strings.days[day.day], rows: day.items })),
         hidden: all.length - rows.length,
         canCollapse: uncapped && all.length > ROW_CAP
@@ -171,12 +192,21 @@ export function buildView(board: Board, chosen: Choices): View {
           : chosenTeam
             ? strings.forBot(chosenTeam.name, everyBot)
             : everyBot,
-    since:
-      oldestAt === null
+    // Orca's item list gives no time an item moved to Needs you, so its age counts from when it was opened
+    oldest:
+      oldest === null
         ? null
-        : now - oldestAt < 7 * 86_400_000
-          ? strings.oldestFor(ageLabel(oldestAt, now))
-          : strings.oldestSince(whenLabel(oldestAt, now)),
+        : {
+            number: oldest.number,
+            bot: oldest.bot,
+            title: shorten(oldest.title, OLDEST_TITLE),
+            before: strings.oldest,
+            after:
+              now - oldest.createdAt < 7 * 86_400_000
+                ? strings.oldestFor(ageLabel(oldest.createdAt, now))
+                : strings.oldestSince(whenLabel(oldest.createdAt, now))
+          },
+    answered: answered ? strings.haveYourAnswer(answered) : null,
     bots,
     bot,
     teams,
@@ -190,8 +220,13 @@ export function buildView(board: Board, chosen: Choices): View {
   }
 }
 
-/** What a row says it waits on: the bot's question, else its waits-on note. */
-export function askOf(item: BotItem): string | null {
+/** What a row says it waits on: your answer while its bot has not read it, else the bot's question, else its waits-on note. */
+export function askOf(item: BotItem, now: number): string | null {
+  if (hasYourAnswer(item) && item.yourAnswer)
+    return t().youAnswered(
+      clock(item.yourAnswer.at, now),
+      item.yourAnswer.answers.map((answer) => answer.reply).join(' · ')
+    )
   return item.question ?? (item.waitsOn ? t().waitsOn(item.waitsOn) : null)
 }
 

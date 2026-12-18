@@ -202,12 +202,14 @@ button.answered:hover .change, button.answered:focus-visible .change { opacity: 
 .own::placeholder { color: var(--muted-fg); }
 .answer:disabled { opacity: .45; cursor: default; }
 /* your answer from this panel, kept here since only bots write on items: who said what, replies in full */
-.your-answer { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; border-radius: 6px; background: color-mix(in srgb, var(--fg) 4%, transparent); }
-.your-answer-top { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 11px; color: var(--muted-fg); }
-.your-reply { display: flex; flex-direction: column; margin: 0; font-size: 12.5px; }
-.your-reply .aq, .your-reply .ar { max-width: none; white-space: normal; overflow-wrap: anywhere; }
-.your-reply .aq { color: var(--muted-fg); }
-.your-reply .ar { color: var(--fg); font-weight: 500; }
+.you-said { margin: 0; padding-left: 10px; border-left: 2px solid var(--border); font-size: 12.5px; color: var(--muted-fg); overflow-wrap: anywhere; }
+.you-said .said { color: var(--fg); font-weight: 500; }
+/* a question answered here, not read yet: your reply marked with when it left, the others dimmed, a press away from a change */
+.reply.dim { color: var(--muted-fg); }
+.reply.mine { background: color-mix(in srgb, var(--fg) 8%, transparent); font-weight: 600; }
+.reply.mine .label { padding: 7px 0; white-space: normal; overflow-wrap: anywhere; }
+.sent-at { flex: none; font-size: 11.5px; font-weight: 500; color: var(--success); }
+.sent-at::before { content: '✓ '; }
 .sent { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 12px; color: var(--success); }
 
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
@@ -254,6 +256,8 @@ li.expanded .item:focus-visible { outline-offset: -2px; border-radius: 8px 8px 0
 
 /* a decision brief: the ask in a highlighted box, the suggested reply filled, then the risk, situation and evidence unfolded */
 .decision.brief-box { padding: 12px; border: 1.5px solid color-mix(in srgb, var(--needs) 75%, transparent); border-radius: 10px; background: color-mix(in srgb, var(--needs) 9%, var(--surface)); }
+/* answered here: the box goes quiet, it is the bot's move */
+.decision.brief-box.settled { border-color: var(--border); background: color-mix(in srgb, var(--fg) 3%, var(--surface)); }
 .scope { margin: 0; font-size: 11.5px; font-weight: 600; color: var(--fg); overflow-wrap: anywhere; }
 .scope-label { color: var(--needs); }
 .brief-box .q { font-size: 15px; line-height: 1.35; }

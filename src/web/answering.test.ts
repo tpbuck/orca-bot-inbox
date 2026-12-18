@@ -23,3 +23,18 @@ test('an answer sent from a folded row leaves the card unfolded elsewhere open',
   assert.deepEqual(afterAnswer(9, 7, 'sent'), { expanded: 9, readBoard: false })
   assert.deepEqual(afterAnswer(null, 7, 'sent'), { expanded: null, readBoard: false })
 })
+
+test('a sent answer is announced as staying in the list until its bot reads it', async () => {
+  const { t } = await import('../i18n')
+  const { inLanguage } = await import('../test-fixtures')
+  assert.equal(
+    t().panel.quickSent('Pas encore', 'Seed Keeper', 42),
+    "« Pas encore » envoyé à Seed Keeper. La carte 42 reste dans la liste jusqu'à ce qu'il la lise."
+  )
+  await inLanguage('en', () =>
+    assert.equal(
+      t().panel.quickSent('Not yet', 'Seed Keeper', 42),
+      '"Not yet" sent to Seed Keeper. Item 42 stays in the list until Seed Keeper reads it.'
+    )
+  )
+})

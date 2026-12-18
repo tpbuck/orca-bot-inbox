@@ -1,7 +1,7 @@
 import { assert, test } from 'orca/testing'
 import type { Board, LinkedPr } from '../protocol'
 import { DAY, NOW, inLanguage, item } from '../test-fixtures'
-import { buildView, moreLabel, prSummary, ROW_CAP, snoozeChoices, type View } from './view'
+import { askOf, buildView, moreLabel, prSummary, ROW_CAP, snoozeChoices, type View } from './view'
 
 const board = (items: Board['items'], avatars: Board['avatars'] = {}, groups: Board['groups'] = []): Board => ({
   loadedAt: NOW,
@@ -36,11 +36,11 @@ const sample = board(
 test('the header says how many wait, at how many bots, and since when', () => {
   const view = buildView(sample, chosen)
   assert.equal(view.headline, "3 cartes t'attendent chez 2 bots")
-  assert.equal(view.since, 'La plus ancienne depuis le 17/11.')
+  assert.equal(view.oldest?.after, ', ouverte depuis le 17/11.')
   assert.equal(buildView(board([item({ number: 1, createdAt: NOW - 3 * DAY })]), chosen).headline, "1 carte t'attend")
   assert.equal(
-    buildView(board([item({ number: 1, createdAt: NOW - 3 * DAY })]), chosen).since,
-    'La plus ancienne depuis 3 j.'
+    buildView(board([item({ number: 1, createdAt: NOW - 3 * DAY })]), chosen).oldest?.after,
+    ', ouverte depuis 3 j.'
   )
 })
 
@@ -287,7 +287,7 @@ test('the English header counts with plurals, and the folds and snoozes read in 
   await inLanguage('en', () => {
     const view = buildView(sample, chosen)
     assert.equal(view.headline, '3 items need you across 2 bots')
-    assert.equal(view.since, 'Oldest one waiting since Nov 17.')
+    assert.equal(view.oldest?.after, ', open since Nov 17.')
     assert.equal(buildView(board([item({ number: 1, createdAt: NOW - 3 * DAY })]), chosen).headline, '1 item needs you')
     assert.equal(buildView(sample, { ...chosen, bot: 'Release Manager' }).headline, 'Release Manager: 2 items need you')
     assert.deepEqual(
@@ -364,4 +364,115 @@ test('stalled items sit in their own group under Needs you, even with Show all w
   // a snoozed stalled item goes to the snoozed list
   const snoozed = buildView(board([{ ...items[2]!, snoozedUntil: NOW + DAY }]), chosen)
   assert.deepEqual([rows(snoozed), snoozed.snoozed.map((row) => row.number)], [[], [3]])
+})
+
+/** An item answered from this panel that its bot has not read: the worker turns it Waiting on its bot. */
+const answeredItem = (number: number, fields: Partial<Parameters<typeof item>[0]> = {}) =>
+  item({
+    number,
+    status: 'waiting',
+    answeredAt: Date.parse('2026-11-25T11:20:00'),
+    yourAnswer: {
+      at: Date.parse('2026-11-25T11:20:00'),
+      answers: [{ question: 'Arroser les semis ?', reply: 'Oui, ce soir' }],
+      noReply: false
+    },
+    ...fields
+  })
+
+test('an answered ask keeps its place in Needs you, but is not counted as waiting on you', () => {
+  const items = [
+    item({ number: 1, bot: 'Weeder', activityAt: NOW - 3 * 3_600_000 }),
+    answeredItem(2, { bot: 'Seed Keeper', activityAt: NOW - 2 * 3_600_000 }),
+    answeredItem(3, { bot: 'Planner', activityAt: NOW - 3_600_000 })
+  ]
+  const view = buildView(board(items), chosen)
+  assert.deepEqual(rows(view), [['needs_you', [['Aujourd’hui', [3, 2, 1]]]]])
+  assert.equal(view.headline, "1 carte t'attend")
+  assert.equal(view.answered, '2 ont ta réponse, pas encore lue.')
+  assert.equal(view.sections[0]!.count, 1)
+  assert.deepEqual(
+    view.bots.map((bot) => [bot.name, bot.needsYou]),
+    [
+      ['Weeder', 1],
+      ['Planner', 0],
+      ['Seed Keeper', 0]
+    ]
+  )
+  assert.equal(buildView(board([items[0]!]), chosen).answered, null)
+})
+
+test('an answer with no reply yet stays in Needs you with its flag, still not counted', () => {
+  const late = answeredItem(2, { stalled: { kind: 'no_reply', at: NOW - DAY, nudgedAt: null } })
+  const view = buildView(board([item({ number: 1 }), late]), chosen)
+  assert.deepEqual(
+    view.sections.map((section) => [section.key, section.count]),
+    [['needs_you', 1]]
+  )
+  assert.deepEqual(rows(view), [['needs_you', [['Hier', [2, 1]]]]])
+  assert.equal(view.headline, "1 carte t'attend")
+  assert.equal(view.answered, '1 a ta réponse, pas encore lue.')
+})
+
+test('an answered row says what you answered and when, in place of the question', async () => {
+  const row = answeredItem(2, { question: 'Arroser les semis ?' })
+  assert.equal(askOf(row, NOW), 'Tu as répondu à 11:20 : Oui, ce soir')
+  const several = answeredItem(3, {
+    yourAnswer: {
+      at: Date.parse('2026-11-25T11:20:00'),
+      answers: [
+        { question: 'Arroser ?', reply: 'Oui' },
+        { question: 'Quand ?', reply: 'Ce soir' }
+      ],
+      noReply: false
+    }
+  })
+  assert.equal(askOf(several, NOW), 'Tu as répondu à 11:20 : Oui · Ce soir')
+  // the bot asked again: the row shows its new question
+  assert.equal(askOf(item({ number: 4, question: 'Et demain ?', yourAnswer: row.yourAnswer }), NOW), 'Et demain ?')
+  await inLanguage('en', () => {
+    assert.equal(askOf(row, NOW), 'You answered at 11:20 AM: Oui, ce soir')
+    assert.equal(buildView(board([answeredItem(2)]), chosen).answered, '1 has your answer, not read yet.')
+    assert.equal(
+      buildView(board([answeredItem(2), answeredItem(3)]), chosen).answered,
+      '2 have your answer, not read yet.'
+    )
+  })
+})
+
+test('the oldest line names the oldest open ask, counted from when it was opened, and leaves answered ones out', async () => {
+  const items = [
+    item({ number: 1, title: 'Choisir le calendrier d’arrosage', createdAt: NOW - 6 * DAY }),
+    item({ number: 2, title: 'Récent', createdAt: NOW - DAY }),
+    answeredItem(3, { createdAt: NOW - 9 * DAY })
+  ]
+  const view = buildView(board(items), chosen)
+  assert.deepEqual(view.oldest, {
+    number: 1,
+    bot: 'Cofounder',
+    title: 'Choisir le calendrier d’arrosage',
+    before: 'La plus ancienne : ',
+    after: ', ouverte depuis 6 j.'
+  })
+  assert.equal(
+    buildView(board([item({ number: 5, createdAt: NOW - 8 * DAY })]), chosen).oldest?.after,
+    ', ouverte depuis le 17/11.'
+  )
+  assert.equal(buildView(board([answeredItem(3)]), chosen).oldest, null)
+  await inLanguage('en', () => {
+    const english = buildView(board(items), chosen).oldest!
+    assert.deepEqual([english.before, english.after], ['Oldest: ', ', open for 6d.'])
+    assert.equal(
+      buildView(board([item({ number: 5, createdAt: NOW - 8 * DAY })]), chosen).oldest?.after,
+      ', open since Nov 17.'
+    )
+  })
+})
+
+test('a long title in the oldest line is cut at a word', () => {
+  const title = 'Choisir le calendrier d’arrosage des semis de tomates pour tout le potager du jardin partagé'
+  assert.equal(
+    buildView(board([item({ number: 1, title })]), chosen).oldest?.title,
+    'Choisir le calendrier d’arrosage des semis de tomates pour…'
+  )
 })

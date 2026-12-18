@@ -1,8 +1,8 @@
 import { assert, test } from 'orca/testing'
-import { item, NOW, DAY } from '../test-fixtures'
+import { inLanguage, item, NOW, DAY } from '../test-fixtures'
 import { nameHue, parseColors } from '../topic'
 import { draw, findAll, textOf, withClass, type Drawn } from './drawn'
-import { NamePill, RowMeta, StallLine, YourAnswer } from './meta-view'
+import { NamePill, RowMeta, SentReplies, StallLine, YouSaid } from './meta-view'
 
 const meta = (props: Partial<Parameters<typeof RowMeta>[0]> & { item: Parameters<typeof RowMeta>[0]['item'] }) =>
   draw(RowMeta({ topic: 'Seeds', room: null, showStatus: false, now: NOW, colors: {}, ...props }))[0] as Drawn
@@ -138,18 +138,32 @@ test('a nudge on its way disables the button, and one refused says why', () => {
   assert.equal(findAll(failed, (node) => node.type === 'button').length, 1)
 })
 
-test('the opened card shows your answer from Bot Inbox, with its time, and the flag while it has no reply', () => {
-  const card = draw(YourAnswer({ answer: answered(true), now: NOW }))
-  assert.equal(textOf(findAll(card, withClass('your-answer-head'))), 'Ta réponse depuis Bot Inbox · 11:20')
-  assert.equal(textOf(findAll(card, withClass('no_reply'))), 'Pas encore de réponse')
-  assert.equal(textOf(findAll(card, withClass('aq'))), 'Arroser les semis\u00a0?')
-  assert.equal(textOf(findAll(card, withClass('ar'))), 'Oui, ce soir')
-  assert.equal(findAll(draw(YourAnswer({ answer: answered(false), now: NOW })), withClass('no_reply')).length, 0)
+test('a new question shows what you said before it, with its time', async () => {
+  const line = draw(YouSaid({ answer: answered(false), now: NOW }))
+  assert.equal(textOf(line), 'Tu as dit à 11:20 : Oui, ce soir')
+  assert.equal(textOf(findAll(line, withClass('said'))), 'Oui, ce soir')
+  const several = draw(
+    YouSaid({
+      answer: {
+        at: Date.parse('2026-11-25T11:20:00'),
+        noReply: false,
+        answers: [
+          { question: 'Arroser ?', reply: 'Oui' },
+          { question: 'Quand ?', reply: 'Ce soir' }
+        ]
+      },
+      now: NOW
+    })
+  )
+  assert.equal(textOf(findAll(several, withClass('said'))), 'Oui · Ce soir')
+  await inLanguage('en', () =>
+    assert.equal(textOf(draw(YouSaid({ answer: answered(false), now: NOW }))), 'You said at 11:20 AM: Oui, ce soir')
+  )
 })
 
-test('your answer draws a URL you wrote as a link', () => {
-  const card = draw(
-    YourAnswer({
+test('what you said draws a URL you wrote as a link', () => {
+  const line = draw(
+    YouSaid({
       answer: {
         at: NOW,
         noReply: false,
@@ -159,7 +173,44 @@ test('your answer draws a URL you wrote as a link', () => {
     })
   )
   assert.deepEqual(
-    findAll(card, (node) => node.type === 'a').map((link) => link.props.href),
+    findAll(line, (node) => node.type === 'a').map((link) => link.props.href),
     ['https://example.com/m']
   )
+})
+
+const replies = [
+  { label: 'Oui, toute l’équipe', recommended: true },
+  { label: 'Pas encore', recommended: false }
+]
+const sentList = (sent: string | undefined, onPick: (label: string) => void = () => undefined) =>
+  draw(SentReplies({ replies, sent, at: Date.parse('2026-11-25T11:20:00'), now: NOW, onPick }))
+
+test('a question answered here marks your reply as sent, and dims the others without a star', () => {
+  const list = sentList('Pas encore')
+  const rows = findAll(list, (node) => node.type === 'li')
+  assert.deepEqual(
+    rows.map((row) => textOf(findAll([row], withClass('label')))),
+    ['Oui, toute l’équipe', 'Pas encore']
+  )
+  const [sent] = findAll(list, withClass('mine'))
+  assert.equal(textOf(findAll([sent!], withClass('label'))), 'Pas encore')
+  assert.equal(textOf(findAll([sent!], withClass('sent-at'))), 'Envoyée à 11:20')
+  assert.equal(sent!.type, 'div')
+  assert.equal(findAll(list, withClass('dim')).length, 1)
+  assert.equal(findAll(list, withClass('star')).length, 0)
+})
+
+test('your own words take the Other place, and another reply picked changes the answer', () => {
+  const picked: string[] = []
+  const list = sentList('Seulement les chefs d’équipe', (label) => picked.push(label))
+  const rows = findAll(list, (node) => node.type === 'li')
+  assert.deepEqual(
+    rows.map((row) => textOf(findAll([row], withClass('label')))),
+    ['Oui, toute l’équipe', 'Pas encore', 'Seulement les chefs d’équipe']
+  )
+  assert.ok(findAll([rows[2]!], withClass('mine')).length === 1)
+  const buttons = findAll(list, (node) => node.type === 'button')
+  assert.equal(buttons.length, 2)
+  ;(buttons[0]!.props.onClick as () => void)()
+  assert.deepEqual(picked, ['Oui, toute l’équipe'])
 })

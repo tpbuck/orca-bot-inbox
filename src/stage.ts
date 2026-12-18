@@ -88,7 +88,12 @@ export function firstWords(text: string, count = 3): string | null {
   return joined || null
 }
 
-export function stageOf(item: { status: ItemStatus; waitsOn: string | null; progress: Progress }): Stage {
+export function stageOf(item: {
+  status: ItemStatus
+  waitsOn: string | null
+  answeredAt: number | null
+  progress: Progress
+}): Stage {
   const stage = (kind: StageKind, note: string | null = null): Stage => ({ kind, note })
   // a pull request closed without merging carries no work forward
   const prs = item.progress.prs.filter((pr) => pr.state !== 'closed')
@@ -99,6 +104,8 @@ export function stageOf(item: { status: ItemStatus; waitsOn: string | null; prog
   if (unmerged.length) return stage('ready_to_merge')
   if (item.progress.workerRunning) return stage('being_built')
   if (item.progress.pageLinked) return stage('mockup_ready')
-  if (item.status === 'waiting') return stage('waiting', item.waitsOn === null ? null : firstWords(item.waitsOn))
+  // an ask answered here is Waiting only in this panel, until its bot reads the answer: it keeps its own badge
+  if (item.status === 'waiting' && item.answeredAt === null)
+    return stage('waiting', item.waitsOn === null ? null : firstWords(item.waitsOn))
   return stage('not_started')
 }

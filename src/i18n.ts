@@ -82,8 +82,12 @@ const en = {
   needYou: (count: number) => plural(count, '1 item needs you', `${count} items need you`),
   acrossBots: (count: number) => ` across ${count} bots`,
   forBot: (bot: string, text: string) => `${bot}: ${text}`,
-  oldestFor: (age: string) => `Oldest one waiting for ${age}.`,
-  oldestSince: (date: string) => `Oldest one waiting since ${date}.`,
+  oldest: 'Oldest: ',
+  oldestFor: (age: string) => `, open for ${age}.`,
+  oldestSince: (date: string) => `, open since ${date}.`,
+  haveYourAnswer: (count: number) =>
+    plural(count, '1 has your answer, not read yet.', `${count} have your answer, not read yet.`),
+  youAnswered: (time: string, reply: string) => `You answered at ${time}: ${reply}`,
   waitsOn: (note: string) => `Waiting on: ${note}`,
   more: (hidden: number) => `Show ${hidden} more`,
   otherWork: 'Other work',
@@ -130,7 +134,12 @@ const en = {
   },
 
   cutAt: (count: number) => `cut off at ${count} items`,
-  answerBody: (number: number, title: string, answers: readonly { question: string; reply: string }[]) =>
+  answerBody: (
+    number: number,
+    title: string,
+    answers: readonly { question: string; reply: string }[],
+    replaces: string | null = null
+  ) =>
     [
       `Answer from your owner to item ${number} "${title}", sent from the Bot Inbox panel.`,
       '',
@@ -140,6 +149,7 @@ const en = {
           : `Question: ${answer.question}\nAnswer: ${answer.reply}`
       ),
       '',
+      ...(replaces ? [`This replaces the answer sent at ${replaces}.`, ''] : []),
       `Carry on accordingly, then reply in this chat or update item ${number} with orca bot item comment or set.`
     ].join('\n'),
   answerSubject: (number: number) => `Your answer to item ${number}`,
@@ -251,7 +261,9 @@ const en = {
     },
     older: (count: number) => `Show ${count} older`,
     you: 'You',
-    yourAnswerFrom: (time: string) => `Your answer from Bot Inbox · ${time}`,
+    youSaid: (time: string) => `You said at ${time}: `,
+    sentAt: (time: string) => `Sent ${time}`,
+    changeAnswer: 'Change your answer: pick another reply.',
     newSince: 'New since your last visit',
     newPrefix: 'New, ',
     prOf: (ref: string, label: string) => `${ref}: ${label}`,
@@ -270,8 +282,8 @@ const en = {
     replyLabel: (reply: string, bot: string) => `Reply ${reply} to ${bot}`,
     snoozeTomorrowKey: 'Snooze until tomorrow, 9 AM (R)',
     snoozeTomorrow: 'Snooze until tomorrow, 9 AM',
-    quickSent: (reply: string, bot: string, number: number, group: string) =>
-      `"${reply}" sent to ${bot}. Item ${number} moves to ${group}.`,
+    quickSent: (reply: string, bot: string, number: number) =>
+      `"${reply}" sent to ${bot}. Item ${number} stays in the list until ${bot} reads it.`,
     chatNotOpened: 'The chat could not be opened',
     refresh: 'Refresh',
     readFailed: 'The items could not be read.',
@@ -342,8 +354,12 @@ const fr: Strings = {
   needYou: (count) => plural(count, "1 carte t'attend", `${count} cartes t'attendent`),
   acrossBots: (count) => ` chez ${count} bots`,
   forBot: (bot, text) => `${bot} : ${text}`,
-  oldestFor: (age) => `La plus ancienne depuis ${age}.`,
-  oldestSince: (date) => `La plus ancienne depuis le ${date}.`,
+  oldest: 'La plus ancienne : ',
+  oldestFor: (age) => `, ouverte depuis ${age}.`,
+  oldestSince: (date) => `, ouverte depuis le ${date}.`,
+  haveYourAnswer: (count) =>
+    plural(count, '1 a ta réponse, pas encore lue.', `${count} ont ta réponse, pas encore lue.`),
+  youAnswered: (time, reply) => `Tu as répondu à ${time} : ${reply}`,
   waitsOn: (note) => `Attend : ${note}`,
   more: (hidden) => (hidden === 1 ? "Voir l'autre carte" : `Voir les ${hidden} autres`),
   otherWork: 'Autres travaux',
@@ -389,7 +405,7 @@ const fr: Strings = {
   },
 
   cutAt: (count) => `coupé à ${count} cartes`,
-  answerBody: (number, title, answers) =>
+  answerBody: (number, title, answers, replaces = null) =>
     [
       `Réponse de ton propriétaire à la carte ${number} « ${title} », envoyée depuis le panneau Bot Inbox.`,
       '',
@@ -399,6 +415,7 @@ const fr: Strings = {
           : `Question : ${answer.question}\nRéponse : ${answer.reply}`
       ),
       '',
+      ...(replaces ? [`Elle remplace celle envoyée à ${replaces}.`, ''] : []),
       `Continue en conséquence, puis réponds dans ce chat ou mets la carte ${number} à jour avec orca bot item comment ou set.`
     ].join('\n'),
   answerSubject: (number) => `Ta réponse à la carte ${number}`,
@@ -504,7 +521,9 @@ const fr: Strings = {
     },
     older: (count) => `Voir les ${count} plus anciens`,
     you: 'Toi',
-    yourAnswerFrom: (time) => `Ta réponse depuis Bot Inbox · ${time}`,
+    youSaid: (time) => `Tu as dit à ${time} : `,
+    sentAt: (time) => `Envoyée à ${time}`,
+    changeAnswer: 'Pour changer ta réponse, choisis-en une autre.',
     newSince: 'Nouvelle depuis ton passage',
     newPrefix: 'Nouvelle, ',
     prOf: (ref, label) => `${ref} : ${label}`,
@@ -523,7 +542,8 @@ const fr: Strings = {
     replyLabel: (reply, bot) => `Répondre ${reply} à ${bot}`,
     snoozeTomorrowKey: 'Reporter à demain, 9 h (R)',
     snoozeTomorrow: 'Reporter à demain, 9 h',
-    quickSent: (reply, bot, number, group) => `« ${reply} » envoyé à ${bot}. La carte ${number} passe ${group}.`,
+    quickSent: (reply, bot, number) =>
+      `« ${reply} » envoyé à ${bot}. La carte ${number} reste dans la liste jusqu'à ce qu'il la lise.`,
     chatNotOpened: "Le chat n'a pas pu être ouvert",
     refresh: 'Rafraîchir',
     readFailed: "Les cartes n'ont pas pu être lues.",
@@ -586,8 +606,11 @@ const ko: Strings = {
   needYou: (count) => `답변이 필요한 항목 ${count}개`,
   acrossBots: (count) => ` · 봇 ${count}개`,
   forBot: (bot, text) => `${bot} · ${text}`,
-  oldestFor: (age) => `가장 오래 기다린 항목은 ${age}째 대기 중입니다.`,
-  oldestSince: (date) => `가장 오래된 항목은 ${date}부터 대기 중입니다.`,
+  oldest: '가장 오래된 항목: ',
+  oldestFor: (age) => `, ${age}째 열려 있음.`,
+  oldestSince: (date) => `, ${date}부터 열려 있음.`,
+  haveYourAnswer: (count) => `${count}개 항목이 내 답변을 아직 읽지 않음.`,
+  youAnswered: (time, reply) => `${time}에 보낸 내 답변: ${reply}`,
   waitsOn: (note) => `기다리는 내용: ${note}`,
   more: (hidden) => `${hidden}개 더 보기`,
   otherWork: '다른 작업',
@@ -633,7 +656,7 @@ const ko: Strings = {
   },
 
   cutAt: (count) => `${count}개까지만 표시`,
-  answerBody: (number, title, answers) =>
+  answerBody: (number, title, answers, replaces = null) =>
     [
       `항목 ${number} 「${title}」에 대한 소유자의 답변입니다. 봇 받은편지함 패널에서 보냈습니다.`,
       '',
@@ -643,6 +666,7 @@ const ko: Strings = {
           : `질문: ${answer.question}\n답변: ${answer.reply}`
       ),
       '',
+      ...(replaces ? [`${replaces}에 보낸 답변을 대신합니다.`, ''] : []),
       `답변에 따라 진행한 뒤 이 채팅에 회신하거나 orca bot item comment 또는 set 명령으로 ${number}번 항목을 업데이트하세요.`
     ].join('\n'),
   answerSubject: (number) => `항목 ${number}에 대한 답변`,
@@ -748,7 +772,9 @@ const ko: Strings = {
     },
     older: (count) => `이전 기록 ${count}개 보기`,
     you: '나',
-    yourAnswerFrom: (time) => `봇 받은편지함에서 보낸 내 답변 · ${time}`,
+    youSaid: (time) => `${time}에 내가 한 답변: `,
+    sentAt: (time) => `${time} 전송됨`,
+    changeAnswer: '답변을 바꾸려면 다른 답을 고르세요.',
     newSince: '지난 방문 이후 새 요청',
     newPrefix: '새 항목, ',
     prOf: (ref, label) => `${ref} · ${label}`,
@@ -767,8 +793,8 @@ const ko: Strings = {
     replyLabel: (reply, bot) => `${bot}에게 「${reply}」 답장하기`,
     snoozeTomorrowKey: '내일 오전 9시까지 미루기 (R)',
     snoozeTomorrow: '내일 오전 9시까지 미루기',
-    quickSent: (reply, bot, number, group) =>
-      `${bot}에게 「${reply}」 답변을 보냈습니다. ${number}번 항목이 「${group}」 상태로 이동합니다.`,
+    quickSent: (reply, bot, number) =>
+      `${bot}에게 「${reply}」 답변을 보냈습니다. ${bot}에서 읽을 때까지 ${number}번 항목이 목록에 남습니다.`,
     chatNotOpened: '채팅을 열지 못했습니다.',
     refresh: '새로 고침',
     readFailed: '항목을 읽지 못했습니다.',

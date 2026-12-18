@@ -239,12 +239,40 @@ test('a question already answered from here is not answered twice, and a new que
           item: { status: 'needs_you', title: 'T', owner: { name: 'Cofounder' }, question: { eventId: question } }
         })
       : envelope({ sent: true })
-  assert.deepEqual(await answerItem(runner, 5, [{ question: 'Q', reply: 'Oui' }], 'e1066'), {
+  const earlier = { question: 'e1066', at: NOW, answers: [{ question: 'Q', reply: 'Oui' }] }
+  assert.deepEqual(await answerItem(runner, 5, [{ question: 'Q', reply: ' Oui ' }], earlier), {
     sent: false,
     reason: "Tu as déjà répondu ; Cofounder ne l'a pas encore lu"
   })
   question = 'e2000'
-  assert.equal((await answerItem(runner, 5, [{ question: 'Q', reply: 'Oui' }], 'e1066')).sent, true)
+  assert.equal((await answerItem(runner, 5, [{ question: 'Q', reply: 'Oui' }], earlier)).sent, true)
+})
+
+test('another reply to a question answered here changes the answer, and tells the bot it replaces the first', async () => {
+  const { answerItem } = await import('./worker')
+  const bodies: string[] = []
+  const runner = async (args: string[]) => {
+    if (args[0] === 'bot')
+      return envelope({
+        item: { status: 'needs_you', title: 'T', owner: { name: 'Cofounder' }, question: { eventId: 'e1066' } }
+      })
+    bodies.push(args[args.indexOf('--body') + 1]!)
+    return envelope({ sent: true })
+  }
+  const at = new Date(NOW)
+  at.setHours(8, 17, 0, 0)
+  const earlier = { question: 'e1066', at: at.getTime(), answers: [{ question: 'Q', reply: 'Oui' }] }
+  assert.deepEqual(await answerItem(runner, 5, [{ question: 'Q', reply: 'Pas encore' }], earlier), {
+    sent: true,
+    question: 'e1066',
+    bot: 'Cofounder',
+    answers: [{ question: 'Q', reply: 'Pas encore' }]
+  })
+  assert.match(bodies[0]!, /Elle remplace celle envoyée à 08:17\./)
+  // a first answer, or one to a new question, says nothing of an earlier one
+  await answerItem(runner, 5, [{ question: 'Q', reply: 'Oui' }])
+  await answerItem(runner, 5, [{ question: 'Q', reply: 'Oui' }], { ...earlier, question: 'e9' })
+  assert.ok(bodies.slice(1).every((body) => !/remplace/.test(body)))
 })
 
 test('an answered card waits on its bot until the bot asks something else or moves it', async () => {
@@ -260,7 +288,7 @@ test('an answered card waits on its bot until the bot asks something else or mov
     areas: {},
     colors: {},
     items: [
-      item({ number: 1, questionId: 'e1' }),
+      item({ number: 1, questionId: 'e1', quickReply: { question: 'Q', label: 'Oui' } }),
       item({ number: 2, questionId: 'e9' }),
       item({ number: 3, questionId: 'e3' })
     ]
@@ -282,6 +310,8 @@ test('an answered card waits on its bot until the bot asks something else or mov
     ]
   )
   assert.match(shown.items[0]!.waitsOn!, /^que Cofounder lise ta réponse, envoyée à/)
+  // the row offers no one-press reply to a question it has already answered
+  assert.equal(shown.items[0]!.quickReply, null)
   assert.deepEqual(
     waitingOnYou(shown, NOW).map((row) => row.number),
     [2, 3]
@@ -352,6 +382,29 @@ test('the flag clears as soon as the bot comments, moves the item or asks again'
       [3, 'needs_you', false]
     ]
   )
+})
+
+test('once the bot writes after your answer, the answer is read: no longer pending, and the item is not yours again', async () => {
+  const { withAnswers, waitingOnYou } = await import('./worker')
+  // the bot commented after the answer, on the same question
+  const shown = withAnswers(
+    answerBoard([
+      item({
+        number: 7,
+        bot: 'Seed Keeper',
+        questionId: 'e1',
+        activityAt: sentAt + 18_000,
+        quickReply: { question: 'Q', label: 'Oui' }
+      })
+    ]),
+    { '7': record() },
+    NOW
+  ).items[0]!
+  assert.deepEqual(
+    [shown.status, shown.answeredAt, shown.waitsOn, shown.quickReply, shown.yourAnswer?.noReply],
+    ['waiting', null, null, null, false]
+  )
+  assert.deepEqual(waitingOnYou(answerBoard([shown]), NOW), [])
 })
 
 test("an answer is tied to its bot: another bot's item of the same number, on another computer, is left alone", async () => {

@@ -274,10 +274,17 @@ export function applyFilters(items: readonly BotItem[], filters: Filters): BotIt
 /** What the panel lists and counts as yours to act on: a question for you. */
 export const asksForYou = (item: BotItem) => item.status === 'needs_you'
 
-export function needsYou(items: readonly BotItem[]): { count: number; oldestAt: number | null } {
+/** Answered from this panel, and its bot has not read the answer yet: the bot's move, not yours. */
+export const hasYourAnswer = (item: BotItem) => item.answeredAt !== null
+
+/** How many ask for you, and the one opened longest ago. */
+export function needsYou(items: readonly BotItem[]): { count: number; oldest: BotItem | null } {
   const waiting = items.filter(asksForYou)
-  const oldestAt = waiting.length ? Math.min(...waiting.map((item) => item.createdAt)) : null
-  return { count: waiting.length, oldestAt }
+  const oldest = waiting.reduce<BotItem | null>(
+    (first, item) => (first === null || item.createdAt < first.createdAt ? item : first),
+    null
+  )
+  return { count: waiting.length, oldest }
 }
 
 const MINUTE = 60_000

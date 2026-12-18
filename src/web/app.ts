@@ -1,7 +1,7 @@
 // The panel: a header that says what waits on you, a strip of bot tiles to filter by, then the
 // items grouped by status. A press unfolds an item; its bot's chat is one more press away.
 import { html, useEffect, useMemo, useRef, useState } from '../vendor/preact.mjs'
-import { asksForYou, whenLabel } from '../items'
+import { asksForYou, hasYourAnswer, whenLabel } from '../items'
 import { t } from '../i18n'
 import type { Board, BotItem, FocusRequest, LinkedPr } from '../protocol'
 import { plainText } from '../detail'
@@ -11,7 +11,7 @@ import { parseInline } from './markdown'
 import { InlineText, LinkedText, Markdown } from './markdown-view'
 import { HistoryEvent } from './history-view'
 import { BriefScope, BriefSections, BriefWhy } from './brief-view'
-import { NamePill, RowMeta, StallLine, YourAnswer, type NudgeState } from './meta-view'
+import { NamePill, RowMeta, SentReplies, StallLine, YouSaid, type NudgeState } from './meta-view'
 import { readNotice } from './read-notice'
 import { topicOf, type Hue } from '../topic'
 import {
@@ -24,6 +24,7 @@ import {
   type BotChip,
   type Choices,
   type GroupChip,
+  type Oldest,
   type SectionKey,
   type SectionView,
   type TopicChip
@@ -432,6 +433,19 @@ function Detail({
   const given = quick !== undefined && typeof quick === 'string'
   const failed = quick !== undefined && typeof quick !== 'string' ? quick.error : null
   const canAnswer = item.status === 'needs_you' && decisions.length > 0 && !given
+  // your answer its bot has not read: marked among the replies, where another pick changes it
+  const sentHere = item.answeredAt !== null && !given ? item.yourAnswer : null
+  const sentReply = (index: number) =>
+    sentHere?.answers.find((answer) => answer.question === plainText(decisions[index]!.question))?.reply
+  function changeSent(index: number, reply: string): void {
+    onAnswer(
+      decisions.flatMap((decision, at) => {
+        const kept = at === index ? reply : sentReply(at)
+        return kept ? [{ question: plainText(decision.question), reply: kept }] : []
+      })
+    )
+    setFocusNext('undo')
+  }
   // per question, the reply held for it, picked or typed; the rest stays open
   const [held, setHeld] = useState<Record<number, string>>(() =>
     Object.fromEntries(
@@ -587,7 +601,11 @@ function Detail({
     <p class="visually-hidden" role="status" aria-live="polite">
       ${quick === 'pending' ? leaves : quick === 'sent' ? strings.sentTo(item.bot) : ''}
     </p>
-    <section class=${`decision${brief ? ' brief-box' : ''}`} aria-label=${asks ? strings.botAsks : strings.itemStands}>
+    ${item.yourAnswer && item.answeredAt === null ? html`<${YouSaid} answer=${item.yourAnswer} now=${now} />` : null}
+    <section
+      class=${`decision${brief ? ' brief-box' : ''}${sentHere ? ' settled' : ''}`}
+      aria-label=${asks ? strings.botAsks : strings.itemStands}
+    >
       <p class="who">
         <span class=${`dot ${item.status}`}></span
         ><${NamePill} name=${item.bot} label=${room ? strings.inGroup(item.bot, room) : item.bot} colors=${colors} />
@@ -599,6 +617,17 @@ function Detail({
           ? detail.decisions.map((decision, index) => {
               const several = detail.decisions.length > 1
               const number = several ? html`<span class="q-n tabular">${index + 1}.</span>` : null
+              if (sentHere)
+                return html`<div class="ask-block">
+                  <p class="q">${number}<${InlineText} parts=${parseInline(decision.question)} /></p>
+                  <${SentReplies}
+                    replies=${shownReplies(decision.replies)}
+                    sent=${sentReply(index)}
+                    at=${sentHere.at}
+                    now=${now}
+                    onPick=${(reply: string) => changeSent(index, reply)}
+                  />
+                </div>`
               const reply = replyAt(index)
               const isOpen = index === openIndex
               // an answered question folds to one line, and stays one press away from a change
@@ -696,6 +725,7 @@ function Detail({
             ? html`<p class="q waits"><${LinkedText} text=${item.waitsOn} /></p>`
             : null
       }
+      ${sentHere && asks ? html`<p class="muted small">${strings.changeAnswer}</p>` : null}
       ${detail.moreDecisions ? html`<p class="muted small">${strings.moreQuestions(detail.moreDecisions)}</p>` : null}
       ${
         asks
@@ -704,7 +734,6 @@ function Detail({
       }
       ${brief ? html`<${BriefWhy} brief=${brief} />` : null}
     </section>
-    ${item.yourAnswer ? html`<${YourAnswer} answer=${item.yourAnswer} now=${now} />` : null}
     ${brief ? html`<${BriefSections} brief=${brief} />` : null}
     ${
       detail.explanation && !brief
@@ -811,7 +840,7 @@ function Row({
 }) {
   // what waits on you gets a bar under the row, shown on hover or keyboard focus: one card moves at a time
   const triage = !expanded && item.status === 'needs_you' && !isSnoozed(item, now)
-  const ask = askOf(item)
+  const ask = askOf(item, now)
   const strings = t().panel
   return html`<li
     id=${`item-${item.number}`}
@@ -1223,14 +1252,7 @@ export function App() {
       setExpanded(after.expanded)
       if (after.readBoard) void refresh()
       if (answer.sent) {
-        say(
-          t().panel.quickSent(
-            answers.map((answer) => answer.reply).join(', '),
-            item.bot,
-            item.number,
-            t().status.waiting
-          )
-        )
+        say(t().panel.quickSent(answers.map((answer) => answer.reply).join(', '), item.bot, item.number))
         // the list keeps its place: once the card has folded, the row after it is in view, with the keyboard if it had it
         const next = rows[at + 1] ?? rows[at - 1]
         if (hadFocus) next?.focus({ preventScroll: true })
@@ -1251,6 +1273,16 @@ export function App() {
     setOpenedFromNeedsYou(item.status === 'needs_you' ? item.number : null)
     setOpenNote(null)
     if (details[item.number]?.status !== 'ready') await readDetail(item)
+  }
+
+  /** The header's oldest ask, unfolded where it sits in Needs you, past the section's cap and any other topic. */
+  function openOldest(oldest: Oldest): void {
+    const item = board?.items.find((one) => one.number === oldest.number && one.bot === oldest.bot)
+    if (!item) return
+    if (topic !== null && topicOf(item, board!.areas) !== topic) setTopic(null)
+    setUncapped((list) => (list.includes('needs_you') ? list : [...list, 'needs_you']))
+    if (expanded !== item.number) void toggleItem(item)
+    setTimeout(() => document.getElementById(`item-${item.number}`)?.scrollIntoView({ block: 'start' }), 100)
   }
 
   async function readDetail(item: BotItem): Promise<void> {
@@ -1330,9 +1362,10 @@ export function App() {
     setScope(EVERY_BOT)
     setTopic(null)
     // the list widens to hold it, without changing what the switch remembers
+    const mine = asksForYou(item) || hasYourAnswer(item)
     if (isSnoozed(item, Date.now())) setSnoozedOpen(true)
-    else if (!asksForYou(item) && !item.stalled) setShowAll(true)
-    const key: SectionKey = asksForYou(item) ? 'needs_you' : item.stalled ? 'stalled' : 'other'
+    else if (!mine && !item.stalled) setShowAll(true)
+    const key: SectionKey = mine ? 'needs_you' : item.stalled ? 'stalled' : 'other'
     setUncapped((list) => (list.includes(key) ? list : [...list, key]))
     // unfold: false only selects the card, as J and K do, so its triage bar shows
     if (focus.unfold === false) {
@@ -1468,8 +1501,22 @@ export function App() {
       <div class="header-text">
         <p class="headline">${view.headline ?? (scopeName ? strings.nothingFor(scopeName) : strings.nothing)}</p>
         <p class="since">
-          ${fresh.length ? html`<strong class="fresh-count">${strings.unread(fresh.length)}</strong>${view.since ? ' · ' : ''}` : null}${view.since ? (fresh.length ? view.since.charAt(0).toLowerCase() + view.since.slice(1) : view.since) : fresh.length ? null : strings.carryOn}
+          ${fresh.length ? html`<strong class="fresh-count">${strings.unread(fresh.length)}</strong>${view.oldest ? ' · ' : ''}` : null}${
+            view.oldest
+              ? html`${fresh.length ? view.oldest.before.charAt(0).toLowerCase() + view.oldest.before.slice(1) : view.oldest.before}<a
+                    href=${`#item-${view.oldest.number}`}
+                    onClick=${(event: Event) => {
+                      event.preventDefault()
+                      openOldest(view.oldest!)
+                    }}
+                    >${view.oldest.title}</a
+                  >${view.oldest.after}`
+              : fresh.length
+                ? null
+                : strings.carryOn
+          }
         </p>
+        ${view.answered ? html`<p class="since">${view.answered}</p>` : null}
       </div>
       <div class="header-tools">
         <button class="switch" role="switch" aria-checked=${showAll} onClick=${switchShowAll}>

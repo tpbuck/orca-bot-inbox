@@ -14,7 +14,7 @@ const stage = (
   progress: Partial<Progress>,
   status: 'needs_you' | 'waiting' = 'needs_you',
   waitsOn: string | null = null
-) => stageOf({ status, waitsOn, progress: { ...NOTHING, ...progress } })
+) => stageOf({ status, waitsOn, answeredAt: null, progress: { ...NOTHING, ...progress } })
 
 test('every linked pull request merged reads Merged, a closed one aside', () => {
   assert.deepEqual(stage({ prs: [pr({ state: 'merged' }), pr({ state: 'merged', checks: 'failure' })] }), {
@@ -59,6 +59,17 @@ test('a linked page with no pull request or running worker reads Mockup ready', 
 test('a waiting item carries the first words of its note, and reads plain Waiting without one', () => {
   assert.deepEqual(stage({}, 'waiting', 'New drives arrive Friday.'), { kind: 'waiting', note: 'New drives arrive' })
   assert.deepEqual(stage({}, 'waiting', null), { kind: 'waiting', note: null })
+})
+
+test('an ask you answered keeps the badge it had, not the Waiting the panel shows while its bot reads', () => {
+  const answered = {
+    status: 'waiting' as const,
+    waitsOn: 'Seed Keeper to read your answer',
+    answeredAt: 1,
+    progress: NOTHING
+  }
+  assert.deepEqual(stageOf(answered), { kind: 'not_started', note: null })
+  assert.equal(stageOf({ ...answered, progress: { ...NOTHING, pageLinked: true } }).kind, 'mockup_ready')
 })
 
 test('none of the above reads Not started', () => {
