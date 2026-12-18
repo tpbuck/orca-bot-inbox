@@ -99,38 +99,57 @@ export async function readPrQuality(gh: Gh, pr: PrRef, measured: Map<string, PrQ
   }
 }
 
+/** An unfolded card's pull requests are read at once, but the panel asks again with each read of the list. */
+const UNFOLDED_EVERY_MS = 60_000
+
 /**
- * The last read of each pull request asked for, read again once `everyMs` has passed, or at once when
- * one is asked for that was never read. Heads stay measured while a pull request still points at them.
+ * The last read of each pull request asked for. One never read is read at once; an open one again once
+ * `everyMs` has passed, or once a minute while its card is unfolded; one found merged or closed is
+ * never asked about again. Heads stay measured while a pull request still points at them.
  */
 export function qualityReader(gh: Gh, everyMs: number, now: () => number = Date.now) {
-  let results = new Map<string, PrQuality | null>()
+  const results = new Map<string, PrQuality | null>()
+  const readAt = new Map<string, number>()
   const measured = new Map<string, PrQuality>()
-  let readAt = -Infinity
-  let reading: Promise<boolean> | null = null
+  // one refresh at a time: the next works out what is due once the one before has read it
+  let queue: Promise<unknown> = Promise.resolve()
+
+  async function read(prs: readonly PrRef[], unfolded: boolean): Promise<boolean> {
+    const asked = new Map(prs.map((pr) => [prKey(pr), pr] as const))
+    let changed = false
+    // a card's read is of its own pull requests: only the whole list's forgets those no item links
+    if (!unfolded)
+      for (const key of [...results.keys()])
+        if (!asked.has(key)) {
+          results.delete(key)
+          readAt.delete(key)
+          changed = true
+        }
+    const wait = unfolded ? UNFOLDED_EVERY_MS : everyMs
+    // one at a time: each is a few calls to GitHub, and a card waits on none of them
+    for (const [key, pr] of asked) {
+      const last = results.get(key)
+      if (last === null || (last !== undefined && now() - readAt.get(key)! < wait)) continue
+      const found = await readPrQuality(gh, pr, measured)
+      readAt.set(key, now())
+      if (JSON.stringify(found) !== JSON.stringify(last)) changed = true
+      results.set(key, found)
+    }
+    const heads = new Set(
+      [...results.values()].flatMap((one) => (one?.state === 'measured' ? [headKey(one.repo, one.head)] : []))
+    )
+    for (const key of measured.keys()) if (!heads.has(key)) measured.delete(key)
+    return changed
+  }
+
   return {
     /** The pull request's last read: null once merged or closed, undefined before its first read. */
     lastRead: (pr: PrRef) => results.get(prKey(pr)),
-    /** Reads what is due; true when what the panel shows changed. Two refreshes at once share one read. */
-    refresh(prs: readonly PrRef[]): Promise<boolean> {
-      if (reading) return reading
-      if (now() - readAt < everyMs && prs.every((pr) => results.has(prKey(pr)))) return Promise.resolve(false)
-      readAt = now()
-      reading = (async () => {
-        const found = new Map<string, PrQuality | null>()
-        // one at a time: each is a few calls to GitHub, and a card waits on none of them
-        for (const pr of prs) if (!found.has(prKey(pr))) found.set(prKey(pr), await readPrQuality(gh, pr, measured))
-        const heads = new Set(
-          [...found.values()].flatMap((one) => (one?.state === 'measured' ? [headKey(one.repo, one.head)] : []))
-        )
-        for (const key of measured.keys()) if (!heads.has(key)) measured.delete(key)
-        const changed = JSON.stringify([...found]) !== JSON.stringify([...results])
-        results = found
-        return changed
-      })().finally(() => {
-        reading = null
-      })
-      return reading
+    /** Reads what is due, `unfolded` for a card open now; true when what the panel shows changed. */
+    refresh(prs: readonly PrRef[], { unfolded = false }: { unfolded?: boolean } = {}): Promise<boolean> {
+      const next = queue.then(() => read(prs, unfolded))
+      queue = next.catch(() => undefined)
+      return next
     }
   }
 }

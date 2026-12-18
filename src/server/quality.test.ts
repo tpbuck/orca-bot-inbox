@@ -189,40 +189,78 @@ test('counts of another shape are left out, and only a true worse is worse', asy
   ])
 })
 
-test('the reader reads each pull request on its clock, at once when one is new, and keeps only those still asked for', async () => {
+const one = { repo: 'example/garden-app', number: 1 }
+const two = { repo: 'example/garden-app', number: 2 }
+const asked = (calls: string[][]) => calls.map((args) => `${args.slice(0, 2).join(' ')} ${args[2]}`)
+
+test('the reader reads a pull request when first asked, then an open one once its clock is up', async () => {
   let now = 0
   const { gh, calls } = fakeGh({ runs: completed })
-  const reader = qualityReader(gh, 120_000, () => now)
-  const one = { repo: 'example/garden-app', number: 1 }
-  const two = { repo: 'example/garden-app', number: 2 }
+  const reader = qualityReader(gh, 600_000, () => now)
   assert.equal(reader.lastRead(one), undefined)
   assert.equal(await reader.refresh([one]), true)
   assert.equal(reader.lastRead(one)?.state, 'measured')
-  // within the clock, nothing new: nothing read, nothing changed
-  now = 60_000
+  // within the clock: nothing read, nothing changed
+  now = 300_000
   calls.length = 0
   assert.equal(await reader.refresh([one]), false)
   assert.equal(calls.length, 0)
-  // a pull request newly linked is read at once
+  // a pull request newly linked is read at once, and only it
   assert.equal(await reader.refresh([one, two]), true)
-  assert.equal(reader.lastRead(two)?.state, 'measured')
-  // once the clock is up, each is read again: an unmoved head costs only its pull request
-  now = 200_000
+  // (its head is the one already measured for the first, so its run is not read again)
+  assert.deepEqual(asked(calls), ['pr view 2'])
+  // each open one on its own clock: an unmoved head costs only its pull request
+  now = 600_000
   calls.length = 0
-  assert.equal(await reader.refresh([two]), true)
-  assert.deepEqual(
-    calls.map((args) => args.slice(0, 2).join(' ')),
-    ['pr view']
-  )
-  assert.equal(reader.lastRead(one), undefined)
+  assert.equal(await reader.refresh([one, two]), false)
+  assert.deepEqual(asked(calls), ['pr view 1'])
   // the repo's case does not make it another pull request
   assert.equal(reader.lastRead({ repo: 'Example/Garden-App', number: 2 })?.state, 'measured')
 })
 
+test('a pull request found merged or closed is remembered and never asked about again', async () => {
+  let now = 0
+  for (const state of ['MERGED', 'CLOSED']) {
+    const { gh, calls } = fakeGh({ view: { headRefOid: HEAD, isDraft: false, state } })
+    const reader = qualityReader(gh, 600_000, () => now)
+    assert.equal(await reader.refresh([one]), true)
+    assert.equal(reader.lastRead(one), null)
+    now += 3_600_000
+    await reader.refresh([one])
+    await reader.refresh([one], { unfolded: true })
+    assert.equal(calls.length, 1)
+  }
+})
+
+test('an unfolded card reads its open pull requests at once, at most once a minute, and leaves the others be', async () => {
+  let now = 0
+  const { gh, calls } = fakeGh({ runs: completed })
+  const reader = qualityReader(gh, 600_000, () => now)
+  await reader.refresh([one, two])
+  now = 120_000
+  calls.length = 0
+  await reader.refresh([one], { unfolded: true })
+  assert.deepEqual(asked(calls), ['pr view 1'])
+  // the panel asks again for an unfolded card with each read of the list: a minute apart at most
+  now = 150_000
+  calls.length = 0
+  await reader.refresh([one], { unfolded: true })
+  assert.equal(calls.length, 0)
+  // a card's read keeps every other pull request's last read
+  assert.equal(reader.lastRead(two)?.state, 'measured')
+})
+
+test('a pull request no item links any more is forgotten', async () => {
+  const { gh } = fakeGh({ runs: completed })
+  const reader = qualityReader(gh, 600_000, () => 0)
+  await reader.refresh([one, two])
+  assert.equal(await reader.refresh([two]), true)
+  assert.equal(reader.lastRead(one), undefined)
+})
+
 test('two refreshes at once share one read', async () => {
   const { gh, calls } = fakeGh({ runs: completed })
-  const reader = qualityReader(gh, 120_000, () => 0)
-  const one = { repo: 'example/garden-app', number: 1 }
-  await Promise.all([reader.refresh([one]), reader.refresh([one])])
+  const reader = qualityReader(gh, 600_000, () => 0)
+  await Promise.all([reader.refresh([one]), reader.refresh([one]), reader.refresh([one], { unfolded: true })])
   assert.equal(calls.filter((args) => args[1] === 'view').length, 1)
 })
