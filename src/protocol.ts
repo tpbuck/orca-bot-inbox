@@ -72,6 +72,8 @@ export type Stall =
 export type Stalled = Stall & {
   /** When you last nudged its bot from this panel, while the bot has done nothing since. */
   nudgedAt: number | null
+  /** That nudge was sent by the panel itself, for an answer with no reply. */
+  autoNudged: boolean
 }
 
 /**

@@ -105,6 +105,9 @@ main { padding: 10px 8px 16px; display: flex; flex-direction: column; gap: 12px;
 .status-check.warn .muted, .project-head.warn .muted { color: var(--waiting-ink); }
 .status-check.bad .muted, .project-head.bad .muted { color: var(--danger-ink); }
 .status-note { flex-basis: 100%; margin: 0 0 0 13px; color: var(--waiting-ink); }
+.status-items { flex-basis: 100%; list-style: none; margin: 1px 0 0 13px; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.status-item { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; overflow-wrap: anywhere; }
+.status-item .link { padding: 0; color: var(--fg); font-size: inherit; text-align: left; }
 .status-project { display: flex; flex-direction: column; gap: 3px; }
 .counts { list-style: none; margin: 0; padding: 0 0 0 13px; display: flex; flex-direction: column; gap: 2px; }
 .count.warn > span { color: var(--waiting-ink); font-weight: 500; }

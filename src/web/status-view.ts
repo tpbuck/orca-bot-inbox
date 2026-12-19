@@ -1,6 +1,6 @@
-// The status line at the top of the panel and what it opens on: each check with its last time, then
-// each project's code health, only the counts that changed in 30 days unless asked for all. Stateless:
-// the panel keeps whether it is open and which projects show every count.
+// The status line at the top of the panel and what it opens on: each check with its last time and
+// the items behind it, then each project's code health, only the counts that changed in 30 days unless
+// asked for all. Stateless: the panel keeps whether it is open and which projects show every count.
 import { html } from '../vendor/preact.mjs'
 import type { CountRow, ProjectStatus } from '../codehealth'
 import type { StatusView } from '../status'
@@ -75,12 +75,15 @@ function Project({ project, all, onShowAll }: { project: ProjectStatus; all: boo
 export function StatusPanel({
   status,
   showAll,
-  onShowAll
+  onShowAll,
+  onOpenItem
 }: {
   status: StatusView
   /** The projects that show every count, by name. */
   showAll: readonly string[]
   onShowAll: (project: string) => void
+  /** Opens an item a check lists, unfolded in the list. */
+  onOpenItem: (item: { number: number; bot: string }) => void
 }) {
   return html`<div class="status-panel" id="status-panel" role="group" aria-label=${t().health.title}>
     <ul class="status-checks">
@@ -91,6 +94,21 @@ export function StatusPanel({
               >${check.detail}</span
             >
             ${check.note ? html`<p class="status-note">${check.note}</p>` : null}
+            ${
+              check.items?.length
+                ? html`<ul class="status-items">
+                    ${check.items.map(
+                      (item) =>
+                        html`<li class="status-item">
+                          <button class="link" onClick=${() => onOpenItem({ number: item.number, bot: item.bot })}>
+                            ${item.bot} <span class="tabular">${item.number}</span> ${item.title}
+                          </button>
+                          <span class="muted">${item.detail}</span>
+                        </li>`
+                    )}
+                  </ul>`
+                : null
+            }
           </li>`
       )}
     </ul>

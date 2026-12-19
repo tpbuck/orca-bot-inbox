@@ -14,11 +14,18 @@ export const STALL_AFTER = {
   quiet: 2 * HOUR
 }
 
+/** How long an answer may go without the bot writing on its item before the card says so. */
+export const NO_REPLY_AFTER = 30 * MINUTE
+/** How long an answer goes without a reply before its bot is nudged, once, without being asked. */
+export const AUTO_NUDGE_AFTER = NO_REPLY_AFTER
+/** How long an answer goes without a reply before the status line turns red and names it unread. */
+export const UNREAD_AFTER = 2 * HOUR
+
 type StallInput = Pick<BotItem, 'status' | 'activityAt' | 'progress' | 'yourAnswer'>
 
 /**
- * The rule an item breaks, or null: your answer with no reply yet (its delay is `NO_REPLY_AFTER` in
- * the worker), a wake-up missed, then a quiet item with no worker running.
+ * The rule an item breaks, or null: your answer with no reply yet (after `NO_REPLY_AFTER`, which the
+ * worker applies), a wake-up missed, then a quiet item with no worker running.
  */
 export function stallOf(item: StallInput, now: number): Stall | null {
   if (item.status === 'needs_you') return null
@@ -51,4 +58,6 @@ export function stallLabel(stall: Stall, now: number): string {
   return strings.quiet(hours < 48 ? { count: hours, unit: 'hour' } : { count: Math.floor(hours / 24), unit: 'day' })
 }
 
-export const nudgedLabel = (at: number, now: number) => t().stall.nudgedAt(clock(at, now))
+/** When the nudge left: "Nudged at 8:40 PM", or "Nudged automatically at 8:40 PM". */
+export const nudgedLabel = (at: number, now: number, auto: boolean) =>
+  (auto ? t().stall.autoNudgedAt : t().stall.nudgedAt)(clock(at, now))

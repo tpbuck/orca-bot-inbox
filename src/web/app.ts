@@ -1102,8 +1102,8 @@ export function App() {
   // the status line opens on its checks; a project shows every count only when asked
   const [statusOpen, setStatusOpen] = useState(false)
   const [allCounts, setAllCounts] = useState<string[]>([])
-  /** An item a request names, shown unfolded in the list, the way another surface asks for one. */
-  function openFromRequest(item: ItemRef): void {
+  /** An item a request or a check names, shown unfolded in the list, the way another surface asks for one. */
+  function showInInbox(item: ItemRef): void {
     switchTab('inbox')
     setFocus(item)
   }
@@ -1534,6 +1534,10 @@ export function App() {
             showAll=${allCounts}
             onShowAll=${(name: string) =>
               setAllCounts((list) => (list.includes(name) ? list.filter((one) => one !== name) : [...list, name]))}
+            onOpenItem=${(item: ItemRef) => {
+              setStatusOpen(false)
+              showInInbox(item)
+            }}
           />`
         : null
     }
@@ -1572,7 +1576,7 @@ export function App() {
                   list.includes(uid) ? list.filter((one) => one !== uid) : [...list, uid]
                 )}
               onToggleReleased=${() => setReleasedOpen(!releasedOpen)}
-              onOpenItem=${openFromRequest}
+              onOpenItem=${showInInbox}
             />`
         : html`<div class="filters">
               <${TopicChips}

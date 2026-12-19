@@ -1,7 +1,7 @@
 import { assert, test } from 'orca/testing'
-import { DAY, NOW, inLanguage } from './test-fixtures'
+import { DAY, NOW, inLanguage, item } from './test-fixtures'
 import { statusOf } from './status'
-import { stalledCheck, watchdogCheck } from './watchdog'
+import { stalledCheck, unreadCheck, watchdogCheck } from './watchdog'
 import { projectStatus } from './codehealth'
 import type { CodeHealth, MachineWatchdog } from './protocol'
 
@@ -94,5 +94,32 @@ test('with no project listed, the panel keeps the hint on how to list one, and t
     const status = statusOf([stalledCheck(0, at(15, 36), now)], [], 'Code health: list projects…', now)
     assert.equal(status.tone, 'ok')
     assert.equal(status.hint, 'Code health: list projects…')
+  })
+})
+
+test('an answer unread turns the line red and is named first, ahead of every other problem', async () => {
+  await inLanguage('en', () => {
+    const unread = item({
+      number: 7,
+      bot: 'Seed Keeper',
+      status: 'waiting',
+      stalled: { kind: 'no_reply', at: now - 3 * 60 * MINUTE, nudgedAt: null, autoNudged: false }
+    })
+    const status = statusOf(
+      [
+        unreadCheck([unread], at(15, 36), now)!,
+        stalledCheck(1, at(15, 36), now),
+        watchdogCheck({ machine: 'laptop', state: 'missing' }, now),
+        watchdogCheck(reporting('nas', at(15, 30)), now)
+      ],
+      [projectStatus({ name: 'Seeds', repo: 'example/seed-shelf', state: 'missing' }, now)],
+      null,
+      now
+    )
+    assert.equal(status.tone, 'bad')
+    assert.equal(
+      status.summary,
+      '1 answer unread · Laptop watchdog not reporting · Seeds has no quality baseline · 1 stalled'
+    )
   })
 })

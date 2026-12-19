@@ -1,7 +1,7 @@
 import { assert, test } from 'orca/testing'
-import { DAY, NOW, inLanguage } from '../test-fixtures'
+import { DAY, NOW, inLanguage, item } from '../test-fixtures'
 import { statusOf } from '../status'
-import { stalledCheck, watchdogCheck } from '../watchdog'
+import { stalledCheck, unreadCheck, watchdogCheck } from '../watchdog'
 import { projectStatus } from '../codehealth'
 import { draw, findAll, textOf, withClass, type Drawn } from './drawn'
 import { StatusLine, StatusPanel } from './status-view'
@@ -49,7 +49,9 @@ test('the status line is one button: its tone, its words, and whether the panel 
 test('opened, the panel lists each check with its last time, then each project’s counts that changed, rises first with their commits', async () => {
   await inLanguage('en', () => {
     const shown: string[] = []
-    const panel = draw(StatusPanel({ status: status(), showAll: [], onShowAll: (name) => shown.push(name) }))
+    const panel = draw(
+      StatusPanel({ status: status(), showAll: [], onShowAll: (name) => shown.push(name), onOpenItem: () => undefined })
+    )
     assert.deepEqual(
       findAll(panel, withClass('status-check')).map((row) => textOf([row]).replace(/\s+/g, ' ').trim()),
       [
@@ -75,7 +77,9 @@ test('opened, the panel lists each check with its last time, then each project�
     const [button] = findAll([more!], (node) => node.type === 'button')
     ;(button!.props.onClick as () => void)()
     assert.deepEqual(shown, ['Garden'])
-    const all = draw(StatusPanel({ status: status(), showAll: ['Garden'], onShowAll: () => undefined }))
+    const all = draw(
+      StatusPanel({ status: status(), showAll: ['Garden'], onShowAll: () => undefined, onOpenItem: () => undefined })
+    )
     assert.equal(findAll(all, withClass('count')).length, 4)
     assert.match(textOf(findAll(all, withClass('counts-more'))), /Show less/)
   })
@@ -101,8 +105,38 @@ test('the panel keeps the hint on listing projects, and a watchdog’s own error
       'Code health: list projects…',
       NOW
     )
-    const panel = draw(StatusPanel({ status: erred, showAll: [], onShowAll: () => undefined }))
+    const panel = draw(
+      StatusPanel({ status: erred, showAll: [], onShowAll: () => undefined, onOpenItem: () => undefined })
+    )
     assert.equal(textOf(findAll(panel, withClass('status-note'))), 'The devbox did not answer.')
     assert.equal(textOf(findAll(panel, withClass('status-hint'))), 'Code health: list projects…')
+  })
+})
+
+test('the unread check lists its items, and pressing one opens it', async () => {
+  await inLanguage('en', () => {
+    const answeredAt = NOW - 3 * 3_600_000
+    const unread = item({
+      number: 7,
+      bot: 'Seed Keeper',
+      status: 'waiting',
+      title: 'Water the seedlings',
+      stalled: { kind: 'no_reply', at: answeredAt, nudgedAt: answeredAt + 1_800_000, autoNudged: true }
+    })
+    const opened: { number: number; bot: string }[] = []
+    const panel = draw(
+      StatusPanel({
+        status: statusOf([unreadCheck([unread], NOW, NOW)!, stalledCheck(1, NOW, NOW)], [], null, NOW),
+        showAll: [],
+        onShowAll: () => undefined,
+        onOpenItem: (ref) => opened.push(ref)
+      })
+    )
+    const [row] = findAll(panel, withClass('status-item'))
+    const [button] = findAll([row!], (node) => node.type === 'button')
+    assert.equal(textOf([button!]).replace(/\s+/g, ' ').trim(), 'Seed Keeper 7 Water the seedlings')
+    assert.match(textOf(findAll([row!], withClass('muted'))), /^No reply to your .+ answer · Nudged automatically at /)
+    ;(button!.props.onClick as () => void)()
+    assert.deepEqual(opened, [{ number: 7, bot: 'Seed Keeper' }])
   })
 })

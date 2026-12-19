@@ -1,9 +1,9 @@
-// The checks of the status line: how many items are stalled with when the bots were last read, and
-// what each machine's factory watchdog last said, flagged when it is late or unreadable, so a broken
-// check never looks the same as "all fine".
-import type { Machine, MachineStall, MachineWatchdog } from './protocol'
+// The checks of the status line: the answers left unread, how many items are stalled with when the
+// bots were last read, and what each machine's factory watchdog last said, flagged when it is late or
+// unreadable, so a broken check never looks the same as "all fine".
+import type { BotItem, Machine, MachineStall, MachineWatchdog } from './protocol'
 import { ageLabel } from './items.ts'
-import { clock } from './stall.ts'
+import { UNREAD_AFTER, clock, nudgedLabel, stallLabel } from './stall.ts'
 import { t } from './i18n.ts'
 import type { StatusCheck } from './status.ts'
 
@@ -80,6 +80,40 @@ export function stalledCheck(count: number, loadedAt: number, now: number): Stat
     at: loadedAt,
     problem: count ? name : null,
     note: null
+  }
+}
+
+/**
+ * The answers you sent that their bots have not replied to for `UNREAD_AFTER`, the oldest first,
+ * each with its rule and its nudge: red, so it leads the line. Null while there is none.
+ */
+export function unreadCheck(
+  items: readonly Pick<BotItem, 'number' | 'bot' | 'title' | 'stalled'>[],
+  loadedAt: number,
+  now: number
+): StatusCheck | null {
+  const unread = items
+    .filter((item) => item.stalled?.kind === 'no_reply' && now - item.stalled.at >= UNREAD_AFTER)
+    .sort((a, b) => a.stalled!.at - b.stalled!.at)
+  if (!unread.length) return null
+  const name = t().health.unread(unread.length)
+  return {
+    key: 'unread',
+    name,
+    detail: t().health.checked(clock(loadedAt, now)),
+    tone: 'bad',
+    at: loadedAt,
+    problem: name,
+    note: null,
+    items: unread.map(({ number, bot, title, stalled }) => ({
+      number,
+      bot,
+      title,
+      detail: [
+        stallLabel(stalled!, now),
+        ...(stalled!.nudgedAt === null ? [] : [nudgedLabel(stalled!.nudgedAt, now, stalled!.autoNudged)])
+      ].join(' · ')
+    }))
   }
 }
 
