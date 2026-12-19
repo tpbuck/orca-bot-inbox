@@ -139,11 +139,14 @@ export async function readPrQuality(gh: Gh, pr: PrRef, measured: Map<string, PrQ
 
 /** An unfolded card's pull requests are read at once, but the panel asks again with each read of the list. */
 const UNFOLDED_EVERY_MS = 60_000
+/** A read that failed, as one made before the network is back after a sleep, is made again within minutes. */
+const FAILED_EVERY_MS = 3 * 60_000
 
 /**
  * The last read of each pull request asked for. One never read is read at once; an open one again once
- * `everyMs` has passed, or once a minute while its card is unfolded; one found merged or closed is
- * never asked about again. Heads stay measured while a pull request still points at them.
+ * `everyMs` has passed, or once a minute while its card is unfolded, or within minutes when its read
+ * failed; one found merged or closed is never asked about again. Heads stay measured while a pull
+ * request still points at them.
  */
 export function qualityReader(gh: Gh, everyMs: number, now: () => number = Date.now) {
   const results = new Map<string, PrQuality | null>()
@@ -167,7 +170,8 @@ export function qualityReader(gh: Gh, everyMs: number, now: () => number = Date.
     // one at a time: each is a few calls to GitHub, and a card waits on none of them
     for (const [key, pr] of asked) {
       const last = results.get(key)
-      if (last === null || (last !== undefined && now() - readAt.get(key)! < wait)) continue
+      const due = last?.state === 'failed' ? Math.min(wait, FAILED_EVERY_MS) : wait
+      if (last === null || (last !== undefined && now() - readAt.get(key)! < due)) continue
       const found = await readPrQuality(gh, pr, measured)
       readAt.set(key, now())
       if (JSON.stringify(found) !== JSON.stringify(last)) changed = true

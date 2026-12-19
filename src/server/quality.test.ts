@@ -372,3 +372,27 @@ test('two refreshes at once share one read', async () => {
   await Promise.all([reader.refresh([one]), reader.refresh([one]), reader.refresh([one], { unfolded: true })])
   assert.equal(calls.filter((args) => args[1] === 'view').length, 1)
 })
+
+test('a pull request whose read failed is read again within minutes, not on its whole clock', async () => {
+  let now = 0
+  let down = true
+  const { gh: online, calls } = fakeGh({ runs: completed })
+  const gh = async (args: string[]) => {
+    if (down) {
+      calls.push(args)
+      throw new Error('error connecting to api.github.com')
+    }
+    return online(args)
+  }
+  const reader = qualityReader(gh, 600_000, () => now)
+  await reader.refresh([one])
+  assert.equal(reader.lastRead(one)?.state, 'failed')
+  down = false
+  now = 120_000
+  calls.length = 0
+  await reader.refresh([one])
+  assert.equal(calls.length, 0)
+  now = 180_000
+  assert.equal(await reader.refresh([one]), true)
+  assert.equal(reader.lastRead(one)?.state, 'measured')
+})
