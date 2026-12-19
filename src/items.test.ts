@@ -66,6 +66,7 @@ test('a CLI row keeps what the item shows and drops closed items', () => {
     status: 'needs_you',
     title: 'Kinkslap : envoyer les e-mails',
     question: "Comment je déclare l'adresse chez Apple ?",
+    moreQuestions: 0,
     waitsOn: null,
     createdAt: NOW - 3 * DAY,
     activityAt: NOW - 3 * DAY,
@@ -286,6 +287,35 @@ test('a single question with a recommended reply is offered on the row, several 
   })
   assert.equal(toBotItem('Cofounder', raw([...one, ...one]), NOW)?.quickReply, null)
   assert.equal(toBotItem('Cofounder', raw([{ question: 'Q', replies: [{ label: 'A' }] }]), NOW)?.quickReply, null)
+})
+
+test('with several questions, the row keeps the first in full and counts the others; a deadline in any of them is found', () => {
+  const several = toBotItem(
+    'Cofounder',
+    {
+      number: 7,
+      status: 'needs_you',
+      title: 'T',
+      createdAt: NOW,
+      question: {
+        decisions: [
+          { question: 'Je fusionne la PR 70 · la mise à jour du parseur ?' },
+          { question: 'Je lance un petit worker ?' },
+          { question: 'Je préviens l’équipe avant le 27/11 ?' }
+        ]
+      }
+    },
+    NOW
+  )
+  assert.equal(several?.question, 'Je fusionne la PR 70 · la mise à jour du parseur ?')
+  assert.equal(several?.moreQuestions, 2)
+  assert.equal(several?.deadline?.at === null, false)
+  const gist = toBotItem(
+    'Cofounder',
+    { number: 8, status: 'needs_you', title: 'T', question: { gist: 'Une ligne' } },
+    NOW
+  )
+  assert.equal(gist?.moreQuestions, 0)
 })
 
 test('English ages and dates', async () => {

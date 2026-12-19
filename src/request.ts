@@ -1,8 +1,9 @@
 // Requests: one feature the person asked for, which bots split into smaller items, on either computer,
 // tied by the uid each item's "Part of request:" line names (see src/request-lines.ts).
 import type { Board, BotItem, ClosedItem, ItemStatus, PartOf } from './protocol'
-import { asksForYou, isSnoozed } from './items.ts'
+import { asksForYou, isSnoozed, itemKey } from './items.ts'
 import { stageStep } from './request-lines.ts'
+import { factoryWords, type FactoryWords } from './factory.ts'
 
 export { partOfRequest, REQUEST_STAGES, requestStageOf, stageStep } from './request-lines.ts'
 
@@ -38,6 +39,8 @@ export type RequestRow = {
   moreWaiting: number
   /** The latest activity on the request or any of its items. */
   activityAt: number
+  /** What its open items' pull requests failed or made worse, in words, then by item and pull request. */
+  factory: FactoryWords
 }
 
 export type RequestsView = {
@@ -49,7 +52,13 @@ export type RequestsView = {
 
 type Requested = { uid: string; bot: string; number: number; title: string; stage: string; activityAt: number }
 
-function requestRow(request: Requested, open: readonly BotItem[], closed: readonly ClosedItem[], now: number) {
+function requestRow(
+  request: Requested,
+  open: readonly BotItem[],
+  closed: readonly ClosedItem[],
+  quality: Board['quality'],
+  now: number
+): RequestRow {
   const ofIt = (entry: { partOf: PartOf | null }) => entry.partOf?.uid === request.uid
   const openChildren = open.filter(ofIt)
   const closedChildren = closed.filter(ofIt)
@@ -77,6 +86,9 @@ function requestRow(request: Requested, open: readonly BotItem[], closed: readon
       request.activityAt,
       ...openChildren.map((c) => c.activityAt),
       ...closedChildren.map((c) => c.activityAt)
+    ),
+    factory: factoryWords(
+      [...self, ...openChildren].map((entry) => ({ item: entry, qualities: quality[itemKey(entry)] ?? [] }))
     )
   }
 }
@@ -94,7 +106,15 @@ export function buildRequests(board: Board, now: number): RequestsView {
   const open = board.items
     .flatMap((entry) =>
       entry.request && entry.uid
-        ? [requestRow({ ...entry, uid: entry.uid, stage: entry.request.stage }, board.items, board.closed, now)]
+        ? [
+            requestRow(
+              { ...entry, uid: entry.uid, stage: entry.request.stage },
+              board.items,
+              board.closed,
+              board.quality,
+              now
+            )
+          ]
         : []
     )
     .sort(
@@ -104,7 +124,9 @@ export function buildRequests(board: Board, now: number): RequestsView {
   const released = board.closed
     .filter((entry) => entry.request && entry.status === 'done' && now - entry.closedAt <= RELEASED_FOR_MS)
     .sort((a, b) => b.closedAt - a.closedAt || b.number - a.number)
-    .map((entry) => requestRow({ ...entry, stage: entry.request!.stage }, board.items, board.closed, now))
+    .map((entry) =>
+      requestRow({ ...entry, stage: entry.request!.stage }, board.items, board.closed, board.quality, now)
+    )
   return { open, released }
 }
 

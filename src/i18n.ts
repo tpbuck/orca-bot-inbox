@@ -81,7 +81,6 @@ const en = {
 
   needYou: (count: number) => plural(count, '1 item needs you', `${count} items need you`),
   acrossBots: (count: number) => ` across ${count} bots`,
-  forBot: (bot: string, text: string) => `${bot}: ${text}`,
   oldest: 'Oldest: ',
   oldestFor: (age: string) => `, open for ${age}.`,
   oldestSince: (date: string) => `, open since ${date}.`,
@@ -90,6 +89,7 @@ const en = {
   youAnswered: (time: string, reply: string) => `You answered at ${time}: ${reply}`,
   waitsOn: (note: string) => `Waiting on: ${note}`,
   more: (hidden: number) => `Show ${hidden} more`,
+  moreAsks: (count: number) => `+${count} more ${plural(count, 'question', 'questions')}`,
   otherWork: 'Other work',
   stall: {
     group: 'Stalled',
@@ -126,7 +126,31 @@ const en = {
     inWindow: (change: string) => `${change} in 30 days`,
     unchanged: 'no change in 30 days',
     newInWindow: 'new in 30 days',
-    raisedBy: 'Raised by'
+    up: (by: string) => `up ${by}`,
+    down: (by: string) => `down ${by}`,
+    reviewedOn: (date: string) => `standards reviewed ${date}`,
+    rose: (metric: string, by: string, project: string) =>
+      `${metric.charAt(0).toLowerCase()}${metric.slice(1)} up ${by} in ${project}`,
+    problem: {
+      missing: (project: string) => `${project} has no quality baseline`,
+      unreadable: (project: string) => `${project} code health can’t be read`,
+      neverChecked: (project: string) => `${project} quality check never ran`,
+      stale: (project: string) => `${project} quality check stale`
+    },
+    metricNames: {
+      'architecture:violations': 'Standards violations',
+      'architecture:exceptions': 'Standards exceptions',
+      'duplication:lines': 'Duplicated lines',
+      'duplication:clones': 'Duplicated blocks',
+      'design:errors': 'Design errors',
+      'words:errors': 'Wording errors',
+      'smell:complex-function': 'Complex functions',
+      'smell:deep-nesting': 'Deeply nested code',
+      'smell:large-class': 'Large classes',
+      'smell:large-file': 'Large files',
+      'smell:long-function': 'Long functions',
+      'smell:long-parameter-list': 'Long parameter lists'
+    } as Record<string, string>
   },
   quality: {
     line: (pr: number | null) => (pr === null ? 'Quality:' : `Quality of #${pr}:`),
@@ -136,14 +160,39 @@ const en = {
     unreadable: (reason: string) => `could not be read: ${reason}`,
     unmeasured: 'not measured',
     notInBaseline: 'not in baseline',
-    worse: 'quality ↑',
-    worseTitle: (parts: string) => `Quality worse: ${parts}`
+    worse: 'quality ↑'
+  },
+  statusPanel: {
+    project: (name: string) => `${name} code health`,
+    unchanged: (count: number, others: boolean) =>
+      `${count} ${others ? 'other ' : ''}${plural(count, 'count', 'counts')} unchanged`,
+    showAll: (count: number) => `Show all ${count}`
+  },
+  factory: {
+    section: 'Factory checks',
+    checks: 'Checks:',
+    failed: (count: number, names: string) => `${count} failed: ${names}`,
+    running: (count: number, names: string | null) => `${count} running${names ? `: ${names}` : ''}`,
+    counted: {
+      pass: (count: number) => `${count} passed`,
+      skipped: (count: number) => `${count} skipped`,
+      cancelled: (count: number) => `${count} cancelled`
+    },
+    none: 'none',
+    notRead: 'not read yet',
+    orca: { failure: 'failing', pending: 'running', success: 'passed' },
+    checkFailed: (count: number, names: string) => `${count} ${plural(count, 'check', 'checks')} failed (${names})`,
+    checksFailed: 'checks failed',
+    countFailed: (count: number) => `${count} ${plural(count, 'check', 'checks')} failed`,
+    marker: 'check failed',
+    onPr: (number: number, words: string) => `#${number}: ${words}`
   },
   health: {
     title: 'Health',
+    allOk: (time: string) => `All checks OK · ${time}`,
     watchdogStalls: 'Stuck agents the watchdogs report',
-    stalledNone: (time: string) => `None stalled · checked ${time}`,
-    stalledSome: (count: number, time: string) => `${count} stalled · checked ${time}`,
+    stalledNone: 'None stalled',
+    stalledSome: (count: number) => `${count} stalled`,
     machine: { laptop: 'Laptop watchdog', nas: 'NAS watchdog' },
     machineName: { laptop: 'Laptop', nas: 'NAS' },
     ran: (age: string) => `ran ${age} ago`,
@@ -153,6 +202,12 @@ const en = {
     notReporting: 'not reporting',
     unreadable: (reason: string) => `could not be read: ${reason}`,
     notStatus: 'its status file is not in the shape the panel reads',
+    problem: {
+      stale: (name: string) => `${name} stale`,
+      notReporting: (name: string) => `${name} not reporting`,
+      unreadable: (name: string) => `${name} can’t be read`,
+      erred: (name: string) => `${name} reports an error`
+    },
     kinds: { tool_call: 'Tool call stuck', idle: 'Gone quiet', stalled: 'Stopped mid-work' }
   },
   days: { today: 'Today', yesterday: 'Yesterday', earlier: 'Earlier' },
@@ -264,9 +319,8 @@ const en = {
     title: 'Bot Inbox',
     filterByBot: 'Filter by bot or group',
     filterByTopic: 'Filter by topic',
-    showAll: 'Show all work',
-    from: 'From',
-    anyBot: 'any bot',
+    showAll: 'All work',
+    anyBotChip: 'Any bot',
     groups: 'Groups',
     bots: 'Bots',
     legend: {
@@ -365,9 +419,7 @@ const en = {
     readFailed: 'The items could not be read.',
     reading: 'Reading the items…',
     cannotRead: 'Could not read',
-    nothingFor: (bot: string) => `${bot}: nothing needs you`,
     nothing: 'Nothing needs you',
-    unread: (count: number) => `${count} unread`,
     carryOn: 'The bots carry on; their next request lands here.',
     partial: 'Some bots could not be read',
     failure: (bot: string, reason: string) => `${bot}: ${reason}`,
@@ -429,7 +481,6 @@ const fr: Strings = {
 
   needYou: (count) => plural(count, "1 carte t'attend", `${count} cartes t'attendent`),
   acrossBots: (count) => ` chez ${count} bots`,
-  forBot: (bot, text) => `${bot} : ${text}`,
   oldest: 'La plus ancienne : ',
   oldestFor: (age) => `, ouverte depuis ${age}.`,
   oldestSince: (date) => `, ouverte depuis le ${date}.`,
@@ -438,6 +489,7 @@ const fr: Strings = {
   youAnswered: (time, reply) => `Tu as répondu à ${time} : ${reply}`,
   waitsOn: (note) => `Attend : ${note}`,
   more: (hidden) => (hidden === 1 ? "Voir l'autre carte" : `Voir les ${hidden} autres`),
+  moreAsks: (count) => `+${count} ${plural(count, 'autre question', 'autres questions')}`,
   otherWork: 'Autres travaux',
   stall: {
     group: 'Au point mort',
@@ -471,7 +523,31 @@ const fr: Strings = {
     inWindow: (change) => `${change} en 30 jours`,
     unchanged: 'inchangé en 30 jours',
     newInWindow: 'nouveau en 30 jours',
-    raisedBy: 'Monté par'
+    up: (by) => `en hausse de ${by}`,
+    down: (by) => `en baisse de ${by}`,
+    reviewedOn: (date) => `règles revues le ${date}`,
+    rose: (metric, by, project) =>
+      `${metric.charAt(0).toLowerCase()}${metric.slice(1)} en hausse de ${by} dans ${project}`,
+    problem: {
+      missing: (project) => `${project} n'a pas de référence qualité`,
+      unreadable: (project) => `santé du code de ${project} illisible`,
+      neverChecked: (project) => `contrôle qualité de ${project} jamais passé`,
+      stale: (project) => `contrôle qualité de ${project} en retard`
+    },
+    metricNames: {
+      'architecture:violations': 'Écarts aux règles',
+      'architecture:exceptions': 'Exceptions aux règles',
+      'duplication:lines': 'Lignes dupliquées',
+      'duplication:clones': 'Blocs dupliqués',
+      'design:errors': 'Erreurs de conception',
+      'words:errors': 'Erreurs de vocabulaire',
+      'smell:complex-function': 'Fonctions complexes',
+      'smell:deep-nesting': 'Code trop imbriqué',
+      'smell:large-class': 'Grandes classes',
+      'smell:large-file': 'Gros fichiers',
+      'smell:long-function': 'Fonctions longues',
+      'smell:long-parameter-list': 'Longues listes de paramètres'
+    }
   },
   quality: {
     line: (pr) => (pr === null ? 'Qualité :' : `Qualité de #${pr} :`),
@@ -485,14 +561,39 @@ const fr: Strings = {
     unreadable: (reason) => `illisible : ${reason}`,
     unmeasured: 'non mesuré',
     notInBaseline: 'absent de la référence',
-    worse: 'qualité ↑',
-    worseTitle: (parts) => `Qualité dégradée : ${parts}`
+    worse: 'qualité ↑'
+  },
+  statusPanel: {
+    project: (name) => `Santé du code de ${name}`,
+    unchanged: (count, others) =>
+      `${count} ${plural(count, 'compte', 'comptes')} ${others ? plural(count, 'autre ', 'autres ') : ''}inchangé${count === 1 ? '' : 's'}`,
+    showAll: (count) => `Tout voir (${count})`
+  },
+  factory: {
+    section: 'Contrôles de la fabrique',
+    checks: 'Contrôles :',
+    failed: (count, names) => `${count} en échec : ${names}`,
+    running: (count, names) => `${count} en cours${names ? ` : ${names}` : ''}`,
+    counted: {
+      pass: (count) => `${count} ${plural(count, 'réussi', 'réussis')}`,
+      skipped: (count) => `${count} ${plural(count, 'ignoré', 'ignorés')}`,
+      cancelled: (count) => `${count} ${plural(count, 'annulé', 'annulés')}`
+    },
+    none: 'aucun',
+    notRead: 'pas encore lu',
+    orca: { failure: 'en échec', pending: 'en cours', success: 'réussis' },
+    checkFailed: (count, names) => `${count} ${plural(count, 'contrôle', 'contrôles')} en échec (${names})`,
+    checksFailed: 'contrôles en échec',
+    countFailed: (count) => `${count} ${plural(count, 'contrôle', 'contrôles')} en échec`,
+    marker: 'contrôle en échec',
+    onPr: (number, words) => `#${number} : ${words}`
   },
   health: {
     title: 'État',
+    allOk: (time) => `Tout va bien · ${time}`,
     watchdogStalls: 'Agents bloqués signalés par les veilles',
-    stalledNone: (time) => `Rien au point mort · vérifié à ${time}`,
-    stalledSome: (count, time) => `${count} au point mort · vérifié à ${time}`,
+    stalledNone: 'Rien au point mort',
+    stalledSome: (count) => `${count} au point mort`,
     machine: { laptop: 'Veille du portable', nas: 'Veille du NAS' },
     machineName: { laptop: 'Portable', nas: 'NAS' },
     ran: (age) => `passée il y a ${age}`,
@@ -502,6 +603,12 @@ const fr: Strings = {
     notReporting: 'ne rend pas compte',
     unreadable: (reason) => `illisible : ${reason}`,
     notStatus: "son fichier d'état n'a pas la forme que lit le panneau",
+    problem: {
+      stale: (name) => `${name} en retard`,
+      notReporting: (name) => `${name} ne rend pas compte`,
+      unreadable: (name) => `${name} illisible`,
+      erred: (name) => `${name} signale une erreur`
+    },
     kinds: { tool_call: 'Appel d’outil bloqué', idle: 'Silencieux', stalled: 'Arrêté en plein travail' }
   },
   days: { today: 'Aujourd’hui', yesterday: 'Hier', earlier: 'Plus tôt' },
@@ -599,8 +706,7 @@ const fr: Strings = {
     filterByBot: 'Filtrer par bot ou groupe',
     filterByTopic: 'Filtrer par sujet',
     showAll: 'Tout le travail',
-    from: 'De',
-    anyBot: "n'importe quel bot",
+    anyBotChip: 'Tous les bots',
     groups: 'Groupes',
     bots: 'Bots',
     legend: {
@@ -697,9 +803,7 @@ const fr: Strings = {
     readFailed: "Les cartes n'ont pas pu être lues.",
     reading: 'Lecture des cartes…',
     cannotRead: 'Lecture impossible',
-    nothingFor: (bot) => `${bot} : rien ne t'attend`,
     nothing: "Rien ne t'attend",
-    unread: (count) => (count === 1 ? '1 non lue' : `${count} non lues`),
     carryOn: 'Les bots continuent ; leur prochaine demande arrive ici.',
     partial: 'Lecture incomplète',
     failure: (bot, reason) => `${bot} : ${reason}`,
@@ -753,7 +857,6 @@ const ko: Strings = {
 
   needYou: (count) => `답변이 필요한 항목 ${count}개`,
   acrossBots: (count) => ` · 봇 ${count}개`,
-  forBot: (bot, text) => `${bot} · ${text}`,
   oldest: '가장 오래된 항목: ',
   oldestFor: (age) => `, ${age}째 열려 있음.`,
   oldestSince: (date) => `, ${date}부터 열려 있음.`,
@@ -761,6 +864,7 @@ const ko: Strings = {
   youAnswered: (time, reply) => `${time}에 보낸 내 답변: ${reply}`,
   waitsOn: (note) => `기다리는 내용: ${note}`,
   more: (hidden) => `${hidden}개 더 보기`,
+  moreAsks: (count) => `질문 ${count}개 더`,
   otherWork: '다른 작업',
   stall: {
     group: '멈춤',
@@ -794,7 +898,30 @@ const ko: Strings = {
     inWindow: (change) => `30일 동안 ${change}`,
     unchanged: '30일 동안 변화 없음',
     newInWindow: '30일 안에 새로 생김',
-    raisedBy: '올린 커밋'
+    up: (by) => `${by} 증가`,
+    down: (by) => `${by} 감소`,
+    reviewedOn: (date) => `기준 ${date} 검토`,
+    rose: (metric, by, project) => `${project} ${metric} ${by} 증가`,
+    problem: {
+      missing: (project) => `${project} 품질 기준 없음`,
+      unreadable: (project) => `${project} 코드 상태 읽을 수 없음`,
+      neverChecked: (project) => `${project} 품질 검사 실행된 적 없음`,
+      stale: (project) => `${project} 품질 검사 오래됨`
+    },
+    metricNames: {
+      'architecture:violations': '기준 위반',
+      'architecture:exceptions': '기준 예외',
+      'duplication:lines': '중복 줄',
+      'duplication:clones': '중복 블록',
+      'design:errors': '디자인 오류',
+      'words:errors': '용어 오류',
+      'smell:complex-function': '복잡한 함수',
+      'smell:deep-nesting': '깊은 중첩',
+      'smell:large-class': '큰 클래스',
+      'smell:large-file': '큰 파일',
+      'smell:long-function': '긴 함수',
+      'smell:long-parameter-list': '긴 매개변수 목록'
+    }
   },
   quality: {
     line: (pr) => (pr === null ? '품질:' : `#${pr} 품질:`),
@@ -804,14 +931,38 @@ const ko: Strings = {
     unreadable: (reason) => `읽을 수 없음: ${reason}`,
     unmeasured: '측정 안 됨',
     notInBaseline: '기준에 없음',
-    worse: '품질 ↑',
-    worseTitle: (parts) => `품질 나빠짐: ${parts}`
+    worse: '품질 ↑'
+  },
+  statusPanel: {
+    project: (name) => `${name} 코드 상태`,
+    unchanged: (count, others) => `${others ? '나머지 ' : ''}${count}개 변화 없음`,
+    showAll: (count) => `${count}개 모두 보기`
+  },
+  factory: {
+    section: '팩토리 검사',
+    checks: '검사:',
+    failed: (count, names) => `${count}개 실패: ${names}`,
+    running: (count, names) => `${count}개 실행 중${names ? `: ${names}` : ''}`,
+    counted: {
+      pass: (count) => `${count}개 통과`,
+      skipped: (count) => `${count}개 건너뜀`,
+      cancelled: (count) => `${count}개 취소`
+    },
+    none: '없음',
+    notRead: '아직 읽지 않음',
+    orca: { failure: '실패', pending: '실행 중', success: '통과' },
+    checkFailed: (count, names) => `검사 ${count}개 실패 (${names})`,
+    checksFailed: '검사 실패',
+    countFailed: (count) => `검사 ${count}개 실패`,
+    marker: '검사 실패',
+    onPr: (number, words) => `#${number}: ${words}`
   },
   health: {
     title: '상태',
+    allOk: (time) => `모든 검사 정상 · ${time}`,
     watchdogStalls: '감시가 알린 멈춘 에이전트',
-    stalledNone: (time) => `멈춘 항목 없음 · ${time} 확인`,
-    stalledSome: (count, time) => `${count}개 멈춤 · ${time} 확인`,
+    stalledNone: '멈춘 항목 없음',
+    stalledSome: (count) => `${count}개 멈춤`,
     machine: { laptop: '노트북 감시', nas: 'NAS 감시' },
     machineName: { laptop: '노트북', nas: 'NAS' },
     ran: (age) => `${age} 전 실행`,
@@ -821,6 +972,12 @@ const ko: Strings = {
     notReporting: '보고 없음',
     unreadable: (reason) => `읽을 수 없음: ${reason}`,
     notStatus: '상태 파일 형식을 패널이 읽을 수 없습니다',
+    problem: {
+      stale: (name) => `${name} 오래됨`,
+      notReporting: (name) => `${name} 보고 없음`,
+      unreadable: (name) => `${name} 읽을 수 없음`,
+      erred: (name) => `${name} 오류 보고`
+    },
     kinds: { tool_call: '도구 호출 멈춤', idle: '조용해짐', stalled: '작업 중 멈춤' }
   },
   days: { today: '오늘', yesterday: '어제', earlier: '이전' },
@@ -916,9 +1073,8 @@ const ko: Strings = {
     title: '봇 받은편지함',
     filterByBot: '봇 또는 그룹으로 필터링',
     filterByTopic: '주제로 필터링',
-    showAll: '모든 작업 보기',
-    from: '보낸 봇:',
-    anyBot: '모든 봇',
+    showAll: '모든 작업',
+    anyBotChip: '모든 봇',
     groups: '그룹',
     bots: '봇',
     legend: {
@@ -1015,9 +1171,7 @@ const ko: Strings = {
     readFailed: '항목을 읽지 못했습니다.',
     reading: '항목을 읽는 중…',
     cannotRead: '읽기 실패',
-    nothingFor: (bot) => `${bot}에 답변할 항목이 없습니다`,
     nothing: '답변할 항목이 없습니다',
-    unread: (count) => `읽지 않음 ${count}개`,
     carryOn: '봇이 다음 요청을 보내면 여기에 표시됩니다.',
     partial: '일부 봇을 읽지 못했습니다.',
     failure: (bot, reason) => `${bot} · ${reason}`,

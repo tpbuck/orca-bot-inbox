@@ -242,13 +242,14 @@ export function linkedPrs(links: unknown): LinkedPr[] {
 const text = (value: unknown): string | null => (typeof value === 'string' && value.trim() ? value.trim() : null)
 
 /** What the bot asks: its decisions' own questions, else the gist, else the first line of the text. */
-function questionOf(raw: RawItem['question']): string | null {
-  if (!raw) return null
+function questionsOf(raw: RawItem['question']): string[] {
+  if (!raw) return []
   const decisions = Array.isArray(raw.decisions)
-    ? (raw.decisions as RawDecision[]).map((decision) => text(decision.question)).filter((q) => q !== null)
+    ? (raw.decisions as RawDecision[]).flatMap((decision) => text(decision.question) ?? [])
     : []
-  if (decisions.length) return decisions.join(' · ')
-  return text(raw.gist) ?? text(raw.text)?.split('\n')[0] ?? null
+  if (decisions.length) return decisions
+  const alone = text(raw.gist) ?? text(raw.text)?.split('\n')[0] ?? null
+  return alone === null ? [] : [alone]
 }
 
 /** One row of `orca bot item list --json`, or null when it is closed or not an item. */
@@ -256,7 +257,7 @@ export function toBotItem(bot: string, raw: RawItem, now = Date.now()): BotItem 
   const status = raw.status
   const title = text(raw.title)
   if (typeof status !== 'string' || !OPEN.has(status) || typeof raw.number !== 'number' || !title) return null
-  const question = questionOf(raw.question)
+  const questions = questionsOf(raw.question)
   const waitsOn = status === 'waiting' ? text(raw.wait?.text) : null
   const createdAt = typeof raw.createdAt === 'number' ? raw.createdAt : now
   const prose = text(raw.question?.text)
@@ -265,7 +266,8 @@ export function toBotItem(bot: string, raw: RawItem, now = Date.now()): BotItem 
     number: raw.number,
     status: status as ItemStatus,
     title,
-    question,
+    question: questions[0] ?? null,
+    moreQuestions: Math.max(0, questions.length - 1),
     questionId: typeof raw.question?.eventId === 'string' ? raw.question.eventId : null,
     answeredAt: null,
     yourAnswer: null,
@@ -277,7 +279,7 @@ export function toBotItem(bot: string, raw: RawItem, now = Date.now()): BotItem 
     progress: progressOf(raw.links),
     chatId: typeof raw.chat?.id === 'string' ? raw.chat.id : null,
     groupId: null,
-    deadline: deadlineOf(now, createdAt, title, question, waitsOn),
+    deadline: deadlineOf(now, createdAt, title, ...questions, waitsOn),
     prs: linkedPrs(raw.links),
     snoozedUntil: typeof raw.snoozedUntil === 'number' && raw.snoozedUntil > now ? raw.snoozedUntil : null,
     // the worker sets it once your answers and nudges are applied

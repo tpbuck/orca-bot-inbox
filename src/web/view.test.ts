@@ -1,7 +1,17 @@
 import { assert, test } from 'orca/testing'
 import type { Board, LinkedPr, MachineStall, MachineWatchdog } from '../protocol'
 import { DAY, NOW, inLanguage, item } from '../test-fixtures'
-import { askOf, buildView, moreLabel, prSummary, ROW_CAP, snoozeChoices, type View } from './view'
+import {
+  askOf,
+  buildView,
+  moreAsks,
+  moreAsksLabel,
+  moreLabel,
+  prSummary,
+  ROW_CAP,
+  snoozeChoices,
+  type View
+} from './view'
 
 const board = (items: Board['items'], avatars: Board['avatars'] = {}, groups: Board['groups'] = []): Board => ({
   loadedAt: NOW,
@@ -37,11 +47,12 @@ const sample = board(
   { 'Release Manager': 'data:image/svg+xml;base64,AA' }
 )
 
-test('the header says how many wait, at how many bots, and since when', () => {
+test('the Inbox switch counts what needs you on the whole board, whatever the filters, and the oldest says since when', () => {
   const view = buildView(sample, chosen)
-  assert.equal(view.headline, "3 cartes t'attendent chez 2 bots")
+  assert.equal(view.needsYou, 3)
+  assert.equal(buildView(sample, { ...chosen, bot: 'Release Manager', topic: 'Release Manager' }).needsYou, 3)
   assert.equal(view.oldest?.after, ', ouverte depuis le 17/11.')
-  assert.equal(buildView(board([item({ number: 1, createdAt: NOW - 3 * DAY })]), chosen).headline, "1 carte t'attend")
+  assert.equal(buildView(board([item({ number: 1, createdAt: NOW - 3 * DAY })]), chosen).needsYou, 1)
   assert.equal(
     buildView(board([item({ number: 1, createdAt: NOW - 3 * DAY })]), chosen).oldest?.after,
     ', ouverte depuis 3 j.'
@@ -195,11 +206,7 @@ test('filters narrow the list, fall back when their value left, and tell a filte
     ['Autres travaux']
   )
   assert.equal(buildView(sample, { ...chosen, bot: 'Bot Father' }).empty, 'filtered')
-  assert.equal(buildView(sample, { ...chosen, bot: 'Bot Father' }).headline, null)
-  assert.equal(
-    buildView(sample, { ...chosen, bot: 'Release Manager' }).headline,
-    "Release Manager : 2 cartes t'attendent"
-  )
+  assert.equal(buildView(sample, { ...chosen, bot: 'Release Manager' }).sections[0]!.count, 2)
   assert.equal(buildView(sample, { ...chosen, bot: 'Gone' }).bot, null)
   assert.equal(
     buildView(board(sample.items.filter((row) => row.bot !== 'DevEx Engineer')), { ...chosen, bot: 'DevEx Engineer' })
@@ -224,7 +231,7 @@ test('a group in the bot menu names its members in order and narrows the list to
     narrowed.sections.flatMap((section) => section.days.flatMap((day) => day.rows.map((row) => row.bot))).sort(),
     ['DevEx Engineer', 'Release Manager', 'Release Manager']
   )
-  assert.equal(narrowed.headline, "Dev Group : 3 cartes t'attendent chez 2 bots")
+  assert.equal(narrowed.sections[0]!.count, 3)
   assert.equal(buildView(grouped, { ...chosen, bot: 'Bot Father', group: 'g1' }).team, null)
   assert.equal(buildView(grouped, { ...chosen, group: 'g2' }).team, null)
 })
@@ -238,7 +245,7 @@ test('a snoozed item leaves the list and the count for the snoozed list under it
     ]),
     chosen
   )
-  assert.equal(view.headline, "1 carte t'attend")
+  assert.equal(view.needsYou, 1)
   assert.deepEqual(rows(view), [['needs_you', [['Hier', [1]]]]])
   assert.deepEqual(
     view.snoozed.map((row) => row.number),
@@ -296,13 +303,10 @@ test('on a Sunday Monday is tomorrow, and on a Monday it is a week out: each day
   assert.match(snoozeChoices(sunday)[0]!.name, /^Reporter à lundi 30 novembre, 9 h$/)
 })
 
-test('the English header counts with plurals, and the folds and snoozes read in English', async () => {
+test('the English list reads in English: and the folds and snoozes read in English', async () => {
   await inLanguage('en', () => {
     const view = buildView(sample, chosen)
-    assert.equal(view.headline, '3 items need you across 2 bots')
     assert.equal(view.oldest?.after, ', open since Nov 17.')
-    assert.equal(buildView(board([item({ number: 1, createdAt: NOW - 3 * DAY })]), chosen).headline, '1 item needs you')
-    assert.equal(buildView(sample, { ...chosen, bot: 'Release Manager' }).headline, 'Release Manager: 2 items need you')
     assert.deepEqual(
       buildView(sample, { ...chosen, showAll: true }).sections.map((section) => section.label),
       ['Needs you', 'Other work']
@@ -357,7 +361,7 @@ test('stalled items sit in their own group under Needs you, even with Show all w
     view.sections.map((section) => section.label),
     ['Besoin de toi', 'Au point mort']
   )
-  assert.equal(view.headline, "1 carte t'attend")
+  assert.equal(view.needsYou, 1)
   assert.deepEqual(
     view.bots.map((bot) => [bot.name, bot.needsYou]),
     [
@@ -401,7 +405,7 @@ test('an answered ask keeps its place in Needs you, but is not counted as waitin
   ]
   const view = buildView(board(items), chosen)
   assert.deepEqual(rows(view), [['needs_you', [['Aujourd’hui', [3, 2, 1]]]]])
-  assert.equal(view.headline, "1 carte t'attend")
+  assert.equal(view.needsYou, 1)
   assert.equal(view.answered, '2 ont ta réponse, pas encore lue.')
   assert.equal(view.sections[0]!.count, 1)
   assert.deepEqual(
@@ -423,7 +427,7 @@ test('an answer with no reply yet stays in Needs you with its flag, still not co
     [['needs_you', 1]]
   )
   assert.deepEqual(rows(view), [['needs_you', [['Hier', [2, 1]]]]])
-  assert.equal(view.headline, "1 carte t'attend")
+  assert.equal(view.needsYou, 1)
   assert.equal(view.answered, '1 a ta réponse, pas encore lue.')
 })
 
@@ -508,25 +512,29 @@ const nasWith = (stalls: MachineStall[]): MachineWatchdog => ({
   error: null
 })
 
-test('the health lines are always there: what is stalled, and each watchdog, even when all is fine', async () => {
+test('the status line is always there: what is stalled, and each watchdog, even when all is fine', async () => {
   const quiet = { ...board([]), watchdogs: [{ machine: 'laptop' as const, state: 'missing' as const }, nasWith([])] }
   await inLanguage('en', () => {
-    const view = buildView(quiet, chosen)
-    assert.equal(
-      view.health.stalled,
-      `None stalled · checked ${new Date(NOW).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`
-    )
+    const { status } = buildView(quiet, chosen)
     assert.deepEqual(
-      view.health.watchdogs.map((line) => [line.text.split(' · ').slice(0, 2).join(' · '), line.warn]),
+      status.checks.map((check) => [check.name, check.tone]),
       [
-        ['Laptop watchdog · not reporting', true],
-        ['NAS watchdog · ran 3m ago', false]
+        ['None stalled', 'ok'],
+        ['Laptop watchdog', 'bad'],
+        ['NAS watchdog', 'ok']
       ]
+    )
+    assert.equal(status.tone, 'bad')
+    assert.equal(status.summary, 'Laptop watchdog not reporting')
+    const fine = buildView({ ...board([]), watchdogs: [nasWith([])] }, chosen).status
+    assert.equal(
+      fine.summary,
+      `All checks OK · ${new Date(NOW - 5 * 60_000).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`
     )
   })
 })
 
-test("a watchdog's stalls are rows of their own in the Stalled group, and count in the stalled line", async () => {
+test("a watchdog's stalls are rows of their own in the Stalled group, and count in the stalled check", async () => {
   const stuck = item({ number: 3, status: 'in_progress', stalled: { kind: 'quiet', at: NOW - DAY, nudgedAt: null } })
   const shown = {
     ...board([stuck]),
@@ -539,7 +547,8 @@ test("a watchdog's stalls are rows of their own in the Stalled group, and count 
   }
   await inLanguage('en', () => {
     const view = buildView(shown, chosen)
-    assert.match(view.health.stalled, /^3 stalled · checked /)
+    assert.equal(view.status.checks[0]!.name, '3 stalled')
+    assert.equal(view.status.summary, '3 stalled')
     const section = view.sections.find((one) => one.key === 'stalled')!
     assert.equal(section.count, 3)
     assert.deepEqual(section.machineStalls, [
@@ -564,7 +573,7 @@ test("a watchdog's stalls are rows of their own in the Stalled group, and count 
     [['stalled', 1, 1]]
   )
   assert.equal(onlyMachines.empty, null)
-  // a bot, a group or a topic narrows the list to bot items: the watchdog's rows step aside, the line stays
+  // a bot, a group or a topic narrows the list to bot items: the watchdog's rows step aside, the check stays
   const narrowed = buildView(
     { ...board([item({ number: 9, bot: 'Planner' })]), watchdogs: [nasWith([machineStall()])] },
     { ...chosen, bot: 'Planner' }
@@ -573,10 +582,10 @@ test("a watchdog's stalls are rows of their own in the Stalled group, and count 
     narrowed.sections.some((section) => section.machineStalls.length),
     false
   )
-  assert.match(narrowed.health.stalled, /^1 au point mort/)
+  assert.equal(narrowed.status.checks[0]!.name, '1 au point mort')
 })
 
-test('each code health repo has its line under the watchdogs, in the setting’s order, whatever the filters', () => {
+test('each code health repo is a project of the status panel, in the setting’s order, whatever the filters', () => {
   const shown = {
     ...board([item({ number: 9, bot: 'Planner' })]),
     codeHealth: [
@@ -586,7 +595,7 @@ test('each code health repo has its line under the watchdogs, in the setting’s
   }
   for (const choice of [chosen, { ...chosen, bot: 'Planner' }])
     assert.deepEqual(
-      buildView(shown, choice).health.codeHealth.map((line) => [line.name, line.parts[0]!.text]),
+      buildView(shown, choice).status.projects.map((project) => [project.name, project.detail]),
       [
         ['Garden', 'pas de quality-baseline.json sur main'],
         ['Seeds', 'lecture…']
@@ -594,21 +603,33 @@ test('each code health repo has its line under the watchdogs, in the setting’s
     )
 })
 
-test('with no code health repo listed, one plain line says where the setting is and how to fill it', async () => {
+test('with no code health repo listed, the panel keeps one plain line on where the setting is and how to fill it', async () => {
   await inLanguage('en', () => {
     assert.equal(
-      buildView(board([]), chosen).health.codeHealthHint,
+      buildView(board([]), chosen).status.hint,
       'Code health: list projects in the "Code health repos" setting (Settings, Plugins, Bot Inbox), as "Name = owner/repo" pairs split by semicolons.'
     )
   })
   // Orca's menus are in English whatever the panel speaks: every language names them as they read
   for (const language of ['fr', 'ko'] as const)
     await inLanguage(language, () => {
-      assert.ok(buildView(board([]), chosen).health.codeHealthHint!.includes('(Settings, Plugins, Bot Inbox)'))
+      assert.ok(buildView(board([]), chosen).status.hint!.includes('(Settings, Plugins, Bot Inbox)'))
     })
   const listed = {
     ...board([]),
     codeHealth: [{ name: 'Garden', repo: 'example/garden-app', state: 'reading' as const }]
   }
-  assert.equal(buildView(listed, chosen).health.codeHealthHint, null)
+  assert.equal(buildView(listed, chosen).status.hint, null)
+})
+
+test('a row asking several questions shows the first and how many more; your answer shows alone', async () => {
+  const several = item({ number: 5, question: 'Je fusionne la PR 70 ?', moreQuestions: 2 })
+  assert.equal(askOf(several, NOW), 'Je fusionne la PR 70 ?')
+  assert.equal(moreAsks(several), 2)
+  assert.equal(moreAsks(item({ number: 6, question: 'Une ?' })), 0)
+  assert.equal(moreAsks(answeredItem(7, { moreQuestions: 1 })), 0)
+  await inLanguage('en', () => {
+    assert.equal(moreAsksLabel(1), '+1 more question')
+    assert.equal(moreAsksLabel(2), '+2 more questions')
+  })
 })

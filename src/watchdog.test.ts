@@ -1,6 +1,6 @@
 import { assert, test } from 'orca/testing'
 import { NOW, inLanguage } from './test-fixtures'
-import { WATCHDOG_STALE_AFTER, machineStallLabel, parseWatchdog, stalledLine, watchdogLine } from './watchdog'
+import { WATCHDOG_STALE_AFTER, machineStallLabel, parseWatchdog, stalledCheck, watchdogCheck } from './watchdog'
 import type { MachineWatchdog } from './protocol'
 
 const MINUTE = 60_000
@@ -91,15 +91,32 @@ test('each kind of stall is named as the watchdog banner names it', async () => 
   })
 })
 
-test('the stalled line is always there, with when the bots were last read', async () => {
+test('the stalled check is always there, with when the bots were last read, amber once something is stalled', async () => {
   await inLanguage('en', () => {
-    assert.equal(stalledLine(0, at(14, 30), at(14, 31)), 'None stalled · checked 2:30 PM')
-    assert.equal(stalledLine(3, at(14, 30), at(14, 31)), '3 stalled · checked 2:30 PM')
+    assert.deepEqual(stalledCheck(0, at(14, 30), at(14, 31)), {
+      key: 'stalled',
+      name: 'None stalled',
+      detail: 'checked 2:30 PM',
+      tone: 'ok',
+      at: at(14, 30),
+      problem: null,
+      note: null
+    })
+    assert.deepEqual(stalledCheck(3, at(14, 30), at(14, 31)), {
+      key: 'stalled',
+      name: '3 stalled',
+      detail: 'checked 2:30 PM',
+      tone: 'warn',
+      at: at(14, 30),
+      problem: '3 stalled',
+      note: null
+    })
   })
-  assert.equal(stalledLine(0, at(14, 30), at(14, 31)), 'Rien au point mort · vérifié à 14:30')
+  assert.equal(stalledCheck(0, at(14, 30), at(14, 31)).name, 'Rien au point mort')
+  assert.equal(stalledCheck(0, at(14, 30), at(14, 31)).detail, 'vérifié à 14:30')
 })
 
-test('a fresh NAS watchdog says when it ran and when it checked, unflagged', async () => {
+test('a fresh NAS watchdog says when it ran and when it checked, and is fine', async () => {
   const now = at(14, 30)
   const nas: MachineWatchdog = {
     machine: 'nas',
@@ -110,20 +127,28 @@ test('a fresh NAS watchdog says when it ran and when it checked, unflagged', asy
     error: null
   }
   await inLanguage('en', () => {
-    assert.deepEqual(watchdogLine(nas, now), {
-      text: 'NAS watchdog · ran 3m ago · checked 2:20 PM',
-      warn: false,
+    assert.deepEqual(watchdogCheck(nas, now), {
+      key: 'nas',
+      name: 'NAS watchdog',
+      detail: 'ran 3m ago · checked 2:20 PM',
+      tone: 'ok',
+      at: at(14, 20),
+      problem: null,
       note: null
     })
-    assert.deepEqual(watchdogLine({ ...nas, machine: 'laptop', lastRunAt: null }, now), {
-      text: 'Laptop watchdog · checked 2:20 PM',
-      warn: false,
+    assert.deepEqual(watchdogCheck({ ...nas, machine: 'laptop', lastRunAt: null }, now), {
+      key: 'laptop',
+      name: 'Laptop watchdog',
+      detail: 'checked 2:20 PM',
+      tone: 'ok',
+      at: at(14, 20),
+      problem: null,
       note: null
     })
   })
 })
 
-test('a watchdog past its time is flagged stale', async () => {
+test('a watchdog past its time is stale, and amber', async () => {
   const now = at(14, 30)
   const nas: MachineWatchdog = {
     machine: 'nas',
@@ -136,16 +161,15 @@ test('a watchdog past its time is flagged stale', async () => {
   const laptop: MachineWatchdog = { ...nas, machine: 'laptop', lastRunAt: null }
   await inLanguage('en', () => {
     // the NAS's check over 45 minutes old, the laptop's over 15
-    assert.equal(watchdogLine({ ...nas, checkedAt: now - 46 * MINUTE }, now).warn, true)
-    assert.equal(watchdogLine({ ...nas, checkedAt: now - 44 * MINUTE }, now).warn, false)
-    assert.equal(watchdogLine({ ...laptop, checkedAt: now - 16 * MINUTE }, now).warn, true)
-    assert.equal(watchdogLine({ ...laptop, checkedAt: now - 14 * MINUTE }, now).warn, false)
+    assert.equal(watchdogCheck({ ...nas, checkedAt: now - 46 * MINUTE }, now).tone, 'warn')
+    assert.equal(watchdogCheck({ ...nas, checkedAt: now - 44 * MINUTE }, now).tone, 'ok')
+    assert.equal(watchdogCheck({ ...laptop, checkedAt: now - 16 * MINUTE }, now).tone, 'warn')
+    assert.equal(watchdogCheck({ ...laptop, checkedAt: now - 14 * MINUTE }, now).tone, 'ok')
     // a NAS watchdog that never ran is stale whatever its check time
-    assert.deepEqual(watchdogLine({ ...nas, lastRunAt: null }, now), {
-      text: 'NAS watchdog · never ran · checked 2:20 PM · stale',
-      warn: true,
-      note: null
-    })
+    const never = watchdogCheck({ ...nas, lastRunAt: null }, now)
+    assert.equal(never.detail, 'never ran · checked 2:20 PM · stale')
+    assert.equal(never.tone, 'warn')
+    assert.equal(never.problem, 'NAS watchdog stale')
   })
 })
 
@@ -160,38 +184,44 @@ test('the NAS copies its file every 15 minutes: a healthy cycle is never stale, 
     error: null
   }
   await inLanguage('en', () => {
-    assert.deepEqual(watchdogLine(healthy, at(14, 14)), {
-      text: 'NAS watchdog · ran 18m ago · checked 2:00 PM',
-      warn: false,
-      note: null
-    })
+    const fine = watchdogCheck(healthy, at(14, 14))
+    assert.equal(fine.detail, 'ran 18m ago · checked 2:00 PM')
+    assert.equal(fine.tone, 'ok')
     // copied at 14:00, but the watchdog's last run was 13:30: it was already 30 minutes late when copied
-    const dead = watchdogLine({ ...healthy, lastRunAt: at(13, 30) }, at(14, 5))
-    assert.equal(dead.text, 'NAS watchdog · ran 35m ago · checked 2:00 PM · stale')
-    assert.equal(dead.warn, true)
+    const dead = watchdogCheck({ ...healthy, lastRunAt: at(13, 30) }, at(14, 5))
+    assert.equal(dead.detail, 'ran 35m ago · checked 2:00 PM · stale')
+    assert.equal(dead.tone, 'warn')
   })
 })
 
-test('a missing file, a failed read and the watchdog’s own error are said in plain words', async () => {
+test('a watchdog not reporting or unreadable is red; its own error is amber, its sentence kept as a note', async () => {
   const now = at(14, 30)
   await inLanguage('en', () => {
-    assert.deepEqual(watchdogLine({ machine: 'nas', state: 'missing' }, now), {
-      text: 'NAS watchdog · not reporting',
-      warn: true,
+    assert.deepEqual(watchdogCheck({ machine: 'nas', state: 'missing' }, now), {
+      key: 'nas',
+      name: 'NAS watchdog',
+      detail: 'not reporting',
+      tone: 'bad',
+      at: null,
+      problem: 'NAS watchdog not reporting',
       note: null
     })
     assert.deepEqual(
-      watchdogLine(
+      watchdogCheck(
         { machine: 'nas', state: 'failed', reason: 'ssh: connect to host nas port 22: Operation timed out' },
         now
       ),
       {
-        text: 'NAS watchdog · could not be read: ssh: connect to host nas port 22: Operation timed out',
-        warn: true,
+        key: 'nas',
+        name: 'NAS watchdog',
+        detail: 'could not be read: ssh: connect to host nas port 22: Operation timed out',
+        tone: 'bad',
+        at: null,
+        problem: 'NAS watchdog can’t be read',
         note: null
       }
     )
-    const erred = watchdogLine(
+    const erred = watchdogCheck(
       {
         machine: 'nas',
         state: 'reporting',
@@ -203,13 +233,14 @@ test('a missing file, a failed read and the watchdog’s own error are said in p
       now
     )
     assert.deepEqual(erred, {
-      text: 'NAS watchdog · ran 3m ago · checked 2:20 PM',
-      warn: true,
+      key: 'nas',
+      name: 'NAS watchdog',
+      detail: 'ran 3m ago · checked 2:20 PM',
+      tone: 'warn',
+      at: at(14, 20),
+      problem: 'NAS watchdog reports an error',
       note: 'The devbox did not answer.'
     })
   })
-  assert.equal(
-    watchdogLine({ machine: 'laptop', state: 'missing' }, now).text,
-    'Veille du portable · ne rend pas compte'
-  )
+  assert.equal(watchdogCheck({ machine: 'laptop', state: 'missing' }, now).detail, 'ne rend pas compte')
 })

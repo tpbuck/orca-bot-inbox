@@ -24,6 +24,7 @@ export function item(fields: Partial<BotItem> & Pick<BotItem, 'number'>): BotIte
     status: 'needs_you',
     title: `Carte ${fields.number}`,
     question: null,
+    moreQuestions: 0,
     waitsOn: null,
     createdAt: NOW - DAY,
     activityAt: fields.createdAt ?? NOW - DAY,

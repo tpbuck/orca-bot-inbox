@@ -1,6 +1,6 @@
 import { assert, test } from 'orca/testing'
 import type { Board, ClosedItem } from './protocol'
-import { DAY, NOW, item } from './test-fixtures'
+import { DAY, NOW, inLanguage, item } from './test-fixtures'
 import { buildRequests, partOfLine, partOfRequest, requestStageOf, stageStep } from './request'
 
 const PLANNER = '00000000-0000-4000-8000-00000000000a'
@@ -193,4 +193,46 @@ test('an item whose request Bot Inbox cannot see keeps the title it gives, marke
   const requests = board([item({ number: 2, partOf: { uid: 'gone', title: 'Compost rota' } })])
   assert.deepEqual(partOfLine(requests.items[0]!, requests), { title: 'Compost rota', found: false })
   assert.deepEqual(buildRequests(requests, NOW), { open: [], released: [] })
+})
+
+test('a request rolls up what its items’ pull requests failed or made worse, by item and pull request', async () => {
+  const prOf = (number: number, checks: 'failure' | 'success' | null = null) => ({
+    repo: 'example/garden-app',
+    number,
+    url: `https://github.com/example/garden-app/pull/${number}`,
+    title: null,
+    state: 'open' as const,
+    checks
+  })
+  const request = item({ number: 1, uid: PLANNER, request: { stage: 'built' }, title: 'Garden planner' })
+  const part = (number: number, prs: ReturnType<typeof prOf>[]) =>
+    item({ number, partOf: { uid: PLANNER, title: 'Garden planner' }, prs })
+  const shown = {
+    ...board([request, part(2, [prOf(20, 'failure')]), part(3, [prOf(30)]), part(4, [prOf(40, 'success')])]),
+    quality: {
+      'Cofounder#3': [
+        {
+          repo: 'example/garden-app',
+          number: 30,
+          state: 'measured' as const,
+          head: 'a1b2c3d',
+          metrics: [{ key: 'design:errors', base: 10, current: 12, worse: true }]
+        }
+      ]
+    }
+  }
+  await inLanguage('en', () => {
+    const [row] = buildRequests(shown, NOW).open
+    assert.deepEqual(row!.factory.summary, ['checks failed', 'design errors up 2'])
+    assert.deepEqual(
+      row!.factory.items.map((one) => [one.number, one.prs.map((pr) => `#${pr.number} ${pr.words}`)]),
+      [
+        [2, ['#20 checks failed']],
+        [3, ['#30 design errors up 2']]
+      ]
+    )
+    // a request whose items' pull requests are all fine says nothing
+    const calm = buildRequests(board([request, part(4, [prOf(40, 'success')])]), NOW).open[0]!
+    assert.deepEqual(calm.factory, { summary: [], items: [] })
+  })
 })

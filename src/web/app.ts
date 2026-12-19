@@ -1,5 +1,5 @@
-// The panel: a header that says what waits on you, a strip of bot tiles to filter by, then the
-// items grouped by status. A press unfolds an item; its bot's chat is one more press away.
+// The panel: a header with the Inbox and Requests switch, the oldest ask and one status line, topic
+// chips to filter by, then the items grouped by status. A press unfolds an item; its bot's chat is one more press away.
 import { html, useEffect, useMemo, useRef, useState } from '../vendor/preact.mjs'
 import { asksForYou, findItem, hasYourAnswer, itemKey, whenLabel, type ItemKey } from '../items'
 import { t } from '../i18n'
@@ -11,8 +11,9 @@ import { parseInline } from './markdown'
 import { InlineText, LinkedText, Markdown } from './markdown-view'
 import { HistoryEvent } from './history-view'
 import { BriefScope, BriefSections, BriefWhy } from './brief-view'
-import type { CodeHealthView } from '../codehealth'
-import { NamePill, QualityLines, RowMeta, SentReplies, StallLine, YouSaid, type NudgeState } from './meta-view'
+import { FactoryChecks, NamePill, RowMeta, SentReplies, StallLine, YouSaid, type NudgeState } from './meta-view'
+import { StatusLine, StatusPanel } from './status-view'
+import { BotMenu, EVERY_BOT, TopicChips, ViewSwitch, type Scope, type Tab } from './nav-view'
 import { readNotice } from './read-notice'
 import { isFresh as isFreshAsk, markSeen as markRead, seenFrom, type Seen } from './seen'
 import { buildRequests, partOfLine } from '../request'
@@ -22,16 +23,14 @@ import {
   askOf,
   buildView,
   isSnoozed,
+  moreAsks,
+  moreAsksLabel,
   moreLabel,
   prSummary,
   snoozeChoices,
-  type BotChip,
-  type Choices,
-  type GroupChip,
   type Oldest,
   type SectionKey,
-  type SectionView,
-  type TopicChip
+  type SectionView
 } from './view'
 
 const REFRESH_EVERY_MS = 3 * 60_000
@@ -120,87 +119,6 @@ function Icon({ name, size = 14, spin = false }: { name: keyof typeof PATHS; siz
   >
     ${PATHS[name].map((d) => html`<path d=${d} />`)}
   </svg>`
-}
-
-/** The list's narrowing: one bot, one group, or neither for every bot. */
-type Scope = Pick<Choices, 'bot' | 'group'>
-const EVERY_BOT: Scope = { bot: null, group: null }
-
-/** The main filter: All, then each topic the list holds, each with how many rows it has. They wrap. */
-function TopicChips({
-  topics,
-  total,
-  current,
-  onPick
-}: {
-  topics: TopicChip[]
-  total: number
-  current: string | null
-  onPick: (topic: string | null) => void
-}) {
-  const strings = t().panel
-  return html`<div class="topics" role="group" aria-label=${strings.filterByTopic}>
-    <button class="topic" aria-pressed=${current === null} onClick=${() => onPick(null)}>
-      ${strings.all}<span class="n tabular">${total}</span>
-    </button>
-    ${topics.map(
-      (chip) =>
-        html`<button
-          class="topic"
-          aria-pressed=${current === chip.name}
-          onClick=${() => onPick(current === chip.name ? null : chip.name)}
-        >
-          ${chip.name}<span class="n tabular">${chip.count}</span>
-        </button>`
-    )}
-  </div>`
-}
-
-/** The second filter, under the chips: any bot, one group, or one bot, by its full name. */
-function BotMenu({
-  bots,
-  teams,
-  current,
-  onPick
-}: {
-  bots: BotChip[]
-  teams: GroupChip[]
-  current: Scope
-  onPick: (scope: Scope) => void
-}) {
-  const strings = t().panel
-  const value = current.group !== null ? `group:${current.group}` : current.bot !== null ? `bot:${current.bot}` : ''
-  const pick = (chosen: string) =>
-    onPick(
-      chosen.startsWith('group:')
-        ? { bot: null, group: chosen.slice('group:'.length) }
-        : chosen.startsWith('bot:')
-          ? { bot: chosen.slice('bot:'.length), group: null }
-          : EVERY_BOT
-    )
-  return html`<label class="from">
-    <span>${strings.from}</span>
-    <span class="from-pick">
-      <select
-        value=${value}
-        aria-label=${strings.filterByBot}
-        onChange=${(event: Event) => pick((event.currentTarget as HTMLSelectElement).value)}
-      >
-        <option value="">${strings.anyBot}</option>
-        ${
-          teams.length
-            ? html`<optgroup label=${strings.groups}>
-                ${teams.map((team) => html`<option value=${`group:${team.id}`}>${team.name}</option>`)}
-              </optgroup>`
-            : null
-        }
-        <optgroup label=${strings.bots}>
-          ${bots.map((bot) => html`<option value=${`bot:${bot.name}`}>${bot.name}</option>`)}
-        </optgroup>
-      </select>
-      <span class="caret" aria-hidden="true">▾</span>
-    </span>
-  </label>`
 }
 
 /** Past this many characters the description folds under "Details", so the decision stays on screen. */
@@ -420,7 +338,7 @@ function Detail({
   folds?: FocusRequest['open']
   /** The colours the Bot colors setting chooses, by name in lower case. */
   colors: Readonly<Record<string, Hue>>
-  /** What the item's pull requests do to the code health counts: shown beside what the bot asks before a merge. */
+  /** The checks of the item's pull requests and what they do to the code health counts: shown beside them. */
   quality: PrQuality[]
 }) {
   const strings = t().panel
@@ -620,7 +538,6 @@ function Detail({
         ${waitLine(item)}
       </p>
       ${brief ? html`<${BriefScope} brief=${brief} />` : null}
-      <${QualityLines} qualities=${quality} />
       ${
         asks
           ? detail.decisions.map((decision, index) => {
@@ -760,6 +677,7 @@ function Detail({
     }
     ${asks ? null : html`${actions}${openNote ? html`<p class="note error" role="status">${openNote}</p>` : null}`}
     <${PullRequests} prs=${item.prs} />
+    <${FactoryChecks} prs=${item.prs} qualities=${quality} />
     ${
       detail.description
         ? html`<${Fold}
@@ -875,7 +793,13 @@ function Row({
         >${expanded ? html`<span class="number tabular">${item.number}</span>` : null}${item.title}</span
       >
       <span class="age tabular">${whenLabel(item.activityAt, now)}</span>
-      ${expanded || !ask ? null : html`<span class="ask clamp2">${ask}</span>`}
+      ${
+        expanded || !ask
+          ? null
+          : html`<span class="ask"
+              >${ask}${moreAsks(item) ? html` <span class="more-asks">${moreAsksLabel(moreAsks(item))}</span>` : null}</span
+            >`
+      }
       ${partOf ? html`<${PartOfLine} line=${partOf} />` : null}
       ${
         expanded
@@ -1133,42 +1057,6 @@ function Section({
     }
   </section>`
 }
-/** A project's code health on one line; unfolded, each count with its 30-day change and the commits that raised it. */
-function CodeHealthLine({ line }: { line: CodeHealthView }) {
-  const summary = html`<span class="code-name">${line.name}</span>${line.parts.map(
-      (part) =>
-        html` · <span class=${part.warn ? 'part warn' : 'part'} title=${part.title ?? undefined}>${part.text}</span>`
-    )}`
-  if (!line.details.length) return html`<p class="code-health">${summary}</p>`
-  return html`<details class="code-health">
-    <summary>${summary}</summary>
-    <ul class="code-metrics" aria-label=${t().codeHealth.title}>
-      ${line.details.map(
-        (metric) =>
-          html`<li key=${metric.key}>
-            <span class=${metric.warn ? 'warn' : ''}
-              ><code>${metric.key}</code> ${metric.value} · ${metric.change}</span
-            >
-            ${metric.rises.map(
-              (rise) =>
-                html`<div class="rise">
-                  ${rise.by}${' '}<a
-                    href=${rise.url}
-                    title=${rise.url}
-                    onClick=${(event: MouseEvent) => {
-                      event.preventDefault()
-                      void orca.shell?.openExternal(rise.url)
-                    }}
-                    >${rise.title}</a
-                  >
-                </div>`
-            )}
-          </li>`
-      )}
-    </ul>
-  </details>`
-}
-
 /** An item's row button, which the keyboard moves between. */
 const rowButton = (item: BotItem) =>
   document.querySelector<HTMLButtonElement>(`button.item[data-key="${CSS.escape(itemKey(item))}"]`)
@@ -1198,19 +1086,22 @@ export function App() {
     void orca.host.call('storage.set', { key: SHOW_ALL_KEY, value: next }).catch(() => undefined)
   }
   // the list of items, or the requests they belong to; remembered in the plugin's store, as Show all work
-  const [tab, setTab] = useState<'inbox' | 'requests'>('inbox')
+  const [tab, setTab] = useState<Tab>('inbox')
   useEffect(() => {
     orca.host.call('storage.get', { key: TAB_KEY }).then(
       (stored) => setTab(stored.value === 'requests' ? 'requests' : 'inbox'),
       () => undefined
     )
   }, [])
-  function switchTab(next: 'inbox' | 'requests'): void {
+  function switchTab(next: Tab): void {
     setTab(next)
     void orca.host.call('storage.set', { key: TAB_KEY, value: next }).catch(() => undefined)
   }
   const [unfoldedRequests, setUnfoldedRequests] = useState<string[]>([])
   const [releasedOpen, setReleasedOpen] = useState(false)
+  // the status line opens on its checks; a project shows every count only when asked
+  const [statusOpen, setStatusOpen] = useState(false)
+  const [allCounts, setAllCounts] = useState<string[]>([])
   /** An item a request names, shown unfolded in the list, the way another surface asks for one. */
   function openFromRequest(item: ItemRef): void {
     switchTab('inbox')
@@ -1569,7 +1460,6 @@ export function App() {
     </main>`
   }
 
-  const fresh = board.items.filter((item) => isFresh(item) && !isSnoozed(item, board.loadedAt))
   const notice = readNotice(board)
   const actions: RowActions = {
     expanded,
@@ -1599,29 +1489,9 @@ export function App() {
       : null
   }
   ${error ? html`<div class="notice danger" role="alert"><strong>${strings.refreshFailed}</strong>${error}</div>` : null}`
-  const scopeName = view.bot ?? view.teams.find((team) => team.id === view.team)?.name ?? null
   return html`<main>
     <div class="header">
-      <div class="header-text">
-        <p class="headline">${view.headline ?? (scopeName ? strings.nothingFor(scopeName) : strings.nothing)}</p>
-        <p class="since">
-          ${fresh.length ? html`<strong class="fresh-count">${strings.unread(fresh.length)}</strong>${view.oldest ? ' · ' : ''}` : null}${
-            view.oldest
-              ? html`${fresh.length ? view.oldest.before.charAt(0).toLowerCase() + view.oldest.before.slice(1) : view.oldest.before}<a
-                    href=${`#item-${itemKey(view.oldest)}`}
-                    onClick=${(event: Event) => {
-                      event.preventDefault()
-                      openOldest(view.oldest!)
-                    }}
-                    >${view.oldest.title}</a
-                  >${view.oldest.after}`
-              : fresh.length
-                ? null
-                : strings.carryOn
-          }
-        </p>
-        ${view.answered ? html`<p class="since">${view.answered}</p>` : null}
-      </div>
+      <${ViewSwitch} tab=${tab} inbox=${view.needsYou} requests=${requests?.open.length ?? 0} onPick=${switchTab} />
       <div class="header-tools">
         <button class="switch" role="switch" aria-checked=${showAll} onClick=${switchShowAll}>
           <span class="track" aria-hidden="true"><span class="thumb"></span></span>${strings.showAll}
@@ -1638,16 +1508,35 @@ export function App() {
         ${refreshButton}
       </div>
     </div>
-    <div class="health" role="group" aria-label=${t().health.title}>
-      <p>${view.health.stalled}</p>
-      ${view.health.watchdogs.map(
-        (line) =>
-          html`<p class=${line.warn ? 'warn' : ''}>${line.text}</p>
-            ${line.note ? html`<p class="warn">${line.note}</p>` : null}`
-      )}
-      ${view.health.codeHealth.map((line) => html`<${CodeHealthLine} line=${line} />`)}
-      ${view.health.codeHealthHint ? html`<p class="code-health">${view.health.codeHealthHint}</p>` : null}
-    </div>
+    ${
+      view.oldest || view.answered
+        ? html`<p class="since">
+            ${
+              view.oldest
+                ? html`${view.oldest.before}<a
+                      href=${`#item-${itemKey(view.oldest)}`}
+                      onClick=${(event: Event) => {
+                        event.preventDefault()
+                        openOldest(view.oldest!)
+                      }}
+                      >${view.oldest.title}</a
+                    >${view.oldest.after}`
+                : null
+            }${view.oldest && view.answered ? ' ' : ''}${view.answered ?? ''}
+          </p>`
+        : null
+    }
+    <${StatusLine} status=${view.status} open=${statusOpen} onToggle=${() => setStatusOpen(!statusOpen)} />
+    ${
+      statusOpen
+        ? html`<${StatusPanel}
+            status=${view.status}
+            showAll=${allCounts}
+            onShowAll=${(name: string) =>
+              setAllCounts((list) => (list.includes(name) ? list.filter((one) => one !== name) : [...list, name]))}
+          />`
+        : null
+    }
     ${
       keysShown
         ? html`<dl class="keys" aria-label=${strings.keysTitle}>
@@ -1669,26 +1558,6 @@ export function App() {
         : null
     }
     <p class="announce" role="status" aria-live="polite">${announce ?? ''}</p>
-    <div class="tabs" role="tablist" aria-label=${t().requests.views}>
-      <button
-        class="topic"
-        role="tab"
-        aria-selected=${tab === 'inbox'}
-        aria-pressed=${tab === 'inbox'}
-        onClick=${() => switchTab('inbox')}
-      >
-        ${t().requests.inbox}
-      </button>
-      <button
-        class="topic"
-        role="tab"
-        aria-selected=${tab === 'requests'}
-        aria-pressed=${tab === 'requests'}
-        onClick=${() => switchTab('requests')}
-      >
-        ${t().requests.tab}${requests?.open.length ? html`<span class="n">${requests.open.length}</span>` : null}
-      </button>
-    </div>
     ${
       tab === 'requests'
         ? html`${notices}
@@ -1706,12 +1575,17 @@ export function App() {
               onOpenItem=${openFromRequest}
             />`
         : html`<div class="filters">
-              <${TopicChips} topics=${view.topics} total=${view.total} current=${view.topic} onPick=${setTopic} />
-              <${BotMenu}
-                bots=${view.bots}
-                teams=${view.teams}
-                current=${{ bot: view.bot, group: view.team }}
-                onPick=${setScope}
+              <${TopicChips}
+                topics=${view.topics}
+                total=${view.total}
+                current=${view.topic}
+                onPick=${setTopic}
+                last=${html`<${BotMenu}
+                  bots=${view.bots}
+                  teams=${view.teams}
+                  current=${{ bot: view.bot, group: view.team }}
+                  onPick=${setScope}
+                />`}
               />
             </div>
             ${notices}

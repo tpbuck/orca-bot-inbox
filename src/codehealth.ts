@@ -3,6 +3,7 @@
 // commit behind each rise, with when the written standards were reviewed and when the quality check last ran.
 import type { CodeHealth, CodeMetric } from './protocol'
 import { t } from './i18n.ts'
+import type { Tone } from './status.ts'
 
 const DAY = 86_400_000
 
@@ -70,18 +71,45 @@ export const GROUPS = [
 ] as const
 
 export type CodeHealthPart = { text: string; warn: boolean; title: string | null }
-export type CodeHealthDetail = {
+
+/** One count of a project in the status panel, by its plain name: "Design errors 232, up 7 in 30 days". */
+export type CountRow = {
   key: string
+  name: string
   value: string
   change: string
+  /** It rose in the 30 days. */
   warn: boolean
+  /** The commits that raised it: "up 5" with the commit's title. */
   rises: { by: string; title: string; url: string }[]
 }
-export type CodeHealthView = { name: string; parts: CodeHealthPart[]; details: CodeHealthDetail[] }
 
-const arrow = (change: number) => (change > 0 ? `↑${count(change)}` : `↓${count(-change)}`)
+/** A project's code health in the status panel, and what the status line says of it. */
+export type ProjectStatus = {
+  name: string
+  tone: Tone
+  /** When its quality check last ran and its standards were reviewed, or why it can't be read. */
+  detail: string
+  problems: { tone: Exclude<Tone, 'ok'>; text: string }[]
+  /** The counts that moved in 30 days: rises first, then falls, then counts new in the window. */
+  changed: CountRow[]
+  /** The counts that did not, folded behind "Show all". */
+  unchanged: CountRow[]
+}
+
+/** A count's plain name, "Design errors" for `design:errors`; a key the panel does not know is written out. */
+export function metricName(key: string): string {
+  const known = t().codeHealth.metricNames[key]
+  if (known) return known
+  const words = key
+    .replace(/^smell:/, '')
+    .replace(/[:_-]+/g, ' ')
+    .trim()
+  return words.charAt(0).toUpperCase() + words.slice(1)
+}
+
+const moved = (by: number) => (by > 0 ? t().codeHealth.up(count(by)) : t().codeHealth.down(count(-by)))
 export const count = (value: number) => value.toLocaleString(t().numberLocale)
-const sum = (metrics: readonly CodeMetric[]) => metrics.reduce((total, metric) => total + metric.value, 0)
 
 /**
  * A group's name around its amount, as the line writes it: `design 141`, `duplication 812 lines`. `amount`
@@ -96,57 +124,63 @@ export function groupLabel(id: GroupId, amount: (key: string | null) => string, 
 
 export type GroupId = (typeof GROUPS)[number]['id']
 
-/** "Garden · standards 12 exceptions, reviewed Dec 17 · duplication 812 lines ↓64 · design 141 ↑6 · …" */
-export function codeHealthLine(health: CodeHealth, now: number): CodeHealthView {
+/** Rises first, then falls, then counts new in the window; each in the baseline's order. */
+const changeRank = (metric: CodeMetric) => (metric.change === null ? 2 : metric.change > 0 ? 0 : 1)
+
+/**
+ * A project's code health in the status panel: each count that changed in 30 days by its plain name,
+ * with the commits behind each rise, the rest folded. Amber once a count rose or its quality check is
+ * late, red when it can't be read, has no baseline, or its quality check never ran.
+ */
+export function projectStatus(health: CodeHealth, now: number): ProjectStatus {
   const strings = t().codeHealth
-  const alone = (text: string, warn: boolean) => ({
+  const problem = strings.problem
+  const alone = (detail: string, problems: ProjectStatus['problems']): ProjectStatus => ({
     name: health.name,
-    parts: [{ text, warn, title: null }],
-    details: []
+    tone: problems[0]?.tone ?? 'ok',
+    detail,
+    problems,
+    changed: [],
+    unchanged: []
   })
-  if (health.state === 'missing') return alone(strings.missing, true)
-  if (health.state === 'reading') return alone(strings.reading, false)
-  if (health.state === 'failed') return alone(strings.unreadable(health.reason), true)
-  const valueOf = (key: string) => health.metrics.find((metric) => metric.key === key)?.value ?? 0
-  const parts: CodeHealthPart[] = GROUPS.flatMap((group) => {
-    const metrics = health.metrics.filter((metric) => group.picks(metric.key))
-    if (!metrics.length) return []
-    const changes = metrics.flatMap((metric) => (metric.change === null ? [] : [metric.change]))
-    const change = changes.reduce((total, one) => total + one, 0)
-    const label =
-      groupLabel(group.id, (key) => count(key ? valueOf(key) : sum(metrics)), valueOf('architecture:violations') > 0) +
-      (group.id === 'standards' && health.reviewedAt !== null ? strings.reviewed(t().shortDate(health.reviewedAt)) : '')
-    const clones = health.metrics.find((metric) => metric.key === 'duplication:clones')
-    return [
-      {
-        text: change ? `${label}\u00a0${arrow(change)}` : label,
-        warn: metrics.some((metric) => (metric.change ?? 0) > 0),
-        title: group.id === 'duplication' && clones ? strings.clones(count(clones.value)) : null
-      }
-    ]
-  })
-  const heartbeat = health.heartbeat
-  const stale = heartbeat !== null && now - heartbeat > HEARTBEAT_STALE_AFTER
-  parts.push(
-    heartbeat === null
-      ? { text: strings.neverChecked, warn: true, title: null }
-      : {
-          text: strings.checked(t().shortDate(heartbeat)) + (stale ? ` · ${t().health.stale}` : ''),
-          warn: stale,
-          title: null
-        }
-  )
-  const details = health.metrics.map((metric) => ({
+  if (health.state === 'missing') return alone(strings.missing, [{ tone: 'bad', text: problem.missing(health.name) }])
+  if (health.state === 'reading') return alone(strings.reading, [])
+  if (health.state === 'failed')
+    return alone(strings.unreadable(health.reason), [{ tone: 'bad', text: problem.unreadable(health.name) }])
+  const row = (metric: CodeMetric): CountRow => ({
     key: metric.key,
+    name: metricName(metric.key),
     value: count(metric.value),
     change:
       metric.change === null
         ? strings.newInWindow
         : metric.change === 0
           ? strings.unchanged
-          : strings.inWindow(arrow(metric.change)),
+          : strings.inWindow(moved(metric.change)),
     warn: (metric.change ?? 0) > 0,
-    rises: metric.rises.map((rise) => ({ by: arrow(rise.by), title: rise.title, url: rise.url }))
-  }))
-  return { name: health.name, parts, details }
+    rises: metric.rises.map((rise) => ({ by: moved(rise.by), title: rise.title, url: rise.url }))
+  })
+  const changed = health.metrics.filter((metric) => metric.change !== 0).sort((a, b) => changeRank(a) - changeRank(b))
+  const { heartbeat, reviewedAt } = health
+  const stale = heartbeat !== null && now - heartbeat > HEARTBEAT_STALE_AFTER
+  const detail = [
+    heartbeat === null ? strings.neverChecked : strings.checked(t().shortDate(heartbeat)),
+    ...(stale ? [t().health.stale] : []),
+    ...(reviewedAt === null ? [] : [strings.reviewedOn(t().shortDate(reviewedAt))])
+  ].join(' · ')
+  const problems: ProjectStatus['problems'] = [
+    ...(heartbeat === null ? [{ tone: 'bad' as const, text: problem.neverChecked(health.name) }] : []),
+    ...(stale ? [{ tone: 'warn' as const, text: problem.stale(health.name) }] : []),
+    ...changed
+      .filter((metric) => (metric.change ?? 0) > 0)
+      .map((metric) => ({
+        tone: 'warn' as const,
+        text: strings.rose(metricName(metric.key), count(metric.change!), health.name)
+      }))
+  ]
+  return {
+    ...alone(detail, problems),
+    changed: changed.map(row),
+    unchanged: health.metrics.filter((metric) => metric.change === 0).map(row)
+  }
 }

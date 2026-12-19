@@ -1,10 +1,11 @@
-// The always-on health lines at the top of the panel: how many items are stalled with when the bots were
-// last read, and what each machine's factory watchdog last said, flagged when it is late or unreadable,
-// so a broken check never looks the same as "all fine".
+// The checks of the status line: how many items are stalled with when the bots were last read, and
+// what each machine's factory watchdog last said, flagged when it is late or unreadable, so a broken
+// check never looks the same as "all fine".
 import type { Machine, MachineStall, MachineWatchdog } from './protocol'
 import { ageLabel } from './items.ts'
 import { clock } from './stall.ts'
 import { t } from './i18n.ts'
+import type { StatusCheck } from './status.ts'
 
 const MINUTE = 60_000
 
@@ -67,18 +68,19 @@ export function machineStallLabel(kind: string): string {
   return kinds[kind] ?? kind.replace(/_/g, ' ')
 }
 
-/** The first health line: how many are stalled, and when the bots were last read. */
-export function stalledLine(count: number, loadedAt: number, now: number): string {
+/** The stalled check: how many are stalled, and when the bots were last read; amber once any is. */
+export function stalledCheck(count: number, loadedAt: number, now: number): StatusCheck {
   const strings = t().health
-  return count ? strings.stalledSome(count, clock(loadedAt, now)) : strings.stalledNone(clock(loadedAt, now))
-}
-
-export type HealthLine = {
-  text: string
-  /** Late, not reporting, unreadable, or the watchdog said something went wrong. */
-  warn: boolean
-  /** The watchdog's own sentence on what went wrong, as a line of its own. */
-  note: string | null
+  const name = count ? strings.stalledSome(count) : strings.stalledNone
+  return {
+    key: 'stalled',
+    name,
+    detail: strings.checked(clock(loadedAt, now)),
+    tone: count ? 'warn' : 'ok',
+    at: loadedAt,
+    problem: count ? name : null,
+    note: null
+  }
 }
 
 function isStale(watchdog: Extract<MachineWatchdog, { state: 'reporting' }>, now: number): boolean {
@@ -90,21 +92,44 @@ function isStale(watchdog: Extract<MachineWatchdog, { state: 'reporting' }>, now
   )
 }
 
-/** One machine's watchdog line: "NAS watchdog · ran 3m ago · checked 2:20 PM", flagged when stale. */
-export function watchdogLine(watchdog: MachineWatchdog, now: number): HealthLine {
+/**
+ * One machine's watchdog: "ran 3m ago · checked 2:20 PM". Red when it is not reporting or can't be
+ * read, amber when it is late or says something went wrong.
+ */
+export function watchdogCheck(watchdog: MachineWatchdog, now: number): StatusCheck {
   const strings = t().health
   const name = strings.machine[watchdog.machine]
-  if (watchdog.state === 'missing') return { text: `${name} · ${strings.notReporting}`, warn: true, note: null }
+  const check = { key: watchdog.machine, name, note: null }
+  if (watchdog.state === 'missing')
+    return {
+      ...check,
+      detail: strings.notReporting,
+      tone: 'bad',
+      at: null,
+      problem: strings.problem.notReporting(name)
+    }
   if (watchdog.state === 'failed')
-    return { text: `${name} · ${strings.unreadable(watchdog.reason)}`, warn: true, note: null }
+    return {
+      ...check,
+      detail: strings.unreadable(watchdog.reason),
+      tone: 'bad',
+      at: null,
+      problem: strings.problem.unreadable(name)
+    }
   const stale = isStale(watchdog, now)
   const parts = [
-    name,
     ...(watchdog.machine === 'nas'
       ? [watchdog.lastRunAt === null ? strings.neverRan : strings.ran(ageLabel(watchdog.lastRunAt, now))]
       : []),
     strings.checked(clock(watchdog.checkedAt, now)),
     ...(stale ? [strings.stale] : [])
   ]
-  return { text: parts.join(' · '), warn: stale || watchdog.error !== null, note: watchdog.error }
+  return {
+    ...check,
+    detail: parts.join(' · '),
+    tone: stale || watchdog.error !== null ? 'warn' : 'ok',
+    at: watchdog.checkedAt,
+    problem: stale ? strings.problem.stale(name) : watchdog.error !== null ? strings.problem.erred(name) : null,
+    note: watchdog.error
+  }
 }

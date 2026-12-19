@@ -1,0 +1,108 @@
+import { assert, test } from 'orca/testing'
+import { DAY, NOW, inLanguage } from '../test-fixtures'
+import { statusOf } from '../status'
+import { stalledCheck, watchdogCheck } from '../watchdog'
+import { projectStatus } from '../codehealth'
+import { draw, findAll, textOf, withClass, type Drawn } from './drawn'
+import { StatusLine, StatusPanel } from './status-view'
+import type { CodeHealth } from '../protocol'
+
+const garden: CodeHealth = {
+  name: 'Garden',
+  repo: 'example/garden-app',
+  state: 'read',
+  reviewedAt: null,
+  heartbeat: NOW - DAY,
+  metrics: [
+    {
+      key: 'design:errors',
+      value: 232,
+      change: 7,
+      rises: [{ by: 7, title: 'Count the new shelf rule (#88)', url: 'u' }]
+    },
+    { key: 'duplication:lines', value: 1146, change: -53, rises: [] },
+    { key: 'smell:long-function', value: 160, change: 0, rises: [] },
+    { key: 'words:errors', value: 51, change: 0, rises: [] }
+  ]
+}
+const status = () =>
+  statusOf(
+    [stalledCheck(0, NOW, NOW), watchdogCheck({ machine: 'nas', state: 'missing' }, NOW)],
+    [projectStatus(garden, NOW)],
+    null,
+    NOW
+  )
+
+test('the status line is one button: its tone, its words, and whether the panel is open', async () => {
+  await inLanguage('en', () => {
+    const toggled: boolean[] = []
+    const line = draw(StatusLine({ status: status(), open: false, onToggle: () => toggled.push(true) }))[0] as Drawn
+    assert.equal(line.type, 'button')
+    assert.ok(withClass('bad')(line))
+    assert.equal(line.props['aria-expanded'], false)
+    assert.equal(textOf([line]), 'NAS watchdog not reporting · design errors up 7 in Garden')
+    ;(line.props.onClick as () => void)()
+    assert.deepEqual(toggled, [true])
+  })
+})
+
+test('opened, the panel lists each check with its last time, then each project’s counts that changed, rises first with their commits', async () => {
+  await inLanguage('en', () => {
+    const shown: string[] = []
+    const panel = draw(StatusPanel({ status: status(), showAll: [], onShowAll: (name) => shown.push(name) }))
+    assert.deepEqual(
+      findAll(panel, withClass('status-check')).map((row) => textOf([row]).replace(/\s+/g, ' ').trim()),
+      [
+        'None stalled checked ' + new Date(NOW).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }),
+        'NAS watchdog not reporting'
+      ]
+    )
+    const [project] = findAll(panel, withClass('status-project'))
+    assert.match(textOf(findAll([project!], withClass('project-head'))), /^Garden code health/)
+    assert.deepEqual(
+      findAll([project!], withClass('count')).map((row) => [
+        textOf([row.children.find((child) => typeof child !== 'string')!]),
+        findAll([row], withClass('rise')).map((rise) => textOf([rise]).replace(/\s+/g, ' ').trim())
+      ]),
+      [
+        ['Design errors 232 · up 7 in 30 days', ['up 7 Count the new shelf rule (#88)']],
+        ['Duplicated lines 1,146 · down 53 in 30 days', []]
+      ]
+    )
+    assert.equal(findAll([project!], withClass('warn')).length > 0, true)
+    const [more] = findAll([project!], withClass('counts-more'))
+    assert.equal(textOf([more!]).replace(/\s+/g, ' ').trim(), '2 other counts unchanged · Show all 4')
+    const [button] = findAll([more!], (node) => node.type === 'button')
+    ;(button!.props.onClick as () => void)()
+    assert.deepEqual(shown, ['Garden'])
+    const all = draw(StatusPanel({ status: status(), showAll: ['Garden'], onShowAll: () => undefined }))
+    assert.equal(findAll(all, withClass('count')).length, 4)
+    assert.match(textOf(findAll(all, withClass('counts-more'))), /Show less/)
+  })
+})
+
+test('the panel keeps the hint on listing projects, and a watchdog’s own error as a note', async () => {
+  await inLanguage('en', () => {
+    const erred = statusOf(
+      [
+        watchdogCheck(
+          {
+            machine: 'nas',
+            state: 'reporting',
+            checkedAt: NOW,
+            lastRunAt: NOW,
+            stalls: [],
+            error: 'The devbox did not answer.'
+          },
+          NOW
+        )
+      ],
+      [],
+      'Code health: list projects…',
+      NOW
+    )
+    const panel = draw(StatusPanel({ status: erred, showAll: [], onShowAll: () => undefined }))
+    assert.equal(textOf(findAll(panel, withClass('status-note'))), 'The devbox did not answer.')
+    assert.equal(textOf(findAll(panel, withClass('status-hint'))), 'Code health: list projects…')
+  })
+})

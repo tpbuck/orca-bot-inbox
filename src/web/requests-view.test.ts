@@ -17,6 +17,7 @@ const row = (fields: Partial<RequestRow> = {}): RequestRow => ({
   waiting: null,
   moreWaiting: 0,
   activityAt: NOW - DAY,
+  factory: { summary: [], items: [] },
   ...fields
 })
 
@@ -125,6 +126,44 @@ test('unfolded, a request lists its items with their bots and statuses; an open 
     preventDefault: () => undefined
   })
   assert.deepEqual(opened, [{ bot: 'Weeder', number: 2 }])
+})
+
+test('a request whose items’ pull requests failed a check or made a count worse says so in amber; unfolded, which item and pull request', async () => {
+  const opened: { bot: string; number: number }[] = []
+  const factory = {
+    summary: ['1 check failed', 'design errors up 2'],
+    items: [
+      {
+        bot: 'Weeder',
+        number: 2,
+        title: 'Weed the beds',
+        prs: [
+          {
+            number: 42,
+            url: 'https://github.com/example/garden-app/pull/42',
+            words: '1 check failed (e2e), design errors up 2'
+          }
+        ]
+      }
+    ]
+  }
+  await inLanguage('en', () => {
+    const folded = card({ row: row({ factory }) })
+    const [line] = findAll(folded, withClass('request-factory'))
+    assert.equal(textOf([line!]), '1 check failed · design errors up 2')
+    assert.equal(findAll(folded, withClass('request-factory-items')).length, 0)
+    const unfolded = card({ open: true, row: row({ factory }), onOpenItem: (ref) => opened.push(ref) })
+    const [list] = findAll(unfolded, withClass('request-factory-items'))
+    assert.equal(
+      textOf([list!]).replace(/\s+/g, ' ').trim(),
+      'Weed the beds #42 1 check failed (e2e), design errors up 2'
+    )
+    const [link] = findAll([list!], (node) => node.type === 'a' && textOf([node]) === 'Weed the beds')
+    ;(link!.props.onClick as (event: unknown) => void)({ preventDefault: () => undefined })
+    assert.deepEqual(opened, [{ bot: 'Weeder', number: 2 }])
+    // nothing failed and nothing got worse: no line at all
+    assert.equal(findAll(card(), withClass('request-factory')).length, 0)
+  })
 })
 
 const list = (props: Partial<Parameters<typeof RequestsList>[0]> = {}) =>

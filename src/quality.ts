@@ -112,13 +112,3 @@ export function qualityLines(qualities: readonly PrQuality[]): QualityLineView[]
     }
   })
 }
-
-/** What the item's pull requests make worse, for the row's marker; null when nothing is. */
-export function qualityWorse(qualities: readonly PrQuality[]): string | null {
-  const worse = qualities.flatMap((quality) =>
-    quality.state === 'measured'
-      ? measuredParts(quality.metrics.filter((metric) => metric.worse)).map((part) => part.text)
-      : []
-  )
-  return worse.length ? t().quality.worseTitle(worse.join(' · ')) : null
-}

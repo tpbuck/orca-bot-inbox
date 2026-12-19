@@ -2,7 +2,7 @@ import { assert, test } from 'orca/testing'
 import { inLanguage, item, NOW, DAY } from '../test-fixtures'
 import { nameHue, parseColors } from '../topic'
 import { draw, findAll, textOf, withClass, type Drawn } from './drawn'
-import { NamePill, QualityLines, RowMeta, SentReplies, StallLine, YouSaid } from './meta-view'
+import { FactoryChecks, NamePill, RowMeta, SentReplies, StallLine, YouSaid } from './meta-view'
 import type { PrQuality } from '../protocol'
 
 const meta = (props: Partial<Parameters<typeof RowMeta>[0]> & { item: Parameters<typeof RowMeta>[0]['item'] }) =>
@@ -81,38 +81,91 @@ const worse: PrQuality = {
   ]
 }
 
-test('a row whose pull request makes a count worse carries a small amber mark after its stage', () => {
-  const line = meta({ item: item({ number: 1, bot: 'Seed Keeper' }), quality: [worse] })
+const linked = (number: number, checks: 'failure' | 'success' | null = null) => ({
+  repo: 'example/garden-app',
+  number,
+  url: `https://github.com/example/garden-app/pull/${number}`,
+  title: `Pull request ${number}`,
+  state: 'open' as const,
+  checks
+})
+
+test('a row whose pull request makes a count worse carries one small amber mark after its stage', () => {
+  const line = meta({ item: item({ number: 1, bot: 'Seed Keeper', prs: [linked(42)] }), quality: [worse] })
   assert.deepEqual(parts(line), [
     ['name', 'Seed Keeper'],
     ['stage', 'Pas commencée'],
-    ['quality-worse', 'qualité ↑'],
+    ['factory-marker', 'qualité ↑'],
     ['name', 'Seeds']
   ])
-  const [mark] = findAll([line], withClass('quality-worse'))
-  assert.equal(mark!.props.title, 'Qualité dégradée : design 141 → 147')
+  const [mark] = findAll([line], withClass('factory-marker'))
+  assert.equal(mark!.props.title, '#42 : erreurs de conception en hausse de 6')
 })
 
-test('a row whose pull requests made nothing worse, or were not measured, has no mark', () => {
+test('a row whose pull request failed a check carries the same one mark, saying so', async () => {
+  await inLanguage('en', () => {
+    const line = meta({
+      item: item({ number: 1, prs: [linked(42)] }),
+      quality: [{ ...worse, checks: [{ name: 'e2e', state: 'fail' }] }]
+    })
+    const marks = findAll([line], withClass('factory-marker'))
+    assert.equal(marks.length, 1)
+    assert.equal(textOf(marks), 'check failed')
+    assert.equal(marks[0]!.props.title, '#42: 1 check failed (e2e), design errors up 6')
+  })
+})
+
+test('a row whose pull requests made nothing worse and failed nothing, or were not measured, has no mark', () => {
   const better: PrQuality = { ...worse, metrics: [{ key: 'design:errors', base: 141, current: 140, worse: false }] }
   const draft: PrQuality = { repo: 'example/garden-app', number: 42, state: 'draft' }
   for (const quality of [undefined, [better], [draft]])
-    assert.equal(findAll([meta({ item: item({ number: 1 }), quality })], withClass('quality-worse')).length, 0)
+    assert.equal(
+      findAll([meta({ item: item({ number: 1, prs: [linked(42, 'success')] }), quality })], withClass('factory-marker'))
+        .length,
+      0
+    )
 })
 
-test('the card writes one quality line per pull request, the worse counts amber', () => {
-  const lines = draw(QualityLines({ qualities: [worse] }))
-  assert.equal(textOf(lines), 'Qualité : design 141 → 147 · duplication 812 → 800 lignes')
-  assert.equal(findAll(lines, withClass('quality')).length, 1)
-  const two = draw(QualityLines({ qualities: [worse, { repo: 'example/garden-app', number: 43, state: 'running' }] }))
-  // several lines stay one block in the card
-  assert.equal(two.length, 1)
-  assert.equal(findAll(two, withClass('quality')).length, 2)
-  assert.deepEqual(
-    findAll(lines, withClass('warn')).map((part) => [textOf([part]), part.props.title]),
-    [['design 141 → 147', 'design:errors 141 → 147']]
-  )
-  assert.equal(draw(QualityLines({ qualities: [] })).length, 0)
+test('the card’s Factory checks section gives each open pull request its checks and its quality, only failures and worse counts loud', async () => {
+  await inLanguage('en', () => {
+    const section = draw(
+      FactoryChecks({
+        prs: [linked(41, 'success'), linked(42), { ...linked(43), state: 'merged' as const }],
+        qualities: [
+          {
+            ...worse,
+            checks: [
+              { name: 'e2e', state: 'fail' },
+              { name: 'lint', state: 'pass' }
+            ]
+          },
+          { repo: 'example/garden-app', number: 41, state: 'running' }
+        ]
+      })
+    )
+    assert.equal(textOf(findAll(section, withClass('factory-head'))), 'Factory checks')
+    const prs = findAll(section, withClass('factory-pr'))
+    assert.deepEqual(
+      prs.map((pr) => [
+        textOf(findAll([pr], withClass('factory-ref'))),
+        textOf(findAll([pr], withClass('factory-checks'))),
+        textOf(findAll([pr], withClass('quality')))
+      ]),
+      [
+        [
+          '#42 Pull request 42',
+          'Checks: 1 failed: e2e · 1 passed',
+          'Quality: design 141 → 147 · duplication 812 → 800 lines'
+        ],
+        ['#41 Pull request 41', 'Checks: passed', 'Quality: not measured (running)']
+      ]
+    )
+    assert.deepEqual(
+      findAll(section, withClass('warn')).map((part) => textOf([part])),
+      ['1 failed: e2e', 'design 141 → 147']
+    )
+    assert.equal(draw(FactoryChecks({ prs: [{ ...linked(43), state: 'merged' as const }], qualities: [] })).length, 0)
+  })
 })
 
 test('in Other work the status sits after the stage, before the topic', () => {

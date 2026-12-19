@@ -1,7 +1,7 @@
 import { assert, test } from 'orca/testing'
 import { inLanguage, item } from './test-fixtures'
 import type { LinkedPr, PrQuality, QualityMetric } from './protocol'
-import { qualityByItem, qualityLines, qualityPrs, qualityWorse } from './quality'
+import { qualityByItem, qualityLines, qualityPrs } from './quality'
 
 const REPOS = [{ name: 'Garden', repo: 'example/garden-app' }]
 const pr = (number: number, fields: Partial<LinkedPr> = {}): LinkedPr => ({
@@ -163,21 +163,5 @@ test('an item with several pull requests names each line’s', async () => {
       'Quality of #41: no change',
       'Quality of #42: not measured (draft)'
     ])
-  })
-})
-
-test('the row is marked only when a pull request makes a count worse', async () => {
-  await inLanguage('en', () => {
-    assert.equal(qualityWorse([]), null)
-    assert.equal(qualityWorse([measured([metric('duplication:lines', 812, 800)])]), null)
-    assert.equal(qualityWorse([measured([metric('smell:retired-rule', 3, null)])]), null)
-    assert.equal(qualityWorse([{ repo: 'example/garden-app', number: 42, state: 'failed', reason: 'HTTP 502' }]), null)
-    assert.equal(
-      qualityWorse([
-        measured([metric('design:errors', 141, 147), metric('smell:large-file', 28, 29)], 41),
-        measured([metric('words:errors', 9, 10)], 42)
-      ]),
-      'Quality worse: design 141 → 147 · smells 28 → 29 · words 9 → 10'
-    )
   })
 })

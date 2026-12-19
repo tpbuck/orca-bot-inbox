@@ -9,8 +9,10 @@ export type BotItem = {
   number: number
   status: ItemStatus
   title: string
-  /** The question the bot asked, when it asked one. */
+  /** The question the bot asked, when it asked one: the first, when it asks several. */
   question: string | null
+  /** How many more questions it asks after that one. */
+  moreQuestions: number
   /** What the item waits on, when it waits. */
   waitsOn: string | null
   /** The event of the question the bot asks now: an answer is tied to it, a new question is not. */

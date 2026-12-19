@@ -1,8 +1,8 @@
 // A row's meta line: its bot as a coloured name, where the work stands, its topic as a coloured name
 // when it is not the bot's own, and its deadline. Names are plain tints; stages keep bolder badges.
 import { html } from '../vendor/preact.mjs'
-import type { BotItem, PrQuality, Stalled, YourAnswer as Answered } from '../protocol'
-import { qualityLines, qualityWorse } from '../quality'
+import type { BotItem, LinkedPr, PrQuality, Stalled, YourAnswer as Answered } from '../protocol'
+import { factoryMarker, factoryPrs } from '../factory'
 import { stageOf, type Stage } from '../stage'
 import { nameHue, sameName, type Hue } from '../topic'
 import { isSnoozed } from '../items'
@@ -49,12 +49,12 @@ export function RowMeta({
   showStatus: boolean
   now: number
   colors: Readonly<Record<string, Hue>>
-  /** What the item's pull requests do to the code health counts, as the board holds it by item key. */
+  /** What the item's pull requests do to the code health counts, and their checks, as the board holds it by item key. */
   quality?: readonly PrQuality[]
 }) {
   const strings = t()
   const stage = stageOf(item)
-  const worse = qualityWorse(quality)
+  const marker = factoryMarker(item, quality)
   return html`<span class="meta">
     <${NamePill} name=${item.bot} label=${room ? strings.panel.inGroup(item.bot, room) : item.bot} colors=${colors} />
     ${
@@ -63,7 +63,7 @@ export function RowMeta({
         : html`<${StageBadge} stage=${stage} />`
     }
     ${showStatus && stage.kind !== 'waiting' ? html`<span class="status">${strings.status[item.status]}</span>` : null}
-    ${worse ? html`<span class="quality-worse" title=${worse}>${strings.quality.worse}</span>` : null}
+    ${marker ? html`<span class="factory-marker" title=${marker.title}>${marker.label}</span>` : null}
     ${sameName(topic, item.bot) ? null : html`<${NamePill} name=${topic} colors=${colors} />`}
     ${
       item.deadline
@@ -74,23 +74,42 @@ export function RowMeta({
   </span>`
 }
 
-/** What each of the item's pull requests does to the code health counts, one line each, above what the bot asks. */
-export function QualityLines({ qualities }: { qualities: readonly PrQuality[] }) {
-  if (!qualities.length) return null
-  // one block: the lines of several pull requests sit together, not spaced like the card's sections
-  return html`<div class="qualities">
-    ${qualityLines(qualities).map(
-      (line) =>
-        html`<p class="quality">
-          ${line.lead}${' '}${line.parts.map(
-            (part, at) =>
-              html`${at ? ' · ' : ''}<span class=${part.warn ? 'part warn' : 'part'} title=${part.title ?? undefined}
-                  >${part.text}</span
-                >`
-          )}
-        </p>`
+/**
+ * The card's Factory checks, beside its pull requests: each open one's checks (by name when read) and
+ * what it does to the code health counts. Only a failed check or a count made worse is loud.
+ */
+export function FactoryChecks({ prs, qualities }: { prs: readonly LinkedPr[]; qualities: readonly PrQuality[] }) {
+  const shown = factoryPrs(prs, qualities)
+  if (!shown.length) return null
+  const strings = t().factory
+  const parts = (list: readonly { text: string; warn: boolean; title?: string | null }[]) =>
+    list.map(
+      (part, at) =>
+        html`${at ? ' · ' : ''}<span class=${part.warn ? 'part warn' : 'part'} title=${part.title ?? undefined}
+            >${part.text}</span
+          >`
+    )
+  return html`<section class="factory" aria-label=${strings.section}>
+    <p class="factory-head">${strings.section}</p>
+    ${shown.map(
+      (pr) =>
+        html`<div class="factory-pr">
+          <p class="factory-ref">
+            <a
+              href=${pr.url}
+              title=${pr.url}
+              onClick=${(event: Event) => {
+                event.preventDefault()
+                void orca.shell?.openExternal(pr.url)
+              }}
+              >#${pr.number}</a
+            >${pr.title ? html` <span class="muted">${pr.title}</span>` : null}
+          </p>
+          <p class="factory-checks">${strings.checks}${' '}${parts(pr.checks)}</p>
+          ${pr.quality ? html`<p class="quality">${pr.quality.lead}${' '}${parts(pr.quality.parts)}</p>` : null}
+        </div>`
     )}
-  </div>`
+  </section>`
 }
 
 /**

@@ -4,8 +4,9 @@ import { DAY, NOW, inLanguage } from './test-fixtures'
 import {
   DEFAULT_CODE_HEALTH_REPOS,
   HEARTBEAT_STALE_AFTER,
-  codeHealthLine,
   codeHealthReposOf,
+  metricName,
+  projectStatus,
   trendOf,
   type BaselineVersion
 } from './codehealth'
@@ -109,94 +110,97 @@ const read = (fields: Partial<Extract<CodeHealth, { state: 'read' }>> = {}): Cod
   ...fields
 })
 
-test('the line groups the metrics, marks each 30-day change, kept beside its count, and turns amber where a count rose', async () => {
+test('each count has a plain name; one the panel does not know is written out from its key', async () => {
   await inLanguage('en', () => {
-    const line = codeHealthLine(read(), NOW)
-    assert.equal(line.name, 'Garden')
-    assert.deepEqual(line.parts, [
-      { text: 'standards 18 exceptions, reviewed Nov 24', warn: false, title: null },
-      { text: 'duplication 1,146 lines\u00a0↓82', warn: false, title: '61 clones' },
-      { text: 'design 232\u00a0↑7', warn: true, title: null },
-      { text: 'smells 188', warn: false, title: null },
-      { text: 'words 51', warn: false, title: null },
-      {
-        text: `checked ${new Date(NOW - DAY).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`,
-        warn: false,
-        title: null
-      }
+    assert.equal(metricName('design:errors'), 'Design errors')
+    assert.equal(metricName('duplication:lines'), 'Duplicated lines')
+    assert.equal(metricName('smell:long-function'), 'Long functions')
+    assert.equal(metricName('architecture:exceptions'), 'Standards exceptions')
+    assert.equal(metricName('smell:god-object'), 'God object')
+    assert.equal(metricName('tests:skipped_cases'), 'Tests skipped cases')
+  })
+  assert.equal(metricName('design:errors'), 'Erreurs de conception')
+})
+
+const names = (rows: { name: string; change: string; warn: boolean }[]) =>
+  rows.map((row) => `${row.warn ? '!' : ''}${row.name} ${row.change}`)
+
+test('a project shows only the counts that changed in 30 days, rises first with their commits, the rest unchanged', async () => {
+  await inLanguage('en', () => {
+    const project = projectStatus(read(), NOW)
+    assert.equal(project.name, 'Garden')
+    assert.equal(project.tone, 'warn')
+    assert.equal(
+      project.detail,
+      `checked ${new Date(NOW - DAY).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} · standards reviewed Nov 24`
+    )
+    assert.deepEqual(names(project.changed), [
+      '!Design errors up 7 in 30 days',
+      'Duplicated blocks down 3 in 30 days',
+      'Duplicated lines down 82 in 30 days',
+      'Large files new in 30 days'
     ])
-    // violations are named once there are any; no review date when the standards were never written down
-    const drifted = codeHealthLine(
-      read({
-        reviewedAt: null,
-        metrics: [
-          { key: 'architecture:violations', value: 2, change: 2, rises: [] },
-          { key: 'architecture:exceptions', value: 18, change: 0, rises: [] }
-        ]
-      }),
-      NOW
-    )
-    assert.deepEqual(drifted.parts[0], {
-      text: 'standards 2 violations, 18 exceptions\u00a0↑2',
+    assert.deepEqual(project.changed[0], {
+      key: 'design:errors',
+      name: 'Design errors',
+      value: '232',
+      change: 'up 7 in 30 days',
       warn: true,
-      title: null
+      rises: [{ by: 'up 7', title: 'feat(seeds): a shelf page (#93)', url: 'u' }]
     })
-    // a group the baseline does not count is left out
-    assert.equal(drifted.parts.length, 2)
+    assert.deepEqual(names(project.unchanged), [
+      'Standards exceptions no change in 30 days',
+      'Standards violations no change in 30 days',
+      'Long functions no change in 30 days',
+      'Wording errors no change in 30 days'
+    ])
+    assert.deepEqual(project.problems, [{ tone: 'warn', text: 'design errors up 7 in Garden' }])
   })
+  assert.deepEqual(projectStatus(read(), NOW).problems, [
+    { tone: 'warn', text: 'erreurs de conception en hausse de 7 dans Garden' }
+  ])
 })
 
-test('unfolded, the line lists every metric with its change and the commit behind each rise', async () => {
+test('a project where nothing rose is fine', async () => {
+  const calm = read({ metrics: [{ key: 'design:errors', value: 10, change: -2, rises: [] }], reviewedAt: null })
   await inLanguage('en', () => {
-    const { details } = codeHealthLine(read(), NOW)
-    assert.deepEqual(
-      details.find((row) => row.key === 'design:errors'),
-      {
-        key: 'design:errors',
-        value: '232',
-        change: '↑7 in 30 days',
-        warn: true,
-        rises: [{ by: '↑7', title: 'feat(seeds): a shelf page (#93)', url: 'u' }]
-      }
-    )
-    assert.equal(details.find((row) => row.key === 'duplication:lines')?.change, '↓82 in 30 days')
-    assert.equal(details.find((row) => row.key === 'words:errors')?.change, 'no change in 30 days')
-    assert.equal(details.find((row) => row.key === 'smell:large-file')?.change, 'new in 30 days')
-    assert.equal(details.length, 8)
+    const project = projectStatus(calm, NOW)
+    assert.equal(project.tone, 'ok')
+    assert.deepEqual(project.problems, [])
+    assert.match(project.detail, /^checked \w{3} \d+$/)
   })
 })
 
-test('a quality check that has not run on a pull request into main for 7 days is flagged stale', async () => {
+test('a quality check that has not run on a pull request into main for 7 days is stale and amber; one that never ran is red', async () => {
   assert.equal(HEARTBEAT_STALE_AFTER, 7 * DAY)
+  const calm = { metrics: [], reviewedAt: null }
   await inLanguage('en', () => {
-    const late = codeHealthLine(read({ heartbeat: NOW - 8 * DAY }), NOW).parts.at(-1)!
-    assert.match(late.text, /^checked \w{3} \d+ · stale$/)
-    assert.equal(late.warn, true)
-    assert.equal(codeHealthLine(read({ heartbeat: NOW - 6 * DAY }), NOW).parts.at(-1)!.warn, false)
-    assert.deepEqual(codeHealthLine(read({ heartbeat: null }), NOW).parts.at(-1), {
-      text: 'quality check never ran',
-      warn: true,
-      title: null
-    })
+    const late = projectStatus(read({ ...calm, heartbeat: NOW - 8 * DAY }), NOW)
+    assert.match(late.detail, /^checked \w{3} \d+ · stale$/)
+    assert.equal(late.tone, 'warn')
+    assert.deepEqual(late.problems, [{ tone: 'warn', text: 'Garden quality check stale' }])
+    assert.equal(projectStatus(read({ ...calm, heartbeat: NOW - 6 * DAY }), NOW).tone, 'ok')
+    const never = projectStatus(read({ ...calm, heartbeat: null }), NOW)
+    assert.equal(never.detail, 'quality check never ran')
+    assert.deepEqual(never.problems, [{ tone: 'bad', text: 'Garden quality check never ran' }])
+    assert.equal(never.tone, 'bad')
   })
 })
 
-test('a repo without a baseline, one not read yet, and a failed read each say so on their line', async () => {
+test('a repo without a baseline and a failed read are red; one not read yet is only reading', async () => {
   const repo = { name: 'Garden', repo: 'example/garden-app' }
   await inLanguage('en', () => {
-    assert.deepEqual(codeHealthLine({ ...repo, state: 'missing' }, NOW).parts, [
-      { text: 'no quality-baseline.json on main', warn: true, title: null }
-    ])
-    assert.deepEqual(codeHealthLine({ ...repo, state: 'reading' }, NOW).parts, [
-      { text: 'reading…', warn: false, title: null }
-    ])
-    assert.deepEqual(
-      codeHealthLine({ ...repo, state: 'failed', reason: 'gh: Bad credentials (HTTP 401)' }, NOW).parts,
-      [{ text: 'could not be read: gh: Bad credentials (HTTP 401)', warn: true, title: null }]
-    )
+    const missing = projectStatus({ ...repo, state: 'missing' }, NOW)
+    assert.equal(missing.detail, 'no quality-baseline.json on main')
+    assert.deepEqual(missing.problems, [{ tone: 'bad', text: 'Garden has no quality baseline' }])
+    const reading = projectStatus({ ...repo, state: 'reading' }, NOW)
+    assert.equal(reading.detail, 'reading…')
+    assert.equal(reading.tone, 'ok')
+    assert.deepEqual(reading.problems, [])
+    const failed = projectStatus({ ...repo, state: 'failed', reason: 'gh: Bad credentials (HTTP 401)' }, NOW)
+    assert.equal(failed.detail, 'could not be read: gh: Bad credentials (HTTP 401)')
+    assert.deepEqual(failed.problems, [{ tone: 'bad', text: 'Garden code health can’t be read' }])
+    assert.deepEqual([missing.changed, missing.unchanged], [[], []])
   })
-  assert.equal(
-    codeHealthLine({ ...repo, state: 'missing' }, NOW).parts[0]!.text,
-    'pas de quality-baseline.json sur main'
-  )
+  assert.equal(projectStatus({ ...repo, state: 'missing' }, NOW).detail, 'pas de quality-baseline.json sur main')
 })
