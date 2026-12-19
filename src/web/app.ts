@@ -796,9 +796,9 @@ function Row({
       ${
         expanded || !ask
           ? null
-          : html`<span class="ask"
-              >${ask}${moreAsks(item) ? html` <span class="more-asks">${moreAsksLabel(moreAsks(item))}</span>` : null}</span
-            >`
+          : html`<span class="ask clamp3">${ask}</span>${
+                moreAsks(item) ? html`<span class="more-asks">${moreAsksLabel(moreAsks(item))}</span>` : null
+              }`
       }
       ${partOf ? html`<${PartOfLine} line=${partOf} />` : null}
       ${

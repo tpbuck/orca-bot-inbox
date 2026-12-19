@@ -142,7 +142,7 @@ main { padding: 10px 8px 16px; display: flex; flex-direction: column; gap: 12px;
 .due.overdue { color: var(--danger-ink); font-weight: 500; }
 /* the row's one factory marker: a check failed or a count got worse */
 .factory-marker { color: var(--waiting-ink); font-weight: 500; }
-.item .more-asks { color: color-mix(in srgb, var(--muted-fg) 75%, transparent); white-space: nowrap; }
+.item .more-asks { grid-column: 2 / 4; font-size: 11px; color: color-mix(in srgb, var(--muted-fg) 75%, transparent); }
 /* where the work stands, as a solid fill under white text: red broke, green can merge, blue moves, teal has a page,
    amber waits outside, purple is merged, grey nothing for you yet; name labels stay soft tints beside them */
 .stage { display: inline-block; max-width: 100%; padding: 0 6px; border-radius: 4px; background: var(--fill-idle); color: var(--on-fill); font-size: 10.5px; font-weight: 600; line-height: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
