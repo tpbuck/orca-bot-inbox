@@ -94,17 +94,21 @@ export function FactoryChecks({ prs, qualities }: { prs: readonly LinkedPr[]; qu
     ${shown.map(
       (pr) =>
         html`<div class="factory-pr">
-          <p class="factory-ref">
-            <a
-              href=${pr.url}
-              title=${pr.url}
-              onClick=${(event: Event) => {
-                event.preventDefault()
-                void orca.shell?.openExternal(pr.url)
-              }}
-              >#${pr.number}</a
-            >${pr.title ? html` <span class="muted">${pr.title}</span>` : null}
-          </p>
+          ${
+            shown.length > 1
+              ? html`<p class="factory-ref">
+                  <a
+                    href=${pr.url}
+                    title=${pr.url}
+                    onClick=${(event: Event) => {
+                      event.preventDefault()
+                      void orca.shell?.openExternal(pr.url)
+                    }}
+                    >#${pr.number}</a
+                  >${pr.title ? html` <span class="muted">${pr.title}</span>` : null}
+                </p>`
+              : null
+          }
           <p class="factory-checks">${strings.checks}${' '}${parts(pr.checks)}</p>
           ${pr.quality ? html`<p class="quality">${pr.quality.lead}${' '}${parts(pr.quality.parts)}</p>` : null}
         </div>`

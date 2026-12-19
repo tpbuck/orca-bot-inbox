@@ -165,6 +165,10 @@ test('the card’s Factory checks section gives each open pull request its check
       ['1 failed: e2e', 'design 141 → 147']
     )
     assert.equal(draw(FactoryChecks({ prs: [{ ...linked(43), state: 'merged' as const }], qualities: [] })).length, 0)
+    // one pull request is already named just above, in the pull requests: its lines need no name
+    const one = draw(FactoryChecks({ prs: [linked(41, 'success')], qualities: [] }))
+    assert.equal(findAll(one, withClass('factory-ref')).length, 0)
+    assert.equal(textOf(findAll(one, withClass('factory-checks'))), 'Checks: passed')
   })
 })
 
