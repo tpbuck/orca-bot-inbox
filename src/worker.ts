@@ -12,7 +12,7 @@ import { run } from './server/exec.ts'
 import { storedGroups, type StoredGroup } from './server/groups.ts'
 import { orcaCommand } from './server/orca-cli.ts'
 import { areasOf, colorsOf } from './topic.ts'
-import { stallLabel, stallOf } from './stall.ts'
+import { AUTO_NUDGE_AFTER, NO_REPLY_AFTER, stallLabel, stallOf } from './stall.ts'
 import { laptopWatchdog, nasWatchdog } from './server/watchdogs.ts'
 import { readCodeHealth } from './server/codehealth.ts'
 import { codeHealthReposOf, type CodeRepo } from './codehealth.ts'
@@ -432,9 +432,6 @@ export function withSnoozes(board: Board, snoozes: Snoozes, now: number): Board 
  */
 export type Answered = Record<ItemKey, { question: string; at: number; bot: string; answers: Answer[] }>
 
-/** How long an answer may go without the bot writing on its item before the card says so. */
-export const NO_REPLY_AFTER = 30 * 60_000
-
 const isAnswer = (value: unknown): value is Answer =>
   !!value && typeof (value as Answer).question === 'string' && typeof (value as Answer).reply === 'string'
 
@@ -502,15 +499,23 @@ export function withAnswers(board: Board, answered: Answered, now: number): Boar
   return { ...board, items }
 }
 
-/** Nudges sent from this panel, by item key (bot and number): when each left, and the bot whose item it is. */
-export type Nudges = Record<ItemKey, { at: number; bot: string }>
+/**
+ * Nudges sent from this panel, by item key (bot and number): when each left, the bot whose item it
+ * is, and `auto` when the panel sent it itself for an answer with no reply.
+ */
+export type Nudges = Record<ItemKey, { at: number; bot: string; auto?: true }>
 
 /** The nudges the plugin's store holds, less any record not in the shape `recordOpen` writes or not kept by item key. */
 export function nudgesFrom(stored: unknown): Nudges {
   if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return {}
   return Object.fromEntries(
     Object.entries(stored as Record<string, Partial<Nudges[string]> | null>).filter(
-      ([key, entry]) => isItemKey(key) && !!entry && typeof entry.at === 'number' && typeof entry.bot === 'string'
+      ([key, entry]) =>
+        isItemKey(key) &&
+        !!entry &&
+        typeof entry.at === 'number' &&
+        typeof entry.bot === 'string' &&
+        (entry.auto === undefined || entry.auto === true)
     )
   ) as Nudges
 }
@@ -524,8 +529,8 @@ export function withStalls(board: Board, nudges: Nudges, now: number): Board {
     const stall = stallOf(item, now)
     if (!stall) return item.stalled === null ? item : { ...item, stalled: null }
     const nudge = nudges[itemKey(item)]
-    const nudgedAt = nudge && nudge.at > item.activityAt ? nudge.at : null
-    return { ...item, stalled: { ...stall, nudgedAt } }
+    const shown = nudge && nudge.at > item.activityAt ? nudge : null
+    return { ...item, stalled: { ...stall, nudgedAt: shown?.at ?? null, autoNudged: shown?.auto === true } }
   })
   return { ...board, items }
 }
@@ -562,6 +567,37 @@ export async function nudgeItem(
       environment
     )
   )
+}
+
+/**
+ * Nudges the bot of each answer with no reply for `AUTO_NUDGE_AFTER`, with the message the Nudge
+ * button sends, once per answer: any nudge sent since the answer left, by hand or not, holds it.
+ * Returns the records of the nudges sent; one that fails to leave is logged and tried on a later read.
+ */
+export async function autoNudge(
+  runner: Runner,
+  board: Board,
+  nudges: Nudges,
+  now: number,
+  where: (item: BotItem) => Promise<Environment>,
+  log: (line: string) => void
+): Promise<Nudges> {
+  const due = board.items.filter((item) => {
+    const answer = item.yourAnswer
+    if (item.stalled?.kind !== 'no_reply' || !answer || now - answer.at < AUTO_NUDGE_AFTER) return false
+    const last = nudges[itemKey(item)]
+    return !last || last.at < answer.at
+  })
+  const sent: Nudges = {}
+  for (const item of due) {
+    try {
+      await nudgeItem(runner, item, stallLabel(item.stalled!, now), await where(item))
+      sent[itemKey(item)] = { at: now, bot: item.bot, auto: true }
+    } catch (error) {
+      log(`automatic nudge of ${itemKey(item)} not sent: ${error instanceof Error ? error.message : String(error)}`)
+    }
+  }
+  return sent
 }
 
 /** What waits on you now: the items that ask for you, less those set aside. */
@@ -748,7 +784,39 @@ export default function activate(orca: OrcaWorkerApi): void {
       shown = print
       orca.panels.post('board.changed', board)
     }
+    void nudgeUnanswered(board)
     return board
+  }
+
+  // one round at a time: two reads that land together must not nudge the same answer twice
+  let autoNudging = false
+  /** Nudges the bots of answers with no reply, stores those nudges, and shows them on their rows. */
+  async function nudgeUnanswered(board: Board): Promise<void> {
+    if (autoNudging) return
+    autoNudging = true
+    try {
+      const sent = await autoNudge(
+        orcaCli,
+        board,
+        await nudges(),
+        Date.now(),
+        (item) => where({ bot: item.bot, number: item.number }),
+        (line) => orca.log(line)
+      )
+      if (!Object.keys(sent).length) return
+      let stored = await nudges()
+      for (const item of board.items) {
+        const entry = sent[itemKey(item)]
+        if (entry) stored = recordOpen(stored, latestRead, item.number, entry)
+      }
+      await orca.storage.set(NUDGES_KEY, stored)
+    } catch (error) {
+      orca.log(`automatic nudges not stored: ${error instanceof Error ? error.message : String(error)}`)
+      return
+    } finally {
+      autoNudging = false
+    }
+    if (latestRead) await publish(latestRead).catch(log)
   }
 
   function read(): Promise<Board> {

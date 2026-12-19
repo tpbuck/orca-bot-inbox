@@ -170,7 +170,7 @@ export type NudgeState = 'sending' | { error: string }
 
 /**
  * Under a stalled row: the rule that caught it, then a Nudge to its bot, or when the nudge left
- * while the bot has done nothing since.
+ * while the bot has done nothing since. A nudge the panel sent itself keeps the button beside it.
  */
 export function StallLine({
   stalled,
@@ -190,7 +190,11 @@ export function StallLine({
     <span class="stall-why">${stallLabel(stalled, now)}</span>
     ${
       stalled.nudgedAt !== null
-        ? html`<span class="stall-nudged">${nudgedLabel(stalled.nudgedAt, now)}</span>`
+        ? html`<span class="stall-nudged">${nudgedLabel(stalled.nudgedAt, now, stalled.autoNudged)}</span>`
+        : null
+    }${
+      stalled.nudgedAt !== null && !stalled.autoNudged
+        ? null
         : html`${
               typeof nudge === 'object'
                 ? html`<span class="stall-error" role="alert" title=${nudge.error}>${strings.notNudged}</span>`

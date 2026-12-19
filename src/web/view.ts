@@ -13,7 +13,7 @@ import {
   whenLabel
 } from '../items'
 import { clock } from '../stall'
-import { machineStallLabel, stalledCheck, watchdogCheck } from '../watchdog'
+import { machineStallLabel, stalledCheck, unreadCheck, watchdogCheck } from '../watchdog'
 import { projectStatus } from '../codehealth'
 import { statusOf, type StatusView } from '../status'
 import { byDay, newestFirst, type Day } from '../grouping'
@@ -202,11 +202,17 @@ export function buildView(board: Board, chosen: Choices): View {
     .sort((a, b) => (a.snoozedUntil ?? 0) - (b.snoozedUntil ?? 0) || a.number - b.number)
 
   // the status line and the Inbox count speak for the whole board, whatever the list is narrowed to
-  const stalledCount =
-    board.items.filter((item) => item.stalled !== null && !isSnoozed(item, now)).length + machineStalls.length
+  const awake = board.items.filter((item) => !isSnoozed(item, now))
+  const stalledCount = awake.filter((item) => item.stalled !== null).length + machineStalls.length
+  // an answer left unread is the worst there is: its check comes first, ahead of the other red ones
+  const unread = unreadCheck(awake, board.loadedAt, now)
   return {
     status: statusOf(
-      [stalledCheck(stalledCount, board.loadedAt, now), ...board.watchdogs.map((one) => watchdogCheck(one, now))],
+      [
+        ...(unread ? [unread] : []),
+        stalledCheck(stalledCount, board.loadedAt, now),
+        ...board.watchdogs.map((one) => watchdogCheck(one, now))
+      ],
       board.codeHealth.map((health) => projectStatus(health, now)),
       board.codeHealth.length ? null : strings.codeHealth.noRepos,
       now

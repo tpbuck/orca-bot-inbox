@@ -1,7 +1,9 @@
 import { assert, test } from 'orca/testing'
-import { loadBoard, loadClosed, openChat } from './worker'
+import { autoNudge, loadBoard, loadClosed, openChat, withAnswers, withStalls } from './worker'
 import { DAY, NOW, inLanguage, item } from './test-fixtures'
-import type { Answered } from './worker'
+import type { Answered, Nudges } from './worker'
+import { AUTO_NUDGE_AFTER, stallLabel } from './stall'
+import { t } from './i18n'
 import type { Board, BotItem } from './protocol'
 
 const envelope = (result: unknown) => JSON.stringify({ ok: true, result })
@@ -624,7 +626,7 @@ test('a stalled item says which rule caught it; Needs you and moving items are l
   assert.deepEqual(
     withStalls(answerBoard(items), {}, NOW).items.map((row) => [row.number, row.stalled]),
     [
-      [1, { kind: 'quiet', at: NOW - 3 * HOUR, nudgedAt: null }],
+      [1, { kind: 'quiet', at: NOW - 3 * HOUR, nudgedAt: null, autoNudged: false }],
       [2, null],
       [3, null]
     ]
@@ -726,12 +728,168 @@ test('nudges read back from storage keep only well-formed records kept by bot an
       'Weeder#7': { at: NOW, bot: 'Weeder' },
       'Weeder#8': { at: 'now', bot: 'Weeder' },
       'Weeder#9': { at: NOW },
+      'Weeder#11': { at: NOW, bot: 'Weeder', auto: true },
+      'Weeder#12': { at: NOW, bot: 'Weeder', auto: 'yes' },
       // kept by number alone, before the laptop's and the NAS's items were told apart: dropped
       '10': { at: NOW, bot: 'Weeder' }
     }),
     {
-      'Weeder#7': { at: NOW, bot: 'Weeder' }
+      'Weeder#7': { at: NOW, bot: 'Weeder' },
+      'Weeder#11': { at: NOW, bot: 'Weeder', auto: true }
     }
+  )
+})
+
+/** A board read now, with each answer and nudge applied as the worker does before it publishes. */
+const unansweredBoard = (items: BotItem[], answered: Answered, nudges: Nudges = {}) =>
+  withStalls(withAnswers(answerBoard(items), answered, NOW), nudges, NOW)
+const asked = (number: number, bot = 'Seed Keeper') =>
+  item({ number, bot, questionId: 'e1', activityAt: sentAt - MINUTE, title: `Arroser la planche ${number}` })
+
+test('an answer with no reply for 30 minutes nudges its bot once, with the Nudge message', async () => {
+  const calls: string[][] = []
+  const runner = async (args: string[]) => {
+    calls.push(args)
+    return envelope({ sent: true })
+  }
+  const board = unansweredBoard([asked(7)], { 'Seed Keeper#7': record() })
+  const sent = await autoNudge(
+    runner,
+    board,
+    {},
+    NOW,
+    async () => 'garden-nas',
+    () => undefined
+  )
+  assert.deepEqual(sent, { 'Seed Keeper#7': { at: NOW, bot: 'Seed Keeper', auto: true } })
+  assert.equal(calls.length, 1)
+  const by = calls[0]!
+  // the same mail the Nudge button sends, naming the rule that caught it
+  assert.equal(by[by.indexOf('--to') + 1], 'bot:Seed Keeper')
+  assert.equal(by[by.indexOf('--item') + 1], '7')
+  assert.equal(by[by.indexOf('--subject') + 1], t().nudgeSubject(7))
+  assert.equal(
+    by[by.indexOf('--body') + 1],
+    t().nudgeBody(7, 'Arroser la planche 7', stallLabel(board.items[0]!.stalled!, NOW))
+  )
+  assert.deepEqual(by.slice(-3), ['--environment', 'garden-nas', '--json'])
+})
+
+test('an answer is nudged automatically only once: any nudge since it left, by hand or not, holds it', async () => {
+  const calls: string[][] = []
+  const runner = async (args: string[]) => {
+    calls.push(args)
+    return envelope({ sent: true })
+  }
+  const answered = { 'Seed Keeper#7': record(), 'Seed Keeper#8': record() }
+  const nudges: Nudges = {
+    'Seed Keeper#7': { at: sentAt + 30 * MINUTE, bot: 'Seed Keeper', auto: true },
+    'Seed Keeper#8': { at: sentAt + 30 * MINUTE, bot: 'Seed Keeper' }
+  }
+  const board = unansweredBoard([asked(7), asked(8)], answered, nudges)
+  assert.deepEqual(
+    await autoNudge(
+      runner,
+      board,
+      nudges,
+      NOW,
+      async () => null,
+      () => undefined
+    ),
+    {}
+  )
+  assert.equal(calls.length, 0)
+})
+
+test('a new answer to an item nudged before is nudged again, once its own 30 minutes pass', async () => {
+  const runner = async () => envelope({ sent: true })
+  const earlier: Nudges = { 'Seed Keeper#7': { at: sentAt - HOUR, bot: 'Seed Keeper', auto: true } }
+  const board = unansweredBoard([asked(7)], { 'Seed Keeper#7': record() }, earlier)
+  assert.deepEqual(
+    Object.keys(
+      await autoNudge(
+        runner,
+        board,
+        earlier,
+        NOW,
+        async () => null,
+        () => undefined
+      )
+    ),
+    ['Seed Keeper#7']
+  )
+})
+
+test('nothing is nudged automatically before 30 minutes, after the bot writes, or for another stall rule', async () => {
+  const calls: string[][] = []
+  const runner = async (args: string[]) => {
+    calls.push(args)
+    return envelope({ sent: true })
+  }
+  const progress = { prs: [], workerRunning: false, pageLinked: false, wakesAt: [NOW - 2 * HOUR] }
+  const board = unansweredBoard(
+    [
+      asked(1),
+      // the bot commented after the answer
+      item({ number: 2, bot: 'Seed Keeper', questionId: 'e1', activityAt: sentAt + MINUTE }),
+      // a quiet item and a missed wake-up keep their Nudge button for you to press
+      item({ number: 3, bot: 'Seed Keeper', status: 'in_progress', activityAt: NOW - 3 * HOUR }),
+      item({ number: 4, bot: 'Seed Keeper', status: 'waiting', activityAt: NOW - 3 * HOUR, progress })
+    ],
+    { 'Seed Keeper#1': record({ at: NOW - AUTO_NUDGE_AFTER + MINUTE }), 'Seed Keeper#2': record() }
+  )
+  assert.deepEqual(
+    board.items.map((row) => row.stalled?.kind ?? null),
+    [null, null, 'quiet', 'missed_wake']
+  )
+  assert.deepEqual(
+    await autoNudge(
+      runner,
+      board,
+      {},
+      NOW,
+      async () => null,
+      () => undefined
+    ),
+    {}
+  )
+  assert.equal(calls.length, 0)
+})
+
+test('a nudge that fails to leave is not recorded, is logged, and the others still go', async () => {
+  const logged: string[] = []
+  const runner = async (args: string[]) => {
+    if (args[args.indexOf('--item') + 1] === '7') throw new Error('refused')
+    return envelope({ sent: true })
+  }
+  const board = unansweredBoard([asked(7), asked(8)], { 'Seed Keeper#7': record(), 'Seed Keeper#8': record() })
+  const sent = await autoNudge(
+    runner,
+    board,
+    {},
+    NOW,
+    async () => null,
+    (line) => logged.push(line)
+  )
+  assert.deepEqual(Object.keys(sent), ['Seed Keeper#8'])
+  assert.deepEqual(logged, ['automatic nudge of Seed Keeper#7 not sent: refused'])
+})
+
+test('a stalled card says whether its nudge was sent automatically', async () => {
+  const shown = unansweredBoard(
+    [asked(7), asked(8)],
+    { 'Seed Keeper#7': record(), 'Seed Keeper#8': record() },
+    {
+      'Seed Keeper#7': { at: NOW - MINUTE, bot: 'Seed Keeper', auto: true },
+      'Seed Keeper#8': { at: NOW - MINUTE, bot: 'Seed Keeper' }
+    }
+  )
+  assert.deepEqual(
+    shown.items.map((row) => [row.stalled?.nudgedAt, row.stalled?.autoNudged]),
+    [
+      [NOW - MINUTE, true],
+      [NOW - MINUTE, false]
+    ]
   )
 })
 

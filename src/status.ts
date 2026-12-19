@@ -22,6 +22,8 @@ export type StatusCheck = {
   problem: string | null
   /** The watchdog's own sentence on what went wrong, as a line of its own. */
   note: string | null
+  /** The items behind it, each a press away, with why it is listed: "No reply to your 6:10 PM answer". */
+  items?: { number: number; bot: string; title: string; detail: string }[]
 }
 
 /** What the status panel lists, and the line that sums it up. */

@@ -200,7 +200,7 @@ test('an answer with no reply yet puts no badge of its own on the row: the Stall
 const stallLine = (props: Partial<Parameters<typeof StallLine>[0]> = {}) =>
   draw(
     StallLine({
-      stalled: { kind: 'quiet', at: NOW - 3 * 3_600_000, nudgedAt: null },
+      stalled: { kind: 'quiet', at: NOW - 3 * 3_600_000, nudgedAt: null, autoNudged: false },
       bot: 'Seed Keeper',
       now: NOW,
       nudge: undefined,
@@ -224,11 +224,26 @@ test('a nudged row says when, in place of the button, until the bot acts', () =>
   const at = new Date(NOW)
   at.setHours(8, 40, 0, 0)
   const line = stallLine({
-    stalled: { kind: 'missed_wake', at: at.getTime() - 3_600_000, nudgedAt: at.getTime() },
+    stalled: { kind: 'missed_wake', at: at.getTime() - 3_600_000, nudgedAt: at.getTime(), autoNudged: false },
     now: at.getTime() + 60_000
   })
   assert.equal(findAll(line, (node) => node.type === 'button').length, 0)
   assert.equal(textOf(findAll(line, withClass('stall-nudged'))), 'Relancé à 08:40')
+})
+
+test('a row nudged automatically says so, and keeps its Nudge button for you to press', () => {
+  const at = new Date(NOW)
+  at.setHours(20, 40, 0, 0)
+  let nudged = 0
+  const line = stallLine({
+    stalled: { kind: 'no_reply', at: at.getTime() - 1_800_000, nudgedAt: at.getTime(), autoNudged: true },
+    now: at.getTime() + 60_000,
+    onNudge: () => nudged++
+  })
+  assert.equal(textOf(findAll(line, withClass('stall-nudged'))), 'Relancé automatiquement à 20:40')
+  const [button] = findAll(line, (node) => node.type === 'button')
+  ;(button!.props.onClick as () => void)()
+  assert.equal(nudged, 1)
 })
 
 test('a nudge on its way disables the button, and one refused says why', () => {

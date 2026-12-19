@@ -344,7 +344,7 @@ test('stalled items sit in their own group under Needs you, even with Show all w
       bot,
       status,
       activityAt: NOW - DAY,
-      stalled: kind === null ? null : { kind, at: NOW - DAY, nudgedAt: null }
+      stalled: kind === null ? null : { kind, at: NOW - DAY, nudgedAt: null, autoNudged: false }
     })
   const items = [
     item({ number: 1, bot: 'Weeder' }),
@@ -420,7 +420,7 @@ test('an answered ask keeps its place in Needs you, but is not counted as waitin
 })
 
 test('an answer with no reply yet stays in Needs you with its flag, still not counted', () => {
-  const late = answeredItem(2, { stalled: { kind: 'no_reply', at: NOW - DAY, nudgedAt: null } })
+  const late = answeredItem(2, { stalled: { kind: 'no_reply', at: NOW - DAY, nudgedAt: null, autoNudged: false } })
   const view = buildView(board([item({ number: 1 }), late]), chosen)
   assert.deepEqual(
     view.sections.map((section) => [section.key, section.count]),
@@ -429,6 +429,25 @@ test('an answer with no reply yet stays in Needs you with its flag, still not co
   assert.deepEqual(rows(view), [['needs_you', [['Hier', [2, 1]]]]])
   assert.equal(view.needsYou, 1)
   assert.equal(view.answered, '1 a ta réponse, pas encore lue.')
+})
+
+test('an answer unread for 2 hours leads the status line, red, unless its item is snoozed', () => {
+  const unread = (number: number, fields: Partial<Parameters<typeof item>[0]> = {}) =>
+    answeredItem(number, {
+      stalled: { kind: 'no_reply', at: NOW - 3 * 3_600_000, nudgedAt: null, autoNudged: false },
+      ...fields
+    })
+  const view = buildView(board([unread(2), unread(3, { snoozedUntil: NOW + DAY })]), chosen)
+  assert.equal(view.status.tone, 'bad')
+  assert.equal(view.status.summary, '1 réponse non lue · 1 au point mort')
+  assert.deepEqual(
+    view.status.checks[0]!.items?.map((row) => row.number),
+    [2]
+  )
+  assert.equal(
+    buildView(board([unread(2, { snoozedUntil: NOW + DAY })]), chosen).status.checks.some((c) => c.key === 'unread'),
+    false
+  )
 })
 
 test('an answered row says what you answered and when, in place of the question', async () => {
@@ -535,7 +554,11 @@ test('the status line is always there: what is stalled, and each watchdog, even 
 })
 
 test("a watchdog's stalls are rows of their own in the Stalled group, and count in the stalled check", async () => {
-  const stuck = item({ number: 3, status: 'in_progress', stalled: { kind: 'quiet', at: NOW - DAY, nudgedAt: null } })
+  const stuck = item({
+    number: 3,
+    status: 'in_progress',
+    stalled: { kind: 'quiet', at: NOW - DAY, nudgedAt: null, autoNudged: false }
+  })
   const shown = {
     ...board([stuck]),
     watchdogs: [
