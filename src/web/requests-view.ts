@@ -80,6 +80,36 @@ export function RequestCard({
         : null
     }
     ${
+      row.factory.summary.length
+        ? html`<p class="request-factory warn" title=${strings.factory.section}>${row.factory.summary.join(' · ')}</p>`
+        : null
+    }
+    ${
+      open && row.factory.items.length
+        ? html`<ul class="request-factory-items" aria-label=${strings.factory.section}>
+            ${row.factory.items.map(
+              (entry) =>
+                html`<li key=${itemKey(entry)}>
+                  <${ItemLink} item=${entry} label=${entry.title} go=${onOpenItem} />
+                  ${entry.prs.map(
+                    (pr) =>
+                      html` <span class="request-factory-pr"
+                        ><a
+                          href=${pr.url}
+                          onClick=${(event: Event) => {
+                            event.preventDefault()
+                            void orca.shell?.openExternal(pr.url)
+                          }}
+                          >#${pr.number}</a
+                        >${' '}<span class="warn">${pr.words}</span></span
+                      >`
+                  )}
+                </li>`
+            )}
+          </ul>`
+        : null
+    }
+    ${
       open && row.children.length
         ? html`<ul class="request-items" aria-label=${strings.requests.itemsOf(row.title)}>
             ${row.children.map(

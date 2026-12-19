@@ -16,6 +16,8 @@ import { stallLabel, stallOf } from './stall.ts'
 import { laptopWatchdog, nasWatchdog } from './server/watchdogs.ts'
 import { readCodeHealth } from './server/codehealth.ts'
 import { codeHealthReposOf, type CodeRepo } from './codehealth.ts'
+import { qualityReader } from './server/quality.ts'
+import { qualityByItem, qualityPrs } from './quality.ts'
 
 /** Pages of 100, the CLI's maximum; a bot past this many open items is cut short. */
 const PAGE = 100
@@ -220,6 +222,7 @@ export async function loadBoard(
     // read on their own clock, slower than the bots: `publish` puts the last read on each board
     watchdogs: [],
     codeHealth: [],
+    quality: {},
     // read on their own clock, slower than the open items: `publish` puts the last read on each board
     closed: []
   }
@@ -633,6 +636,7 @@ const fingerprint = (board: Board) =>
     board.colors,
     board.watchdogs,
     board.codeHealth,
+    board.quality,
     board.closed
   ])
 
@@ -658,6 +662,11 @@ const NAS_TIMEOUT_MS = 10_000
 /** The baselines change with a merge, a few times a day at most: read hourly, not with every read of the bots. */
 const CODE_HEALTH_EVERY_MS = 60 * 60_000
 const GH_TIMEOUT_MS = 20_000
+/**
+ * An open pull request is asked about every ten minutes, a new one at once, and one whose card is unfolded
+ * at once: each ask is a GitHub call, and a merged or closed one is never asked about again.
+ */
+const QUALITY_EVERY_MS = 10 * 60_000
 /** A request's closed items change only when one closes: read every two minutes, not with every read. */
 const CLOSED_EVERY_MS = 2 * 60_000
 
@@ -690,6 +699,8 @@ export default function activate(orca: OrcaWorkerApi): void {
       return found
     })
   }
+  // each linked pull request's quality, as last read: a card says it is reading until its first read
+  const quality = qualityReader((args) => run('gh', args, undefined, GH_TIMEOUT_MS), QUALITY_EVERY_MS)
   // the closed items tied to requests, as last read: the board shows them from the first read on
   let closed: ClosedItem[] = []
   const closedRead = cachedFor(CLOSED_EVERY_MS, () => loadClosed(orcaCli, closed))
@@ -720,6 +731,7 @@ export default function activate(orca: OrcaWorkerApi): void {
       colors,
       watchdogs: await watchdogs(),
       codeHealth,
+      quality: qualityByItem(raw.items, codeRepos, quality.lastRead),
       closed
     }
     latest = board
@@ -774,7 +786,11 @@ export default function activate(orca: OrcaWorkerApi): void {
         () => groups
       )
     )
-      .then((board) => publish(withLastRead(board, latestRead)))
+      .then((board) => {
+        const kept = withLastRead(board, latestRead)
+        refreshQuality(kept.items)
+        return publish(kept)
+      })
       .finally(() => {
         inFlight = null
       })
@@ -784,6 +800,22 @@ export default function activate(orca: OrcaWorkerApi): void {
   // which server an item or chat lives on comes from the last read: a worker started fresh reads first
   const where = async (key: Parameters<typeof environmentOf>[1]) =>
     environmentOf(latestRead ?? (await read().catch(() => null)), key)
+
+  // as the code health: never waited on, and the board is sent again once a pull request's changes
+  function refreshQuality(items: readonly BotItem[], unfolded = false): void {
+    void quality
+      .refresh(
+        items.flatMap((item) => qualityPrs(item, codeRepos)),
+        { unfolded }
+      )
+      .then(
+        (changed) => {
+          if (changed && latestRead) void publish(latestRead).catch(log)
+        },
+        (error: unknown) =>
+          orca.log(`pull request quality not read: ${error instanceof Error ? error.message : String(error)}`)
+      )
+  }
 
   const log = (error: unknown) => {
     const reason = error instanceof Error ? error.message : String(error)
@@ -863,7 +895,11 @@ export default function activate(orca: OrcaWorkerApi): void {
     await orca.storage.set(SNOOZES_KEY, kept)
     return latestRead ? publish(latestRead) : read()
   })
-  orca.panels.handle('item.show', async ({ number, bot }) => showItem(orcaCli, number, await where({ bot, number })))
+  orca.panels.handle('item.show', async ({ number, bot }) => {
+    // an unfolded card is where a merge is weighed: its pull requests are read now, not on the clock
+    refreshQuality(latestRead?.items.filter((item) => item.number === number && (!bot || item.bot === bot)) ?? [], true)
+    return showItem(orcaCli, number, await where({ bot, number }))
+  })
   orca.panels.handle('chat.open', async ({ chatId, bot }) =>
     openChat(
       orcaCli,

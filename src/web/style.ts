@@ -45,11 +45,17 @@ button, select { font: inherit; color: inherit; }
 
 main { padding: 10px 8px 16px; display: flex; flex-direction: column; gap: 12px; }
 .header { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: flex-end; gap: 4px 8px; padding: 0 4px; }
-/* the headline keeps the row while it fits; in a narrow sidebar the switch and buttons wrap under it */
-.header-text { flex: 1 1 190px; min-width: 0; }
+/* the header: the Inbox and Requests switch, then the All work switch and the buttons, wrapping in a narrow sidebar */
+.header { align-items: center; justify-content: space-between; }
 .header-tools { display: flex; align-items: center; gap: 2px; }
-.headline { margin: 0; font-size: 13px; font-weight: 600; line-height: 1.35; }
-.since { margin: 1px 0 0; font-size: 11px; color: var(--muted-fg); }
+.views { display: inline-flex; padding: 2px; border-radius: 999px; background: var(--muted); }
+.view { display: inline-flex; align-items: center; gap: 5px; min-height: 22px; padding: 2px 11px; border: 0; border-radius: 999px; background: transparent; font-size: 12px; font-weight: 600; cursor: pointer; }
+.view:hover { background: var(--hover); }
+.view[aria-selected="true"] { background: var(--fg); color: var(--surface); }
+.view .n { font-size: 11px; font-weight: 500; opacity: .65; }
+.view:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+.since { margin: -6px 6px 0; font-size: 11px; color: var(--muted-fg); overflow-wrap: anywhere; }
+.since a { color: var(--fg); text-decoration: underline; text-decoration-color: var(--muted-fg); }
 .icon-button { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border: 0; border-radius: 6px; background: transparent; color: var(--muted-fg); cursor: pointer; }
 .icon-button:hover { background: var(--hover); color: var(--fg); }
 .icon-button:disabled { opacity: .5; cursor: default; }
@@ -67,35 +73,45 @@ main { padding: 10px 8px 16px; display: flex; flex-direction: column; gap: 12px;
 .switch[aria-checked="true"] .thumb { left: 13px; background: var(--surface); }
 @media (prefers-reduced-motion: reduce) { .switch .thumb { transition: none; } }
 
-/* the filters: topic chips that wrap onto more lines, then one menu of bots */
+/* the filters: topic chips that wrap onto more lines, the bot menu the last of them */
 .filters { display: flex; flex-direction: column; gap: 6px; padding: 0 4px; }
 .topics { display: flex; flex-wrap: wrap; gap: 5px; }
 .topic { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; min-height: 22px; padding: 2px 9px; border: 1px solid var(--border); border-radius: 999px; background: transparent; font-size: 11.5px; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
 .topic:hover { background: var(--hover); }
 .topic .n { color: var(--muted-fg); font-size: 11px; }
-.topic[aria-pressed="true"] { background: var(--fg); border-color: var(--fg); color: var(--surface); font-weight: 600; }
+.topic[aria-pressed="true"], .bot-chip.on { background: var(--fg); border-color: var(--fg); color: var(--surface); font-weight: 600; }
 .topic[aria-pressed="true"] .n { color: color-mix(in srgb, var(--surface) 70%, transparent); }
-.from { display: flex; align-items: center; gap: 4px; font-size: 11.5px; color: var(--muted-fg); }
-.from-pick { position: relative; display: inline-flex; align-items: center; min-width: 0; }
-.from select { min-width: 0; max-width: 100%; padding: 1px 14px 1px 0; border: 0; border-bottom: 1px dotted var(--muted-fg); border-radius: 0; background: transparent; color: var(--fg); font-size: 11.5px; -webkit-appearance: none; appearance: none; cursor: pointer; }
-.from select option, .from select optgroup { background: var(--surface); color: var(--fg); }
-.from .caret { position: absolute; right: 0; pointer-events: none; color: var(--muted-fg); font-size: 10px; }
+/* the bot menu: a dashed chip whose native menu lies over it, invisible, so a press opens the list */
+.bot-chip { position: relative; border-style: dashed; color: var(--muted-fg); }
+.bot-chip .caret { font-size: 10px; }
+.bot-chip select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.bot-chip select option, .bot-chip select optgroup { background: var(--surface); color: var(--fg); }
+.bot-chip:focus-within { outline: 2px solid var(--ring); outline-offset: 1px; }
 
-
-/* the health lines, always under the header: quiet muted text, amber only where a check is late or failed */
-.health { margin: 0 6px; display: flex; flex-direction: column; gap: 1px; font-size: 11px; line-height: 1.4; color: var(--muted-fg); }
-.health p { margin: 0; overflow-wrap: anywhere; }
-.health .warn { color: var(--waiting-ink); }
-.code-health { margin: 0; }
-.code-health:first-of-type { margin-top: 4px; }
-/* a part ("duplication 812 lines ↓64") wraps whole, onto the next line, unless it is wider than the panel */
-.code-health .part { display: inline-block; max-width: 100%; }
-.code-health summary { cursor: pointer; list-style: none; overflow-wrap: anywhere; }
-.code-health summary::-webkit-details-marker { display: none; }
-.code-health summary:hover, .code-name { color: var(--fg); }
-.code-metrics { list-style: none; margin: 3px 0 5px; padding: 0 0 0 10px; display: flex; flex-direction: column; gap: 2px; }
-.code-metrics code { font-size: 10.5px; }
-.code-metrics .rise { padding-left: 10px; overflow-wrap: anywhere; }
+/* the status line: one quiet line while every check is fine, amber or red words once one is not */
+.status-line { display: flex; align-items: center; gap: 6px; width: calc(100% - 8px); margin: -4px 4px 0; padding: 4px 6px; border: 0; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); background: transparent; color: var(--muted-fg); font-size: 11px; text-align: left; cursor: pointer; }
+.status-line:hover { background: var(--hover); }
+.status-line:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+.status-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.status-dot { flex: none; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--success); }
+.warn > .status-dot { background: var(--needs); }
+.bad > .status-dot { background: var(--destructive); }
+.status-line.warn { color: var(--waiting-ink); }
+.status-line.bad { color: var(--danger-ink); }
+.status-panel { margin: -6px 4px 0; padding: 8px 10px; border-radius: 6px; background: var(--muted); display: flex; flex-direction: column; gap: 8px; font-size: 11.5px; }
+.status-checks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
+.status-check, .project-head { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; overflow-wrap: anywhere; }
+.status-check b, .project-head b { font-weight: 500; }
+.status-check.warn .muted, .project-head.warn .muted { color: var(--waiting-ink); }
+.status-check.bad .muted, .project-head.bad .muted { color: var(--danger-ink); }
+.status-note { flex-basis: 100%; margin: 0 0 0 13px; color: var(--waiting-ink); }
+.status-project { display: flex; flex-direction: column; gap: 3px; }
+.counts { list-style: none; margin: 0; padding: 0 0 0 13px; display: flex; flex-direction: column; gap: 2px; }
+.count.warn > span { color: var(--waiting-ink); font-weight: 500; }
+.count .rise { padding-left: 10px; color: var(--muted-fg); overflow-wrap: anywhere; }
+.count .rise a, .factory-ref a, .request-factory-pr a { color: var(--fg); }
+.counts-more { margin: 0 0 0 13px; color: var(--muted-fg); }
+.status-hint { margin: 0; color: var(--muted-fg); }
 
 .notice { margin: 0 4px; padding: 8px 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--muted); font-size: 11px; }
 .notice.danger { border-color: color-mix(in srgb, var(--destructive) 45%, transparent); }
@@ -124,6 +140,9 @@ main { padding: 10px 8px 16px; display: flex; flex-direction: column; gap: 12px;
 .item .meta { grid-column: 2 / 4; display: flex; flex-wrap: wrap; align-items: center; gap: 3px 6px; margin-top: 3px; font-size: 11px; color: var(--muted-fg); }
 .item .meta > span { overflow-wrap: anywhere; }
 .due.overdue { color: var(--danger-ink); font-weight: 500; }
+/* the row's one factory marker: a check failed or a count got worse */
+.factory-marker { color: var(--waiting-ink); font-weight: 500; }
+.item .more-asks { grid-column: 2 / 4; font-size: 11px; color: color-mix(in srgb, var(--muted-fg) 75%, transparent); }
 /* where the work stands, as a solid fill under white text: red broke, green can merge, blue moves, teal has a page,
    amber waits outside, purple is merged, grey nothing for you yet; name labels stay soft tints beside them */
 .stage { display: inline-block; max-width: 100%; padding: 0 6px; border-radius: 4px; background: var(--fill-idle); color: var(--on-fill); font-size: 10.5px; font-weight: 600; line-height: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -283,6 +302,17 @@ li.expanded .item:focus-visible { outline-offset: -2px; border-radius: 8px 8px 0
 .decision.brief-box.settled { border-color: var(--border); background: color-mix(in srgb, var(--fg) 3%, var(--surface)); }
 .scope { margin: 0; font-size: 11.5px; font-weight: 600; color: var(--fg); overflow-wrap: anywhere; }
 .scope-label { color: var(--needs); }
+/* Factory checks, under the pull requests: each one's checks and what it does to the code health counts; failures and worse counts amber */
+.factory { display: flex; flex-direction: column; gap: 4px; max-width: calc(62ch + 12px); }
+.factory-head { margin: 0; font-size: 11px; font-weight: 600; color: var(--muted-fg); }
+.factory-pr { display: flex; flex-direction: column; gap: 1px; }
+.factory-ref { margin: 0; font-size: 11.5px; overflow-wrap: anywhere; }
+.factory-checks { margin: 0; font-size: 11px; line-height: 1.4; color: var(--muted-fg); overflow-wrap: anywhere; }
+.factory-checks .part { display: inline-block; max-width: 100%; }
+.factory-checks .warn { color: var(--waiting-ink); font-weight: 500; }
+.quality { margin: 0; font-size: 11px; line-height: 1.4; color: var(--muted-fg); overflow-wrap: anywhere; }
+.quality .part { display: inline-block; max-width: 100%; }
+.quality .warn { color: var(--waiting-ink); }
 .brief-box .q { font-size: 15px; line-height: 1.35; }
 .brief-box .replies { background: var(--surface); }
 .brief-box .replies li.recommended .reply { background: var(--needs); color: #1c1200; font-weight: 600; }
@@ -380,10 +410,6 @@ kbd { font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px;
 .pr-ci.success { color: var(--success); }
 .pr-ci.failure { color: var(--destructive); }
 .prs-more { align-self: flex-start; margin: 2px 6px 0; }
-/* Inbox or Requests: two tabs under the health lines, the one shown filled like a picked topic */
-.tabs { display: flex; gap: 5px; padding: 0 4px; }
-.tabs .topic .n { font-variant-numeric: tabular-nums; }
-.tabs .topic:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
 /* an item of a request names it under its ask, small and muted */
 .item .part-of { grid-column: 2 / 4; margin-top: 1px; font-size: 11px; color: var(--muted-fg); overflow-wrap: anywhere; }
 .item .part-of .not-found { font-style: italic; }
@@ -404,6 +430,10 @@ kbd { font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px;
 .stage-strip .step.current:last-child { background: var(--success); }
 .stage-name { color: var(--fg); font-weight: 500; }
 .request-waiting { margin: -4px 6px 4px 24px; font-size: 11.5px; color: var(--waiting-ink); overflow-wrap: anywhere; }
+/* what a request's items' pull requests failed or made worse: amber words, then by item and pull request when unfolded */
+.request-factory { margin: -4px 6px 4px 24px; font-size: 11.5px; color: var(--waiting-ink); overflow-wrap: anywhere; }
+.request-factory-items { list-style: none; margin: 0 6px 6px 24px; padding: 0; display: flex; flex-direction: column; gap: 2px; font-size: 11.5px; overflow-wrap: anywhere; }
+.request-factory-pr .warn { color: var(--waiting-ink); }
 .request-items { list-style: none; margin: 0 6px 6px 24px; padding: 0 0 0 8px; border-left: 1px solid var(--border); display: flex; flex-direction: column; gap: 4px; }
 .request-item { display: flex; flex-direction: column; gap: 2px; font-size: 12px; }
 .request-item .meta { margin: 0; }

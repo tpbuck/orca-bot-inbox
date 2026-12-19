@@ -195,43 +195,61 @@ const PR_REF = /^([\w.-]+\/[\w.-]+)#(\d+)$/
 const PR_STATES = new Set(['open', 'draft', 'merged', 'closed'])
 const CHECKS = new Set(['success', 'failure', 'pending'])
 
-/** The item's pull request links, each with the state Orca cached for it, once per pull request. */
+/** A pull request's address on GitHub, with anything after its number: `https://github.com/acme/app/pull/12/files`. */
+const PR_URL = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)(?:[/?#].*)?$/
+
+/**
+ * The item's pull request links, each with the state Orca cached for it, once per pull request: a
+ * `pr:` link, or a link to its GitHub address, which takes the state of a `pr:` link to the same one.
+ */
 export function linkedPrs(links: unknown): LinkedPr[] {
   if (!Array.isArray(links)) return []
-  const seen = new Set<string>()
-  return (links as RawLink[]).flatMap((link) => {
-    const match = link?.kind === 'pr' && typeof link.ref === 'string' ? PR_REF.exec(link.ref) : null
-    if (!match || seen.has(link.ref as string)) return []
-    seen.add(link.ref as string)
+  const found = new Map<string, LinkedPr>()
+  const byRef = new Set<string>()
+  for (const link of links as RawLink[]) {
+    const isPr = link?.kind === 'pr'
+    const match =
+      typeof link?.ref !== 'string'
+        ? null
+        : isPr
+          ? PR_REF.exec(link.ref)
+          : link.kind === 'url'
+            ? PR_URL.exec(link.ref)
+            : null
+    if (!match) continue
     const [, repo, number] = match as unknown as [string, string, string]
-    const pr = link.pr ?? null
+    const key = `${repo}#${number}`
+    // the first `pr:` link speaks for the pull request; an address only stands in until one does
+    if (byRef.has(key) || (found.has(key) && !isPr)) continue
+    if (isPr) byRef.add(key)
+    const pr = isPr ? (link.pr ?? null) : null
     const url =
       typeof pr?.url === 'string' && pr.url.startsWith('https://')
         ? pr.url
         : `https://github.com/${repo}/pull/${number}`
-    return [
-      {
-        repo,
-        number: Number(number),
-        url,
-        title: text(pr?.title),
-        state: typeof pr?.state === 'string' && PR_STATES.has(pr.state) ? (pr.state as LinkedPr['state']) : null,
-        checks: typeof pr?.checks === 'string' && CHECKS.has(pr.checks) ? (pr.checks as LinkedPr['checks']) : null
-      }
-    ]
-  })
+    found.set(key, {
+      repo,
+      number: Number(number),
+      url,
+      title: text(pr?.title),
+      state: typeof pr?.state === 'string' && PR_STATES.has(pr.state) ? (pr.state as LinkedPr['state']) : null,
+      checks: typeof pr?.checks === 'string' && CHECKS.has(pr.checks) ? (pr.checks as LinkedPr['checks']) : null
+    })
+  }
+  return [...found.values()]
 }
 
 const text = (value: unknown): string | null => (typeof value === 'string' && value.trim() ? value.trim() : null)
 
 /** What the bot asks: its decisions' own questions, else the gist, else the first line of the text. */
-function questionOf(raw: RawItem['question']): string | null {
-  if (!raw) return null
+function questionsOf(raw: RawItem['question']): string[] {
+  if (!raw) return []
   const decisions = Array.isArray(raw.decisions)
-    ? (raw.decisions as RawDecision[]).map((decision) => text(decision.question)).filter((q) => q !== null)
+    ? (raw.decisions as RawDecision[]).flatMap((decision) => text(decision.question) ?? [])
     : []
-  if (decisions.length) return decisions.join(' · ')
-  return text(raw.gist) ?? text(raw.text)?.split('\n')[0] ?? null
+  if (decisions.length) return decisions
+  const alone = text(raw.gist) ?? text(raw.text)?.split('\n')[0] ?? null
+  return alone === null ? [] : [alone]
 }
 
 /** One row of `orca bot item list --json`, or null when it is closed or not an item. */
@@ -239,7 +257,7 @@ export function toBotItem(bot: string, raw: RawItem, now = Date.now()): BotItem 
   const status = raw.status
   const title = text(raw.title)
   if (typeof status !== 'string' || !OPEN.has(status) || typeof raw.number !== 'number' || !title) return null
-  const question = questionOf(raw.question)
+  const questions = questionsOf(raw.question)
   const waitsOn = status === 'waiting' ? text(raw.wait?.text) : null
   const createdAt = typeof raw.createdAt === 'number' ? raw.createdAt : now
   const prose = text(raw.question?.text)
@@ -248,7 +266,8 @@ export function toBotItem(bot: string, raw: RawItem, now = Date.now()): BotItem 
     number: raw.number,
     status: status as ItemStatus,
     title,
-    question,
+    question: questions[0] ?? null,
+    moreQuestions: Math.max(0, questions.length - 1),
     questionId: typeof raw.question?.eventId === 'string' ? raw.question.eventId : null,
     answeredAt: null,
     yourAnswer: null,
@@ -260,7 +279,7 @@ export function toBotItem(bot: string, raw: RawItem, now = Date.now()): BotItem 
     progress: progressOf(raw.links),
     chatId: typeof raw.chat?.id === 'string' ? raw.chat.id : null,
     groupId: null,
-    deadline: deadlineOf(now, createdAt, title, question, waitsOn),
+    deadline: deadlineOf(now, createdAt, title, ...questions, waitsOn),
     prs: linkedPrs(raw.links),
     snoozedUntil: typeof raw.snoozedUntil === 'number' && raw.snoozedUntil > now ? raw.snoozedUntil : null,
     // the worker sets it once your answers and nudges are applied

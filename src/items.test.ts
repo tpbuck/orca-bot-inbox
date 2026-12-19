@@ -66,6 +66,7 @@ test('a CLI row keeps what the item shows and drops closed items', () => {
     status: 'needs_you',
     title: 'Kinkslap : envoyer les e-mails',
     question: "Comment je déclare l'adresse chez Apple ?",
+    moreQuestions: 0,
     waitsOn: null,
     createdAt: NOW - 3 * DAY,
     activityAt: NOW - 3 * DAY,
@@ -246,6 +247,23 @@ test("an item's pull requests keep Orca's cached state, and one Orca never check
   ])
 })
 
+test('a pull request linked by its GitHub address is a pull request, once, with the state its pr: ref carries', () => {
+  const prs = linkedPrs([
+    { kind: 'url', ref: 'https://github.com/acme/app/pull/12' },
+    { kind: 'pr', ref: 'acme/app#12', pr: { title: 'Fix', state: 'open' } },
+    { kind: 'url', ref: 'https://github.com/acme/web/pull/7/files' },
+    { kind: 'url', ref: 'https://github.com/acme/web/issues/8' },
+    { kind: 'url', ref: 'https://example.com/acme/web/pull/9' }
+  ])
+  assert.deepEqual(
+    prs.map((pr) => [pr.repo, pr.number, pr.url, pr.state]),
+    [
+      ['acme/app', 12, 'https://github.com/acme/app/pull/12', 'open'],
+      ['acme/web', 7, 'https://github.com/acme/web/pull/7', null]
+    ]
+  )
+})
+
 test('a snooze set in Orca holds until its date, and one already over is dropped', () => {
   const raw = { number: 3, status: 'needs_you', title: 'Trois', createdAt: NOW - DAY }
   assert.equal(toBotItem('Cofounder', { ...raw, snoozedUntil: NOW + DAY }, NOW)?.snoozedUntil, NOW + DAY)
@@ -269,6 +287,35 @@ test('a single question with a recommended reply is offered on the row, several 
   })
   assert.equal(toBotItem('Cofounder', raw([...one, ...one]), NOW)?.quickReply, null)
   assert.equal(toBotItem('Cofounder', raw([{ question: 'Q', replies: [{ label: 'A' }] }]), NOW)?.quickReply, null)
+})
+
+test('with several questions, the row keeps the first in full and counts the others; a deadline in any of them is found', () => {
+  const several = toBotItem(
+    'Cofounder',
+    {
+      number: 7,
+      status: 'needs_you',
+      title: 'T',
+      createdAt: NOW,
+      question: {
+        decisions: [
+          { question: 'Je fusionne la PR 70 · la mise à jour du parseur ?' },
+          { question: 'Je lance un petit worker ?' },
+          { question: 'Je préviens l’équipe avant le 27/11 ?' }
+        ]
+      }
+    },
+    NOW
+  )
+  assert.equal(several?.question, 'Je fusionne la PR 70 · la mise à jour du parseur ?')
+  assert.equal(several?.moreQuestions, 2)
+  assert.equal(several?.deadline?.at === null, false)
+  const gist = toBotItem(
+    'Cofounder',
+    { number: 8, status: 'needs_you', title: 'T', question: { gist: 'Une ligne' } },
+    NOW
+  )
+  assert.equal(gist?.moreQuestions, 0)
 })
 
 test('English ages and dates', async () => {

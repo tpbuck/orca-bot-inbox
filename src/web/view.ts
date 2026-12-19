@@ -13,8 +13,9 @@ import {
   whenLabel
 } from '../items'
 import { clock } from '../stall'
-import { machineStallLabel, stalledLine, watchdogLine, type HealthLine } from '../watchdog'
-import { codeHealthLine, type CodeHealthView } from '../codehealth'
+import { machineStallLabel, stalledCheck, watchdogCheck } from '../watchdog'
+import { projectStatus } from '../codehealth'
+import { statusOf, type StatusView } from '../status'
 import { byDay, newestFirst, type Day } from '../grouping'
 import { topicOf } from '../topic'
 import { language, t } from '../i18n'
@@ -79,17 +80,12 @@ export type Oldest = { number: number; bot: string; title: string; before: strin
 const OLDEST_TITLE = 60
 
 export type View = {
-  /** The lines always at the top: what is stalled, each machine's watchdog, then each project's code health. */
-  health: {
-    stalled: string
-    watchdogs: HealthLine[]
-    codeHealth: CodeHealthView[]
-    /** Where to list projects, while the Code health repos setting names none. */
-    codeHealthHint: string | null
-  }
-  headline: string | null
+  /** The status line at the top: what is stalled, each machine's watchdog, then each project's code health. */
+  status: StatusView
+  /** What needs you on the whole board, whatever the filters: the Inbox switch's count. */
+  needsYou: number
   oldest: Oldest | null
-  /** How many carry your answer that their bot has not read yet, as a line under the headline. */
+  /** How many carry your answer that their bot has not read yet, as a line under the oldest. */
   answered: string | null
   bots: BotChip[]
   bot: string | null
@@ -152,8 +148,7 @@ export function buildView(board: Board, chosen: Choices): View {
     bots: bot !== null ? [bot] : chosenTeam ? chosenTeam.members : null
   })
   const shown = filtered.filter((item) => !isSnoozed(item, now))
-  const { count, oldest } = needsYou(shown)
-  const waitingBots = new Set(shown.filter(asksForYou).map((item) => item.bot)).size
+  const { oldest } = needsYou(shown)
   const answered = shown.filter(hasYourAnswer).length
 
   // an ask you answered keeps its place until its bot reads the answer, without counting as yours
@@ -206,25 +201,17 @@ export function buildView(board: Board, chosen: Choices): View {
     .filter((item) => isSnoozed(item, now) && inTopic(item))
     .sort((a, b) => (a.snoozedUntil ?? 0) - (b.snoozedUntil ?? 0) || a.number - b.number)
 
-  const everyBot = `${strings.needYou(count)}${waitingBots > 1 ? strings.acrossBots(waitingBots) : ''}`
-  // the lines speak for the whole board, whatever the list is narrowed to
+  // the status line and the Inbox count speak for the whole board, whatever the list is narrowed to
   const stalledCount =
     board.items.filter((item) => item.stalled !== null && !isSnoozed(item, now)).length + machineStalls.length
   return {
-    health: {
-      stalled: stalledLine(stalledCount, board.loadedAt, now),
-      watchdogs: board.watchdogs.map((watchdog) => watchdogLine(watchdog, now)),
-      codeHealth: board.codeHealth.map((health) => codeHealthLine(health, now)),
-      codeHealthHint: board.codeHealth.length ? null : strings.codeHealth.noRepos
-    },
-    headline:
-      count === 0
-        ? null
-        : bot !== null
-          ? strings.forBot(bot, strings.needYou(count))
-          : chosenTeam
-            ? strings.forBot(chosenTeam.name, everyBot)
-            : everyBot,
+    status: statusOf(
+      [stalledCheck(stalledCount, board.loadedAt, now), ...board.watchdogs.map((one) => watchdogCheck(one, now))],
+      board.codeHealth.map((health) => projectStatus(health, now)),
+      board.codeHealth.length ? null : strings.codeHealth.noRepos,
+      now
+    ),
+    needsYou: waitsOnYou(board.items, now),
     // Orca's item list gives no time an item moved to Needs you, so its age counts from when it was opened
     oldest:
       oldest === null
@@ -273,6 +260,10 @@ export function askOf(item: BotItem, now: number): string | null {
     )
   return item.question ?? (item.waitsOn ? t().waitsOn(item.waitsOn) : null)
 }
+
+/** The questions a row asks past the one it shows; none while it shows your answer instead. */
+export const moreAsks = (item: BotItem): number => (hasYourAnswer(item) && item.yourAnswer ? 0 : item.moreQuestions)
+export const moreAsksLabel = (count: number) => t().moreAsks(count)
 
 export const moreLabel = (hidden: number) => t().more(hidden)
 

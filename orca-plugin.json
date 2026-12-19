@@ -95,7 +95,7 @@
       {
         "key": "codeHealthRepos",
         "title": "Code health repos",
-        "description": "The projects whose code health shows at the top of the panel, as \"Name = owner/repo\" pairs split by semicolons. Each needs a quality-baseline.json on main; it is read hourly with your gh login.",
+        "description": "The projects whose code health shows in the status line at the top of the panel, and whose linked pull requests show their checks by name and their quality on their cards, as \"Name = owner/repo\" pairs split by semicolons. Each needs a quality-baseline.json on main; it is read hourly with your gh login.",
         "type": "string",
         "default": ""
       }

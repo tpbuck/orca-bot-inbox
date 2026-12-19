@@ -9,8 +9,10 @@ export type BotItem = {
   number: number
   status: ItemStatus
   title: string
-  /** The question the bot asked, when it asked one. */
+  /** The question the bot asked, when it asked one: the first, when it asks several. */
   question: string | null
+  /** How many more questions it asks after that one. */
+  moreQuestions: number
   /** What the item waits on, when it waits. */
   waitsOn: string | null
   /** The event of the question the bot asks now: an answer is tied to it, a new question is not. */
@@ -204,6 +206,38 @@ export type CodeHealth = { name: string; repo: string } & (
   | { state: 'failed'; reason: string }
 )
 
+/** One count of a pull request's factory-quality run: the base's count, the head's, and whether it rose. */
+export type QualityMetric = {
+  /** As the baseline names it: `design:errors`, `smell:long-function`. */
+  key: string
+  /** Null when the baseline does not hold the count. */
+  base: number | null
+  /** Null when the check could not measure it (the check fails then). */
+  current: number | null
+  /** The current count is above the base's. */
+  worse: boolean
+}
+
+/** One check GitHub runs on a pull request's head, by name, as `gh pr view` lists it. */
+export type PrCheck = { name: string; state: 'pass' | 'fail' | 'running' | 'skipped' | 'cancelled' }
+
+/**
+ * What a linked, open pull request's factory-quality run says of its head, or why it says nothing.
+ * `checks` names the head's checks, from the same read; absent when the pull request could not be read.
+ */
+export type PrQuality = { repo: string; number: number; checks?: PrCheck[] } & (
+  | { state: 'measured'; head: string; metrics: QualityMetric[] }
+  /** A draft runs no check. */
+  | { state: 'draft' }
+  /** The run for its head is queued or under way. */
+  | { state: 'running' }
+  /** No run for its head, or one that stopped, was cancelled or skipped before it measured anything. */
+  | { state: 'none' }
+  /** Not read yet since it was linked or the worker started. */
+  | { state: 'reading' }
+  | { state: 'failed'; reason: string }
+)
+
 /** A bot group, as Orca's Bots sidebar lists it: its name and its members, by bot name, in order. */
 export type BotGroup = { id: string; name: string; members: string[] }
 
@@ -235,6 +269,11 @@ export type Board = {
   watchdogs: MachineWatchdog[]
   /** Each project of the Code health repos setting, in its order, as last read (at most hourly). */
   codeHealth: CodeHealth[]
+  /**
+   * By item key (bot and number), the quality of each open pull request the item links in a repo of the
+   * Code health repos setting; an item with none is left out.
+   */
+  quality: Record<string, PrQuality[]>
 }
 
 declare module 'orca' {
