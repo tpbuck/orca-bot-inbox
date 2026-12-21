@@ -106,9 +106,23 @@ test('a CLI row keeps what the item shows and drops closed items', () => {
 test('a CLI row carries its uid, and the request lines of its description', () => {
   const raw = { number: 92, status: 'planned', title: 'Seed list', createdAt: NOW, uid: 'uid-92' }
   const request = toBotItem('Seed Keeper', { ...raw, description: 'Plan the beds.\nRequest stage: designed' })
-  assert.deepEqual([request?.uid, request?.request, request?.partOf], ['uid-92', { stage: 'designed' }, null])
+  assert.deepEqual(
+    [request?.uid, request?.request, request?.partOf],
+    ['uid-92', { stage: 'designed', steps: { done: 0, total: 0 } }, null]
+  )
   const part = toBotItem('Weeder', { ...raw, description: 'Part of request: Garden planner (uid-7)' })
   assert.deepEqual([part?.request, part?.partOf], [null, { uid: 'uid-7', title: 'Garden planner' }])
+})
+
+test('a request counts the checklist of its own description: its steps and those ticked', () => {
+  const raw = { number: 92, status: 'planned', title: 'Seed list', createdAt: NOW, uid: 'uid-92' }
+  const description = 'Request stage: agreed\n\n- [x] **1. Dig.** Turn it.\n- [ ] **2. Sow.**\n  - [ ] Water'
+  assert.deepEqual(toBotItem('Seed Keeper', { ...raw, description })?.request, {
+    stage: 'agreed',
+    steps: { done: 1, total: 3 }
+  })
+  const closedRow = { ...raw, status: 'done', closedAt: NOW, description }
+  assert.deepEqual(toClosedItem('Seed Keeper', closedRow)?.request?.steps, { done: 1, total: 3 })
 })
 
 test('a closed CLI row is kept, slim, only when it is a request or part of one', () => {
@@ -130,7 +144,7 @@ test('a closed CLI row is kept, slim, only when it is a request or part of one',
     status: 'done',
     closedAt: NOW - 2 * DAY,
     activityAt: NOW - 2 * DAY,
-    request: { stage: 'released' },
+    request: { stage: 'released', steps: { done: 0, total: 0 } },
     partOf: null
   })
   assert.equal(

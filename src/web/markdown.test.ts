@@ -107,3 +107,51 @@ test('plain text gets its URLs linked and nothing else read as Markdown', () => 
   ])
   assert.deepEqual(linkUrls('No link here ?'), [{ kind: 'text', text: 'No link here\u00a0?' }])
 })
+
+test('task list lines are a checklist, ticked or not, nested or not; other bullets stay a list', () => {
+  const blocks = parseMarkdown(
+    [
+      '- [x] **1. Dig the beds.** Turn the soil.',
+      '- [ ] **2. Sow the peas.**',
+      '  - [X] Soak the seeds',
+      '    rinse them first',
+      '* [ ] Water',
+      '- a plain bullet',
+      '- [ ] Label the rows'
+    ].join('\n')
+  )
+  assert.deepEqual(blocks, [
+    {
+      kind: 'tasks',
+      items: [
+        {
+          done: true,
+          inline: [
+            { kind: 'strong', text: '1. Dig the beds.' },
+            { kind: 'text', text: ' Turn the soil.' }
+          ]
+        },
+        { done: false, inline: [{ kind: 'strong', text: '2. Sow the peas.' }] },
+        {
+          done: true,
+          inline: [
+            { kind: 'text', text: 'Soak the seeds' },
+            { kind: 'text', text: ' rinse them first' }
+          ]
+        },
+        { done: false, inline: [{ kind: 'text', text: 'Water' }] }
+      ]
+    },
+    { kind: 'list', ordered: false, items: [[{ kind: 'text', text: 'a plain bullet' }]] },
+    { kind: 'tasks', items: [{ done: false, inline: [{ kind: 'text', text: 'Label the rows' }] }] }
+  ])
+})
+
+test('a description with no task line has no checklist block', () => {
+  assert.equal(
+    parseMarkdown('- one\n- [link](https://example.com)\n\n```\n- [ ] in code\n```').some(
+      (block) => block.kind === 'tasks'
+    ),
+    false
+  )
+})

@@ -1,7 +1,7 @@
 import { assert, test } from 'orca/testing'
 import type { ItemDetail } from '../protocol'
 import { item } from '../test-fixtures'
-import { detailsAfterBoardRead, detailsReading, type Details } from './details'
+import { descriptionOpensFirst, detailsAfterBoardRead, detailsReading, type Details } from './details'
 
 const detail: ItemDetail = {
   decisions: [{ question: 'Ship the garden planner today?', replies: [{ label: 'Yes', recommended: true }] }],
@@ -42,4 +42,15 @@ test('a card being read shows loading, unless it already shows its content', () 
   assert.deepEqual(detailsReading(shown, nine)[nine], { status: 'loading' })
   assert.equal(detailsReading(shown, seven), shown)
   assert.deepEqual(detailsReading(shown, 'Greenhouse#7')['Greenhouse#7'], { status: 'loading' })
+})
+
+test('the description opens by default when short with nothing above it, or when it holds a checklist', () => {
+  const long = 'Turn the soil in every bed before the frost. '.repeat(12)
+  const checklist = `${long}\n\n- [ ] **1. Dig the beds.**\n- [x] **2. Sow the peas.**`
+  assert.equal(descriptionOpensFirst({ ...detail, description: 'Short plan.' }), true)
+  assert.equal(descriptionOpensFirst({ ...detail, description: long }), false)
+  assert.equal(descriptionOpensFirst({ ...detail, description: 'Short plan.', explanation: 'Why it waits.' }), false)
+  assert.equal(descriptionOpensFirst({ ...detail, description: checklist }), true)
+  assert.equal(descriptionOpensFirst({ ...detail, description: checklist, explanation: 'Why it waits.' }), true)
+  assert.equal(descriptionOpensFirst({ ...detail, description: `${long}\n- a plain bullet` }), false)
 })

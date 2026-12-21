@@ -1,5 +1,6 @@
-// The Markdown bots write (headings, lists, bold, code, rules), parsed into blocks and drawn as
-// Preact elements: no HTML string ever reaches the page, so a bot's text cannot inject markup.
+// The Markdown bots write (headings, lists, checklists, bold, code, rules), parsed into blocks and drawn
+// as Preact elements: no HTML string ever reaches the page, so a bot's text cannot inject markup.
+import { taskLine } from '../request-lines'
 
 export type Inline =
   { kind: 'text' | 'strong' | 'em' | 'code'; text: string } | { kind: 'link'; text: string; href: string }
@@ -7,6 +8,7 @@ export type Block =
   | { kind: 'heading'; level: number; inline: Inline[] }
   | { kind: 'paragraph'; inline: Inline[] }
   | { kind: 'list'; ordered: boolean; items: Inline[][] }
+  | { kind: 'tasks'; items: { done: boolean; inline: Inline[] }[] }
   | { kind: 'code'; text: string }
   | { kind: 'quote'; inline: Inline[] }
   | { kind: 'rule' }
@@ -99,6 +101,15 @@ export function parseMarkdown(source: string): Block[] {
       blocks.push({ kind: 'quote', inline: parseInline(line.replace(/^\s*>\s?/, '')) })
       continue
     }
+    const task = taskLine(line)
+    if (task) {
+      flush()
+      const step = { done: task.done, inline: parseInline(task.text) }
+      const last = blocks[blocks.length - 1]
+      if (last?.kind === 'tasks') last.items.push(step)
+      else blocks.push({ kind: 'tasks', items: [step] })
+      continue
+    }
     const item = BULLET.exec(line) ?? NUMBERED.exec(line)
     if (item) {
       flush()
@@ -112,10 +123,11 @@ export function parseMarkdown(source: string): Block[] {
       flush()
       continue
     }
-    // a line indented under a list item continues it
+    // a line indented under a list item or a step continues it
     const last = blocks[blocks.length - 1]
-    if (!paragraph.length && /^\s{2,}\S/.test(line) && last?.kind === 'list') {
-      last.items[last.items.length - 1].push({ kind: 'text', text: ` ${line.trim()}` })
+    if (!paragraph.length && /^\s{2,}\S/.test(line) && (last?.kind === 'list' || last?.kind === 'tasks')) {
+      const parts = last.kind === 'list' ? last.items[last.items.length - 1] : last.items[last.items.length - 1].inline
+      parts.push({ kind: 'text', text: ` ${line.trim()}` })
       continue
     }
     paragraph.push(line.trim())

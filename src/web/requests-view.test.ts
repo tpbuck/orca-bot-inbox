@@ -11,6 +11,8 @@ const row = (fields: Partial<RequestRow> = {}): RequestRow => ({
   title: 'Garden planner',
   stage: 'built',
   step: 2,
+  open: true,
+  steps: { done: 0, total: 0 },
   children: [],
   done: 0,
   total: 0,
@@ -71,6 +73,51 @@ test('a request row shows its bot, title, stage and how many of its items are do
   assert.equal(findAll(drawn, withClass('request-items')).length, 0)
 })
 
+test('a request counts the steps of its own checklist; with items too, both, steps first', async () => {
+  const children = [
+    { bot: 'Weeder', number: 2, title: 'Weed the beds', status: 'done' as const, open: false },
+    { bot: 'Weeder', number: 3, title: 'Buy a hoe', status: 'planned' as const, open: true }
+  ]
+  await inLanguage('en', () => {
+    const steps = card({ row: row({ steps: { done: 12, total: 41 } }) })
+    assert.equal(textOf(findAll(steps, withClass('request-count'))), '12 of 41 steps done')
+    const both = card({ row: row({ steps: { done: 12, total: 41 }, children, done: 1, total: 2 }) })
+    assert.equal(textOf(findAll(both, withClass('request-count'))), '12 of 41 steps done · 1 of 2 items done')
+    const one = card({ row: row({ steps: { done: 0, total: 1 } }) })
+    assert.equal(textOf(findAll(one, withClass('request-count'))), '0 of 1 step done')
+  })
+  assert.equal(
+    textOf(findAll(card({ row: row({ steps: { done: 3, total: 41 } }) }), withClass('request-count'))),
+    '3 sur 41 étapes faites'
+  )
+})
+
+test("an open request's title opens its own card, without unfolding the row; a released one's is plain text", () => {
+  const opened: { bot: string; number: number }[] = []
+  const toggled: string[] = []
+  const drawn = card({
+    row: row({ number: 9 }),
+    onToggle: () => toggled.push('uid-1'),
+    onOpenItem: (ref) => opened.push(ref)
+  })
+  const [link] = findAll(findAll(drawn, withClass('request-title')), (node) => node.type === 'a')
+  assert.equal(textOf([link!]), 'Garden planner')
+  assert.equal(link!.props.href, '#item-Seed Keeper#9')
+  let stopped = false
+  ;(link!.props.onClick as (event: unknown) => void)({
+    preventDefault: () => undefined,
+    stopPropagation: () => (stopped = true)
+  })
+  assert.deepEqual([opened, stopped, toggled], [[{ bot: 'Seed Keeper', number: 9 }], true, []])
+  // the chevron is the row's own button, named for what it unfolds
+  const [toggle] = findAll(drawn, withClass('request-toggle'))
+  assert.equal(toggle!.type, 'button')
+  assert.equal(toggle!.props['aria-label'], 'Cartes de Garden planner')
+  const released = card({ row: row({ open: false }) })
+  assert.equal(findAll(findAll(released, withClass('request-title')), (node) => node.type === 'a').length, 0)
+  assert.equal(textOf(findAll(released, withClass('request-title'))), 'Garden planner')
+})
+
 test('a request with no items says so, and keeps its stage', () => {
   const drawn = card()
   assert.equal(textOf(findAll(drawn, withClass('request-count'))), "Aucune carte pour l'instant")
@@ -84,7 +131,10 @@ test('what waits on you in a request is one press from its card', () => {
   const [line] = findAll(drawn, withClass('request-waiting'))
   assert.equal(textOf([line!]), "T'attend : Pick the seed list et 2 autres")
   const [link] = findAll([line!], (node) => node.type === 'a')
-  ;(link!.props.onClick as (event: { preventDefault: () => void }) => void)({ preventDefault: () => undefined })
+  ;(link!.props.onClick as (event: unknown) => void)({
+    preventDefault: () => undefined,
+    stopPropagation: () => undefined
+  })
   assert.deepEqual(opened, [{ bot: 'Cofounder', number: 7 }])
 })
 
@@ -105,7 +155,7 @@ test('unfolded, a request lists its items with their bots and statuses; an open 
     })
   })
   const [head] = findAll(drawn, withClass('request-head'))
-  assert.equal(head!.props['aria-expanded'], true)
+  assert.equal(findAll(drawn, withClass('request-toggle'))[0]!.props['aria-expanded'], true)
   ;(head!.props.onClick as () => void)()
   assert.deepEqual(toggled, ['uid-1'])
   const items = findAll(drawn, withClass('request-item'))
@@ -123,7 +173,8 @@ test('unfolded, a request lists its items with their bots and statuses; an open 
   assert.equal(findAll([items[0]!], (node) => node.type === 'a').length, 1)
   assert.equal(findAll([items[1]!], (node) => node.type === 'a').length, 0)
   ;(findAll([items[0]!], (node) => node.type === 'a')[0]!.props.onClick as (event: unknown) => void)({
-    preventDefault: () => undefined
+    preventDefault: () => undefined,
+    stopPropagation: () => undefined
   })
   assert.deepEqual(opened, [{ bot: 'Weeder', number: 2 }])
 })
@@ -159,7 +210,10 @@ test('a request whose items’ pull requests failed a check or made a count wors
       'Weed the beds #42 1 check failed (e2e), design errors up 2'
     )
     const [link] = findAll([list!], (node) => node.type === 'a' && textOf([node]) === 'Weed the beds')
-    ;(link!.props.onClick as (event: unknown) => void)({ preventDefault: () => undefined })
+    ;(link!.props.onClick as (event: unknown) => void)({
+      preventDefault: () => undefined,
+      stopPropagation: () => undefined
+    })
     assert.deepEqual(opened, [{ bot: 'Weeder', number: 2 }])
     // nothing failed and nothing got worse: no line at all
     assert.equal(findAll(card(), withClass('request-factory')).length, 0)
@@ -215,7 +269,7 @@ test('each request unfolds on its own', () => {
     unfolded: ['uid-2']
   })
   assert.deepEqual(
-    findAll(drawn, withClass('request-head')).map((head) => head.props['aria-expanded']),
+    findAll(drawn, withClass('request-toggle')).map((toggle) => toggle.props['aria-expanded']),
     [false, true]
   )
 })

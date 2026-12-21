@@ -293,6 +293,11 @@ li.expanded .item:focus-visible { outline-offset: -2px; border-radius: 8px 8px 0
 .md ul, .md ol { padding-left: 18px; }
 .md li { margin: 2px 0; }
 .md li::marker { color: var(--muted-fg); }
+/* a checklist the bot keeps: a read-only box per step, the ticked ones muted */
+.md ul.tasks { list-style: none; padding-left: 0; }
+.md li.task { display: flex; align-items: baseline; gap: 6px; }
+.md li.task input { flex: none; margin: 0; opacity: 1; accent-color: var(--success); }
+.md li.task.done { color: var(--muted-fg); }
 .md code { padding: 0 4px; border-radius: 4px; background: var(--muted); font: 11px "SF Mono", SFMono-Regular, ui-monospace, Menlo, monospace; }
 .md pre { margin: 0 0 7px; padding: 8px 10px; border-radius: 6px; background: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
 .md pre code { padding: 0; background: none; }
@@ -428,13 +433,13 @@ kbd { font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px;
 /* an item of a request names it under its ask, small and muted */
 .item .part-of { grid-column: 2 / 4; margin-top: 1px; font-size: 11px; color: var(--muted-fg); overflow-wrap: anywhere; }
 .item .part-of .not-found { font-style: italic; }
-/* a request: its title, then its bot, its five-step stage strip and how many of its items are done */
+/* a request: the chevron that unfolds it and its title that opens its card, then its bot, its five-step stage strip and how many of its steps and items are done */
 .requests { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
-.request-head { display: grid; grid-template-columns: 12px minmax(0, 1fr); gap: 2px 6px; width: 100%; padding: 8px 6px; border: 0; border-radius: 7px; background: transparent; text-align: left; cursor: pointer; }
+.request-head { display: grid; grid-template-columns: 12px minmax(0, 1fr); gap: 2px 6px; padding: 8px 6px; border-radius: 7px; cursor: pointer; }
 .request-head:hover { background: var(--hover); }
-.request-head:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
-.request-head .chevron { color: var(--muted-fg); padding-top: 2px; transition: transform .12s; }
-.request-head[aria-expanded="true"] .chevron { transform: rotate(90deg); }
+.request-toggle { align-self: start; padding: 2px 0 0; border: 0; border-radius: 3px; background: transparent; color: var(--muted-fg); cursor: pointer; transition: transform .12s; }
+.request-toggle:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+.request-toggle[aria-expanded="true"] { transform: rotate(90deg); }
 .request-title { font-size: 12.5px; font-weight: 500; line-height: 1.35; overflow-wrap: anywhere; }
 .request .meta { grid-column: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 3px 6px; margin-top: 3px; font-size: 11px; color: var(--muted-fg); }
 .stage-strip { display: inline-flex; gap: 2px; }
