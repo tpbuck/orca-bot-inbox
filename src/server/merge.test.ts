@@ -1,0 +1,135 @@
+import { assert, test } from 'orca/testing'
+import '../test-fixtures'
+import { t } from '../i18n'
+import { mergePr } from './merge'
+
+const PR = { repo: 'example/garden-app', number: 42 }
+const HEAD = 'a1b2c3d'
+
+const view = (fields: Record<string, unknown> = {}) => ({
+  baseRefName: 'main',
+  headRefOid: HEAD,
+  isDraft: false,
+  mergeable: 'MERGEABLE',
+  reviewDecision: 'APPROVED',
+  state: 'OPEN',
+  statusCheckRollup: [
+    { __typename: 'CheckRun', name: 'test', workflowName: 'ci', status: 'COMPLETED', conclusion: 'SUCCESS' }
+  ],
+  ...fields
+})
+
+const ALL_ALLOWED = { squashMergeAllowed: true, mergeCommitAllowed: true, rebaseMergeAllowed: true }
+
+/** A `gh` that answers as GitHub would, logging each call; `merge` is what `gh pr merge` prints or fails with. */
+function fakeGh(answers: { view?: unknown; repo?: unknown; merge?: string | Error } = {}) {
+  const calls: string[][] = []
+  const gh = async (args: string[]) => {
+    calls.push(args)
+    const [group, command] = args
+    if (group === 'pr' && command === 'view') return JSON.stringify(answers.view ?? view())
+    if (group === 'repo' && command === 'view') return JSON.stringify(answers.repo ?? ALL_ALLOWED)
+    if (group === 'pr' && command === 'merge') {
+      if (answers.merge instanceof Error) throw answers.merge
+      return answers.merge ?? ''
+    }
+    throw new Error(`unexpected gh ${args.join(' ')}`)
+  }
+  return { gh, calls }
+}
+
+test('a ready pull request is read again, then squashed into its base: the one read, at the head GitHub found ready', async () => {
+  const { gh, calls } = fakeGh()
+  assert.deepEqual(await mergePr(gh, PR), { merged: true, base: 'main' })
+  assert.deepEqual(calls, [
+    [
+      'pr',
+      'view',
+      '42',
+      '-R',
+      'example/garden-app',
+      '--json',
+      'baseRefName,headRefOid,isDraft,mergeable,reviewDecision,state,statusCheckRollup'
+    ],
+    ['repo', 'view', 'example/garden-app', '--json', 'squashMergeAllowed,mergeCommitAllowed,rebaseMergeAllowed'],
+    ['pr', 'merge', '42', '-R', 'example/garden-app', '--squash', '--match-head-commit', HEAD]
+  ])
+})
+
+test('a repo that does not allow squashing merges the way it allows: a merge commit, else a rebase', async () => {
+  const commit = fakeGh({ repo: { squashMergeAllowed: false, mergeCommitAllowed: true, rebaseMergeAllowed: true } })
+  await mergePr(commit.gh, PR)
+  assert.deepEqual(commit.calls.at(-1), [
+    'pr',
+    'merge',
+    '42',
+    '-R',
+    'example/garden-app',
+    '--merge',
+    '--match-head-commit',
+    HEAD
+  ])
+  const rebase = fakeGh({ repo: { squashMergeAllowed: false, mergeCommitAllowed: false, rebaseMergeAllowed: true } })
+  await mergePr(rebase.gh, PR)
+  assert.deepEqual(rebase.calls.at(-1), [
+    'pr',
+    'merge',
+    '42',
+    '-R',
+    'example/garden-app',
+    '--rebase',
+    '--match-head-commit',
+    HEAD
+  ])
+})
+
+test('a repo that allows no merge method is not merged', async () => {
+  const { gh, calls } = fakeGh({
+    repo: { squashMergeAllowed: false, mergeCommitAllowed: false, rebaseMergeAllowed: false }
+  })
+  assert.deepEqual(await mergePr(gh, PR), { merged: false, reason: t().merge.noMethod })
+  assert.ok(!calls.some((args) => args[1] === 'merge'))
+})
+
+test('a pull request GitHub no longer finds ready is not merged, and says why', async () => {
+  const failing = [
+    { __typename: 'CheckRun', name: 'lint', workflowName: 'ci', status: 'COMPLETED', conclusion: 'FAILURE' }
+  ]
+  const cases: [Record<string, unknown>, string][] = [
+    [{ state: 'MERGED' }, t().merge.notReady.closed],
+    [{ state: 'CLOSED' }, t().merge.notReady.closed],
+    [{ isDraft: true }, t().merge.notReady.draft],
+    [{ mergeable: 'CONFLICTING' }, t().merge.notReady.conflict],
+    [{ mergeable: 'UNKNOWN' }, t().merge.notReady.unknown],
+    [{ statusCheckRollup: failing }, t().merge.notReady.checks],
+    [{ reviewDecision: 'CHANGES_REQUESTED' }, t().merge.notReady.changes],
+    [{ statusCheckRollup: undefined }, t().merge.notReady.unread]
+  ]
+  for (const [fields, reason] of cases) {
+    const { gh, calls } = fakeGh({ view: view(fields) })
+    assert.deepEqual(await mergePr(gh, PR), { merged: false, reason }, JSON.stringify(fields))
+    assert.equal(calls.length, 1, JSON.stringify(fields))
+  }
+})
+
+test('what gh says when the merge fails is what the card shows', async () => {
+  const { gh } = fakeGh({
+    merge: new Error(
+      'X Pull request example/garden-app#42 is not mergeable: the base branch policy prohibits the merge.'
+    )
+  })
+  assert.deepEqual(await mergePr(gh, PR), {
+    merged: false,
+    reason: 'X Pull request example/garden-app#42 is not mergeable: the base branch policy prohibits the merge.'
+  })
+})
+
+test('a read that fails before the merge says why, and merges nothing', async () => {
+  const calls: string[][] = []
+  const gh = async (args: string[]) => {
+    calls.push(args)
+    throw new Error('HTTP 502: Bad Gateway')
+  }
+  assert.deepEqual(await mergePr(gh, PR), { merged: false, reason: 'HTTP 502: Bad Gateway' })
+  assert.equal(calls.length, 1)
+})

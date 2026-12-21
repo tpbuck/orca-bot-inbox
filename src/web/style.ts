@@ -316,6 +316,18 @@ li.expanded .item:focus-visible { outline-offset: -2px; border-radius: 8px 8px 0
 .quality { margin: 0; font-size: 11px; line-height: 1.4; color: var(--muted-fg); overflow-wrap: anywhere; }
 .quality .part { display: inline-block; max-width: 100%; }
 .quality .warn { color: var(--waiting-ink); }
+/* Merge, under the Factory checks: one button per pull request ready to merge, a one-line confirm, then merged in green or gh's error in red */
+.merge { display: flex; flex-direction: column; gap: 6px; max-width: calc(62ch + 12px); }
+.merge-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 0; font-size: 11.5px; overflow-wrap: anywhere; }
+.merge-button { height: 24px; padding: 0 10px; border: 1px solid var(--border); border-radius: 5px; background: transparent; color: var(--fg); font-size: 11.5px; font-weight: 500; cursor: pointer; }
+.merge-button:hover { background: var(--hover); }
+.merge-button:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+.merge-confirm > span { font-weight: 600; }
+.merge-confirm .merge-button { border-color: transparent; background: var(--fill-success); color: var(--on-fill); }
+.merge-confirm .link { align-self: center; padding: 0; }
+.merge-done { color: var(--success-ink); font-weight: 500; }
+.merge-note, .merge-error { color: var(--danger-ink); font-weight: 400; }
+.merge-error { flex-basis: 100%; margin: 0; }
 .brief-box .q { font-size: 15px; line-height: 1.35; }
 .brief-box .replies { background: var(--surface); }
 .brief-box .replies li.recommended .reply { background: var(--needs); color: #1c1200; font-weight: 600; }

@@ -3,7 +3,7 @@
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { PrCheck, PrQuality, QualityMetric } from '../protocol.ts'
+import type { MergeFacts, PrCheck, PrQuality, QualityMetric } from '../protocol.ts'
 import { prKey, type PrRef } from '../quality.ts'
 
 type Gh = (args: string[]) => Promise<string>
@@ -89,6 +89,33 @@ export function checksOf(rollup: unknown): PrCheck[] | null {
 
 const reasonOf = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
+/** The fields of `gh pr view` a read asks for: its state, its checks, and what GitHub says of merging it. */
+const VIEW_FIELDS = 'baseRefName,headRefOid,isDraft,mergeable,reviewDecision,state,statusCheckRollup'
+
+/** A pull request as `gh pr view --json` gives `VIEW_FIELDS`, each field unchecked. */
+export type PrView = Record<string, unknown>
+
+/** The pull request read with `gh pr view`, by number in its repo. */
+export async function viewPr(gh: Gh, pr: PrRef): Promise<PrView> {
+  return JSON.parse(await gh(['pr', 'view', String(pr.number), '-R', pr.repo, '--json', VIEW_FIELDS])) as PrView
+}
+
+const MERGEABLE = new Set<MergeFacts['mergeable']>(['MERGEABLE', 'CONFLICTING'])
+
+/** What the view says of merging the pull request; null when it names no base. */
+export function mergeFactsOf(view: PrView): MergeFacts | null {
+  if (typeof view.baseRefName !== 'string' || !view.baseRefName) return null
+  const mergeable = MERGEABLE.has(view.mergeable as MergeFacts['mergeable'])
+    ? (view.mergeable as MergeFacts['mergeable'])
+    : 'UNKNOWN'
+  return {
+    base: view.baseRefName,
+    head: typeof view.headRefOid === 'string' ? view.headRefOid : '',
+    mergeable,
+    changesRequested: view.reviewDecision === 'CHANGES_REQUESTED'
+  }
+}
+
 /**
  * The quality of the pull request's head, or null once it is merged or closed. `measured` keeps each
  * head measured, by `headKey`: a head seen before costs only the read of the pull request.
@@ -96,17 +123,16 @@ const reasonOf = (error: unknown) => (error instanceof Error ? error.message : S
 export async function readPrQuality(gh: Gh, pr: PrRef, measured: Map<string, PrQuality>): Promise<PrQuality | null> {
   const { repo, number } = pr
   try {
-    const view = JSON.parse(
-      await gh(['pr', 'view', String(number), '-R', repo, '--json', 'headRefOid,isDraft,state,statusCheckRollup'])
-    ) as { headRefOid?: unknown; isDraft?: unknown; state?: unknown; statusCheckRollup?: unknown }
+    const view = await viewPr(gh, pr)
     if (view.state !== 'OPEN') return null
-    // the checks move while the head stays: they come with every read, never from what was kept
+    // the checks, reviews and conflicts move while the head stays: they come with every read, never from what was kept
     const found = checksOf(view.statusCheckRollup)
-    const checks = found ? { checks: found } : {}
-    if (view.isDraft === true) return { repo, number, ...checks, state: 'draft' }
+    const merge = mergeFactsOf(view)
+    const fresh = { ...(found ? { checks: found } : {}), ...(merge ? { merge } : {}) }
+    if (view.isDraft === true) return { repo, number, ...fresh, state: 'draft' }
     const head = typeof view.headRefOid === 'string' ? view.headRefOid : ''
     const known = measured.get(headKey(repo, head))
-    if (known) return { ...known, ...checks }
+    if (known) return { ...known, ...fresh }
     const runs = JSON.parse(
       await gh([
         'run',
@@ -123,15 +149,15 @@ export async function readPrQuality(gh: Gh, pr: PrRef, measured: Map<string, PrQ
     ) as { databaseId?: unknown; conclusion?: unknown; status?: unknown }[]
     // newest first: a run started again replaces the one before
     const run = runs[0]
-    if (!run || typeof run.databaseId !== 'number') return { repo, number, ...checks, state: 'none' }
-    if (run.status !== 'completed') return { repo, number, ...checks, state: 'running' }
-    if (UNCHECKED.has(String(run.conclusion))) return { repo, number, ...checks, state: 'none' }
+    if (!run || typeof run.databaseId !== 'number') return { repo, number, ...fresh, state: 'none' }
+    if (run.status !== 'completed') return { repo, number, ...fresh, state: 'running' }
+    if (UNCHECKED.has(String(run.conclusion))) return { repo, number, ...fresh, state: 'none' }
     const metrics = await artifactOf(gh, repo, run.databaseId)
     // a run started again may still leave one: only a measured head is kept
-    if (!metrics) return { repo, number, ...checks, state: 'none' }
+    if (!metrics) return { repo, number, ...fresh, state: 'none' }
     const quality: PrQuality = { repo, number, state: 'measured', head, metrics }
     measured.set(headKey(repo, head), quality)
-    return { ...quality, ...checks }
+    return { ...quality, ...fresh }
   } catch (error) {
     return { repo, number, state: 'failed', reason: reasonOf(error) }
   }
@@ -187,6 +213,10 @@ export function qualityReader(gh: Gh, everyMs: number, now: () => number = Date.
   return {
     /** The pull request's last read: null once merged or closed, undefined before its first read. */
     lastRead: (pr: PrRef) => results.get(prKey(pr)),
+    /** Reads the pull request on the next refresh, whatever its clock says: one just merged from the card. */
+    readAgain(pr: PrRef): void {
+      readAt.set(prKey(pr), -Infinity)
+    },
     /** Reads what is due, `unfolded` for a card open now; true when what the panel shows changed. */
     refresh(prs: readonly PrRef[], { unfolded = false }: { unfolded?: boolean } = {}): Promise<boolean> {
       const next = queue.then(() => read(prs, unfolded))

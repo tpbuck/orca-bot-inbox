@@ -17,7 +17,8 @@ import { laptopWatchdog, nasWatchdog } from './server/watchdogs.ts'
 import { readCodeHealth } from './server/codehealth.ts'
 import { codeHealthReposOf, type CodeRepo } from './codehealth.ts'
 import { qualityReader } from './server/quality.ts'
-import { qualityByItem, qualityPrs } from './quality.ts'
+import { prKey, qualityByItem, qualityPrs, type PrRef } from './quality.ts'
+import { mergePr } from './server/merge.ts'
 
 /** Pages of 100, the CLI's maximum; a bot past this many open items is cut short. */
 const PAGE = 100
@@ -311,6 +312,42 @@ export async function showItem(runner: Runner, number: number, environment: Envi
   return toItemDetail(await cli(runner, onServer(['bot', 'item', 'show', String(number)], environment)))
 }
 
+/**
+ * Sends mail on the item to its bot, as Orca's mail between bots does: no host or CLI call writes on
+ * an item as the owner, so the bot reads it as a message and goes on. On a paired server the item and
+ * its bot live there: the mail is sent there, as by a bot of it.
+ */
+async function mailBot(
+  runner: Runner,
+  item: Pick<BotItem, 'number' | 'bot'>,
+  subject: string,
+  body: string,
+  environment: Environment
+): Promise<void> {
+  await cli(
+    runner,
+    onServer(
+      [
+        'orchestration',
+        'send',
+        '--from',
+        'plugin:bot-inbox',
+        '--to',
+        `bot:${item.bot}`,
+        '--type',
+        'status',
+        '--item',
+        String(item.number),
+        '--subject',
+        subject,
+        '--body',
+        body
+      ],
+      environment
+    )
+  )
+}
+
 /** One question of the item and the reply the person chose or wrote for it. */
 export type Answer = { question: string; reply: string }
 
@@ -358,28 +395,12 @@ export async function answerItem(
   const changes = question !== '' && question === earlier?.question
   if (changes && sameReplies(given, earlier.answers)) return { sent: false, reason: t().alreadyAnswered(bot) }
   const title = typeof item.title === 'string' ? item.title : ''
-  // on a paired server the item and its bot live there: the mail is sent there, as by a bot of it
-  await cli(
+  await mailBot(
     runner,
-    onServer(
-      [
-        'orchestration',
-        'send',
-        '--from',
-        'plugin:bot-inbox',
-        '--to',
-        `bot:${bot}`,
-        '--type',
-        'status',
-        '--item',
-        String(number),
-        '--subject',
-        t().answerSubject(number),
-        '--body',
-        answerBody(number, title, given, changes ? t().time(earlier.at) : null)
-      ],
-      environment
-    )
+    { number, bot },
+    t().answerSubject(number),
+    answerBody(number, title, given, changes ? t().time(earlier.at) : null),
+    environment
   )
   return { sent: true, question, bot, answers: given }
 }
@@ -579,28 +600,38 @@ export async function nudgeItem(
   why: string,
   environment: Environment = null
 ): Promise<void> {
-  await cli(
+  await mailBot(
     runner,
-    onServer(
-      [
-        'orchestration',
-        'send',
-        '--from',
-        'plugin:bot-inbox',
-        '--to',
-        `bot:${item.bot}`,
-        '--type',
-        'status',
-        '--item',
-        String(item.number),
-        '--subject',
-        t().nudgeSubject(item.number),
-        '--body',
-        t().nudgeBody(item.number, clean(item.title), why)
-      ],
-      environment
-    )
+    item,
+    t().nudgeSubject(item.number),
+    t().nudgeBody(item.number, clean(item.title), why),
+    environment
   )
+}
+
+type Merge = (pr: PrRef) => ReturnType<typeof mergePr>
+
+/**
+ * Merges one pull request the item links, by `merge`, once the person confirmed it in the panel, then
+ * tells the item's bot by mail so it carries on. A pull request the item does not link is never merged.
+ */
+export async function mergeAndTell(
+  merge: Merge,
+  runner: Runner,
+  item: Pick<BotItem, 'number' | 'bot' | 'prs'> | null,
+  pr: PrRef,
+  environment: Environment
+): Promise<{ merged: true; told: boolean; reason?: string } | { merged: false; reason: string }> {
+  const linked = item?.prs.find((one) => prKey(one) === prKey(pr))
+  if (!item || !linked) return { merged: false, reason: t().merge.notLinked }
+  const result = await merge(linked)
+  if (!result.merged) return result
+  try {
+    await mailBot(runner, item, t().mergedSubject(item.number), t().mergedBody(item.number, linked.url), environment)
+    return { merged: true, told: true }
+  } catch (error) {
+    return { merged: true, told: false, reason: error instanceof Error ? error.message : String(error) }
+  }
 }
 
 /**
@@ -742,6 +773,9 @@ const QUALITY_EVERY_MS = 10 * 60_000
 /** A request's closed items change only when one closes: read every two minutes, not with every read. */
 const CLOSED_EVERY_MS = 2 * 60_000
 
+/** GitHub, with the person's own `gh` login. */
+const gh: Runner = (args) => run('gh', args, undefined, GH_TIMEOUT_MS)
+
 export default function activate(orca: OrcaWorkerApi): void {
   let latest: Board | null = null
   // as the CLI read it: a snooze removed must not keep the date it put on the item
@@ -763,10 +797,10 @@ export default function activate(orca: OrcaWorkerApi): void {
     if (JSON.stringify(repos) === JSON.stringify(codeRepos) && codeHealth.length) return
     codeRepos = repos
     codeHealth = repos.map((repo) => ({ ...repo, state: 'reading' as const }))
-    codeHealthRead = codeHealthReader((args) => run('gh', args, undefined, GH_TIMEOUT_MS), repos)
+    codeHealthRead = codeHealthReader(gh, repos)
   }
   // each linked pull request's quality, as last read: a card says it is reading until its first read
-  const quality = qualityReader((args) => run('gh', args, undefined, GH_TIMEOUT_MS), QUALITY_EVERY_MS)
+  const quality = qualityReader(gh, QUALITY_EVERY_MS)
   // the closed items tied to requests, as last read: the board shows them from the first read on
   let closed: ClosedItem[] = []
   const closedRead = cachedFor(CLOSED_EVERY_MS, () => loadClosed(orcaCli, closed))
@@ -979,6 +1013,22 @@ export default function activate(orca: OrcaWorkerApi): void {
     await orca.storage.set(NUDGES_KEY, recordOpen(await nudges(), latestRead, number, { at, bot }))
     if (latestRead) await publish(latestRead)
     return { sent: true }
+  })
+  orca.panels.handle('pr.merge', async ({ number, bot, repo, pr }) => {
+    const item = latestRead?.items.find((row) => row.number === number && row.bot === bot) ?? null
+    const result = await mergeAndTell(
+      (linked) => mergePr(gh, linked),
+      orcaCli,
+      item,
+      { repo, number: pr },
+      await where({ bot, number })
+    )
+    // merged, the pull request leaves the card's merge offers: it and the items are read again now
+    if (result.merged) {
+      quality.readAgain({ repo, number: pr })
+      void read().catch(log)
+    }
+    return result
   })
   orca.panels.handle('item.snooze', async ({ number, bot, until }) => {
     const now = Date.now()

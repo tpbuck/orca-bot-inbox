@@ -1354,3 +1354,117 @@ test('code health reads a project that failed again within minutes, and leaves o
   )
   assert.deepEqual(calls, ['repos/example/seed-shop/contents/quality-baseline.json'])
 })
+
+const MERGE_PR = {
+  repo: 'example/garden-app',
+  number: 42,
+  url: 'https://github.com/example/garden-app/pull/42',
+  title: 'Seed tray sizes',
+  state: 'open' as const,
+  checks: 'success' as const
+}
+
+test('a pull request merged from the card is told to its bot as mail on the item, as an answer is', async () => {
+  const { mergeAndTell } = await import('./worker')
+  const merged: string[] = []
+  const calls: string[][] = []
+  const runner = async (args: string[]) => {
+    calls.push(args)
+    return envelope({ sent: true })
+  }
+  const result = await mergeAndTell(
+    async (pr) => {
+      merged.push(`${pr.repo}#${pr.number}`)
+      return { merged: true, base: 'main' }
+    },
+    runner,
+    item({ number: 7, bot: 'Seed Keeper', prs: [MERGE_PR] }),
+    { repo: 'Example/Garden-App', number: 42 },
+    'NAS'
+  )
+  assert.deepEqual(result, { merged: true, told: true })
+  assert.deepEqual(merged, ['example/garden-app#42'])
+  assert.deepEqual(calls, [
+    [
+      'orchestration',
+      'send',
+      '--from',
+      'plugin:bot-inbox',
+      '--to',
+      'bot:Seed Keeper',
+      '--type',
+      'status',
+      '--item',
+      '7',
+      '--subject',
+      'PR fusionnée sur la carte 7',
+      '--body',
+      [
+        'Ton propriétaire a fusionné https://github.com/example/garden-app/pull/42 depuis Bot Inbox.',
+        '',
+        'Continue avec ce qui suit la fusion, puis mets la carte 7 à jour avec orca bot item comment ou set.'
+      ].join('\n'),
+      '--environment',
+      'NAS',
+      '--json'
+    ]
+  ])
+  await inLanguage('en', async () => {
+    const body = t().mergedBody(7, MERGE_PR.url)
+    assert.match(body, /^Your owner merged https:\/\/github\.com\/example\/garden-app\/pull\/42 from Bot Inbox\./)
+  })
+})
+
+test('a merge that fails tells the bot nothing, and gives what gh said', async () => {
+  const { mergeAndTell } = await import('./worker')
+  const calls: string[][] = []
+  const result = await mergeAndTell(
+    async () => ({ merged: false, reason: 'X Pull request example/garden-app#42 is not mergeable' }),
+    async (args) => {
+      calls.push(args)
+      return envelope({ sent: true })
+    },
+    item({ number: 7, bot: 'Seed Keeper', prs: [MERGE_PR] }),
+    { repo: 'example/garden-app', number: 42 },
+    null
+  )
+  assert.deepEqual(result, { merged: false, reason: 'X Pull request example/garden-app#42 is not mergeable' })
+  assert.deepEqual(calls, [])
+})
+
+test('a pull request the item does not link, or an item no longer read, is never merged', async () => {
+  const { mergeAndTell } = await import('./worker')
+  let asked = 0
+  const merge = async () => {
+    asked++
+    return { merged: true as const, base: 'main' }
+  }
+  const runner = async () => envelope({ sent: true })
+  assert.deepEqual(
+    await mergeAndTell(
+      merge,
+      runner,
+      item({ number: 7, prs: [MERGE_PR] }),
+      { repo: 'example/seed-api', number: 42 },
+      null
+    ),
+    { merged: false, reason: t().merge.notLinked }
+  )
+  assert.deepEqual(await mergeAndTell(merge, runner, null, { repo: 'example/garden-app', number: 42 }, null), {
+    merged: false,
+    reason: t().merge.notLinked
+  })
+  assert.equal(asked, 0)
+})
+
+test('a merge whose mail to the bot fails is still merged, and says the bot was not told', async () => {
+  const { mergeAndTell } = await import('./worker')
+  const result = await mergeAndTell(
+    async () => ({ merged: true, base: 'main' }),
+    async () => JSON.stringify({ ok: false, error: { message: 'bot not found' } }),
+    item({ number: 7, bot: 'Seed Keeper', prs: [MERGE_PR] }),
+    { repo: 'example/garden-app', number: 42 },
+    null
+  )
+  assert.deepEqual(result, { merged: true, told: false, reason: 'bot not found' })
+})
