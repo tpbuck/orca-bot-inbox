@@ -1,0 +1,111 @@
+// The card's Merge buttons, one per linked pull request ready to merge (src/merge.ts). A press only
+// asks to confirm, in one line naming the base; the confirm alone asks the worker to merge, with the
+// person's gh login. The card then says merged, or the error gh gave.
+import { html } from '../vendor/preact.mjs'
+import type { BotItem } from '../protocol'
+import { prKey, type PrRef } from '../quality'
+import type { MergeablePr } from '../merge'
+import { t } from '../i18n'
+
+/** A merge from the card: waiting on the confirm, under way, done (with why its bot was not told), or refused with why. */
+export type MergeState = 'confirming' | 'merging' | { merged: true; note: string | null } | { error: string }
+
+/** A pull request this card asked about merging, and where that stands. */
+export type MergeEntry = { pr: MergeablePr; state: MergeState }
+
+const refOf = (pr: PrRef) => `${pr.repo}#${pr.number}`
+
+/** A step of a merge from the card: the press that asks to confirm, the confirm, or taking the ask back. */
+export type MergeStep = 'ask' | 'confirm' | 'cancel'
+
+/**
+ * What a step makes of the card's merge: null clears it; undefined leaves it as it is and sends nothing.
+ * Only a confirm while the card asks to confirm turns to merging, the one state that sends the merge.
+ */
+export function nextMerge(now: MergeState | undefined, step: MergeStep): MergeState | null | undefined {
+  if (step === 'ask') return now === 'merging' ? undefined : 'confirming'
+  if (step === 'cancel') return now === 'confirming' ? null : undefined
+  return now === 'confirming' ? 'merging' : undefined
+}
+
+/** Asks the worker to merge the item's pull request, once confirmed, and reads what came of it. */
+export async function requestMerge(
+  request: (input: {
+    number: number
+    bot: string
+    repo: string
+    pr: number
+  }) => Promise<{ merged: true; told: boolean; reason?: string } | { merged: false; reason: string }>,
+  item: Pick<BotItem, 'number' | 'bot'>,
+  pr: MergeablePr
+): Promise<Exclude<MergeState, 'confirming' | 'merging'>> {
+  try {
+    const answer = await request({ number: item.number, bot: item.bot, repo: pr.repo, pr: pr.number })
+    if (!answer.merged) return { error: answer.reason }
+    return { merged: true, note: answer.told ? null : t().merge.notTold(item.bot, answer.reason ?? '') }
+  } catch (failure) {
+    return { error: failure instanceof Error ? failure.message : String(failure) }
+  }
+}
+
+export function MergeButtons({
+  ready,
+  merges,
+  onAsk,
+  onConfirm,
+  onCancel
+}: {
+  /** The item's pull requests ready to merge now. */
+  ready: readonly MergeablePr[]
+  /** The merges this card asked about; one no longer ready still says merged, merging, or why it failed. */
+  merges: readonly MergeEntry[]
+  onAsk: (pr: MergeablePr) => void
+  onConfirm: (pr: MergeablePr) => void
+  onCancel: (pr: MergeablePr) => void
+}) {
+  const strings = t().merge
+  const stateOf = (pr: PrRef) => merges.find((entry) => prKey(entry.pr) === prKey(pr))?.state
+  const readyKeys = new Set(ready.map(prKey))
+  // a confirm or a retry is only offered while the pull request is ready; what happened stays said
+  const shown = [
+    ...ready,
+    ...merges
+      .filter((entry) => !readyKeys.has(prKey(entry.pr)) && entry.state !== 'confirming')
+      .map((entry) => entry.pr)
+  ]
+  if (!shown.length) return null
+  return html`<section class="merge" aria-label=${strings.section}>
+    ${shown.map((pr) => {
+      const ref = refOf(pr)
+      const state = stateOf(pr)
+      const isReady = readyKeys.has(prKey(pr))
+      if (state === 'confirming')
+        return html`<p class="merge-line merge-confirm">
+          <span>${strings.confirm(ref, pr.base)}</span>
+          <button class="merge-button" onClick=${() => onConfirm(pr)}>${strings.yes}</button>
+          <button class="link" onClick=${() => onCancel(pr)}>${strings.cancel}</button>
+        </p>`
+      if (state === 'merging') return html`<p class="merge-line muted" aria-busy="true">${strings.merging(ref)}</p>`
+      if (state && 'merged' in state)
+        return html`<p class="merge-line merge-done" role="status">
+          ${strings.merged(ref)}${state.note ? html` <span class="merge-note">${state.note}</span>` : null}
+        </p>`
+      return html`<div class="merge-line">
+        ${
+          state
+            ? html`<p class="merge-error" role="alert">
+                ${strings.failed(ref)} <span title=${state.error}>${state.error}</span>
+              </p>`
+            : null
+        }
+        ${
+          isReady
+            ? html`<button class="merge-button" title=${strings.tip(ref, pr.base)} onClick=${() => onAsk(pr)}>
+                ${strings.button(ref)}
+              </button>`
+            : null
+        }
+      </div>`
+    })}
+  </section>`
+}

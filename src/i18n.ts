@@ -2,6 +2,7 @@
 // it, so it imports nothing: the panel loads modules without an extension, the worker with `.ts`.
 import type { ItemStatus } from './protocol'
 import type { StageKind } from './stage'
+import type { NotReady } from './merge'
 
 export type Language = 'en' | 'fr' | 'ko'
 
@@ -169,6 +170,29 @@ const en = {
       `${count} ${others ? 'other ' : ''}${plural(count, 'count', 'counts')} unchanged`,
     showAll: (count: number) => `Show all ${count}`
   },
+  merge: {
+    section: 'Merge',
+    button: (pr: string) => `Merge ${pr}`,
+    tip: (pr: string, base: string) => `Merge ${pr} into ${base} on GitHub, with your gh login, once you confirm`,
+    confirm: (pr: string, base: string) => `Merge ${pr} into ${base}?`,
+    yes: 'Merge',
+    cancel: 'Cancel',
+    merging: (pr: string) => `Merging ${pr}…`,
+    merged: (pr: string) => `Merged ${pr}`,
+    notTold: (bot: string, reason: string) => `${bot} was not told: ${reason}`,
+    failed: (pr: string) => `${pr} not merged:`,
+    noMethod: 'This repository allows no merge method',
+    notLinked: 'This pull request is no longer linked to the item',
+    notReady: {
+      closed: 'Not merged: it is already merged or closed',
+      draft: 'Not ready to merge: it is a draft',
+      conflict: 'Not ready to merge: it conflicts with its base',
+      unknown: 'Not ready to merge: GitHub has not yet worked out whether it can merge',
+      checks: 'Not ready to merge: its checks have not all passed',
+      changes: 'Not ready to merge: a review asks for changes',
+      unread: 'Not ready to merge: its checks or merge state could not be read'
+    } as Record<NotReady | 'closed', string>
+  },
   factory: {
     section: 'Factory checks',
     checks: 'Checks:',
@@ -267,6 +291,13 @@ const en = {
       `Your owner nudged item ${number} "${title}" from the Bot Inbox panel: it looks stalled (${why}).`,
       '',
       'Check where the work stands and pick it back up, or say on the item why it is waiting, with orca bot item comment or set.'
+    ].join('\n'),
+  mergedSubject: (number: number) => `Pull request merged on item ${number}`,
+  mergedBody: (number: number, url: string) =>
+    [
+      `Your owner merged ${url} from Bot Inbox.`,
+      '',
+      `Carry on with what follows the merge, then update item ${number} with orca bot item comment or set.`
     ].join('\n'),
   nudgeSubject: (number: number) => `Nudge on item ${number}`,
   noLongerStalled: 'This item is no longer stalled',
@@ -572,6 +603,29 @@ const fr: Strings = {
       `${count} ${plural(count, 'compte', 'comptes')} ${others ? plural(count, 'autre ', 'autres ') : ''}inchangé${count === 1 ? '' : 's'}`,
     showAll: (count) => `Tout voir (${count})`
   },
+  merge: {
+    section: 'Fusion',
+    button: (pr) => `Fusionner ${pr}`,
+    tip: (pr, base) => `Fusionner ${pr} dans ${base} sur GitHub, avec ta connexion gh, une fois confirmé`,
+    confirm: (pr, base) => `Fusionner ${pr} dans ${base} ?`,
+    yes: 'Fusionner',
+    cancel: 'Annuler',
+    merging: (pr) => `Fusion de ${pr}…`,
+    merged: (pr) => `${pr} fusionnée`,
+    notTold: (bot, reason) => `${bot} n'a pas été prévenu : ${reason}`,
+    failed: (pr) => `${pr} non fusionnée :`,
+    noMethod: "Ce dépôt n'autorise aucune méthode de fusion",
+    notLinked: "Cette PR n'est plus liée à la carte",
+    notReady: {
+      closed: 'Non fusionnée : elle est déjà fusionnée ou fermée',
+      draft: "Pas prête à fusionner : c'est un brouillon",
+      conflict: 'Pas prête à fusionner : elle est en conflit avec sa base',
+      unknown: "Pas prête à fusionner : GitHub n'a pas encore vu si elle peut fusionner",
+      checks: "Pas prête à fusionner : ses vérifications n'ont pas toutes réussi",
+      changes: 'Pas prête à fusionner : une revue demande des changements',
+      unread: "Pas prête à fusionner : ses vérifications ou son état de fusion n'ont pas pu être lus"
+    }
+  },
   factory: {
     section: 'Contrôles de la fabrique',
     checks: 'Contrôles :',
@@ -665,6 +719,13 @@ const fr: Strings = {
       `Ton propriétaire relance la carte ${number} « ${title} » depuis le panneau Bot Inbox : elle semble au point mort (${why}).`,
       '',
       'Fais le point sur le travail et reprends-le, ou dis sur la carte pourquoi elle attend, avec orca bot item comment ou set.'
+    ].join('\n'),
+  mergedSubject: (number) => `PR fusionnée sur la carte ${number}`,
+  mergedBody: (number, url) =>
+    [
+      `Ton propriétaire a fusionné ${url} depuis Bot Inbox.`,
+      '',
+      `Continue avec ce qui suit la fusion, puis mets la carte ${number} à jour avec orca bot item comment ou set.`
     ].join('\n'),
   nudgeSubject: (number) => `Relance de la carte ${number}`,
   noLongerStalled: "Cette carte n'est plus au point mort",
@@ -943,6 +1004,29 @@ const ko: Strings = {
     unchanged: (count, others) => `${others ? '나머지 ' : ''}${count}개 변화 없음`,
     showAll: (count) => `${count}개 모두 보기`
   },
+  merge: {
+    section: '병합',
+    button: (pr) => `${pr} 병합`,
+    tip: (pr, base) => `확인하면 내 gh 로그인으로 GitHub에서 ${pr}을(를) ${base}에 병합합니다`,
+    confirm: (pr, base) => `${pr}을(를) ${base}에 병합할까요?`,
+    yes: '병합',
+    cancel: '취소',
+    merging: (pr) => `${pr} 병합 중…`,
+    merged: (pr) => `${pr} 병합됨`,
+    notTold: (bot, reason) => `${bot}에게 알리지 못했습니다: ${reason}`,
+    failed: (pr) => `${pr} 병합 안 됨:`,
+    noMethod: '이 저장소는 허용하는 병합 방법이 없습니다',
+    notLinked: '이 풀 리퀘스트는 더 이상 항목에 연결되어 있지 않습니다',
+    notReady: {
+      closed: '병합 안 됨: 이미 병합되었거나 닫혔습니다',
+      draft: '병합할 준비가 안 됨: 초안입니다',
+      conflict: '병합할 준비가 안 됨: 기준 브랜치와 충돌합니다',
+      unknown: '병합할 준비가 안 됨: GitHub가 아직 병합 가능 여부를 확인하지 않았습니다',
+      checks: '병합할 준비가 안 됨: 검사가 모두 통과하지 않았습니다',
+      changes: '병합할 준비가 안 됨: 리뷰에서 변경을 요청했습니다',
+      unread: '병합할 준비가 안 됨: 검사나 병합 상태를 읽지 못했습니다'
+    }
+  },
   factory: {
     section: '팩토리 검사',
     checks: '검사:',
@@ -1036,6 +1120,13 @@ const ko: Strings = {
       `소유자가 봇 받은편지함 패널에서 항목 ${number} 「${title}」을(를) 재촉했습니다. 작업이 멈춘 것 같습니다 (${why}).`,
       '',
       '작업 상황을 확인하고 다시 시작하거나, 왜 기다리는지 orca bot item comment 또는 set 명령으로 항목에 남기세요.'
+    ].join('\n'),
+  mergedSubject: (number) => `항목 ${number}의 풀 리퀘스트 병합됨`,
+  mergedBody: (number, url) =>
+    [
+      `소유자가 봇 받은편지함에서 ${url}을(를) 병합했습니다.`,
+      '',
+      `병합 다음 작업을 이어서 진행한 뒤 orca bot item comment 또는 set 명령으로 ${number}번 항목을 업데이트하세요.`
     ].join('\n'),
   nudgeSubject: (number) => `항목 ${number} 재촉`,
   noLongerStalled: '이 항목은 더 이상 멈춰 있지 않습니다.',

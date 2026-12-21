@@ -66,7 +66,7 @@ test('an open pull request reads the factory-quality run of its head, and its ar
     '-R',
     'example/garden-app',
     '--json',
-    'headRefOid,isDraft,state,statusCheckRollup'
+    'baseRefName,headRefOid,isDraft,mergeable,reviewDecision,state,statusCheckRollup'
   ])
   assert.deepEqual(calls[1], [
     'run',
@@ -395,4 +395,74 @@ test('a pull request whose read failed is read again within minutes, not on its 
   now = 180_000
   assert.equal(await reader.refresh([one]), true)
   assert.equal(reader.lastRead(one)?.state, 'measured')
+})
+
+const mergeView = (fields: Record<string, unknown> = {}) => ({
+  headRefOid: HEAD,
+  isDraft: false,
+  state: 'OPEN',
+  statusCheckRollup: [checkRun('test', 'COMPLETED', 'SUCCESS')],
+  baseRefName: 'main',
+  mergeable: 'MERGEABLE',
+  reviewDecision: 'APPROVED',
+  ...fields
+})
+
+test('the same read of the pull request says what GitHub says of merging it', async () => {
+  const { gh, calls } = fakeGh({ view: mergeView(), runs: completed })
+  const quality = await readPrQuality(gh, PR, new Map())
+  assert.deepEqual(quality?.merge, { base: 'main', head: HEAD, mergeable: 'MERGEABLE', changesRequested: false })
+  assert.equal(calls.filter((args) => args[0] === 'pr').length, 1)
+  const asked = await readPrQuality(
+    fakeGh({ view: mergeView({ mergeable: 'CONFLICTING', reviewDecision: 'CHANGES_REQUESTED' }), runs: completed }).gh,
+    PR,
+    new Map()
+  )
+  assert.deepEqual(asked?.merge, { base: 'main', head: HEAD, mergeable: 'CONFLICTING', changesRequested: true })
+})
+
+test('a mergeable state GitHub has not worked out, or one the panel does not know, is unknown', async () => {
+  for (const mergeable of ['UNKNOWN', 'SOMETHING_NEW', undefined]) {
+    const quality = await readPrQuality(fakeGh({ view: mergeView({ mergeable }), runs: completed }).gh, PR, new Map())
+    assert.equal(quality?.merge?.mergeable, 'UNKNOWN', String(mergeable))
+  }
+})
+
+test('a pull request read without its base says nothing of merging it', async () => {
+  const quality = await readPrQuality(
+    fakeGh({ view: mergeView({ baseRefName: undefined }), runs: completed }).gh,
+    PR,
+    new Map()
+  )
+  assert.equal(quality?.merge, undefined)
+})
+
+test('a draft and a head already measured still carry what GitHub says of merging now', async () => {
+  const draft = await readPrQuality(fakeGh({ view: mergeView({ isDraft: true }) }).gh, PR, new Map())
+  assert.equal(draft?.state, 'draft')
+  assert.equal(draft?.merge?.base, 'main')
+  const measured = new Map<string, PrQuality>()
+  await readPrQuality(fakeGh({ view: mergeView({ mergeable: 'UNKNOWN' }), runs: completed }).gh, PR, measured)
+  const again = fakeGh({ view: mergeView({ reviewDecision: 'CHANGES_REQUESTED' }), runs: completed })
+  const later = await readPrQuality(again.gh, PR, measured)
+  assert.deepEqual(later?.merge, { base: 'main', head: HEAD, mergeable: 'MERGEABLE', changesRequested: true })
+  assert.equal(again.calls.length, 1)
+})
+
+test('a pull request read again on purpose, once merged from the card, is read on the next refresh', async () => {
+  let view: Record<string, unknown> = { headRefOid: HEAD, isDraft: false, state: 'OPEN' }
+  const calls: string[][] = []
+  const gh = async (args: string[]) => {
+    calls.push(args)
+    return JSON.stringify(args[0] === 'pr' ? view : [])
+  }
+  const reader = qualityReader(gh, 600_000, () => 0)
+  await reader.refresh([PR])
+  assert.equal(reader.lastRead(PR)?.state, 'none')
+  view = { ...view, state: 'MERGED' }
+  reader.readAgain({ repo: 'Example/Garden-App', number: 42 })
+  calls.length = 0
+  assert.equal(await reader.refresh([PR]), true)
+  assert.equal(reader.lastRead(PR), null)
+  assert.equal(calls.length, 1)
 })

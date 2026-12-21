@@ -13,6 +13,9 @@ import { HistoryEvent } from './history-view'
 import { BriefScope, BriefSections, BriefWhy } from './brief-view'
 import { FactoryChecks, NamePill, RowMeta, SentReplies, StallLine, YouSaid, type NudgeState } from './meta-view'
 import { StatusLine, StatusPanel } from './status-view'
+import { MergeButtons, nextMerge, requestMerge, type MergeEntry, type MergeStep } from './merge-view'
+import { mergeablePrs, type MergeablePr } from '../merge'
+import { prKey } from '../quality'
 import { BotMenu, EVERY_BOT, TopicChips, ViewSwitch, type Scope, type Tab } from './nav-view'
 import { readNotice } from './read-notice'
 import { isFresh as isFreshAsk, markSeen as markRead, seenFrom, type Seen } from './seen'
@@ -323,7 +326,8 @@ function Detail({
   onUndo,
   folds = [],
   colors,
-  quality
+  quality,
+  merge
 }: {
   item: BotItem
   /** The group whose room the item was raised in, by name. */
@@ -340,6 +344,8 @@ function Detail({
   colors: Readonly<Record<string, Hue>>
   /** The checks of the item's pull requests and what they do to the code health counts: shown beside them. */
   quality: PrQuality[]
+  /** The merges this card asked about, and the steps of one: a press asks, the confirm merges. */
+  merge: MergeActions
 }) {
   const strings = t().panel
   const [explained, setExplained] = useState(false)
@@ -678,6 +684,13 @@ function Detail({
     ${asks ? null : html`${actions}${openNote ? html`<p class="note error" role="status">${openNote}</p>` : null}`}
     <${PullRequests} prs=${item.prs} />
     <${FactoryChecks} prs=${item.prs} qualities=${quality} />
+    <${MergeButtons}
+      ready=${mergeablePrs(item.prs, quality)}
+      merges=${merge.entries}
+      onAsk=${(pr: MergeablePr) => merge.onStep(pr, 'ask')}
+      onConfirm=${(pr: MergeablePr) => merge.onStep(pr, 'confirm')}
+      onCancel=${(pr: MergeablePr) => merge.onStep(pr, 'cancel')}
+    />
     ${
       detail.description
         ? html`<${Fold}
@@ -738,6 +751,7 @@ function Row({
   onUndo,
   nudge,
   onNudge,
+  merge,
   colors
 }: {
   item: BotItem
@@ -768,6 +782,7 @@ function Row({
   onUndo: () => void
   nudge: NudgeState | undefined
   onNudge: () => void
+  merge: MergeActions
   /** The colours the Bot colors setting chooses, by name in lower case. */
   colors: Readonly<Record<string, Hue>>
 }) {
@@ -910,6 +925,7 @@ function Row({
             folds=${folds?.open ?? []}
             colors=${colors}
             quality=${quality}
+            merge=${merge}
           />`
         : null
     }
@@ -936,7 +952,11 @@ type RowActions = {
   onSnooze: (item: BotItem, until: number | null) => void
   nudge: (item: BotItem) => NudgeState | undefined
   onNudge: (item: BotItem) => void
+  merges: (item: BotItem) => MergeEntry[]
+  onMerge: (item: BotItem, pr: MergeablePr, step: MergeStep) => void
 }
+
+type MergeActions = { entries: MergeEntry[]; onStep: (pr: MergeablePr, step: MergeStep) => void }
 
 /** One list of rows, as a section's day or the snoozed items show them. */
 function Rows({
@@ -982,6 +1002,10 @@ function Rows({
           onUndo=${() => actions.onUndo(item)}
           nudge=${actions.nudge(item)}
           onNudge=${() => actions.onNudge(item)}
+          merge=${{
+            entries: actions.merges(item),
+            onStep: (pr: MergeablePr, step: MergeStep) => actions.onMerge(item, pr, step)
+          }}
         />`
     )}
   </ul>`
@@ -1308,6 +1332,32 @@ export function App() {
     })
   }
 
+  // by item key, then by pull request: what each card asked about merging, kept while the panel is open
+  const [merges, setMerges] = useState<Record<string, Record<string, MergeEntry>>>({})
+  const setMerge = (item: BotItem, pr: MergeablePr, state: MergeEntry['state'] | null) =>
+    setMerges((all) => {
+      const entries = { ...all[itemKey(item)] }
+      if (state) entries[prKey(pr)] = { pr, state }
+      else delete entries[prKey(pr)]
+      return { ...all, [itemKey(item)]: entries }
+    })
+  // the merges under way, by item and pull request: a second press before the card redraws sends nothing
+  const mergingNow = useRef(new Set<string>())
+  /** A press asks to confirm; only the confirm merges, and the card then says how it went. */
+  async function mergeStep(item: BotItem, pr: MergeablePr, step: MergeStep): Promise<void> {
+    const key = `${itemKey(item)} ${prKey(pr)}`
+    const next = nextMerge(mergingNow.current.has(key) ? 'merging' : merges[itemKey(item)]?.[prKey(pr)]?.state, step)
+    if (next === undefined) return
+    setMerge(item, pr, next)
+    if (next !== 'merging') return
+    mergingNow.current.add(key)
+    try {
+      setMerge(item, pr, await requestMerge((input) => orca.plugin.request('pr.merge', input), item, pr))
+    } finally {
+      mergingNow.current.delete(key)
+    }
+  }
+
   async function snooze(item: BotItem, until: number | null): Promise<void> {
     if (until !== null) markSeen(item)
     try {
@@ -1476,7 +1526,9 @@ export function App() {
     onOpenChat: openChat,
     onSnooze: snooze,
     nudge: (item: BotItem) => nudges[itemKey(item)],
-    onNudge: nudge
+    onNudge: nudge,
+    merges: (item: BotItem) => Object.values(merges[itemKey(item)] ?? {}),
+    onMerge: (item: BotItem, pr: MergeablePr, step: MergeStep) => void mergeStep(item, pr, step)
   }
   // why some bots could not be read, and why the last refresh failed: above the list or the requests
   const notices = html`${
