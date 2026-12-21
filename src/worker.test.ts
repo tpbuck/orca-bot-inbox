@@ -1374,7 +1374,7 @@ test('a pull request merged from the card is told to its bot as mail on the item
   }
   const result = await mergeAndTell(
     async (pr) => {
-      merged.push(pr.url)
+      merged.push(`${pr.repo}#${pr.number}`)
       return { merged: true, base: 'main' }
     },
     runner,
@@ -1383,7 +1383,7 @@ test('a pull request merged from the card is told to its bot as mail on the item
     'NAS'
   )
   assert.deepEqual(result, { merged: true, told: true })
-  assert.deepEqual(merged, [MERGE_PR.url])
+  assert.deepEqual(merged, ['example/garden-app#42'])
   assert.deepEqual(calls, [
     [
       'orchestration',

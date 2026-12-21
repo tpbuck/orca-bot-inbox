@@ -1,9 +1,9 @@
 // Merges a pull request with the person's own `gh` login, once they pressed Merge and confirmed it:
 // the pull request is read again first and merged only if GitHub still finds it ready, at the head it
 // found ready, the way its repo allows (squash first).
-import type { LinkedPr } from '../protocol.ts'
 import { t } from '../i18n.ts'
 import { notReady } from '../merge.ts'
+import type { PrRef } from '../quality.ts'
 import { checksOf, mergeFactsOf, viewPr } from './quality.ts'
 
 type Gh = (args: string[]) => Promise<string>
@@ -20,7 +20,7 @@ const reasonOf = (error: unknown) => (error instanceof Error ? error.message : S
 /** Merges the pull request if GitHub finds it ready now; else, or when gh fails, why not, as gh said it. */
 export async function mergePr(
   gh: Gh,
-  pr: Pick<LinkedPr, 'repo' | 'number' | 'url'>
+  pr: PrRef
 ): Promise<{ merged: true; base: string } | { merged: false; reason: string }> {
   const strings = t().merge
   try {
@@ -41,8 +41,9 @@ export async function mergePr(
     ) as Record<string, unknown>
     const method = METHODS.find(([field]) => allowed[field] === true)
     if (!method) return { merged: false, reason: strings.noMethod }
-    // a push between the read and the merge is not merged: gh refuses a head other than the one found ready
-    await gh(['pr', 'merge', pr.url, method[1], '--match-head-commit', merge.head])
+    // the pull request read is the one merged, by its repo and number; a push between the read and the
+    // merge is not merged either: gh refuses a head other than the one found ready
+    await gh(['pr', 'merge', String(pr.number), '-R', pr.repo, method[1], '--match-head-commit', merge.head])
     return { merged: true, base: merge.base }
   } catch (error) {
     return { merged: false, reason: reasonOf(error) }

@@ -3,7 +3,7 @@ import '../test-fixtures'
 import { t } from '../i18n'
 import { mergePr } from './merge'
 
-const PR = { repo: 'example/garden-app', number: 42, url: 'https://github.com/example/garden-app/pull/42' }
+const PR = { repo: 'example/garden-app', number: 42 }
 const HEAD = 'a1b2c3d'
 
 const view = (fields: Record<string, unknown> = {}) => ({
@@ -38,7 +38,7 @@ function fakeGh(answers: { view?: unknown; repo?: unknown; merge?: string | Erro
   return { gh, calls }
 }
 
-test('a ready pull request is read again, then squashed into its base, at the head GitHub found ready', async () => {
+test('a ready pull request is read again, then squashed into its base: the one read, at the head GitHub found ready', async () => {
   const { gh, calls } = fakeGh()
   assert.deepEqual(await mergePr(gh, PR), { merged: true, base: 'main' })
   assert.deepEqual(calls, [
@@ -52,17 +52,35 @@ test('a ready pull request is read again, then squashed into its base, at the he
       'baseRefName,headRefOid,isDraft,mergeable,reviewDecision,state,statusCheckRollup'
     ],
     ['repo', 'view', 'example/garden-app', '--json', 'squashMergeAllowed,mergeCommitAllowed,rebaseMergeAllowed'],
-    ['pr', 'merge', PR.url, '--squash', '--match-head-commit', HEAD]
+    ['pr', 'merge', '42', '-R', 'example/garden-app', '--squash', '--match-head-commit', HEAD]
   ])
 })
 
 test('a repo that does not allow squashing merges the way it allows: a merge commit, else a rebase', async () => {
   const commit = fakeGh({ repo: { squashMergeAllowed: false, mergeCommitAllowed: true, rebaseMergeAllowed: true } })
   await mergePr(commit.gh, PR)
-  assert.deepEqual(commit.calls.at(-1), ['pr', 'merge', PR.url, '--merge', '--match-head-commit', HEAD])
+  assert.deepEqual(commit.calls.at(-1), [
+    'pr',
+    'merge',
+    '42',
+    '-R',
+    'example/garden-app',
+    '--merge',
+    '--match-head-commit',
+    HEAD
+  ])
   const rebase = fakeGh({ repo: { squashMergeAllowed: false, mergeCommitAllowed: false, rebaseMergeAllowed: true } })
   await mergePr(rebase.gh, PR)
-  assert.deepEqual(rebase.calls.at(-1), ['pr', 'merge', PR.url, '--rebase', '--match-head-commit', HEAD])
+  assert.deepEqual(rebase.calls.at(-1), [
+    'pr',
+    'merge',
+    '42',
+    '-R',
+    'example/garden-app',
+    '--rebase',
+    '--match-head-commit',
+    HEAD
+  ])
 })
 
 test('a repo that allows no merge method is not merged', async () => {

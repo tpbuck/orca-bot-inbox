@@ -6,16 +6,7 @@ import type { OrcaWorkerApi } from 'orca/worker'
 import { isItemKey, isSnoozed, itemKey, toBotItem, toClosedItem, type ItemKey } from './items.ts'
 import { toItemDetail } from './detail.ts'
 import { resolveLanguage, setLanguage, t } from './i18n.ts'
-import type {
-  Board,
-  BotGroup,
-  BotItem,
-  ClosedItem,
-  CodeHealth,
-  ItemDetail,
-  LinkedPr,
-  MachineWatchdog
-} from './protocol.ts'
+import type { Board, BotGroup, BotItem, ClosedItem, CodeHealth, ItemDetail, MachineWatchdog } from './protocol.ts'
 import { botAvatars } from './server/avatars.ts'
 import { run } from './server/exec.ts'
 import { storedGroups, type StoredGroup } from './server/groups.ts'
@@ -618,7 +609,7 @@ export async function nudgeItem(
   )
 }
 
-type Merge = (pr: Pick<LinkedPr, 'repo' | 'number' | 'url'>) => ReturnType<typeof mergePr>
+type Merge = (pr: PrRef) => ReturnType<typeof mergePr>
 
 /**
  * Merges one pull request the item links, by `merge`, once the person confirmed it in the panel, then
