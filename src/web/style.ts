@@ -296,7 +296,9 @@ li.expanded .item:focus-visible { outline-offset: -2px; border-radius: 8px 8px 0
 /* a checklist the bot keeps: a read-only box per step, the ticked ones muted */
 .md ul.tasks { list-style: none; padding-left: 0; }
 .md li.task { display: flex; align-items: baseline; gap: 6px; }
-.md li.task input { flex: none; margin: 0; opacity: 1; accent-color: var(--success); }
+.md li.task input { appearance: none; flex: none; position: relative; top: 1px; width: 12px; height: 12px; margin: 0; border: 1px solid var(--muted-fg); border-radius: 3px; background: transparent; }
+.md li.task input:checked { border-color: var(--success); background: var(--success); }
+.md li.task input:checked::after { content: ""; position: absolute; left: 3px; top: 0; width: 3px; height: 7px; border: solid #fff; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
 .md li.task.done { color: var(--muted-fg); }
 .md code { padding: 0 4px; border-radius: 4px; background: var(--muted); font: 11px "SF Mono", SFMono-Regular, ui-monospace, Menlo, monospace; }
 .md pre { margin: 0 0 7px; padding: 8px 10px; border-radius: 6px; background: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
