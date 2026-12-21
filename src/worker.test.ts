@@ -1289,3 +1289,68 @@ test('a slow read is made at most once in its time, two asks at once share it, a
   fail = false
   assert.equal(await read(), 3)
 })
+
+test('a slow read whose value says it failed is tried again after its retry time, not its whole time', async () => {
+  const { cachedFor } = await import('./worker')
+  let reads = 0
+  let now = NOW
+  let failed = true
+  const read = cachedFor(
+    3_600_000,
+    async () => ({ read: ++reads, failed }),
+    () => now,
+    { afterMs: 180_000, when: (value) => value.failed }
+  )
+  assert.equal((await read()).read, 1)
+  now += 179_000
+  assert.equal((await read()).read, 1)
+  now += 2_000
+  failed = false
+  assert.equal((await read()).read, 2)
+  // a read that worked keeps its whole time
+  now += 180_000
+  assert.equal((await read()).read, 2)
+  now += 3_600_000
+  assert.equal((await read()).read, 3)
+})
+
+test('code health reads a project that failed again within minutes, and leaves one that was read for the hour', async () => {
+  const { codeHealthReader } = await import('./worker')
+  let now = NOW
+  let online = false
+  const calls: string[] = []
+  const gh = async (args: string[]) => {
+    const path = args[1]!
+    calls.push(path)
+    if (path.startsWith('repos/example/seed-shop/') && !online) throw new Error('error connecting to api.github.com')
+    // a project without a baseline is read in one call, and stays that way for the hour
+    throw new Error('gh: Not Found (HTTP 404)')
+  }
+  const read = codeHealthReader(
+    gh,
+    [
+      { name: 'Garden', repo: 'example/garden-app' },
+      { name: 'Seeds', repo: 'example/seed-shop' }
+    ],
+    () => now
+  )
+  assert.deepEqual(
+    (await read()).map((health) => health.state),
+    ['missing', 'failed']
+  )
+  // the network is back a minute later: the failed project is read again within minutes, and only it
+  online = true
+  now += 60_000
+  calls.length = 0
+  assert.deepEqual(
+    (await read()).map((health) => health.state),
+    ['missing', 'failed']
+  )
+  assert.equal(calls.length, 0)
+  now += 3 * 60_000
+  assert.deepEqual(
+    (await read()).map((health) => health.state),
+    ['missing', 'missing']
+  )
+  assert.deepEqual(calls, ['repos/example/seed-shop/contents/quality-baseline.json'])
+})

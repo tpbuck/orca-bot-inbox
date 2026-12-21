@@ -230,19 +230,53 @@ export async function loadBoard(
 
 /**
  * A read made at most once per `everyMs`: asks in between get the last result, two asks at once
- * share one read, and a read that fails is not kept, so the next ask tries again.
+ * share one read, and a read that fails is not kept, so the next ask tries again. A read that
+ * resolves to a value `retry.when` calls failed is kept only for `retry.afterMs`.
  */
-export function cachedFor<T>(everyMs: number, read: () => Promise<T>, now: () => number = Date.now): () => Promise<T> {
-  let last: { at: number; value: Promise<T> } | null = null
+export function cachedFor<T>(
+  everyMs: number,
+  read: () => Promise<T>,
+  now: () => number = Date.now,
+  retry?: { afterMs: number; when: (value: T) => boolean }
+): () => Promise<T> {
+  let last: { at: number; value: Promise<T>; keepMs: number } | null = null
   return () => {
-    if (last && now() - last.at < everyMs) return last.value
+    if (last && now() - last.at < last.keepMs) return last.value
     const value = read()
-    const kept = { at: now(), value }
+    const kept = { at: now(), value, keepMs: everyMs }
     last = kept
-    value.catch(() => {
-      if (last === kept) last = null
-    })
+    value.then(
+      (found) => {
+        if (retry?.when(found)) kept.keepMs = retry.afterMs
+      },
+      () => {
+        if (last === kept) last = null
+      }
+    )
     return value
+  }
+}
+
+/**
+ * Each project's code health, read one project at a time, each on its own clock: hourly once read,
+ * again within minutes when its read failed, so a read made before the network was back does not stay.
+ */
+export function codeHealthReader(
+  gh: (args: string[]) => Promise<string>,
+  repos: readonly CodeRepo[],
+  now: () => number = Date.now
+): () => Promise<CodeHealth[]> {
+  const reads = repos.map((repo) =>
+    cachedFor(CODE_HEALTH_EVERY_MS, () => readCodeHealth(gh, repo, now()), now, {
+      afterMs: CODE_HEALTH_RETRY_MS,
+      when: (health) => health.state === 'failed'
+    })
+  )
+  return async () => {
+    const found: CodeHealth[] = []
+    // one repo at a time: each already asks GitHub for a dozen files at once
+    for (const read of reads) found.push(await read())
+    return found
   }
 }
 
@@ -697,6 +731,8 @@ const WATCHDOGS_EVERY_MS = 60_000
 const NAS_TIMEOUT_MS = 10_000
 /** The baselines change with a merge, a few times a day at most: read hourly, not with every read of the bots. */
 const CODE_HEALTH_EVERY_MS = 60 * 60_000
+/** A project whose read failed, as one made before the network is back after a sleep, is read again soon. */
+const CODE_HEALTH_RETRY_MS = 3 * 60_000
 const GH_TIMEOUT_MS = 20_000
 /**
  * An open pull request is asked about every ten minutes, a new one at once, and one whose card is unfolded
@@ -727,13 +763,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     if (JSON.stringify(repos) === JSON.stringify(codeRepos) && codeHealth.length) return
     codeRepos = repos
     codeHealth = repos.map((repo) => ({ ...repo, state: 'reading' as const }))
-    codeHealthRead = cachedFor(CODE_HEALTH_EVERY_MS, async () => {
-      const found: CodeHealth[] = []
-      // one repo at a time: each already asks GitHub for a dozen files at once
-      for (const repo of repos)
-        found.push(await readCodeHealth((args) => run('gh', args, undefined, GH_TIMEOUT_MS), repo, Date.now()))
-      return found
-    })
+    codeHealthRead = codeHealthReader((args) => run('gh', args, undefined, GH_TIMEOUT_MS), repos)
   }
   // each linked pull request's quality, as last read: a card says it is reading until its first read
   const quality = qualityReader((args) => run('gh', args, undefined, GH_TIMEOUT_MS), QUALITY_EVERY_MS)
@@ -820,7 +850,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   }
 
   function read(): Promise<Board> {
-    // hourly at most, and never waited on: the line says it is reading until the first read lands
+    // hourly, a failed project within minutes, never waited on: the line says reading until the first read lands
     function refreshCodeHealth(): void {
       const reading = codeHealthRead
       void reading().then((found) => {
