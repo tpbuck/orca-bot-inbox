@@ -3,7 +3,7 @@ import type { BotItem, ClosedItem, Deadline, ItemStatus, LinkedPr } from './prot
 import { language, t, type RelativeDay } from './i18n.ts'
 import { parseBrief } from './brief.ts'
 import { progressOf } from './stage.ts'
-import { partOfRequest, requestStageOf } from './request-lines.ts'
+import { checklistSteps, partOfRequest, requestStageOf } from './request-lines.ts'
 
 /** The statuses of an open item. */
 const OPEN = new Set<string>(['needs_you', 'in_progress', 'waiting', 'planned'] satisfies ItemStatus[])
@@ -294,7 +294,7 @@ function requestFields(raw: RawItem): Pick<BotItem, 'uid' | 'request' | 'partOf'
   const stage = requestStageOf(description)
   return {
     uid: text(raw.uid),
-    request: stage === null ? null : { stage },
+    request: stage === null ? null : { stage, steps: checklistSteps(description) },
     partOf: partOfRequest(description)
   }
 }

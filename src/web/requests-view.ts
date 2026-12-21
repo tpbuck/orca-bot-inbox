@@ -1,5 +1,6 @@
 // The Requests view: one row per open request, with its stage as a five-step strip and how many of
-// its items are done; unfolded, its items. Stateless: the panel keeps what is unfolded.
+// its own checklist's steps and of its items are done; its title opens its card; unfolded, its items.
+// Stateless: the panel keeps what is unfolded.
 import { html } from '../vendor/preact.mjs'
 import { REQUEST_STAGES, type RequestRow, type RequestsView } from '../request'
 import type { Hue } from '../topic'
@@ -10,12 +11,13 @@ import { itemKey } from '../items'
 /** An open item, by the bot whose item it is and its number: each computer counts its items from 1. */
 export type ItemRef = { bot: string; number: number }
 
-/** A link inside a sentence that opens an item's card instead of following its href. */
+/** A link that opens an item's card instead of following its href, and leaves the row it sits in folded as it was. */
 function ItemLink({ item, label, go }: { item: ItemRef; label: string; go: (item: ItemRef) => void }) {
   return html`<a
     href=${`#item-${itemKey(item)}`}
     onClick=${(event: Event) => {
       event.preventDefault()
+      event.stopPropagation()
       go({ bot: item.bot, number: item.number })
     }}
     >${label}</a
@@ -55,19 +57,26 @@ export function RequestCard({
   onOpenItem: (item: ItemRef) => void
 }) {
   const strings = t()
+  const counts = [
+    ...(row.steps.total ? [strings.requests.stepsDone(row.steps.done, row.steps.total)] : []),
+    ...(row.children.length ? [strings.requests.itemsDone(row.done, row.total)] : [])
+  ]
+  // a press anywhere on the head unfolds it, as the chevron does from the keyboard; the title opens the request's card
   return html`<li class=${open ? 'request open' : 'request'}>
-    <button class="request-head" aria-expanded=${open} onClick=${onToggle}>
-      <span class="chevron">${chevron}</span>
-      <span class="request-title">${row.title}</span>
+    <div class="request-head" onClick=${onToggle}>
+      <button class="request-toggle chevron" aria-expanded=${open} aria-label=${strings.requests.itemsOf(row.title)}>
+        ${chevron}
+      </button>
+      <span class="request-title"
+        >${row.open ? html`<${ItemLink} item=${row} label=${row.title} go=${onOpenItem} />` : row.title}</span
+      >
       <span class="meta">
         <${NamePill} name=${row.bot} colors=${colors} />
         <${StageStrip} stage=${row.stage} step=${row.step} />
         <span aria-hidden="true">·</span>
-        <span class="request-count">
-          ${row.children.length ? strings.requests.itemsDone(row.done, row.total) : strings.requests.noItems}
-        </span>
+        <span class="request-count">${counts.length ? counts.join(' · ') : strings.requests.noItems}</span>
       </span>
-    </button>
+    </div>
     ${
       row.waiting
         ? html`<p class="request-waiting">

@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { draw, findAll, textOf } from './drawn'
+import { draw, findAll, textOf, withClass } from './drawn'
 import { LinkedText, Markdown } from './markdown-view'
 
 const linksIn = (nodes: ReturnType<typeof draw>) =>
@@ -37,4 +37,28 @@ test('a click on a link opens it in the browser, never inside the panel', async 
   } finally {
     host.orca = before
   }
+})
+
+test('a checklist draws a read-only box per step, ticked or not, and the rest of the text as before', () => {
+  const drawn = draw(Markdown({ source: 'Plan:\n\n- [x] **Dig.** Turn it.\n- [ ] Sow\n- plain' }))
+  const [list] = findAll(drawn, withClass('tasks'))
+  assert.equal(list!.type, 'ul')
+  const boxes = findAll([list!], (node) => node.type === 'input')
+  assert.deepEqual(
+    boxes.map((box) => [box.props.type, box.props.checked, box.props.disabled]),
+    [
+      ['checkbox', true, true],
+      ['checkbox', false, true]
+    ]
+  )
+  assert.deepEqual(
+    findAll([list!], (node) => node.type === 'li').map((step) => [String(step.props.class), textOf([step])]),
+    [
+      ['task done', 'Dig. Turn it.'],
+      ['task', 'Sow']
+    ]
+  )
+  assert.equal(findAll([list!], (node) => node.type === 'strong').length, 1)
+  assert.equal(textOf(drawn), 'Plan:Dig. Turn it.Sowplain')
+  assert.equal(findAll(drawn, (node) => node.type === 'ul').length, 2)
 })

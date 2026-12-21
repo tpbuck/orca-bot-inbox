@@ -5,7 +5,7 @@ import { asksForYou, findItem, hasYourAnswer, itemKey, whenLabel, type ItemKey }
 import { t } from '../i18n'
 import type { Board, BotItem, FocusRequest, LinkedPr, PrQuality } from '../protocol'
 import { plainText } from '../detail'
-import { detailsAfterBoardRead, detailsReading, type DetailState } from './details'
+import { descriptionOpensFirst, detailsAfterBoardRead, detailsReading, type DetailState } from './details'
 import { afterAnswer } from './answering'
 import { parseInline } from './markdown'
 import { InlineText, LinkedText, Markdown } from './markdown-view'
@@ -124,8 +124,6 @@ function Icon({ name, size = 14, spin = false }: { name: keyof typeof PATHS; siz
   </svg>`
 }
 
-/** Past this many characters the description folds under "Details", so the decision stays on screen. */
-const LONG_DESCRIPTION = 480
 const HISTORY_SHOWN = 5
 
 /** A fold with its label and a count, as the groups have: closed until the person opens it. */
@@ -522,11 +520,8 @@ function Detail({
     </div>`
   const { detail } = state
   const asks = detail.decisions.length > 0
-  const longDescription = (detail.description?.length ?? 0) > LONG_DESCRIPTION
   const { brief } = detail
-  // a brief unfolds everything; otherwise, with an explanation above, the description folds even
-  // when short: the same facts are not shown twice
-  const showDescription = descriptionOpen ?? (brief !== null || (!longDescription && !detail.explanation))
+  const showDescription = descriptionOpen ?? descriptionOpensFirst(detail)
   const showHistory = historyOpen ?? brief !== null
   const history = historyAll ? detail.history : detail.history.slice(0, HISTORY_SHOWN)
   return html`<div class="detail" ref=${rootRef}>

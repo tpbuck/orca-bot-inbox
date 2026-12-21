@@ -1,10 +1,21 @@
 import { assert, test } from 'orca/testing'
 import type { Board, ClosedItem } from './protocol'
 import { DAY, NOW, inLanguage, item } from './test-fixtures'
-import { buildRequests, partOfLine, partOfRequest, requestStageOf, stageStep } from './request'
+import {
+  buildRequests,
+  checklistSteps,
+  partOfLine,
+  partOfRequest,
+  requestStageOf,
+  stageStep,
+  taskLine
+} from './request'
 
 const PLANNER = '00000000-0000-4000-8000-00000000000a'
 const SWAP = '00000000-0000-4000-8000-00000000000b'
+
+/** A request at a stage, its description without a checklist. */
+const requestAt = (stage: string) => ({ stage, steps: { done: 0, total: 0 } })
 
 const board = (items: Board['items'], closed: ClosedItem[] = []): Board => ({
   loadedAt: NOW,
@@ -57,6 +68,40 @@ test('a smaller item names its request by title and uid, and the uid is what cou
   assert.equal(partOfRequest(null), null)
 })
 
+test('a task list line is a step, ticked or not, with any bullet, indent or case of x', () => {
+  assert.deepEqual(taskLine('- [ ] **1. Dig the beds.** Turn the soil.'), {
+    done: false,
+    text: '**1. Dig the beds.** Turn the soil.'
+  })
+  assert.deepEqual(taskLine('- [x] Sow the peas'), { done: true, text: 'Sow the peas' })
+  assert.deepEqual(taskLine('    * [X] Water them'), { done: true, text: 'Water them' })
+  assert.deepEqual(taskLine('\t+ [ ] Label the rows'), { done: false, text: 'Label the rows' })
+  assert.equal(taskLine('- plain bullet'), null)
+  assert.equal(taskLine('[ ] no bullet'), null)
+  assert.equal(taskLine('- [y] not a tick'), null)
+  assert.equal(taskLine('-[ ] no space after the bullet'), null)
+})
+
+test("a description's checklist counts its steps and those ticked; lines in a code block are not steps", () => {
+  const plan = [
+    'Request stage: agreed',
+    '',
+    '## Plan',
+    '- [x] **1. Dig the beds.** Turn the soil.',
+    '- [ ] **2. Sow the peas.**',
+    '  - [X] Soak the seeds',
+    '    * [ ] Buy more seeds',
+    '- a plain bullet, not a step',
+    '1. a numbered line, not a step',
+    '```',
+    '- [ ] an example inside code',
+    '```'
+  ].join('\n')
+  assert.deepEqual(checklistSteps(plan), { done: 2, total: 4 })
+  assert.deepEqual(checklistSteps('Request stage: agreed\n\n- one\n- two'), { done: 0, total: 0 })
+  assert.deepEqual(checklistSteps(null), { done: 0, total: 0 })
+})
+
 test('the five stages are steps in order, whatever their case; any other word is none', () => {
   assert.deepEqual(['agreed', 'Designed', 'BUILT', 'merged', 'released', 'shipped'].map(stageStep), [
     0,
@@ -72,7 +117,7 @@ test('each open request lists its items on either computer, open and closed, and
   const view = buildRequests(
     board(
       [
-        item({ number: 1, bot: 'Seed Keeper', uid: PLANNER, title: 'Garden planner', request: { stage: 'built' } }),
+        item({ number: 1, bot: 'Seed Keeper', uid: PLANNER, title: 'Garden planner', request: requestAt('built') }),
         item({ number: 2, bot: 'Weeder', status: 'in_progress', partOf: { uid: PLANNER, title: 'Garden planner' } }),
         item({ number: 3, bot: 'Seed Keeper', status: 'planned', partOf: { uid: PLANNER, title: 'Old name' } })
       ],
@@ -104,7 +149,7 @@ test('each open request lists its items on either computer, open and closed, and
 
 test('a request with no items still shows its stage', () => {
   const view = buildRequests(
-    board([item({ number: 1, uid: PLANNER, title: 'Garden planner', request: { stage: 'agreed' } })]),
+    board([item({ number: 1, uid: PLANNER, title: 'Garden planner', request: requestAt('agreed') })]),
     NOW
   )
   assert.deepEqual(
@@ -113,15 +158,35 @@ test('a request with no items still shows its stage', () => {
   )
 })
 
+test("a request carries the steps of its own description's checklist, beside its items", () => {
+  const view = buildRequests(
+    board([
+      item({
+        number: 1,
+        uid: PLANNER,
+        title: 'Garden planner',
+        status: 'planned',
+        request: { stage: 'agreed', steps: { done: 12, total: 41 } }
+      }),
+      item({ number: 2, status: 'in_progress', partOf: { uid: PLANNER, title: 'Garden planner' } })
+    ]),
+    NOW
+  )
+  assert.deepEqual(
+    view.open.map((row) => [row.steps, row.done, row.total]),
+    [[{ done: 12, total: 41 }, 0, 1]]
+  )
+})
+
 test('a stage word outside the five is kept as written, with no step', () => {
-  const view = buildRequests(board([item({ number: 1, uid: PLANNER, request: { stage: 'Half-built' } })]), NOW)
+  const view = buildRequests(board([item({ number: 1, uid: PLANNER, request: requestAt('Half-built') })]), NOW)
   assert.deepEqual([view.open[0]!.stage, view.open[0]!.step], ['Half-built', null])
 })
 
 test('a request names what waits on you in it: itself or one of its items, the oldest first', () => {
   const view = buildRequests(
     board([
-      item({ number: 1, status: 'in_progress', uid: PLANNER, request: { stage: 'designed' } }),
+      item({ number: 1, status: 'in_progress', uid: PLANNER, request: requestAt('designed') }),
       item({ number: 2, createdAt: NOW - DAY, partOf: { uid: PLANNER, title: 'x' } }),
       item({ number: 3, createdAt: NOW - 3 * DAY, partOf: { uid: PLANNER, title: 'x' } }),
       item({ number: 4, createdAt: NOW - 9 * DAY, snoozedUntil: NOW + DAY, partOf: { uid: PLANNER, title: 'x' } })
@@ -135,9 +200,9 @@ test('a request names what waits on you in it: itself or one of its items, the o
 test('requests with something waiting on you come first, then the latest activity', () => {
   const view = buildRequests(
     board([
-      item({ number: 1, status: 'planned', uid: 'a', request: { stage: 'agreed' }, activityAt: NOW - DAY }),
-      item({ number: 2, status: 'planned', uid: 'b', request: { stage: 'agreed' }, activityAt: NOW - 5 * DAY }),
-      item({ number: 3, status: 'planned', uid: 'c', request: { stage: 'agreed' }, activityAt: NOW - 3 * DAY }),
+      item({ number: 1, status: 'planned', uid: 'a', request: requestAt('agreed'), activityAt: NOW - DAY }),
+      item({ number: 2, status: 'planned', uid: 'b', request: requestAt('agreed'), activityAt: NOW - 5 * DAY }),
+      item({ number: 3, status: 'planned', uid: 'c', request: requestAt('agreed'), activityAt: NOW - 3 * DAY }),
       // an item's activity is its request's too
       item({ number: 4, status: 'in_progress', activityAt: NOW - 60_000, partOf: { uid: 'c', title: 'c' } }),
       item({ number: 5, status: 'needs_you', activityAt: NOW - 9 * DAY, partOf: { uid: 'b', title: 'b' } })
@@ -155,10 +220,10 @@ test('a request released in the last seven days sits in Released, newest first; 
     board(
       [item({ number: 9, partOf: { uid: SWAP, title: 'Seed swap' } })],
       [
-        closed({ number: 1, uid: PLANNER, request: { stage: 'released' }, closedAt: NOW - 2 * DAY }),
-        closed({ number: 2, uid: SWAP, request: { stage: 'released' }, closedAt: NOW - DAY }),
-        closed({ number: 3, uid: 'old', request: { stage: 'released' }, closedAt: NOW - 8 * DAY }),
-        closed({ number: 4, uid: 'dropped', status: 'canceled', request: { stage: 'built' }, closedAt: NOW - DAY })
+        closed({ number: 1, uid: PLANNER, request: requestAt('released'), closedAt: NOW - 2 * DAY }),
+        closed({ number: 2, uid: SWAP, request: requestAt('released'), closedAt: NOW - DAY }),
+        closed({ number: 3, uid: 'old', request: requestAt('released'), closedAt: NOW - 8 * DAY }),
+        closed({ number: 4, uid: 'dropped', status: 'canceled', request: requestAt('built'), closedAt: NOW - DAY })
       ]
     ),
     NOW
@@ -176,12 +241,12 @@ test('a request released in the last seven days sits in Released, newest first; 
 test('an item names the request it belongs to by that request’s own title, open or released', () => {
   const requests = board(
     [
-      item({ number: 1, uid: PLANNER, title: 'Garden planner', request: { stage: 'built' } }),
+      item({ number: 1, uid: PLANNER, title: 'Garden planner', request: requestAt('built') }),
       item({ number: 2, partOf: { uid: PLANNER, title: 'Planner' } }),
       item({ number: 3, partOf: { uid: SWAP, title: 'Swap' } }),
       item({ number: 4 })
     ],
-    [closed({ number: 5, uid: SWAP, title: 'Seed swap', request: { stage: 'released' } })]
+    [closed({ number: 5, uid: SWAP, title: 'Seed swap', request: requestAt('released') })]
   )
   const [, two, three, four] = requests.items
   assert.deepEqual(partOfLine(two!, requests), { title: 'Garden planner', found: true })
@@ -204,7 +269,7 @@ test('a request rolls up what its items’ pull requests failed or made worse, b
     state: 'open' as const,
     checks
   })
-  const request = item({ number: 1, uid: PLANNER, request: { stage: 'built' }, title: 'Garden planner' })
+  const request = item({ number: 1, uid: PLANNER, request: requestAt('built'), title: 'Garden planner' })
   const part = (number: number, prs: ReturnType<typeof prOf>[]) =>
     item({ number, partOf: { uid: PLANNER, title: 'Garden planner' }, prs })
   const shown = {

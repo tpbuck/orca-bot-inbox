@@ -1,6 +1,7 @@
-// The two lines bots write into item descriptions for requests: a request has "Request stage: <stage>",
-// and each item for it has "Part of request: <title> (<uid>)". Read by the worker from the CLI's rows.
-import type { PartOf } from './protocol'
+// The lines bots write into item descriptions for requests: a request has "Request stage: <stage>" and
+// maybe a checklist of its steps, and each item for it has "Part of request: <title> (<uid>)". Read by
+// the worker from the CLI's rows; the checklist also by the panel, which draws it.
+import type { ChecklistSteps, PartOf } from './protocol'
 
 /** A request's stages in order; it closes once released to the people it is for. */
 export const REQUEST_STAGES = ['agreed', 'designed', 'built', 'merged', 'released'] as const
@@ -37,4 +38,29 @@ export function partOfRequest(description: string | null): PartOf | null {
 export function stageStep(stage: string): number | null {
   const at = (REQUEST_STAGES as readonly string[]).indexOf(stage.toLowerCase())
   return at < 0 ? null : at
+}
+
+/** A GitHub task list line: a bullet, at any indent, then `[ ]` or `[x]`, then the step. */
+const TASK_LINE = /^[ \t]*[-*+][ \t]+\[([ xX])\][ \t]+(.*)$/
+const FENCE = /^\s*```/
+
+/** The step a task list line holds, ticked or not; null for any other line. */
+export function taskLine(line: string): { done: boolean; text: string } | null {
+  const found = TASK_LINE.exec(line)
+  return found ? { done: found[1] !== ' ', text: found[2]!.trim() } : null
+}
+
+/** How many steps the description's checklist holds and how many are ticked; a line inside a code block is none. */
+export function checklistSteps(description: string | null): ChecklistSteps {
+  const steps = { done: 0, total: 0 }
+  let inCode = false
+  for (const line of description?.split(/\r\n?|\n/) ?? []) {
+    if (FENCE.test(line)) inCode = !inCode
+    const step = inCode ? null : taskLine(line)
+    if (step) {
+      steps.total++
+      if (step.done) steps.done++
+    }
+  }
+  return steps
 }

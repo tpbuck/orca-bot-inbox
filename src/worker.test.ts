@@ -103,7 +103,7 @@ test('a bot whose closed items cannot be read keeps those of the last read', asy
       status: 'done' as const,
       closedAt: 2,
       activityAt: 2,
-      request: { stage: 'released' },
+      request: { stage: 'released', steps: { done: 0, total: 0 } },
       partOf: null
     }
   ]

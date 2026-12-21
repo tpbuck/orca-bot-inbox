@@ -44,11 +44,17 @@ export type BotItem = {
   stalled: Stalled | null
   /** Orca's id for the item, the same on every computer: what a "Part of request:" line names. */
   uid: string | null
-  /** Set when the item is a request: the word of its description's "Request stage:" line, as written. */
-  request: { stage: string } | null
+  /**
+   * Set when the item is a request: the word of its description's "Request stage:" line, as written,
+   * and the steps of its description's checklist.
+   */
+  request: { stage: string; steps: ChecklistSteps } | null
   /** The request the item's description says it is part of. */
   partOf: PartOf | null
 }
+
+/** A request's checklist: its `- [ ]` and `- [x]` lines, and how many of them are ticked. */
+export type ChecklistSteps = { done: number; total: number }
 
 /** A "Part of request: <title> (<uid>)" line: the uid matches, the title is for people. */
 export type PartOf = { uid: string; title: string }

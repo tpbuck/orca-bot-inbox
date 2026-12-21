@@ -46,6 +46,17 @@ export function Markdown({ source }: { source: string }) {
           return html`<pre><code>${block.text}</code></pre>`
         case 'rule':
           return html`<hr />`
+        case 'tasks':
+          return html`<ul class="tasks">
+            ${block.items.map(
+              (step) =>
+                html`<li class=${step.done ? 'task done' : 'task'}>
+                  <input type="checkbox" checked=${step.done} disabled /><span
+                    ><${InlineText} parts=${step.inline}
+                  /></span>
+                </li>`
+            )}
+          </ul>`
         case 'list':
           return block.ordered
             ? html`<ol>

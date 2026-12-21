@@ -1,11 +1,11 @@
 // Requests: one feature the person asked for, which bots split into smaller items, on either computer,
 // tied by the uid each item's "Part of request:" line names (see src/request-lines.ts).
-import type { Board, BotItem, ClosedItem, ItemStatus, PartOf } from './protocol'
+import type { Board, BotItem, ChecklistSteps, ClosedItem, ItemStatus, PartOf } from './protocol'
 import { asksForYou, isSnoozed, itemKey } from './items.ts'
 import { stageStep } from './request-lines.ts'
 import { factoryWords, type FactoryWords } from './factory.ts'
 
-export { partOfRequest, REQUEST_STAGES, requestStageOf, stageStep } from './request-lines.ts'
+export { checklistSteps, partOfRequest, REQUEST_STAGES, requestStageOf, stageStep, taskLine } from './request-lines.ts'
 
 /** How long a released request stays in the Released group. */
 const RELEASED_FOR_MS = 7 * 86_400_000
@@ -29,6 +29,10 @@ export type RequestRow = {
   stage: string
   /** Its place among the five stages; null for a word that is none of them. */
   step: number | null
+  /** Still open, so its own card can be opened in the list. */
+  open: boolean
+  /** The steps of its own description's checklist, counted apart from its items. */
+  steps: ChecklistSteps
   children: RequestChild[]
   done: number
   /** The items the request counts on: every one but those canceled. */
@@ -50,7 +54,16 @@ export type RequestsView = {
   released: RequestRow[]
 }
 
-type Requested = { uid: string; bot: string; number: number; title: string; stage: string; activityAt: number }
+type Requested = {
+  uid: string
+  bot: string
+  number: number
+  title: string
+  stage: string
+  steps: ChecklistSteps
+  open: boolean
+  activityAt: number
+}
 
 function requestRow(
   request: Requested,
@@ -77,6 +90,8 @@ function requestRow(
     title: request.title,
     stage: request.stage,
     step: stageStep(request.stage),
+    open: request.open,
+    steps: request.steps,
     children,
     done: children.filter((child) => child.status === 'done').length,
     total: children.filter((child) => child.status !== 'canceled').length,
@@ -108,7 +123,7 @@ export function buildRequests(board: Board, now: number): RequestsView {
       entry.request && entry.uid
         ? [
             requestRow(
-              { ...entry, uid: entry.uid, stage: entry.request.stage },
+              { ...entry, ...entry.request, uid: entry.uid, open: true },
               board.items,
               board.closed,
               board.quality,
@@ -125,7 +140,7 @@ export function buildRequests(board: Board, now: number): RequestsView {
     .filter((entry) => entry.request && entry.status === 'done' && now - entry.closedAt <= RELEASED_FOR_MS)
     .sort((a, b) => b.closedAt - a.closedAt || b.number - a.number)
     .map((entry) =>
-      requestRow({ ...entry, stage: entry.request!.stage }, board.items, board.closed, board.quality, now)
+      requestRow({ ...entry, ...entry.request!, open: false }, board.items, board.closed, board.quality, now)
     )
   return { open, released }
 }
