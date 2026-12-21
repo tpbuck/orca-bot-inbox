@@ -324,7 +324,7 @@ li.expanded .item:focus-visible { outline-offset: -2px; border-radius: 8px 8px 0
 .merge-button:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
 .merge-confirm > span { font-weight: 600; }
 .merge-confirm .merge-button { border-color: transparent; background: var(--fill-success); color: var(--on-fill); }
-.merge-confirm .link { padding: 0; }
+.merge-confirm .link { align-self: center; padding: 0; }
 .merge-done { color: var(--success-ink); font-weight: 500; }
 .merge-note, .merge-error { color: var(--danger-ink); font-weight: 400; }
 .merge-error { flex-basis: 100%; margin: 0; }
