@@ -4,22 +4,25 @@
 import type { ItemDetail } from './protocol'
 import { t } from './i18n.ts'
 import { parseBrief } from './brief.ts'
+import { questionPictures } from './pictures.ts'
 
 /** Lists in the detail view stop at five, as the owner's reading style asks. */
 export const MAX_DECISIONS = 5
 const MAX_HISTORY = 20
 
 type RawEvent = {
+  id?: unknown
   kind?: unknown
   at?: unknown
   actor?: { kind?: unknown } | null
   data?: Record<string, unknown> | null
 }
 type RawDecision = { question?: unknown; replies?: { label?: unknown; recommended?: unknown }[] }
-type RawShow = {
+export type RawShow = {
   item?: {
+    status?: unknown
     description?: unknown
-    question?: { text?: unknown; gist?: unknown; decisions?: RawDecision[] } | null
+    question?: { eventId?: unknown; text?: unknown; gist?: unknown; decisions?: RawDecision[] } | null
   }
   events?: RawEvent[]
 }
@@ -168,6 +171,7 @@ export function toItemDetail(raw: RawShow): ItemDetail {
             replies: decisions[0].replies.map((reply) => reply.label)
           }
         )
-      : null
+      : null,
+    pictures: questionPictures(raw).map(({ id, name }) => ({ id, name }))
   }
 }

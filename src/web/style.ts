@@ -209,6 +209,28 @@ li.expanded .item .title { font-size: 13px; font-weight: 600; }
 .q { margin: 0; font-size: 13.5px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
 .q.waits { font-size: 13px; font-weight: 500; }
 .q-n { color: var(--muted-fg); font-weight: 500; margin-right: 5px; }
+/* the question's pictures: one alone at the card's width, several as small tiles; a line of text where one can't be read */
+.pictures { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px; }
+.picture { display: flex; flex-direction: column; gap: 3px; max-width: 100%; padding: 4px; border: 1px solid var(--border); border-radius: 6px; background: transparent; color: var(--muted-fg); font-size: 10.5px; text-align: left; cursor: zoom-in; }
+.picture:hover { background: var(--hover); }
+.picture:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+.picture img { display: block; max-width: 100%; max-height: 180px; border-radius: 3px; object-fit: contain; }
+.picture-name { width: 0; min-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.picture-reading { width: 220px; max-width: 100%; height: 120px; border-radius: 6px; background: var(--muted); }
+.several .picture img, .several .picture-reading { width: 104px; height: 72px; object-fit: cover; object-position: top; }
+.picture-why { flex-basis: 100%; margin: 0; font-size: 11.5px; overflow-wrap: anywhere; }
+.picture-why .link { padding: 0; }
+/* a picture opened large: over the whole panel, fitted, or at its own size and scrolled */
+.large { width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 8px; border: 0; background: var(--surface); color: var(--fg); }
+.large[open] { display: flex; flex-direction: column; gap: 8px; }
+.large-head, .large-step { flex: none; display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 11.5px; }
+.large-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.large-button { flex: none; min-height: 24px; padding: 0 10px; border: 1px solid var(--border); border-radius: 5px; background: transparent; color: var(--fg); font-size: 11.5px; cursor: pointer; }
+.large-button:hover { background: var(--hover); }
+.large-button:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+.large-stage { flex: 1; min-height: 0; display: flex; overflow: auto; }
+.large-stage img { max-width: 100%; max-height: 100%; margin: auto; object-fit: contain; }
+.large-stage.actual img { max-width: none; max-height: none; }
 /* the replies sit in one tinted card under the question, as Orca draws an open question: the suggested row first, on the item's own surface */
 .replies { display: flex; flex-direction: column; margin: 0; padding: 8px; list-style: none; border: 1px solid var(--border); border-radius: 10px; background: color-mix(in srgb, var(--fg) 4%, transparent); }
 .replies li { display: block; padding: 0; font-size: 13px; }

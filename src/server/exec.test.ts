@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { CommandError, buildPath, firstStderrLine, run, which, withPath } from './exec'
+import { CommandError, buildPath, firstStderrLine, run, runForBytes, which, withPath } from './exec'
 
 const files = (paths: string[], caseInsensitive = false) => {
   const known = new Set(paths.map((filePath) => (caseInsensitive ? filePath.toLowerCase() : filePath)))
@@ -156,4 +156,16 @@ test('a long reason is cut to one short line', async () => {
     run(process.execPath, ['-e', 'process.stderr.write("x".repeat(500)); process.exit(1)']),
     (error: unknown) => error instanceof CommandError && error.message === `${'x'.repeat(159)}…`
   )
+})
+
+test('a file comes through as its own bytes, and a failure keeps the exit code', async () => {
+  const bytes = await runForBytes(process.execPath, ['-e', 'process.stdout.write(Buffer.from([0, 137, 255, 10]))'])
+  assert.deepEqual([...bytes], [0, 137, 255, 10])
+  const codeOf = (args: string[], timeoutMs?: number) =>
+    runForBytes(process.execPath, args, undefined, timeoutMs).then(
+      () => 'no error',
+      (error: unknown) => (error as CommandError).exitCode
+    )
+  assert.equal(await codeOf(['-e', 'process.exit(255)']), 255)
+  assert.equal(await codeOf(['-e', 'setTimeout(() => {}, 10_000)'], 500), null)
 })

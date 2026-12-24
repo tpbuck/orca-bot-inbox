@@ -14,6 +14,7 @@ import { BriefScope, BriefSections, BriefWhy } from './brief-view'
 import { FactoryChecks, NamePill, RowMeta, SentReplies, StallLine, YouSaid, type NudgeState } from './meta-view'
 import { StatusLine, StatusPanel } from './status-view'
 import { MergeButtons, nextMerge, requestMerge, type MergeEntry, type MergeStep } from './merge-view'
+import { QuestionPictures } from './pictures-view'
 import { mergeablePrs, type MergeablePr } from '../merge'
 import { prKey } from '../quality'
 import { BotMenu, EVERY_BOT, TopicChips, ViewSwitch, type Scope, type Tab } from './nav-view'
@@ -539,6 +540,7 @@ function Detail({
         ${waitLine(item)}
       </p>
       ${brief ? html`<${BriefScope} brief=${brief} />` : null}
+      <${QuestionPictures} item=${item} pictures=${detail.pictures} />
       ${
         asks
           ? detail.decisions.map((decision, index) => {

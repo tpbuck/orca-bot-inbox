@@ -4,11 +4,11 @@
 // to the bot, and stores the snoozes, those answers and those nudges.
 import type { OrcaWorkerApi } from 'orca/worker'
 import { isItemKey, isSnoozed, itemKey, toBotItem, toClosedItem, type ItemKey } from './items.ts'
-import { toItemDetail } from './detail.ts'
+import { toItemDetail, type RawShow } from './detail.ts'
 import { resolveLanguage, setLanguage, t } from './i18n.ts'
 import type { Board, BotGroup, BotItem, ClosedItem, CodeHealth, ItemDetail, MachineWatchdog } from './protocol.ts'
 import { botAvatars } from './server/avatars.ts'
-import { run } from './server/exec.ts'
+import { run, runForBytes } from './server/exec.ts'
 import { storedGroups, type StoredGroup } from './server/groups.ts'
 import { orcaCommand } from './server/orca-cli.ts'
 import { areasOf, colorsOf } from './topic.ts'
@@ -19,6 +19,8 @@ import { codeHealthReposOf, type CodeRepo } from './codehealth.ts'
 import { qualityReader } from './server/quality.ts'
 import { prKey, qualityByItem, qualityPrs, type PrRef } from './quality.ts'
 import { mergePr } from './server/merge.ts'
+import { questionPictures, type AttachedPicture, type PicturePart } from './pictures.ts'
+import { pictureReader } from './server/pictures.ts'
 
 /** Pages of 100, the CLI's maximum; a bot past this many open items is cut short. */
 const PAGE = 100
@@ -308,8 +310,36 @@ export function environmentOf(
   return bot ? (servers[bot] ?? null) : null
 }
 
+const readShow = (runner: Runner, number: number, environment: Environment): Promise<RawShow> =>
+  cli(runner, onServer(['bot', 'item', 'show', String(number)], environment))
+
 export async function showItem(runner: Runner, number: number, environment: Environment = null): Promise<ItemDetail> {
-  return toItemDetail(await cli(runner, onServer(['bot', 'item', 'show', String(number)], environment)))
+  return toItemDetail(await readShow(runner, number, environment))
+}
+
+/**
+ * Shows items and reads the pictures of their questions. The panel names a picture by the id `show` gave
+ * it, never by a path: only what the item itself attached to its question is ever read.
+ */
+export function itemPictures(runner: Runner, read: ReturnType<typeof pictureReader>) {
+  // by server and number, the pictures of the question each item asked when last shown
+  const named = new Map<string, AttachedPicture[]>()
+  const readItem = async (number: number, environment: Environment) => {
+    const raw = await readShow(runner, number, environment)
+    const pictures = questionPictures(raw)
+    named.set(`${environment ?? ''} ${number}`, pictures)
+    return { raw, pictures }
+  }
+  return {
+    show: async (number: number, environment: Environment): Promise<ItemDetail> =>
+      toItemDetail((await readItem(number, environment)).raw),
+    part: async (number: number, id: string, part: number, environment: Environment): Promise<PicturePart> => {
+      // a worker started since the card opened has shown nothing yet: the item is read first
+      const pictures = named.get(`${environment ?? ''} ${number}`) ?? (await readItem(number, environment)).pictures
+      const picture = pictures.find((one) => one.id === id)
+      return picture ? read(picture, environment, part) : { state: 'unshown', reason: 'missing' }
+    }
+  }
 }
 
 /**
@@ -775,6 +805,8 @@ const CLOSED_EVERY_MS = 2 * 60_000
 
 /** GitHub, with the person's own `gh` login. */
 const gh: Runner = (args) => run('gh', args, undefined, GH_TIMEOUT_MS)
+/** The longest one picture's read over ssh may take. */
+const PICTURE_TIMEOUT_MS = 20_000
 
 export default function activate(orca: OrcaWorkerApi): void {
   let latest: Board | null = null
@@ -978,6 +1010,10 @@ export default function activate(orca: OrcaWorkerApi): void {
     settle = setTimeout(() => void read().catch(log), SETTLE_MS)
   })
 
+  const pictures = itemPictures(
+    orcaCli,
+    pictureReader({ ssh: (args) => runForBytes('ssh', args, undefined, PICTURE_TIMEOUT_MS) })
+  )
   orca.commands.register('bot-inbox.open', () => openPanel(orcaCli))
   orca.panels.handle('board.load', () => (latest && Date.now() - latest.loadedAt < FRESH_MS ? latest : read()))
   orca.panels.handle('item.answer', async ({ number, answers, bot }) => {
@@ -1046,8 +1082,11 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.panels.handle('item.show', async ({ number, bot }) => {
     // an unfolded card is where a merge is weighed: its pull requests are read now, not on the clock
     refreshQuality(latestRead?.items.filter((item) => item.number === number && (!bot || item.bot === bot)) ?? [], true)
-    return showItem(orcaCli, number, await where({ bot, number }))
+    return pictures.show(number, await where({ bot, number }))
   })
+  orca.panels.handle('item.picture', async ({ number, bot, id, part }) =>
+    pictures.part(number, id, part, await where({ bot, number }))
+  )
   orca.panels.handle('chat.open', async ({ chatId, bot }) =>
     openChat(
       orcaCli,
