@@ -1,6 +1,8 @@
 // The panel <-> worker contract, declared once: src/panel.tsx and src/worker.ts both read it.
 import type { Brief } from './brief'
 import type { Hue } from './topic'
+import type { Picture, PicturePart } from './pictures'
+
 export type ItemStatus = 'needs_you' | 'in_progress' | 'waiting' | 'planned'
 
 /** One open item of one bot, reduced to what the item itself already shows. */
@@ -151,6 +153,8 @@ export type ItemDetail = {
   history: { at: number; who: 'owner' | 'bot'; text: string }[]
   /** The explanation read as a decision brief, when it has the four sections; else null. */
   brief: Brief | null
+  /** The pictures of the question asked now, without their content: each is read once its card is open. */
+  pictures: Picture[]
 }
 
 /** A computer whose factory watchdog writes a status file: this laptop, or the NAS (read over ssh). */
@@ -303,6 +307,8 @@ declare module 'orca' {
     'board.load': { output: Board }
     /** One item's full content, as `orca bot item show` gives it. */
     'item.show': { input: { number: number; bot?: string }; output: ItemDetail }
+    /** One part of a picture `item.show` named, base64, or why it can't be shown. */
+    'item.picture': { input: { number: number; bot: string; id: string; part: number }; output: PicturePart }
     /** Shows the bot's workspace holding this chat, where the person answers. */
     'chat.open': { input: { chatId: string; bot?: string }; output: { opened: boolean; reason?: string } }
     /** Unfolds one item in every open panel: what a command or `orca plugin dev request` uses to show it. */

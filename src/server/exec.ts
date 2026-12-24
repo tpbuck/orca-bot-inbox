@@ -150,20 +150,37 @@ export function envelopeError(stdout: string): string | null {
   }
 }
 
-export class CommandError extends Error {}
+export class CommandError extends Error {
+  /** The code the command exited with; null when it never ran or was stopped at its time limit. */
+  readonly exitCode: number | null
+  constructor(message: string, exitCode: number | null = null) {
+    super(message)
+    this.exitCode = exitCode
+  }
+}
 
 /**
  * Runs a CLI and rejects with why it failed, in one short line, so the panel can say it: its first
  * stderr line, else the error its `--json` envelope gives on stdout, else its exit code.
  */
-export function run(command: string, args: string[], input?: string, timeoutMs = 20_000): Promise<string> {
+export async function run(command: string, args: string[], input?: string, timeoutMs = 20_000): Promise<string> {
+  return (await runForBytes(command, args, input, timeoutMs)).toString('utf8')
+}
+
+/** `run` for a command whose output is a file's bytes, kept as they are. */
+export function runForBytes(command: string, args: string[], input?: string, timeoutMs = 20_000): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const executable = which(command)
     if (!executable) return reject(new CommandError(`${command} is not installed or not on the PATH`))
     const child = execFile(
       executable,
       args,
-      { timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024, env: withPath(process.env, buildPath()) },
+      {
+        timeout: timeoutMs,
+        maxBuffer: 16 * 1024 * 1024,
+        env: withPath(process.env, buildPath()),
+        encoding: 'buffer'
+      },
       (error, stdout, stderr) => {
         if (!error) return resolve(stdout)
         const code = (error as NodeJS.ErrnoException).code
@@ -172,8 +189,11 @@ export function run(command: string, args: string[], input?: string, timeoutMs =
             ? `${command} is not installed or not on the PATH`
             : error.killed
               ? `timed out after ${Math.round(timeoutMs / 1000)} s`
-              : firstStderrLine(stderr, envelopeError(stdout) ?? `exited with code ${code}`)
-        reject(new CommandError(shortLine(cause)))
+              : firstStderrLine(
+                  stderr.toString('utf8'),
+                  envelopeError(stdout.toString('utf8')) ?? `exited with code ${code}`
+                )
+        reject(new CommandError(shortLine(cause), typeof code === 'number' && !error.killed ? code : null))
       }
     )
     if (input !== undefined) child.stdin?.end(input)
