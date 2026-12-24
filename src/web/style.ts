@@ -299,6 +299,9 @@ li.expanded .item:focus-visible { outline-offset: -2px; border-radius: 8px 8px 0
 .md li.task input { appearance: none; flex: none; position: relative; top: 1px; width: 12px; height: 12px; margin: 0; border: 1px solid var(--muted-fg); border-radius: 3px; background: transparent; }
 .md li.task input:checked { border-color: var(--success); background: var(--success); }
 .md li.task input:checked::after { content: ""; position: absolute; left: 3px; top: 0; width: 3px; height: 7px; border: solid #fff; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+.md li.task.doing input { border-color: var(--needs); }
+.md li.task.doing input::after { content: ""; position: absolute; inset: 2px 50% 2px 2px; border-radius: 1px; background: var(--needs); }
+.md .doing-note { color: var(--waiting-ink); font-size: 11px; white-space: nowrap; }
 .md li.task.done { color: var(--muted-fg); }
 .md code { padding: 0 4px; border-radius: 4px; background: var(--muted); font: 11px "SF Mono", SFMono-Regular, ui-monospace, Menlo, monospace; }
 .md pre { margin: 0 0 7px; padding: 8px 10px; border-radius: 6px; background: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }

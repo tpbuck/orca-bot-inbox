@@ -1,6 +1,6 @@
 // The Markdown bots write (headings, lists, checklists, bold, code, rules), parsed into blocks and drawn
 // as Preact elements: no HTML string ever reaches the page, so a bot's text cannot inject markup.
-import { taskLine } from '../request-lines'
+import { taskLine, type StepState } from '../request-lines'
 
 export type Inline =
   { kind: 'text' | 'strong' | 'em' | 'code'; text: string } | { kind: 'link'; text: string; href: string }
@@ -8,7 +8,7 @@ export type Block =
   | { kind: 'heading'; level: number; inline: Inline[] }
   | { kind: 'paragraph'; inline: Inline[] }
   | { kind: 'list'; ordered: boolean; items: Inline[][] }
-  | { kind: 'tasks'; items: { done: boolean; inline: Inline[] }[] }
+  | { kind: 'tasks'; items: { state: StepState; inline: Inline[] }[] }
   | { kind: 'code'; text: string }
   | { kind: 'quote'; inline: Inline[] }
   | { kind: 'rule' }
@@ -104,7 +104,7 @@ export function parseMarkdown(source: string): Block[] {
     const task = taskLine(line)
     if (task) {
       flush()
-      const step = { done: task.done, inline: parseInline(task.text) }
+      const step = { state: task.state, inline: parseInline(task.text) }
       const last = blocks[blocks.length - 1]
       if (last?.kind === 'tasks') last.items.push(step)
       else blocks.push({ kind: 'tasks', items: [step] })

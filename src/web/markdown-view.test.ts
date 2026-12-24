@@ -1,4 +1,5 @@
 import { assert, test } from 'orca/testing'
+import '../test-fixtures'
 import { draw, findAll, textOf, withClass } from './drawn'
 import { LinkedText, Markdown } from './markdown-view'
 
@@ -61,4 +62,15 @@ test('a checklist draws a read-only box per step, ticked or not, and the rest of
   assert.equal(findAll([list!], (node) => node.type === 'strong').length, 1)
   assert.equal(textOf(drawn), 'Plan:Dig. Turn it.Sowplain')
   assert.equal(findAll(drawn, (node) => node.type === 'ul').length, 2)
+})
+
+test('a step partly done is a half-filled box named in progress in words, neither ticked nor plain', () => {
+  const drawn = draw(Markdown({ source: '- [~] Build the shed\n- [ ] Sow' }))
+  const [doing, todo] = findAll(drawn, (node) => node.type === 'li')
+  assert.equal(doing!.props.class, 'task doing')
+  assert.equal(textOf([doing!]), 'Build the shed En cours')
+  const [box] = findAll([doing!], (node) => node.type === 'input')
+  assert.deepEqual([box!.props.checked, box!.props.indeterminate, box!.props.disabled], [false, true, true])
+  assert.equal(findAll([todo!], (node) => node.type === 'input')[0]!.props.indeterminate, false)
+  assert.equal(textOf([todo!]), 'Sow')
 })
