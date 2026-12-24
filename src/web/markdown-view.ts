@@ -1,5 +1,6 @@
 // Parsed Markdown drawn as Preact elements, so no bot text ever reaches the page as HTML.
 import { html } from '../vendor/preact.mjs'
+import { t } from '../i18n'
 import { linkUrls, parseMarkdown, type Inline } from './markdown'
 
 /** A web link opens in the browser, as the panel's pull requests do; never inside the panel. */
@@ -50,10 +51,17 @@ export function Markdown({ source }: { source: string }) {
           return html`<ul class="tasks">
             ${block.items.map(
               (step) =>
-                html`<li class=${step.done ? 'task done' : 'task'}>
-                  <input type="checkbox" checked=${step.done} disabled /><span
-                    ><${InlineText} parts=${step.inline}
-                  /></span>
+                html`<li class=${step.state === 'todo' ? 'task' : `task ${step.state}`}>
+                  <input
+                    type="checkbox"
+                    checked=${step.state === 'done'}
+                    indeterminate=${step.state === 'doing'}
+                    disabled
+                  /><span
+                    ><${InlineText} parts=${step.inline} />${
+                      step.state === 'doing' ? html` <span class="doing-note">${t().status.in_progress}</span>` : null
+                    }</span
+                  >
                 </li>`
             )}
           </ul>`
