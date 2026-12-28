@@ -95,3 +95,21 @@ test('a URL in the scope is a link', () => {
     ['https://example.com/garden']
   )
 })
+
+test('a table in any section of a brief is drawn as one, in the risk too', () => {
+  const table = '| Bed | Sun |\n|---|---|\n| North | none |'
+  const brief = parseBrief(
+    [
+      `## Your decision\nWhy now.\n\n${table}`,
+      `## Risk\n**Low** overall\n\n${table}\nRead twice.\n- Undo: see\n${table}`,
+      `## The situation\n${table}`,
+      `## Evidence and links\n**Beds**\n\n${table}`
+    ].join('\n')
+  )!
+  const tables = (nodes: ReturnType<typeof draw>) =>
+    findAll(nodes, (node) => node.type === 'table').map((node) => textOf([node]))
+  assert.deepEqual(tables(draw(BriefWhy({ brief }))), ['BedSunNorthnone'])
+  const drawn = draw(BriefSections({ brief }))
+  assert.deepEqual(tables(drawn), Array(4).fill('BedSunNorthnone'))
+  assert.equal(textOf(findAll(drawn, withClass('risk-note'))), 'overallBedSunNorthnoneRead twice.')
+})

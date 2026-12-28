@@ -7,8 +7,7 @@ import type { Board, BotItem, FocusRequest, LinkedPr, PrQuality } from '../proto
 import { plainText } from '../detail'
 import { descriptionOpensFirst, detailsAfterBoardRead, detailsReading, type DetailState } from './details'
 import { afterAnswer } from './answering'
-import { parseInline } from './markdown'
-import { InlineText, LinkedText, Markdown } from './markdown-view'
+import { InlineOrTable, LinkedText, Markdown } from './markdown-view'
 import { HistoryEvent } from './history-view'
 import { BriefScope, BriefSections, BriefWhy } from './brief-view'
 import { FactoryChecks, NamePill, RowMeta, SentReplies, StallLine, YouSaid, type NudgeState } from './meta-view'
@@ -546,7 +545,7 @@ function Detail({
               const number = several ? html`<span class="q-n tabular">${index + 1}.</span>` : null
               if (sentHere)
                 return html`<div class="ask-block">
-                  <p class="q">${number}<${InlineText} parts=${parseInline(decision.question)} /></p>
+                  <div class="q">${number}<${InlineOrTable} source=${decision.question} /></div>
                   <${SentReplies}
                     replies=${shownReplies(decision.replies)}
                     sent=${sentReply(index)}
@@ -581,7 +580,7 @@ function Detail({
               const keyClass = `k tabular${isOpen ? ' key' : ''}`
               const replies = shownReplies(decision.replies)
               return html`<div class=${`ask-block${isOpen ? ' open' : ''}`}>
-                <p class="q">${number}<${InlineText} parts=${parseInline(decision.question)} /></p>
+                <div class="q">${number}<${InlineOrTable} source=${decision.question} /></div>
                 ${
                   replies.length
                     ? html`<ol class="replies" aria-label=${plainText(decision.question)}>
