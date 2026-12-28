@@ -16,6 +16,7 @@ import { MergeButtons, nextMerge, requestMerge, type MergeEntry, type MergeStep 
 import { mergeablePrs, type MergeablePr } from '../merge'
 import { prKey } from '../quality'
 import { BotMenu, EVERY_BOT, TopicChips, ViewSwitch, type Scope, type Tab } from './nav-view'
+import { followBoard } from './live-updates'
 import { readNotice } from './read-notice'
 import { isFresh as isFreshAsk, markSeen as markRead, seenFrom, type Seen } from './seen'
 import { buildRequests, partOfLine } from '../request'
@@ -1365,7 +1366,11 @@ export function App() {
 
   // the worker reads the bots on its own and says when what they show changed
   useEffect(() => {
-    const subscription = orca.plugin.on('board.changed', (next) => setBoard(next))
+    const subscription = followBoard(
+      (changed) => orca.plugin.on('board.changed', changed),
+      () => orca.plugin.request('board.latest'),
+      setBoard
+    )
     return () => subscription.dispose()
   }, [])
 
