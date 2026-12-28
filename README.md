@@ -64,7 +64,8 @@ It never changes, closes or reassigns an item, makes no network call other than 
 ## Limits
 
 - Tested on macOS.
-- The bots are read every 45 seconds and once an agent's status settles, so a change made elsewhere can take that long to show.
+- The bots are read every 45 seconds and once an agent's status settles, so a change made elsewhere can take that long to show. An open panel then asks the worker for the new list.
+- Orca carries at most 1 MiB in one answer to the panel, the whole list included: several hundred open items fit, and a longer list cannot be shown.
 - An answer is a message in the item's chat, not a click on the bot's own reply buttons: the bot reads it as it reads anything you write there.
 - Orca lets only a bot write on its item (`orca bot item comment` refuses anyone else, and no plugin API writes on items), so your answer is not added to the item's history. The panel keeps it and shows it in the unfolded item, on this computer only; the bot's own reply on the item is what everyone else sees.
 - Snoozes, seen marks, answers and nudges saved before this version were kept by item number alone and are dropped: those snoozed items come back once, the items that need you show as unread once, an answer the bot has not read yet goes back to Needs you until the bot writes on the item, and earlier answers and nudges no longer show on their cards.

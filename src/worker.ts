@@ -846,7 +846,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     const print = fingerprint(board)
     if (print !== shown) {
       shown = print
-      orca.panels.post('board.changed', board)
+      orca.panels.post('board.changed', null)
     }
     void nudgeUnanswered(board)
     return board
@@ -980,6 +980,7 @@ export default function activate(orca: OrcaWorkerApi): void {
 
   orca.commands.register('bot-inbox.open', () => openPanel(orcaCli))
   orca.panels.handle('board.load', () => (latest && Date.now() - latest.loadedAt < FRESH_MS ? latest : read()))
+  orca.panels.handle('board.latest', () => latest ?? read())
   orca.panels.handle('item.answer', async ({ number, answers, bot }) => {
     const sent = await answered()
     // anything the bot writes on the item from the moment the answer leaves is its reply

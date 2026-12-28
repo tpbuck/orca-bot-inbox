@@ -103,7 +103,7 @@ const cache = new Map<string, string>()
 
 /**
  * Uploaded pictures travel whole, as data URLs inside the board, so together they stay under this
- * many characters: the board then fits in one answer (1 MiB) and one post (256 KiB) from the worker.
+ * many characters: the board then fits in one answer from the worker (1 MiB).
  * A picture past the budget is left out, and its bot shows its initials.
  */
 export const UPLOADS_BUDGET = 128 * 1024

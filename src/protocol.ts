@@ -301,6 +301,8 @@ declare module 'orca' {
   interface PluginRequests {
     /** Every open item of every bot on this computer, read through the `orca` CLI. */
     'board.load': { output: Board }
+    /** The board as the worker last published it, without reading the bots again: what a panel asks for on `board.changed`. */
+    'board.latest': { output: Board }
     /** One item's full content, as `orca bot item show` gives it. */
     'item.show': { input: { number: number; bot?: string }; output: ItemDetail }
     /** Shows the bot's workspace holding this chat, where the person answers. */
@@ -327,7 +329,7 @@ declare module 'orca' {
   }
   interface PluginPanelEvents {
     'item.focus': FocusRequest
-    /** What the bots show changed since the panel last heard. */
-    'board.changed': Board
+    /** The board changed since the panel last heard. It carries no board, which outgrows what Orca lets a post carry. */
+    'board.changed': null
   }
 }
