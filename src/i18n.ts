@@ -170,6 +170,29 @@ const en = {
       `${count} ${others ? 'other ' : ''}${plural(count, 'count', 'counts')} unchanged`,
     showAll: (count: number) => `Show all ${count}`
   },
+  picture: {
+    section: 'Pictures of the question',
+    open: (name: string) => `Enlarge picture ${name}`,
+    loading: (name: string) => `Reading ${name}…`,
+    retry: 'Try again',
+    close: 'Close',
+    previous: 'Previous picture',
+    next: 'Next picture',
+    count: (at: number, total: number) => `${at} of ${total}`,
+    actual: 'Actual size',
+    fit: 'Fit',
+    line: (name: string, why: string) => `${name}: ${why}`,
+    why: {
+      waiting: 'not copied from the NAS yet. Try again in a minute.',
+      unreachable: "the NAS can't be reached.",
+      failed: "this picture couldn't be read.",
+      size: "this picture can't be shown, it is over 10 MB.",
+      type: "this picture can't be shown, only PNG, JPEG, GIF and WebP are.",
+      missing: "this picture can't be shown, its file can't be read.",
+      server: "this picture can't be shown, it is on another computer.",
+      broken: "this picture can't be shown, its file is damaged."
+    }
+  },
   merge: {
     section: 'Merge',
     button: (pr: string) => `Merge ${pr}`,
@@ -604,6 +627,29 @@ const fr: Strings = {
       `${count} ${plural(count, 'compte', 'comptes')} ${others ? plural(count, 'autre ', 'autres ') : ''}inchangé${count === 1 ? '' : 's'}`,
     showAll: (count) => `Tout voir (${count})`
   },
+  picture: {
+    section: 'Images de la question',
+    open: (name) => `Agrandir l'image ${name}`,
+    loading: (name) => `Lecture de ${name}…`,
+    retry: 'Réessayer',
+    close: 'Fermer',
+    previous: 'Image précédente',
+    next: 'Image suivante',
+    count: (at, total) => `${at} sur ${total}`,
+    actual: 'Taille réelle',
+    fit: 'Ajuster',
+    line: (name, why) => `${name} : ${why}`,
+    why: {
+      waiting: 'pas encore copiée depuis le NAS. Réessaie dans une minute.',
+      unreachable: 'le NAS est injoignable.',
+      failed: "cette image n'a pas pu être lue.",
+      size: 'cette image ne peut pas être affichée, elle dépasse 10 Mo.',
+      type: 'cette image ne peut pas être affichée, seuls PNG, JPEG, GIF et WebP le sont.',
+      missing: 'cette image ne peut pas être affichée, son fichier est illisible.',
+      server: 'cette image ne peut pas être affichée, elle est sur un autre ordinateur.',
+      broken: 'cette image ne peut pas être affichée, son fichier est abîmé.'
+    }
+  },
   merge: {
     section: 'Fusion',
     button: (pr) => `Fusionner ${pr}`,
@@ -1005,6 +1051,29 @@ const ko: Strings = {
     project: (name) => `${name} 코드 상태`,
     unchanged: (count, others) => `${others ? '나머지 ' : ''}${count}개 변화 없음`,
     showAll: (count) => `${count}개 모두 보기`
+  },
+  picture: {
+    section: '질문의 그림',
+    open: (name) => `${name} 그림 크게 보기`,
+    loading: (name) => `${name} 읽는 중…`,
+    retry: '다시 시도',
+    close: '닫기',
+    previous: '이전 그림',
+    next: '다음 그림',
+    count: (at, total) => `${total}개 중 ${at}번째`,
+    actual: '실제 크기',
+    fit: '맞추기',
+    line: (name, why) => `${name}: ${why}`,
+    why: {
+      waiting: '아직 NAS에서 복사되지 않았습니다. 1분 뒤에 다시 시도하세요.',
+      unreachable: 'NAS에 연결할 수 없습니다.',
+      failed: '이 그림을 읽지 못했습니다.',
+      size: '이 그림은 10 MB를 넘어 표시할 수 없습니다.',
+      type: '이 그림은 표시할 수 없습니다. PNG, JPEG, GIF, WebP만 표시합니다.',
+      missing: '파일을 읽을 수 없어 이 그림을 표시할 수 없습니다.',
+      server: '다른 컴퓨터에 있어 이 그림을 표시할 수 없습니다.',
+      broken: '파일이 손상되어 이 그림을 표시할 수 없습니다.'
+    }
   },
   merge: {
     section: '병합',

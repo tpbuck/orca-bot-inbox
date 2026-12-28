@@ -103,7 +103,8 @@ test('more than five questions keep five and count the rest; a question with no 
     explanation: null,
     description: null,
     history: [],
-    brief: null
+    brief: null,
+    pictures: []
   })
 })
 

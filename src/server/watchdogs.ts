@@ -12,7 +12,7 @@ export const NAS_STATUS = '/volume1/appdata/orca-devbox/watchdog-status.json'
  * ssh without a password prompt (BatchMode), giving up on an unreachable NAS after 5 seconds, and
  * quiet about anything but errors, so a warning on the connection is not taken for the reason it failed.
  */
-const NAS_READ = ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=5', '-o', 'LogLevel=ERROR', 'nas', 'cat', NAS_STATUS]
+export const NAS_SSH = ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=5', '-o', 'LogLevel=ERROR', 'nas']
 
 const reasonOf = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
@@ -31,7 +31,7 @@ async function readStatus(
 export const nasWatchdog = (ssh: (args: string[]) => Promise<string>): Promise<MachineWatchdog> =>
   readStatus(
     'nas',
-    () => ssh(NAS_READ),
+    () => ssh([...NAS_SSH, 'cat', NAS_STATUS]),
     (error) => reasonOf(error).includes('No such file or directory')
   )
 
