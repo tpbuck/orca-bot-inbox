@@ -208,6 +208,7 @@ li.expanded .item .title { font-size: 13px; font-weight: 600; }
 .ask-block { display: flex; flex-direction: column; gap: 6px; }
 .q { margin: 0; font-size: 13.5px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
 .q.waits { font-size: 13px; font-weight: 500; }
+.q .md { font-weight: 400; }
 .q-n { color: var(--muted-fg); font-weight: 500; margin-right: 5px; }
 /* the replies sit in one tinted card under the question, as Orca draws an open question: the suggested row first, on the item's own surface */
 .replies { display: flex; flex-direction: column; margin: 0; padding: 8px; list-style: none; border: 1px solid var(--border); border-radius: 10px; background: color-mix(in srgb, var(--fg) 4%, transparent); }
@@ -277,6 +278,8 @@ button.answered:hover .change, button.answered:focus-visible .change { opacity: 
 .clamp3 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 .clamp3 .md > * { display: inline; margin: 0; }
 .clamp3 .md > * + *::before { content: " "; }
+.clamp3 .md-table * { display: inline; min-width: 0; padding: 0; border: 0; background: none; }
+.clamp3 .md-table :is(th, td)::after { content: " · "; }
 .link { align-self: flex-start; padding: 4px 0; border: 0; background: none; color: var(--muted-fg); font-size: 11px; font-weight: 500; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 .link:hover { color: var(--fg); }
 
@@ -306,6 +309,12 @@ li.expanded .item:focus-visible { outline-offset: -2px; border-radius: 8px 8px 0
 .md code { padding: 0 4px; border-radius: 4px; background: var(--muted); font: 11px "SF Mono", SFMono-Regular, ui-monospace, Menlo, monospace; }
 .md pre { margin: 0 0 7px; padding: 8px 10px; border-radius: 6px; background: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
 .md pre code { padding: 0; background: none; }
+/* a table at its text's width, a long cell's column kept readable: past the card's width it scrolls in its own box, never the panel */
+.md-table { max-width: 100%; overflow-x: auto; }
+.md table { border-collapse: collapse; font-size: 11.5px; line-height: 1.45; overflow-wrap: break-word; }
+.md th, .md td { padding: 4px 8px; border: 1px solid var(--border); text-align: left; vertical-align: top; }
+.md th { background: var(--muted); font-weight: 600; }
+.md .long { min-width: 13em; }
 .md hr { border: 0; border-top: 1px solid var(--border); margin: 10px 0; }
 .md blockquote { margin-left: 0; padding-left: 10px; border-left: 2px solid var(--border); color: var(--muted-fg); }
 

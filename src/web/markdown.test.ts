@@ -155,3 +155,77 @@ test('a description with no task line has no checklist block', () => {
     false
   )
 })
+
+const cellTexts = (cells: { text: string }[][]) => cells.map((cell) => cell.map((part) => part.text).join(''))
+
+test('a table under a bold line, among headings and lists, is a table, and the text after it stays its own', () => {
+  const blocks = parseMarkdown(
+    [
+      '## Evidence',
+      '1. First point',
+      '- a bullet',
+      '',
+      '**The 2 beds**',
+      '',
+      '| Bed | What grows | What does not |',
+      '|---|---|---|',
+      "| North bed | Shade plants: ferns, mint and the gardener's hostas | Tomatoes: they need sun, so South bed |",
+      '| South bed | **Tomatoes**, `basil` and [beans](https://example.com/beans) | <b>Ferns</b> |',
+      '',
+      '**The tools**',
+      '- A spade'
+    ].join('\n')
+  )
+  assert.deepEqual(
+    blocks.map((block) => block.kind),
+    ['heading', 'list', 'list', 'paragraph', 'table', 'paragraph', 'list']
+  )
+  const table = blocks[4]!
+  assert.ok(table.kind === 'table')
+  assert.deepEqual(cellTexts(table.head), ['Bed', 'What grows', 'What does not'])
+  assert.deepEqual(table.rows.map(cellTexts), [
+    ['North bed', "Shade plants: ferns, mint and the gardener's hostas", 'Tomatoes: they need sun, so South bed'],
+    ['South bed', 'Tomatoes, basil and beans', '<b>Ferns</b>']
+  ])
+  assert.deepEqual(table.rows[1]![1], [
+    { kind: 'strong', text: 'Tomatoes' },
+    { kind: 'text', text: ', ' },
+    { kind: 'code', text: 'basil' },
+    { kind: 'text', text: ' and ' },
+    { kind: 'link', text: 'beans', href: 'https://example.com/beans' }
+  ])
+})
+
+test('a table needs no outer pipes or blank lines around it, and ends at a line that is not a row', () => {
+  const blocks = parseMarkdown('Beds:\nBed | Sun\n:--- | ---:\nNorth | none\nThen water.\n\na | b\n--- | ---\n- x | y')
+  assert.deepEqual(
+    blocks.map((block) => block.kind),
+    ['paragraph', 'table', 'paragraph', 'table', 'list']
+  )
+  assert.ok(blocks[1]!.kind === 'table' && blocks[3]!.kind === 'table')
+  assert.deepEqual(blocks[1].rows.map(cellTexts), [['North', 'none']])
+  assert.deepEqual(blocks[3].rows, [])
+})
+
+test('a row short of cells is filled, one with too many keeps their text, and an escaped pipe splits nothing', () => {
+  const [table] = parseMarkdown('| a | b |\n|---|---|\n| one |\n| 1 | 2 | 3 |\n| `x \\| y` | |')
+  assert.ok(table!.kind === 'table')
+  assert.deepEqual(table.rows.map(cellTexts), [
+    ['one', ''],
+    ['1', '2 | 3'],
+    ['x | y', '']
+  ])
+})
+
+test('a pipe with no separator line of as many columns under it stays plain text', () => {
+  for (const source of ['Run a | b now', '| not a table |', 'a | b\nc | d', 'a | b\n|---|', 'a | b\n---', '|---|---|'])
+    assert.equal(
+      parseMarkdown(source).some((block) => block.kind === 'table'),
+      false,
+      source
+    )
+  assert.deepEqual(parseMarkdown('Run a | b now'), [
+    { kind: 'paragraph', inline: [{ kind: 'text', text: 'Run a | b now' }] }
+  ])
+  assert.deepEqual(parseMarkdown('```\n| a | b |\n|---|---|\n```'), [{ kind: 'code', text: '| a | b |\n|---|---|' }])
+})

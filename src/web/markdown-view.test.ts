@@ -1,7 +1,7 @@
 import { assert, test } from 'orca/testing'
 import '../test-fixtures'
 import { draw, findAll, textOf, withClass } from './drawn'
-import { LinkedText, Markdown } from './markdown-view'
+import { InlineOrTable, LinkedText, Markdown } from './markdown-view'
 
 const linksIn = (nodes: ReturnType<typeof draw>) =>
   findAll(nodes, (node) => node.type === 'a').map((link) => [textOf([link]), link.props.href])
@@ -73,4 +73,34 @@ test('a step partly done is a half-filled box named in progress in words, neithe
   assert.deepEqual([box!.props.checked, box!.props.indeterminate, box!.props.disabled], [false, true, true])
   assert.equal(findAll([todo!], (node) => node.type === 'input')[0]!.props.indeterminate, false)
   assert.equal(textOf([todo!]), 'Sow')
+})
+
+const TABLE = '| Bed | Notes |\n|---|---|\n| North | <img src=x> **shade**, see [plan](https://example.com/plan) |'
+
+test('a table draws its header and rows in a box that scrolls on its own, cell text never as HTML', () => {
+  const drawn = draw(Markdown({ source: TABLE }))
+  const [box] = findAll(drawn, withClass('md-table'))
+  const cells = (type: string) => findAll([box!], (node) => node.type === type).map((cell) => textOf([cell]))
+  assert.deepEqual(cells('th'), ['Bed', 'Notes'])
+  assert.deepEqual(cells('td'), ['North', '<img src=x> shade, see plan'])
+  assert.equal(findAll(drawn, (node) => node.type === 'img').length, 0)
+  assert.equal(findAll([box!], (node) => node.type === 'strong').length, 1)
+  assert.deepEqual(linksIn(drawn), [['plan', 'https://example.com/plan']])
+})
+
+test('only a cell of long text asks for a wide column', () => {
+  const long = 'Shade plants, such as ferns, mint and hostas, all year'
+  const drawn = draw(Markdown({ source: `| Bed | Notes |\n|---|---|\n| North | ${long} |` }))
+  assert.deepEqual(
+    findAll(drawn, withClass('long')).map((cell) => textOf([cell])),
+    [long]
+  )
+})
+
+test('a text drawn in one run becomes blocks only when it holds a table', () => {
+  const plain = draw(InlineOrTable({ source: 'Plant **now**\nor a | b?' }))
+  assert.equal(findAll(plain, withClass('md')).length, 0)
+  assert.equal(findAll(plain, (node) => node.type === 'strong').length, 1)
+  const tabled = draw(InlineOrTable({ source: `Which bed?\n\n${TABLE}` }))
+  assert.equal(findAll(tabled, (node) => node.type === 'table').length, 1)
 })

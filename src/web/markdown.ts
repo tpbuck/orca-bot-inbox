@@ -1,4 +1,4 @@
-// The Markdown bots write (headings, lists, checklists, bold, code, rules), parsed into blocks and drawn
+// The Markdown bots write (headings, lists, checklists, tables, bold, code, rules), parsed into blocks and drawn
 // as Preact elements: no HTML string ever reaches the page, so a bot's text cannot inject markup.
 import { taskLine, type StepState } from '../request-lines'
 
@@ -9,6 +9,7 @@ export type Block =
   | { kind: 'paragraph'; inline: Inline[] }
   | { kind: 'list'; ordered: boolean; items: Inline[][] }
   | { kind: 'tasks'; items: { state: StepState; inline: Inline[] }[] }
+  | { kind: 'table'; head: Inline[][]; rows: Inline[][][] }
   | { kind: 'code'; text: string }
   | { kind: 'quote'; inline: Inline[] }
   | { kind: 'rule' }
@@ -68,6 +69,34 @@ export function parseInline(text: string): Inline[] {
 const BULLET = /^\s*[-*+]\s+(.*)$/
 const NUMBERED = /^\s*\d+[.)]\s+(.*)$/
 
+const PIPE = /(?<!\\)\|/
+/** A line that opens another block, which ends a table even when it holds a pipe. */
+const BLOCK_START = /^\s*(?:[-*+]\s|\d+[.)]\s|#{1,6}\s|>|```)/
+
+/** A table line's cells: its outer pipes are optional, and `\|` is a pipe inside a cell. */
+function cellsOf(line: string): string[] {
+  return line
+    .trim()
+    .replace(/^\|/, '')
+    .replace(/(?<!\\)\|$/, '')
+    .split(PIPE)
+    .map((cell) => cell.trim().replace(/\\\|/g, '|'))
+}
+
+/** Whether a table starts here: a line with a pipe over a separator line, `|---|:--:|`, of as many columns. */
+function startsTable(line: string, next: string | undefined): boolean {
+  if (!next || !PIPE.test(line) || !PIPE.test(next)) return false
+  const marks = cellsOf(next)
+  return marks.every((mark) => /^:?-+:?$/.test(mark)) && marks.length === cellsOf(line).length
+}
+
+/** A row's cells at the table's width: missing ones empty, extra ones kept as text in the last. */
+function rowOf(line: string, width: number): Inline[][] {
+  const cells = cellsOf(line)
+  const fitted = [...cells.slice(0, width - 1), cells.slice(width - 1).join(' | ')]
+  return Array.from({ length: width }, (_, at) => parseInline(fitted[at] ?? ''))
+}
+
 export function parseMarkdown(source: string): Block[] {
   const blocks: Block[] = []
   const lines = source.replace(/\r\n?/g, '\n').split('\n')
@@ -117,6 +146,16 @@ export function parseMarkdown(source: string): Block[] {
       const last = blocks[blocks.length - 1]
       if (last?.kind === 'list' && last.ordered === ordered) last.items.push(parseInline(item[1]))
       else blocks.push({ kind: 'list', ordered, items: [parseInline(item[1])] })
+      continue
+    }
+    if (startsTable(line, lines[at + 1])) {
+      flush()
+      const head = cellsOf(line).map(parseInline)
+      const rows: Inline[][][] = []
+      at++
+      while (PIPE.test(lines[at + 1] ?? '') && !BLOCK_START.test(lines[at + 1]))
+        rows.push(rowOf(lines[++at], head.length))
+      blocks.push({ kind: 'table', head, rows })
       continue
     }
     if (!line.trim()) {
