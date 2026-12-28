@@ -100,26 +100,34 @@ function withoutAsk(decision: string[], ask: { question: string; replies: string
   })
 }
 
+/** A line joined onto a text with a space, or on its own line beside a table row, so a table stays one. */
+function joined(text: string, line: string): string {
+  if (!text) return line
+  const beside = text.slice(text.lastIndexOf('\n') + 1)
+  return `${text}${beside.includes('|') || line.includes('|') ? '\n' : ' '}${line}`
+}
+
 function riskOf(lines: string[]): Brief['risk'] {
   let rating: RiskRating | null = null
-  const note: string[] = []
+  let note = ''
   const labelled: Brief['risk']['lines'] = []
   for (const line of lines) {
     if (!line.trim()) continue
     const entry = RISK_LABEL.exec(line.trimStart())
-    const found = !rating && !note.length && !labelled.length ? RATING.exec(line) : null
+    const found = !rating && !note && !labelled.length ? RATING.exec(line) : null
     if (entry) labelled.push({ label: entry[1]!.trim(), text: line.trimStart().slice(entry[0].length).trim() })
-    else if (labelled.length) labelled[labelled.length - 1]!.text += ` ${line.replace(LIST_ITEM, '').trim()}`
-    else if (found) {
+    else if (labelled.length) {
+      const last = labelled[labelled.length - 1]!
+      last.text = joined(last.text, line.replace(LIST_ITEM, '').trim())
+    } else if (found) {
       // the rating word leaves the line with its emphasis and full stop; the rest is the note
       rating = found[1]!.toLowerCase() as RiskRating
       const before = strip(line.slice(0, found.index), MARKS)
       const after = strip(line.slice(found.index + found[0].length), MARKS + '.:', 'start').trim()
-      const rest = [before, after].filter(Boolean).join(' ')
-      if (rest) note.push(rest)
-    } else note.push(line.trim())
+      note = [before, after].filter(Boolean).join(' ')
+    } else note = joined(note, line.trim())
   }
-  return { rating, note: note.join(' '), lines: labelled }
+  return { rating, note, lines: labelled }
 }
 
 /** The lines as one text, each run of blank lines kept as one. */

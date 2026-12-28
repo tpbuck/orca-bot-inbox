@@ -1,6 +1,6 @@
 // Parsed Markdown drawn as Preact elements, so no bot text ever reaches the page as HTML.
 import { html } from '../vendor/preact.mjs'
-import { linkUrls, parseMarkdown, type Inline } from './markdown'
+import { linkUrls, parseInline, parseMarkdown, type Inline } from './markdown'
 
 /** A web link opens in the browser, as the panel's pull requests do; never inside the panel. */
 function openOutside(event: MouseEvent, href: string): void {
@@ -32,6 +32,18 @@ export function LinkedText({ text }: { text: string }) {
   return html`<${InlineText} parts=${linkUrls(text)} />`
 }
 
+/** A text drawn in one run, such as a question; one that holds a table, which a run would flatten, as blocks. */
+export function InlineOrTable({ source }: { source: string }) {
+  return parseMarkdown(source).some((block) => block.kind === 'table')
+    ? html`<${Markdown} source=${source} />`
+    : html`<${InlineText} parts=${parseInline(source)} />`
+}
+
+/** The characters past which a cell's column stays wide enough to read, the table scrolling instead. */
+const LONG_CELL = 40
+const cellClass = (parts: Inline[]) =>
+  parts.reduce((length, part) => length + part.text.length, 0) > LONG_CELL ? 'long' : ''
+
 export function Markdown({ source }: { source: string }) {
   return html`<div class="md">
     ${parseMarkdown(source).map((block) => {
@@ -44,6 +56,24 @@ export function Markdown({ source }: { source: string }) {
           return html`<blockquote><${InlineText} parts=${block.inline} /></blockquote>`
         case 'code':
           return html`<pre><code>${block.text}</code></pre>`
+        case 'table':
+          return html`<div class="md-table">
+            <table>
+              <thead>
+                <tr>
+                  ${block.head.map((parts) => html`<th class=${cellClass(parts)}><${InlineText} parts=${parts} /></th>`)}
+                </tr>
+              </thead>
+              <tbody>
+                ${block.rows.map(
+                  (row) =>
+                    html`<tr>
+                      ${row.map((parts) => html`<td class=${cellClass(parts)}><${InlineText} parts=${parts} /></td>`)}
+                    </tr>`
+                )}
+              </tbody>
+            </table>
+          </div>`
         case 'rule':
           return html`<hr />`
         case 'tasks':

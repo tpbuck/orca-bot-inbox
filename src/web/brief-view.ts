@@ -3,8 +3,7 @@
 import { html } from '../vendor/preact.mjs'
 import type { Brief } from '../brief'
 import { t } from '../i18n'
-import { parseInline } from './markdown'
-import { InlineText, LinkedText, Markdown } from './markdown-view'
+import { InlineOrTable, LinkedText, Markdown } from './markdown-view'
 
 /** How far the ask reaches, above the question. */
 export function BriefScope({ brief }: { brief: Brief }) {
@@ -28,14 +27,14 @@ export function BriefSections({ brief }: { brief: Brief }) {
       <h3 class="brief-h">
         ${strings.risk}${risk.rating ? html`<span class=${`badge ${risk.rating}`}>${strings.rating[risk.rating]}</span>` : null}
       </h3>
-      ${risk.note ? html`<p class="risk-note"><${InlineText} parts=${parseInline(risk.note)} /></p>` : null}
+      ${risk.note ? html`<div class="risk-note"><${InlineOrTable} source=${risk.note} /></div>` : null}
       ${
         risk.lines.length
           ? html`<dl class="risk-lines">
               ${risk.lines.map(
                 (line) =>
                   html`<dt>${line.label}</dt>
-                    <dd><${InlineText} parts=${parseInline(line.text)} /></dd>`
+                    <dd><${InlineOrTable} source=${line.text} /></dd>`
               )}
             </dl>`
           : null
