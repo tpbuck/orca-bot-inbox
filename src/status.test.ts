@@ -27,6 +27,8 @@ const garden = (fields: Partial<Extract<CodeHealth, { state: 'read' }>> = {}): C
   repo: 'example/garden-app',
   state: 'read',
   reviewedAt: null,
+  hasWorkflow: true,
+  noCheckByDesign: false,
   heartbeat: NOW - DAY,
   metrics: [{ key: 'design:errors', value: 232, change: 0, rises: [] }],
   ...fields
@@ -52,6 +54,16 @@ test('when every check is fine the line says so, quietly, with the time of the o
     )
   })
   assert.equal(statusOf([stalledCheck(0, at(15, 36), now)], [], null, now).summary, 'Tout va bien · 15:36')
+})
+
+test('a project with no GitHub check by design leaves the line as it is', async () => {
+  await inLanguage('en', () => {
+    const checks = [stalledCheck(0, at(15, 36), now)]
+    const byDesign = garden({ hasWorkflow: false, noCheckByDesign: true, heartbeat: null })
+    const status = statusOf(checks, [projectStatus(byDesign, now)], null, now)
+    assert.equal(status.tone, 'ok')
+    assert.equal(status.summary, 'All checks OK · 3:36 PM')
+  })
 })
 
 test('a problem turns the line amber and names it; a check that can’t be read or isn’t reporting turns it red, named first', async () => {

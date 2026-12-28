@@ -16,12 +16,18 @@ export const TREND_DAYS = 30
 /** Quiet repos go days without a pull request: a quality check older than this is flagged. */
 export const HEARTBEAT_STALE_AFTER = 7 * DAY
 
-export type CodeRepo = { name: string; repo: string }
+/** `noCheckByDesign` marks a repo the Repos with no GitHub check setting lists. */
+export type CodeRepo = { name: string; repo: string; noCheckByDesign?: boolean }
 
 const REPO = /^[\w.-]+\/[\w.-]+$/
 
-/** The setting as the worker reads it: its default until the person writes their own. */
-export function codeHealthReposOf(setting: unknown): CodeRepo[] {
+/** The settings as the worker reads them: Code health repos, marked by those Repos with no GitHub check lists. */
+export function codeHealthReposOf(setting: unknown, noCheckSetting?: unknown): CodeRepo[] {
+  const noCheck = new Set(reposOf(noCheckSetting).map(({ repo }) => repo.toLowerCase()))
+  return reposOf(setting).map((one) => (noCheck.has(one.repo.toLowerCase()) ? { ...one, noCheckByDesign: true } : one))
+}
+
+function reposOf(setting: unknown): CodeRepo[] {
   const text = typeof setting === 'string' ? setting : DEFAULT_CODE_HEALTH_REPOS
   return text.split(/[;\n]/).flatMap((part) => {
     const at = part.indexOf('=')
@@ -87,8 +93,9 @@ export type CountRow = {
 /** A project's code health in the status panel, and what the status line says of it. */
 export type ProjectStatus = {
   name: string
-  tone: Tone
-  /** When its quality check last ran and its standards were reviewed, or why it can't be read. */
+  /** Neutral when nothing is wrong but no check ran to say it is fine: the repo has none on GitHub, by design. */
+  tone: Tone | 'neutral'
+  /** When its quality check last ran, or that it has none, and when its standards were reviewed; or why it can't be read. */
   detail: string
   problems: { tone: Exclude<Tone, 'ok'>; text: string }[]
   /** The counts that moved in 30 days: rises first, then falls, then counts new in the window. */
@@ -130,7 +137,9 @@ const changeRank = (metric: CodeMetric) => (metric.change === null ? 2 : metric.
 /**
  * A project's code health in the status panel: each count that changed in 30 days by its plain name,
  * with the commits behind each rise, the rest folded. Amber once a count rose or its quality check is
- * late, red when it can't be read, has no baseline, or its quality check never ran.
+ * late, red when it can't be read, has no baseline, or its quality check never ran. A repo with no
+ * quality check workflow is neutral when the person listed it as such, and red otherwise: a workflow
+ * that went missing looks the same on GitHub.
  */
 export function projectStatus(health: CodeHealth, now: number): ProjectStatus {
   const strings = t().codeHealth
@@ -161,15 +170,25 @@ export function projectStatus(health: CodeHealth, now: number): ProjectStatus {
     rises: metric.rises.map((rise) => ({ by: moved(rise.by), title: rise.title, url: rise.url }))
   })
   const changed = health.metrics.filter((metric) => metric.change !== 0).sort((a, b) => changeRank(a) - changeRank(b))
-  const { heartbeat, reviewedAt } = health
+  const { hasWorkflow, noCheckByDesign, heartbeat, reviewedAt } = health
   const stale = heartbeat !== null && now - heartbeat > HEARTBEAT_STALE_AFTER
   const detail = [
-    heartbeat === null ? strings.neverChecked : strings.checked(t().shortDate(heartbeat)),
+    !hasWorkflow
+      ? noCheckByDesign
+        ? strings.noCheck
+        : strings.noWorkflow
+      : heartbeat === null
+        ? strings.neverChecked
+        : strings.checked(t().shortDate(heartbeat)),
     ...(stale ? [t().health.stale] : []),
+    ...(hasWorkflow && noCheckByDesign ? [strings.wronglyListed] : []),
     ...(reviewedAt === null ? [] : [strings.reviewedOn(t().shortDate(reviewedAt))])
   ].join(' · ')
   const problems: ProjectStatus['problems'] = [
-    ...(heartbeat === null ? [{ tone: 'bad' as const, text: problem.neverChecked(health.name) }] : []),
+    ...(!hasWorkflow && !noCheckByDesign ? [{ tone: 'bad' as const, text: problem.noWorkflow(health.name) }] : []),
+    ...(hasWorkflow && heartbeat === null ? [{ tone: 'bad' as const, text: problem.neverChecked(health.name) }] : []),
+    // left on the list, the repo would go quiet the day its workflow is lost
+    ...(hasWorkflow && noCheckByDesign ? [{ tone: 'warn' as const, text: problem.wronglyListed(health.name) }] : []),
     ...(stale ? [{ tone: 'warn' as const, text: problem.stale(health.name) }] : []),
     ...changed
       .filter((metric) => (metric.change ?? 0) > 0)
@@ -180,6 +199,7 @@ export function projectStatus(health: CodeHealth, now: number): ProjectStatus {
   ]
   return {
     ...alone(detail, problems),
+    ...(!hasWorkflow && !problems.length ? { tone: 'neutral' as const } : {}),
     changed: changed.map(row),
     unchanged: health.metrics.filter((metric) => metric.change === 0).map(row)
   }

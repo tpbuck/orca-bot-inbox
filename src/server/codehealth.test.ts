@@ -86,6 +86,8 @@ test('a repo is read with gh api, read only: the baseline, its 30 days of commit
     state: 'read',
     reviewedAt: NOW - 3 * DAY,
     // the latest run into main that checked anything: skipped and cancelled runs, and other bases, do not count
+    hasWorkflow: true,
+    noCheckByDesign: false,
     heartbeat: NOW - 3.5 * DAY,
     metrics: [
       {
@@ -105,17 +107,51 @@ test('a repo is read with gh api, read only: the baseline, its 30 days of commit
   })
 })
 
-test('no baseline on main reads as missing; no standards file or no quality workflow leaves that part empty', async () => {
+test('no baseline on main reads as missing; no standards file leaves that part empty', async () => {
   const { 'repos/example/garden-app/contents/quality-baseline.json': _, ...withoutBaseline } = answers
   assert.deepEqual(await readCodeHealth(gh(withoutBaseline), REPO, NOW), { ...REPO, state: 'missing' })
   const bare = {
     ...answers,
-    'repos/example/garden-app/commits?path=docs/architecture/CURRENT.md&per_page=1': [],
-    'repos/example/garden-app/actions/workflows?per_page=100': { workflows: [{ id: 7, name: 'Build and Deploy' }] }
+    'repos/example/garden-app/commits?path=docs/architecture/CURRENT.md&per_page=1': []
   }
   const health = await readCodeHealth(gh(bare), REPO, NOW)
   assert.equal(health.state === 'read' && health.reviewedAt, null)
-  assert.equal(health.state === 'read' && health.heartbeat, null)
+})
+
+const WORKFLOWS = 'repos/example/garden-app/actions/workflows?per_page=100'
+const RUNS = 'repos/example/garden-app/actions/workflows/9/runs?event=pull_request&per_page=30'
+const LISTED = { ...REPO, noCheckByDesign: true }
+
+test('no quality workflow is told apart from one that never ran, with whether the setting lists the repo', async () => {
+  const checkOf = async (table: Record<string, unknown>, repo: typeof REPO) => {
+    const health = await readCodeHealth(gh(table), repo, NOW)
+    assert.ok(health.state === 'read')
+    assert.equal(health.metrics.length, 2)
+    return [health.hasWorkflow, health.noCheckByDesign, health.heartbeat]
+  }
+  const none = { ...answers, [WORKFLOWS]: { total_count: 1, workflows: [{ id: 7, name: 'Build and Deploy' }] } }
+  assert.deepEqual(await checkOf(none, REPO), [false, false, null])
+  assert.deepEqual(await checkOf(none, LISTED), [false, true, null])
+  const neverRan = { ...answers, [RUNS]: { workflow_runs: [] } }
+  assert.deepEqual(await checkOf(neverRan, REPO), [true, false, null])
+  assert.deepEqual(await checkOf(neverRan, LISTED), [true, true, null])
+})
+
+test('workflows or runs that can’t be read are a failed read, never "no check", even for a repo listed as having none', async () => {
+  const { [WORKFLOWS]: _, ...noWorkflows } = answers
+  const { [RUNS]: __, ...noRuns } = answers
+  for (const table of [noWorkflows, noRuns])
+    assert.deepEqual(await readCodeHealth(gh(table), LISTED, NOW), {
+      ...REPO,
+      state: 'failed',
+      reason: 'gh: Not Found (HTTP 404)'
+    })
+  // an answer without the list says nothing about whether there is a workflow
+  for (const table of [
+    { ...answers, [WORKFLOWS]: { message: 'Unavailable' } },
+    { ...answers, [RUNS]: { message: 'Unavailable' } }
+  ])
+    assert.equal((await readCodeHealth(gh(table), LISTED, NOW)).state, 'failed')
 })
 
 test('any other failure says why, on the line of its repo', async () => {

@@ -789,7 +789,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   // the Bot areas and Bot colors settings, read with the language before each read they change
   let areas = areasOf(undefined)
   let colors = colorsOf(undefined)
-  // the Code health repos setting: each project's line says it is reading until its first read
+  // the Code health repos and Repos with no GitHub check settings: each project's line says it is reading until its first read
   let codeRepos: CodeRepo[] = []
   let codeHealth: CodeHealth[] = []
   let codeHealthRead: () => Promise<CodeHealth[]> = async () => []
@@ -961,7 +961,12 @@ export default function activate(orca: OrcaWorkerApi): void {
     setLanguage(resolveLanguage(await orca.settings.get('language').catch(() => undefined)))
     areas = areasOf(await orca.settings.get('areas').catch(() => undefined))
     colors = colorsOf(await orca.settings.get('colors').catch(() => undefined))
-    setCodeRepos(codeHealthReposOf(await orca.settings.get('codeHealthRepos').catch(() => undefined)))
+    setCodeRepos(
+      codeHealthReposOf(
+        await orca.settings.get('codeHealthRepos').catch(() => undefined),
+        await orca.settings.get('noCheckRepos').catch(() => undefined)
+      )
+    )
   }
   void applySettings()
     .then(() => read())

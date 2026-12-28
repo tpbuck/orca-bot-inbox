@@ -204,6 +204,10 @@ export type CodeHealth = { name: string; repo: string } & (
       metrics: CodeMetric[]
       /** The last commit to docs/architecture/CURRENT.md, the written standards; null when there is none. */
       reviewedAt: number | null
+      /** The repo has a factory-quality workflow on GitHub. */
+      hasWorkflow: boolean
+      /** The Repos with no GitHub check setting lists it: having no workflow is on purpose. */
+      noCheckByDesign: boolean
       /** The latest factory-quality run on a pull request into main that checked anything; null when none ran. */
       heartbeat: number | null
     }

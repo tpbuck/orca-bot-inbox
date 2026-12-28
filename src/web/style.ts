@@ -96,6 +96,7 @@ main { padding: 10px 8px 16px; display: flex; flex-direction: column; gap: 12px;
 .status-dot { flex: none; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--success); }
 .warn > .status-dot { background: var(--needs); }
 .bad > .status-dot { background: var(--destructive); }
+.neutral > .status-dot { background: var(--muted-fg); }
 .status-line.warn { color: var(--waiting-ink); }
 .status-line.bad { color: var(--danger-ink); }
 .status-panel { margin: -6px 4px 0; padding: 8px 10px; border-radius: 6px; background: var(--muted); display: flex; flex-direction: column; gap: 8px; font-size: 11.5px; }
