@@ -48,28 +48,38 @@ async function reviewedAt(gh: Gh, repo: string): Promise<number | null> {
   return last ? timeOf(last) : null
 }
 
-/** factory-quality runs only on pull requests: its heartbeat is the latest one into main that checked anything. */
-async function heartbeat(gh: Gh, repo: string): Promise<number | null> {
+/**
+ * Whether the repo has the factory-quality workflow, and its heartbeat: it runs only on pull requests,
+ * so the latest run into main that checked anything. An answer without its list is a failed read, never
+ * "no workflow" or "no run".
+ */
+async function qualityCheck(gh: Gh, repo: string): Promise<{ hasWorkflow: boolean; heartbeat: number | null }> {
   const { workflows } = await api<{ workflows?: { id?: number; name?: string }[] }>(
     gh,
     `repos/${repo}/actions/workflows?per_page=100`
   )
-  const workflow = workflows?.find((one) => one.name === QUALITY_WORKFLOW)
-  if (workflow?.id === undefined) return null
+  if (!workflows) throw new Error('GitHub did not list the workflows')
+  const workflow = workflows.find((one) => one.name === QUALITY_WORKFLOW)
+  if (!workflow) return { hasWorkflow: false, heartbeat: null }
   const { workflow_runs: runs } = await api<{
     workflow_runs?: { created_at?: string; conclusion?: string | null; pull_requests?: { base?: { ref?: string } }[] }[]
   }>(gh, `repos/${repo}/actions/workflows/${workflow.id}/runs?event=pull_request&per_page=30`)
+  if (!runs) throw new Error('GitHub did not list the quality check runs')
   // GitHub names a run's pull request only while it is open: a run naming none is taken as into main
-  const run = runs?.find((one) => {
+  const run = runs.find((one) => {
     const bases = (one.pull_requests ?? []).map((pr) => pr.base?.ref)
     return !UNCHECKED.has(one.conclusion ?? '') && (!bases.length || bases.includes('main'))
   })
-  return run?.created_at ? Date.parse(run.created_at) : null
+  return { hasWorkflow: true, heartbeat: run?.created_at ? Date.parse(run.created_at) : null }
 }
 
 const reasonOf = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
-export async function readCodeHealth(gh: Gh, { name, repo }: CodeRepo, now: number): Promise<CodeHealth> {
+export async function readCodeHealth(
+  gh: Gh,
+  { name, repo, noCheckByDesign = false }: CodeRepo,
+  now: number
+): Promise<CodeHealth> {
   let current: Record<string, number>
   try {
     current = await baselineAt(gh, repo)
@@ -79,10 +89,10 @@ export async function readCodeHealth(gh: Gh, { name, repo }: CodeRepo, now: numb
   }
   try {
     const since = now - TREND_DAYS * DAY
-    const [versions, reviewed, checked] = await Promise.all([
+    const [versions, reviewed, check] = await Promise.all([
       history(gh, repo, new Date(since).toISOString()),
       reviewedAt(gh, repo),
-      heartbeat(gh, repo)
+      qualityCheck(gh, repo)
     ])
     return {
       name,
@@ -90,7 +100,8 @@ export async function readCodeHealth(gh: Gh, { name, repo }: CodeRepo, now: numb
       state: 'read',
       metrics: trendOf(current, versions, since),
       reviewedAt: reviewed,
-      heartbeat: checked
+      noCheckByDesign,
+      ...check
     }
   } catch (error) {
     return { name, repo, state: 'failed', reason: reasonOf(error) }

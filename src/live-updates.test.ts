@@ -47,7 +47,9 @@ const realEnv = Object.fromEntries(
   ['HOME', 'PATH', 'ORCA_CLI_COMMAND', 'ORCA_USER_DATA_PATH'].map((name) => [name, process.env[name]])
 )
 const realSetInterval = globalThis.setInterval
-let home: string | undefined
+// one folder for every test: the worker keeps the stand-in's path from when its module loads
+const home = mkdtempSync(join(tmpdir(), 'bot-inbox-'))
+process.once('exit', () => rmSync(home, { recursive: true, force: true }))
 let worker: TestWorker | undefined
 
 afterEach(async () => {
@@ -58,29 +60,27 @@ afterEach(async () => {
     if (value === undefined) delete process.env[name]
     else process.env[name] = value
   }
-  if (home) rmSync(home, { recursive: true, force: true })
-  home = undefined
 })
 
 function script(name: string, body: string): string {
-  const file = join(home!, name)
+  const file = join(home, name)
   writeFileSync(file, `#!/bin/sh\n${body}\n`)
   chmodSync(file, 0o755)
   return file
 }
 
-async function startWorker(): Promise<TestWorker> {
-  home = mkdtempSync(join(tmpdir(), 'bot-inbox-'))
+const refuse = 'echo "not reached in tests" >&2; exit 1'
+
+async function startWorker({ gh = refuse, settings = {} as Record<string, string> } = {}): Promise<TestWorker> {
   const answer = (name: string, result: unknown) =>
-    writeFileSync(join(home!, `${name}.json`), JSON.stringify({ ok: true, result }))
+    writeFileSync(join(home, `${name}.json`), JSON.stringify({ ok: true, result }))
   answer('bots', { bots: BOTS.map((name) => ({ id: name, name })) })
   answer('none', { items: [], nextCursor: null })
   BOTS.forEach((name, bot) =>
     answer(name, { items: Array.from({ length: PER_BOT }, (_, at) => row(bot, at + 1)), nextCursor: null })
   )
-  const refuse = 'echo "not reached in tests" >&2; exit 1'
   script('ssh', refuse)
-  script('gh', refuse)
+  script('gh', gh)
   process.env.ORCA_CLI_COMMAND = script(
     'orca',
     `cd "${home}"
@@ -96,7 +96,7 @@ exit 1`
   globalThis.setInterval = ((...args: Parameters<typeof realSetInterval>) =>
     realSetInterval(...args).unref()) as typeof realSetInterval
   // the home folder is looked up as the module loads, so it loads once the stand-in is set
-  return mountWorker(await import('./worker'), { host: mockHost() })
+  return mountWorker(await import('./worker'), { host: mockHost({ settings }) })
 }
 
 test('an inbox too long for one post still reaches the open panel whole', async () => {
@@ -124,4 +124,33 @@ test('an inbox too long for one post still reaches the open panel whole', async 
   assert.equal(shown[0]!.snoozedHere.length, 1)
   assert.ok(sizeOf(shown[0]) <= ANSWER_LIMIT, `answered ${sizeOf(shown[0])} bytes`)
   assert.deepEqual(worker.refusals, [])
+})
+
+test('the settings reach the code health read: of two repos with no workflow, only the listed one is so by design', async () => {
+  const baseline = Buffer.from(JSON.stringify({ metrics: { 'design:errors': 4 } })).toString('base64')
+  worker = await startWorker({
+    gh: `case "$2" in
+*/contents/*) echo '{"content":"${baseline}"}' ;;
+*/commits*) echo '[]' ;;
+*/actions/workflows*) echo '{"workflows":[]}' ;;
+*) ${refuse} ;;
+esac`,
+    settings: {
+      codeHealthRepos: 'Garden = example/garden-app; Seeds = example/seed-shelf',
+      noCheckRepos: 'example/seed-shelf'
+    }
+  })
+  let { codeHealth } = await worker.request('board.load')
+  // never waited on by the board: it says reading until the first read lands
+  for (let tries = 0; tries < 200 && codeHealth.some((health) => health.state === 'reading'); tries++) {
+    await new Promise((resolve) => setTimeout(resolve, 25))
+    codeHealth = (await worker.request('board.latest')).codeHealth
+  }
+  assert.deepEqual(
+    codeHealth.map((health) => health.state === 'read' && [health.name, health.hasWorkflow, health.noCheckByDesign]),
+    [
+      ['Garden', false, false],
+      ['Seeds', false, true]
+    ]
+  )
 })

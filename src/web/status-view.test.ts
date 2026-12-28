@@ -12,6 +12,8 @@ const garden: CodeHealth = {
   repo: 'example/garden-app',
   state: 'read',
   reviewedAt: null,
+  hasWorkflow: true,
+  noCheckByDesign: false,
   heartbeat: NOW - DAY,
   metrics: [
     {
@@ -24,6 +26,12 @@ const garden: CodeHealth = {
     { key: 'smell:long-function', value: 160, change: 0, rises: [] },
     { key: 'words:errors', value: 51, change: 0, rises: [] }
   ]
+}
+const BY_DESIGN = {
+  hasWorkflow: false,
+  noCheckByDesign: true,
+  heartbeat: null,
+  metrics: [{ key: 'words:errors', value: 51, change: 0, rises: [] }]
 }
 const status = () =>
   statusOf(
@@ -82,6 +90,24 @@ test('opened, the panel lists each check with its last time, then each projectâ€
     )
     assert.equal(findAll(all, withClass('count')).length, 4)
     assert.match(textOf(findAll(all, withClass('counts-more'))), /Show less/)
+  })
+})
+
+test('a project with no GitHub check by design has a neutral head and still shows its counts', async () => {
+  await inLanguage('en', () => {
+    const project = projectStatus({ ...garden, ...BY_DESIGN }, NOW)
+    const panel = draw(
+      StatusPanel({
+        status: statusOf([stalledCheck(0, NOW, NOW)], [project], null, NOW),
+        showAll: ['Garden'],
+        onShowAll: () => undefined,
+        onOpenItem: () => undefined
+      })
+    )
+    const [head] = findAll(panel, withClass('project-head'))
+    assert.ok(withClass('neutral')(head!))
+    assert.equal(textOf([head!]).replace(/\s+/g, ' ').trim(), 'Garden code health no GitHub check')
+    assert.equal(findAll(panel, withClass('count')).length, 1)
   })
 })
 

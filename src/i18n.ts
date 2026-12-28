@@ -122,6 +122,10 @@ const en = {
     words: (errors: string) => `words ${errors}`,
     checked: (date: string) => `checked ${date}`,
     neverChecked: 'quality check never ran',
+    noCheck: 'no GitHub check',
+    noWorkflow:
+      'no factory-quality workflow on GitHub (if on purpose, add it to the "Repos with no GitHub check" setting)',
+    wronglyListed: 'remove it from the "Repos with no GitHub check" setting',
     missing: 'no quality-baseline.json on main',
     reading: 'reading…',
     unreadable: (reason: string) => `could not be read: ${reason}`,
@@ -137,6 +141,8 @@ const en = {
       missing: (project: string) => `${project} has no quality baseline`,
       unreadable: (project: string) => `${project} code health can’t be read`,
       neverChecked: (project: string) => `${project} quality check never ran`,
+      noWorkflow: (project: string) => `${project} has no quality check workflow`,
+      wronglyListed: (project: string) => `${project} has a GitHub check but is listed as having none`,
       stale: (project: string) => `${project} quality check stale`
     },
     metricNames: {
@@ -575,6 +581,10 @@ const fr: Strings = {
     words: (errors) => `mots ${errors}`,
     checked: (date) => `vérifié le ${date}`,
     neverChecked: "le contrôle qualité n'a jamais tourné",
+    noCheck: 'pas de contrôle GitHub',
+    noWorkflow:
+      "pas de workflow factory-quality sur GitHub (si c'est voulu, ajoute-le au réglage « Repos with no GitHub check »)",
+    wronglyListed: 'à retirer du réglage « Repos with no GitHub check »',
     missing: 'pas de quality-baseline.json sur main',
     reading: 'lecture…',
     unreadable: (reason) => `illisible : ${reason}`,
@@ -590,6 +600,8 @@ const fr: Strings = {
       missing: (project) => `${project} n'a pas de référence qualité`,
       unreadable: (project) => `santé du code de ${project} illisible`,
       neverChecked: (project) => `contrôle qualité de ${project} jamais passé`,
+      noWorkflow: (project) => `${project} n'a pas de workflow de contrôle qualité`,
+      wronglyListed: (project) => `${project} a un contrôle GitHub mais est listé comme n'en ayant pas`,
       stale: (project) => `contrôle qualité de ${project} en retard`
     },
     metricNames: {
@@ -1006,6 +1018,9 @@ const ko: Strings = {
     words: (errors) => `용어 ${errors}`,
     checked: (date) => `${date} 확인`,
     neverChecked: '품질 검사가 실행된 적 없음',
+    noCheck: 'GitHub 검사 없음',
+    noWorkflow: 'GitHub에 factory-quality 워크플로 없음 (의도한 것이면 "Repos with no GitHub check" 설정에 추가)',
+    wronglyListed: '"Repos with no GitHub check" 설정에서 제거하세요',
     missing: 'main에 quality-baseline.json 없음',
     reading: '읽는 중…',
     unreadable: (reason) => `읽을 수 없음: ${reason}`,
@@ -1020,6 +1035,8 @@ const ko: Strings = {
       missing: (project) => `${project} 품질 기준 없음`,
       unreadable: (project) => `${project} 코드 상태 읽을 수 없음`,
       neverChecked: (project) => `${project} 품질 검사 실행된 적 없음`,
+      noWorkflow: (project) => `${project} 품질 검사 워크플로 없음`,
+      wronglyListed: (project) => `${project} GitHub 검사가 있는데 없는 것으로 등록됨`,
       stale: (project) => `${project} 품질 검사 오래됨`
     },
     metricNames: {

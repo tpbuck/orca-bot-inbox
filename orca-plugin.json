@@ -98,6 +98,13 @@
         "description": "The projects whose code health shows in the status line at the top of the panel, and whose linked pull requests show their checks by name and their quality on their cards, as \"Name = owner/repo\" pairs split by semicolons. Each needs a quality-baseline.json on main; it is read hourly with your gh login.",
         "type": "string",
         "default": ""
+      },
+      {
+        "key": "noCheckRepos",
+        "title": "Repos with no GitHub check",
+        "description": "Which of the Code health repos have no factory-quality workflow on GitHub on purpose, as owner/repo split by semicolons. Each shows \"no GitHub check\" instead of a red problem. A repo left out with no workflow is red, in case the workflow was lost.",
+        "type": "string",
+        "default": ""
       }
     ]
   },

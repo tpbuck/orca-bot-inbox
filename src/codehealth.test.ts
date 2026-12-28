@@ -22,6 +22,30 @@ test('the Code health repos setting is "Name = owner/repo" pairs, in order, and 
   ])
 })
 
+test('the Repos with no GitHub check setting marks the listed repos, by owner/repo in any case; one it does not name is unmarked', () => {
+  const repos = 'Garden = example/garden-app; Seeds = example/seed-shelf'
+  const garden = { name: 'Garden', repo: 'example/garden-app' }
+  const seeds = { name: 'Seeds', repo: 'example/seed-shelf' }
+  assert.deepEqual(codeHealthReposOf(repos, 'Example/Seed-Shelf'), [garden, { ...seeds, noCheckByDesign: true }])
+  // the same pairs as Code health repos are read too
+  assert.deepEqual(codeHealthReposOf(repos, 'Shelf = example/seed-shelf;'), [
+    garden,
+    { ...seeds, noCheckByDesign: true }
+  ])
+  // a name alone, a repo not under Code health repos, or nothing marks none
+  for (const setting of ['Seeds', 'example/other', '', undefined])
+    assert.deepEqual(codeHealthReposOf(repos, setting), [garden, seeds])
+})
+
+test('the manifest names no repo with no GitHub check until the person does', () => {
+  const manifest = JSON.parse(readFileSync(new URL('../orca-plugin.json', import.meta.url), 'utf8')) as {
+    contributes: { settings: { key: string; title: string; default: unknown }[] }
+  }
+  const setting = manifest.contributes.settings.find((one) => one.key === 'noCheckRepos')
+  assert.equal(setting?.title, 'Repos with no GitHub check')
+  assert.equal(setting?.default, '')
+})
+
 test("the manifest's Code health repos default is the list the worker falls back to", () => {
   const manifest = JSON.parse(readFileSync(new URL('../orca-plugin.json', import.meta.url), 'utf8')) as {
     contributes: { settings: { key: string; title: string; default: unknown }[] }
@@ -91,6 +115,8 @@ const read = (fields: Partial<Extract<CodeHealth, { state: 'read' }>> = {}): Cod
   repo: 'example/garden-app',
   state: 'read',
   reviewedAt: Date.parse('2026-11-24T18:00:00Z'),
+  hasWorkflow: true,
+  noCheckByDesign: false,
   heartbeat: NOW - DAY,
   metrics: [
     { key: 'architecture:exceptions', value: 18, change: 0, rises: [] },
@@ -184,6 +210,48 @@ test('a quality check that has not run on a pull request into main for 7 days is
     assert.equal(never.detail, 'quality check never ran')
     assert.deepEqual(never.problems, [{ tone: 'bad', text: 'Garden quality check never ran' }])
     assert.equal(never.tone, 'bad')
+  })
+})
+
+test('a project listed as having no GitHub check says so in neutral, keeps its counts, and claims no run', async () => {
+  const byDesign = { hasWorkflow: false, noCheckByDesign: true, heartbeat: null }
+  const calm = [{ key: 'design:errors', value: 10, change: 0, rises: [] }]
+  await inLanguage('en', () => {
+    const project = projectStatus(read({ ...byDesign, metrics: calm }), NOW)
+    assert.equal(project.detail, 'no GitHub check · standards reviewed Nov 24')
+    assert.equal(project.tone, 'neutral')
+    assert.deepEqual(project.problems, [])
+    assert.deepEqual(names(project.unchanged), ['Design errors no change in 30 days'])
+    // a count that rose is still worth a look
+    const rose = projectStatus(read(byDesign), NOW)
+    assert.equal(rose.tone, 'warn')
+    assert.deepEqual(rose.problems, [{ tone: 'warn', text: 'design errors up 7 in Garden' }])
+  })
+})
+
+test('a project with no workflow that is not listed is red: a lost check never goes quiet', async () => {
+  const lost = { hasWorkflow: false, noCheckByDesign: false, heartbeat: null, metrics: [], reviewedAt: null }
+  await inLanguage('en', () => {
+    const project = projectStatus(read(lost), NOW)
+    assert.equal(project.tone, 'bad')
+    assert.equal(
+      project.detail,
+      'no factory-quality workflow on GitHub (if on purpose, add it to the "Repos with no GitHub check" setting)'
+    )
+    assert.deepEqual(project.problems, [{ tone: 'bad', text: 'Garden has no quality check workflow' }])
+  })
+})
+
+test('a project listed as having no GitHub check that has one is judged by its runs, and amber until it is off the list', async () => {
+  const listed = { hasWorkflow: true, noCheckByDesign: true, metrics: [], reviewedAt: null }
+  await inLanguage('en', () => {
+    const ran = projectStatus(read(listed), NOW)
+    assert.equal(ran.tone, 'warn')
+    assert.match(ran.detail, /^checked \w{3} \d+ · remove it from the "Repos with no GitHub check" setting$/)
+    assert.deepEqual(ran.problems, [{ tone: 'warn', text: 'Garden has a GitHub check but is listed as having none' }])
+    const never = projectStatus(read({ ...listed, heartbeat: null }), NOW)
+    assert.equal(never.tone, 'bad')
+    assert.equal(never.problems[0]!.text, 'Garden quality check never ran')
   })
 })
 
