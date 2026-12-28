@@ -40,17 +40,22 @@ export function stageStep(stage: string): number | null {
   return at < 0 ? null : at
 }
 
-/** A GitHub task list line: a bullet, at any indent, then `[ ]` or `[x]`, then the step. */
-const TASK_LINE = /^[ \t]*[-*+][ \t]+\[([ xX])\][ \t]+(.*)$/
+/** Where a step stands: `[ ]` to do, `[~]` partly done, `[x]` done. */
+export type StepState = 'todo' | 'doing' | 'done'
+
+/** A GitHub task list line: a bullet, at any indent, then `[ ]`, `[x]` or the bots' own `[~]`, then the step. */
+const TASK_LINE = /^[ \t]*[-*+][ \t]+\[([ xX~])\][ \t]+(.*)$/
 const FENCE = /^\s*```/
 
-/** The step a task list line holds, ticked or not; null for any other line. */
-export function taskLine(line: string): { done: boolean; text: string } | null {
+/** The step a task list line holds and where it stands; null for any other line. */
+export function taskLine(line: string): { state: StepState; text: string } | null {
   const found = TASK_LINE.exec(line)
-  return found ? { done: found[1] !== ' ', text: found[2]!.trim() } : null
+  if (!found) return null
+  const state = found[1] === ' ' ? 'todo' : found[1] === '~' ? 'doing' : 'done'
+  return { state, text: found[2]!.trim() }
 }
 
-/** How many steps the description's checklist holds and how many are ticked; a line inside a code block is none. */
+/** How many steps the description's checklist holds and how many are ticked, one partly done not being so; a line inside a code block is none. */
 export function checklistSteps(description: string | null): ChecklistSteps {
   const steps = { done: 0, total: 0 }
   let inCode = false
@@ -59,7 +64,7 @@ export function checklistSteps(description: string | null): ChecklistSteps {
     const step = inCode ? null : taskLine(line)
     if (step) {
       steps.total++
-      if (step.done) steps.done++
+      if (step.state === 'done') steps.done++
     }
   }
   return steps

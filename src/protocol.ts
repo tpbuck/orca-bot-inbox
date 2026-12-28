@@ -55,7 +55,7 @@ export type BotItem = {
   partOf: PartOf | null
 }
 
-/** A request's checklist: its `- [ ]` and `- [x]` lines, and how many of them are ticked. */
+/** A request's checklist: its `- [ ]`, `- [~]` and `- [x]` lines, and how many of them are ticked. */
 export type ChecklistSteps = { done: number; total: number }
 
 /** A "Part of request: <title> (<uid>)" line: the uid matches, the title is for people. */
@@ -305,6 +305,8 @@ declare module 'orca' {
   interface PluginRequests {
     /** Every open item of every bot on this computer, read through the `orca` CLI. */
     'board.load': { output: Board }
+    /** The board as the worker last published it, without reading the bots again: what a panel asks for on `board.changed`. */
+    'board.latest': { output: Board }
     /** One item's full content, as `orca bot item show` gives it. */
     'item.show': { input: { number: number; bot?: string }; output: ItemDetail }
     /** One part of a picture `item.show` named, base64, or why it can't be shown. */
@@ -333,7 +335,7 @@ declare module 'orca' {
   }
   interface PluginPanelEvents {
     'item.focus': FocusRequest
-    /** What the bots show changed since the panel last heard. */
-    'board.changed': Board
+    /** The board changed since the panel last heard. It carries no board, which outgrows what Orca lets a post carry. */
+    'board.changed': null
   }
 }

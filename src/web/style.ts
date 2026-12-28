@@ -208,6 +208,7 @@ li.expanded .item .title { font-size: 13px; font-weight: 600; }
 .ask-block { display: flex; flex-direction: column; gap: 6px; }
 .q { margin: 0; font-size: 13.5px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
 .q.waits { font-size: 13px; font-weight: 500; }
+.q .md { font-weight: 400; }
 .q-n { color: var(--muted-fg); font-weight: 500; margin-right: 5px; }
 /* the question's pictures: one alone at the card's width, several as small tiles; a line of text where one can't be read */
 .pictures { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px; }
@@ -299,6 +300,8 @@ button.answered:hover .change, button.answered:focus-visible .change { opacity: 
 .clamp3 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 .clamp3 .md > * { display: inline; margin: 0; }
 .clamp3 .md > * + *::before { content: " "; }
+.clamp3 .md-table * { display: inline; min-width: 0; padding: 0; border: 0; background: none; }
+.clamp3 .md-table :is(th, td)::after { content: " · "; }
 .link { align-self: flex-start; padding: 4px 0; border: 0; background: none; color: var(--muted-fg); font-size: 11px; font-weight: 500; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 .link:hover { color: var(--fg); }
 
@@ -321,10 +324,19 @@ li.expanded .item:focus-visible { outline-offset: -2px; border-radius: 8px 8px 0
 .md li.task input { appearance: none; flex: none; position: relative; top: 1px; width: 12px; height: 12px; margin: 0; border: 1px solid var(--muted-fg); border-radius: 3px; background: transparent; }
 .md li.task input:checked { border-color: var(--success); background: var(--success); }
 .md li.task input:checked::after { content: ""; position: absolute; left: 3px; top: 0; width: 3px; height: 7px; border: solid #fff; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+.md li.task.doing input { border-color: var(--needs); }
+.md li.task.doing input::after { content: ""; position: absolute; inset: 2px 50% 2px 2px; border-radius: 1px; background: var(--needs); }
+.md .doing-note { color: var(--waiting-ink); font-size: 11px; white-space: nowrap; }
 .md li.task.done { color: var(--muted-fg); }
 .md code { padding: 0 4px; border-radius: 4px; background: var(--muted); font: 11px "SF Mono", SFMono-Regular, ui-monospace, Menlo, monospace; }
 .md pre { margin: 0 0 7px; padding: 8px 10px; border-radius: 6px; background: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
 .md pre code { padding: 0; background: none; }
+/* a table at its text's width, a long cell's column kept readable: past the card's width it scrolls in its own box, never the panel */
+.md-table { max-width: 100%; overflow-x: auto; }
+.md table { border-collapse: collapse; font-size: 11.5px; line-height: 1.45; overflow-wrap: break-word; }
+.md th, .md td { padding: 4px 8px; border: 1px solid var(--border); text-align: left; vertical-align: top; }
+.md th { background: var(--muted); font-weight: 600; }
+.md .long { min-width: 13em; }
 .md hr { border: 0; border-top: 1px solid var(--border); margin: 10px 0; }
 .md blockquote { margin-left: 0; padding-left: 10px; border-left: 2px solid var(--border); color: var(--muted-fg); }
 
