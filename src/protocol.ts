@@ -53,7 +53,7 @@ export type BotItem = {
   partOf: PartOf | null
 }
 
-/** A request's checklist: its `- [ ]` and `- [x]` lines, and how many of them are ticked. */
+/** A request's checklist: its `- [ ]`, `- [~]` and `- [x]` lines, and how many of them are ticked. */
 export type ChecklistSteps = { done: number; total: number }
 
 /** A "Part of request: <title> (<uid>)" line: the uid matches, the title is for people. */

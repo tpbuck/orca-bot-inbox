@@ -108,14 +108,14 @@ test('plain text gets its URLs linked and nothing else read as Markdown', () => 
   assert.deepEqual(linkUrls('No link here ?'), [{ kind: 'text', text: 'No link here\u00a0?' }])
 })
 
-test('task list lines are a checklist, ticked or not, nested or not; other bullets stay a list', () => {
+test('task list lines are a checklist, ticked, partly done or not, nested or not; other bullets stay a list', () => {
   const blocks = parseMarkdown(
     [
       '- [x] **1. Dig the beds.** Turn the soil.',
       '- [ ] **2. Sow the peas.**',
       '  - [X] Soak the seeds',
       '    rinse them first',
-      '* [ ] Water',
+      '* [~] Water',
       '- a plain bullet',
       '- [ ] Label the rows'
     ].join('\n')
@@ -125,25 +125,25 @@ test('task list lines are a checklist, ticked or not, nested or not; other bulle
       kind: 'tasks',
       items: [
         {
-          done: true,
+          state: 'done',
           inline: [
             { kind: 'strong', text: '1. Dig the beds.' },
             { kind: 'text', text: ' Turn the soil.' }
           ]
         },
-        { done: false, inline: [{ kind: 'strong', text: '2. Sow the peas.' }] },
+        { state: 'todo', inline: [{ kind: 'strong', text: '2. Sow the peas.' }] },
         {
-          done: true,
+          state: 'done',
           inline: [
             { kind: 'text', text: 'Soak the seeds' },
             { kind: 'text', text: ' rinse them first' }
           ]
         },
-        { done: false, inline: [{ kind: 'text', text: 'Water' }] }
+        { state: 'doing', inline: [{ kind: 'text', text: 'Water' }] }
       ]
     },
     { kind: 'list', ordered: false, items: [[{ kind: 'text', text: 'a plain bullet' }]] },
-    { kind: 'tasks', items: [{ done: false, inline: [{ kind: 'text', text: 'Label the rows' }] }] }
+    { kind: 'tasks', items: [{ state: 'todo', inline: [{ kind: 'text', text: 'Label the rows' }] }] }
   ])
 })
 

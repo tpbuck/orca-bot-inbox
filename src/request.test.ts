@@ -70,19 +70,20 @@ test('a smaller item names its request by title and uid, and the uid is what cou
 
 test('a task list line is a step, ticked or not, with any bullet, indent or case of x', () => {
   assert.deepEqual(taskLine('- [ ] **1. Dig the beds.** Turn the soil.'), {
-    done: false,
+    state: 'todo',
     text: '**1. Dig the beds.** Turn the soil.'
   })
-  assert.deepEqual(taskLine('- [x] Sow the peas'), { done: true, text: 'Sow the peas' })
-  assert.deepEqual(taskLine('    * [X] Water them'), { done: true, text: 'Water them' })
-  assert.deepEqual(taskLine('\t+ [ ] Label the rows'), { done: false, text: 'Label the rows' })
+  assert.deepEqual(taskLine('- [x] Sow the peas'), { state: 'done', text: 'Sow the peas' })
+  assert.deepEqual(taskLine('    * [X] Water them'), { state: 'done', text: 'Water them' })
+  assert.deepEqual(taskLine('\t+ [ ] Label the rows'), { state: 'todo', text: 'Label the rows' })
+  assert.deepEqual(taskLine('- [~] Build the shed'), { state: 'doing', text: 'Build the shed' })
   assert.equal(taskLine('- plain bullet'), null)
   assert.equal(taskLine('[ ] no bullet'), null)
   assert.equal(taskLine('- [y] not a tick'), null)
   assert.equal(taskLine('-[ ] no space after the bullet'), null)
 })
 
-test("a description's checklist counts its steps and those ticked; lines in a code block are not steps", () => {
+test("a description's checklist counts its steps and those ticked, one partly done not; lines in a code block are not steps", () => {
   const plan = [
     'Request stage: agreed',
     '',
@@ -91,13 +92,14 @@ test("a description's checklist counts its steps and those ticked; lines in a co
     '- [ ] **2. Sow the peas.**',
     '  - [X] Soak the seeds',
     '    * [ ] Buy more seeds',
+    '- [~] **3. Build the shed.**',
     '- a plain bullet, not a step',
     '1. a numbered line, not a step',
     '```',
     '- [ ] an example inside code',
     '```'
   ].join('\n')
-  assert.deepEqual(checklistSteps(plan), { done: 2, total: 4 })
+  assert.deepEqual(checklistSteps(plan), { done: 2, total: 5 })
   assert.deepEqual(checklistSteps('Request stage: agreed\n\n- one\n- two'), { done: 0, total: 0 })
   assert.deepEqual(checklistSteps(null), { done: 0, total: 0 })
 })
