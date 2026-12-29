@@ -68,6 +68,40 @@ export type ClosedItem = Pick<BotItem, 'bot' | 'number' | 'title' | 'activityAt'
   closedAt: number
 }
 
+/** An item of a thread, as the thread itself remembers it: Orca stops listing an item once it closes. */
+export type ThreadItem = {
+  bot: string
+  number: number
+  /** Null for an item Orca gave none. */
+  uid: string | null
+  /** The bot's own title, as last read. */
+  title: string
+  /** When it joined the thread: an item its bot opens later may be news for the thread. */
+  addedAt: number
+  /** Set only once Orca said the item is closed: an item that is merely not listed is not. */
+  closed: { status: 'done' | 'canceled'; at: number } | null
+}
+
+/** A pinned thread: the items of one piece of work, in the order they joined. */
+export type Thread = {
+  id: string
+  /** The name the person gave the card, kept here only; null while it goes by its first item's title. */
+  name: string | null
+  items: ThreadItem[]
+  /** Items the person took out or left out, by item key: they neither join by themselves nor show as new. */
+  out: string[]
+}
+
+/** What the person does to the threads from the panel. */
+export type ThreadChange =
+  /** Starts a thread with the item, in the place of the thread `replace` names when Focus is full. */
+  | { do: 'pin'; bot: string; number: number; replace?: string }
+  /** Unpins the thread, or clears it once it is done. */
+  | { do: 'unpin'; thread: string }
+  | { do: 'add' | 'take_out' | 'leave_out'; thread: string; bot: string; number: number }
+  /** Null, or a name left empty, goes back to the first item's title. */
+  | { do: 'rename'; thread: string; name: string | null }
+
 /** Which rule found the item stuck, and the time the rule names. */
 export type Stall =
   /** Waiting, and the time its linked wait or automation was due passed with nothing on the item since. */
@@ -304,6 +338,8 @@ export type Board = {
    * Code health repos setting; an item with none is left out.
    */
   quality: Record<string, PrQuality[]>
+  /** The threads pinned to Focus, in their order. */
+  threads: Thread[]
 }
 
 declare module 'orca' {
@@ -337,6 +373,8 @@ declare module 'orca' {
     }
     /** Sets an item aside until a time, or brings it back with null; kept in the plugin's own store. */
     'item.snooze': { input: { number: number; bot: string; until: number | null }; output: Board }
+    /** Pins, unpins, renames a thread or moves an item in or out of one; kept in the plugin's own store, never told to Orca. */
+    'thread.change': { input: ThreadChange; output: Board }
   }
   interface PluginPanelEvents {
     'item.focus': FocusRequest
