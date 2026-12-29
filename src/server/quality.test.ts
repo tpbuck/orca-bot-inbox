@@ -2,6 +2,7 @@ import { assert, test } from 'orca/testing'
 import { existsSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { PrQuality } from '../protocol'
+import { notReady } from '../merge'
 import { qualityReader, readPrQuality } from './quality'
 
 const PR = { repo: 'example/garden-app', number: 42 }
@@ -16,6 +17,7 @@ const QUALITY = {
 
 type Answers = {
   view?: unknown
+  /** The runs of the head; an Error is what `gh run list` fails with. */
   runs?: unknown
   /** What the run's artifact holds, written as quality.json; an Error is what `gh run download` fails with. */
   download?: string | Error
@@ -30,6 +32,7 @@ function fakeGh(answers: Answers) {
     const [group, command] = args
     if (group === 'pr' && command === 'view')
       return JSON.stringify(answers.view ?? { headRefOid: HEAD, isDraft: false, state: 'OPEN' })
+    if (group === 'run' && command === 'list' && answers.runs instanceof Error) throw answers.runs
     if (group === 'run' && command === 'list') return JSON.stringify(answers.runs ?? [])
     if (group === 'run' && command === 'download') {
       const dir = args[args.indexOf('-D') + 1]!
@@ -435,6 +438,34 @@ test('a pull request read without its base says nothing of merging it', async ()
     new Map()
   )
   assert.equal(quality?.merge, undefined)
+})
+
+test('a repo with no factory-quality workflow has no quality measured, and its pull request can be ready to merge', async () => {
+  // gh's own words when the repo has no workflow by that name
+  const runs = new Error('could not find any workflows named factory-quality')
+  const quality = await readPrQuality(fakeGh({ view: mergeView({ statusCheckRollup: [] }), runs }).gh, PR, new Map())
+  assert.deepEqual(quality, {
+    ...PR,
+    state: 'none',
+    checks: [],
+    merge: { base: 'main', head: HEAD, mergeable: 'MERGEABLE', changesRequested: false }
+  })
+  assert.equal(notReady(quality!), null)
+})
+
+test('a quality read that fails once the pull request was read keeps its checks and what GitHub says of merging it', async () => {
+  const down = new Error('HTTP 502: Bad Gateway')
+  for (const answers of [{ runs: down }, { runs: completed, download: down }]) {
+    const quality = await readPrQuality(fakeGh({ view: mergeView(), ...answers }).gh, PR, new Map())
+    assert.deepEqual(quality, {
+      ...PR,
+      state: 'failed',
+      reason: 'HTTP 502: Bad Gateway',
+      checks: [{ name: 'test', state: 'pass' }],
+      merge: { base: 'main', head: HEAD, mergeable: 'MERGEABLE', changesRequested: false }
+    })
+    assert.equal(notReady(quality!), null)
+  }
 })
 
 test('a draft and a head already measured still carry what GitHub says of merging now', async () => {
