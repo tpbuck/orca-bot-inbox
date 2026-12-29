@@ -19,6 +19,8 @@ export const STYLES = `
   --fresh: #60a5fa;
   --danger-ink: #ff9b9f;
   --success-ink: #7fe0a3;
+  /* an answer sent: it also sits on a chosen reply, the darkest tint of a card */
+  --sent-ink: #7fe0a3;
   --moving-ink: #a9b7ff;
   --waiting-ink: #ffc861;
   /* bot and topic names: light inks on a dark theme, dark inks on a light one, each at least 4.5:1 on its own tint;
@@ -29,7 +31,7 @@ export const STYLES = `
   --hover-solid: color-mix(in srgb, var(--orca-accent, #404040) 55%, var(--surface));
   color-scheme: dark;
 }
-:root.light { --needs: #d97706; --progress: #ca8a04; --waiting: #6b7280; --success: #16a34a; --fresh: #2563eb; --danger-ink: #b91c1c; --success-ink: #15803d; --moving-ink: #1d4ed8; --waiting-ink: #92400e; --hue-blue: #1e40af; --hue-green: #166534; --hue-pink: #9d174d; --hue-purple: #5b21b6; --hue-orange: #9a3412; --hue-teal: #115e59; --hue-yellow: #854d0e; --hue-red: #991b1b; --hue-grey: #525252; color-scheme: light; }
+:root.light { --needs: #d97706; --progress: #ca8a04; --waiting: #6b7280; --success: #16a34a; --fresh: #2563eb; --danger-ink: #b91c1c; --success-ink: #15803d; --sent-ink: #166534; --moving-ink: #1d4ed8; --waiting-ink: #92400e; --hue-blue: #1e40af; --hue-green: #166534; --hue-pink: #9d174d; --hue-purple: #5b21b6; --hue-orange: #9a3412; --hue-teal: #115e59; --hue-yellow: #854d0e; --hue-red: #991b1b; --hue-grey: #525252; color-scheme: light; }
 * { box-sizing: border-box; }
 ::-webkit-scrollbar { width: 10px; }
 ::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--muted-fg) 30%, transparent); border: 3px solid transparent; border-radius: 999px; background-clip: padding-box; }
@@ -277,9 +279,9 @@ button.answered:hover .change, button.answered:focus-visible .change { opacity: 
 .reply.dim { color: var(--muted-fg); }
 .reply.mine { background: color-mix(in srgb, var(--fg) 8%, transparent); font-weight: 600; }
 .reply.mine .label { padding: 7px 0; white-space: normal; overflow-wrap: anywhere; }
-.sent-at { flex: none; font-size: 11.5px; font-weight: 500; color: var(--success); }
+.sent-at { flex: none; font-size: 11.5px; font-weight: 500; color: var(--sent-ink); }
 .sent-at::before { content: '✓ '; }
-.sent { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 12px; color: var(--success); }
+.sent { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 12px; color: var(--sent-ink); }
 
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .free { margin: 0; font-size: 11px; }
@@ -435,7 +437,7 @@ li.selected { box-shadow: inset 2px 0 0 var(--fresh); }
 .icon-button.send:hover::after, .icon-button.send:focus-visible::after, li.selected .icon-button.send::after { opacity: 1; }
 .icon-button.undo { width: auto; padding: 0 6px; font-size: 11px; color: var(--fg); }
 .quickbar .quick-note { padding: 0 6px; }
-.announce { margin: -6px 0 0; padding: 0 4px; min-height: 0; font-size: 11px; color: var(--success); }
+.announce { margin: -6px 0 0; padding: 0 4px; min-height: 0; font-size: 11px; color: var(--sent-ink); }
 .announce:empty { display: none; }
 @media (prefers-reduced-motion: reduce) { .quickbar { transition-duration: 0s; } }
 .go { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 9px; border: 0; border-radius: 6px; background: var(--orca-primary, #ededed); color: var(--orca-primary-foreground, #171717); font-size: 11.5px; font-weight: 600; cursor: pointer; }
@@ -445,7 +447,7 @@ li.selected { box-shadow: inset 2px 0 0 var(--fresh); }
 .go:focus-visible, .lnk:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
 kbd { font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px; border: 1px solid var(--border); border-radius: 3px; color: inherit; opacity: .6; }
 .quick-note { display: inline-flex; align-items: center; gap: 5px; padding: 0 4px; font-size: 11.5px; color: var(--muted-fg); }
-.quick-note.sent { color: var(--success); }
+.quick-note.sent { color: var(--sent-ink); }
 .quick-note.error { color: var(--destructive); }
 .keys { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: -4px 4px 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--muted); font-size: 11.5px; }
 .keys dt { white-space: nowrap; }

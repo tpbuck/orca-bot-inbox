@@ -110,3 +110,25 @@ test('Merge is a filled button, on a card and in its confirm, its words at 4.5:1
   }
   assert.ok(!STYLES.includes('.merge-confirm .merge-button'), 'the confirm keeps the same fill')
 })
+
+test('what says an answer was sent reads at 4.5:1 or more, on the darkest tint it sits on in both themes', () => {
+  // the tints a sent reply sits on, outermost first: the unfolded item, the replies' card, the reply itself
+  const themes = [
+    { css: block(':root'), surface: '#171717', muted: '#262626', fg: '#f0f0f0' },
+    { css: block(':root.light'), surface: '#ffffff', muted: '#f4f4f5', fg: '#18181b' }
+  ]
+  for (const { css, surface, muted, fg } of themes) {
+    const item = tint(channels(muted), channels(surface), 55)
+    const reply = tint(channels(fg), tint(channels(fg), item, 4), 8)
+    for (const [selector, under] of [
+      ['.sent-at', reply],
+      ['.sent', item],
+      ['.quick-note.sent', item],
+      ['.announce', channels(surface)]
+    ] as const) {
+      const ink = resolve(/[;{ ]color: ([^;]+);/.exec(block(selector))?.[1] ?? '', css)
+      const ratio = contrast(channels(ink), under)
+      assert.ok(ratio >= 4.5, `${selector} ${ink}: ${ratio.toFixed(2)}:1`)
+    }
+  }
+})
