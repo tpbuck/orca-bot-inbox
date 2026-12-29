@@ -98,3 +98,15 @@ test('a link looks the same wherever it is drawn, not only inside Markdown', () 
   assert.match(block('a'), /color: var\(--fresh\); text-decoration: underline;/)
   assert.ok(!STYLES.includes('.md a {'))
 })
+
+test('Merge is a filled button, on a card and in its confirm, its words at 4.5:1 or more in both themes', () => {
+  const rule = block('.merge-button')
+  const of = (property: string) => new RegExp(`[;{ ]${property}: ([^;]+);`).exec(rule)?.[1] ?? ''
+  for (const css of [block(':root'), block(':root.light')]) {
+    const [fill, text] = [resolve(of('background'), css), resolve(of('color'), css)]
+    assert.ok(/^#[0-9a-f]{6}$/.test(fill), `filled solid: ${fill}`)
+    const ratio = contrast(channels(fill), channels(text))
+    assert.ok(ratio >= 4.5, `${text} on ${fill}: ${ratio.toFixed(2)}:1`)
+  }
+  assert.ok(!STYLES.includes('.merge-confirm .merge-button'), 'the confirm keeps the same fill')
+})
