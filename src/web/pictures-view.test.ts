@@ -8,12 +8,20 @@ const PATHS = { id: 'e1-1', name: 'paths.png' }
 const SRC = 'data:image/png;base64,AAAA'
 const ready: PictureState = { src: SRC }
 
-function thumbs(pictures: { id: string; name: string }[], states: Record<string, PictureState>) {
+function thumbs(
+  pictures: { id: string; name: string }[],
+  states: Record<string, PictureState>,
+  layout: 'all' | 'one' = 'all',
+  current: string | null = null
+) {
   const pressed: string[] = []
   const nodes = draw(
     PictureThumbs({
       pictures,
       states,
+      layout,
+      current,
+      onPick: (id: string) => pressed.push(`pick ${id}`),
       onOpen: (id: string) => pressed.push(`open ${id}`),
       onRetry: () => pressed.push('retry'),
       onBroken: (id: string) => pressed.push(`broken ${id}`)
@@ -40,6 +48,23 @@ test('each picture is a button named after its file, which opens it', () => {
   ;(buttons[1]!.props.onClick as () => void)()
   assert.deepEqual(pressed, ['open e1-1'])
 })
+
+test('one picture is large, the others in a strip under it, whose press makes them the large one', () =>
+  inLanguage('en', () => {
+    const read = { 'e1-0': ready, 'e1-1': ready }
+    const labels = (current: string | null) =>
+      thumbs([BEDS, PATHS], read, 'one', current).buttons.map((one) => one.props['aria-label'])
+    assert.deepEqual(labels(null), ['Enlarge picture garden beds.png', 'garden beds.png', 'paths.png'])
+    assert.deepEqual(labels('e1-1'), ['Enlarge picture paths.png', 'garden beds.png', 'paths.png'])
+    const { nodes, buttons, pressed } = thumbs([BEDS, PATHS], read, 'one')
+    assert.match(textOf(nodes), /1 of 2/)
+    ;(buttons[2]!.props.onClick as () => void)()
+    ;(buttons[0]!.props.onClick as () => void)()
+    assert.deepEqual(pressed, ['pick e1-1', 'open e1-0'])
+    assert.equal(thumbs([BEDS], read, 'one').buttons.length, 1, 'alone, no strip')
+    const lost = thumbs([BEDS, PATHS], { 'e1-0': 'failed', 'e1-1': ready }, 'one')
+    assert.match(textOf(lost.nodes), /garden beds\.png: this picture couldn't be read/)
+  }))
 
 test('a picture being read holds its place, with nothing to press', () => {
   const { nodes, buttons } = thumbs([BEDS], {})

@@ -17,6 +17,7 @@ import { machineStallLabel, stalledCheck, unreadCheck, watchdogCheck } from '../
 import { projectStatus } from '../codehealth'
 import { statusOf, type StatusView } from '../status'
 import { byDay, newestFirst, type Day } from '../grouping'
+import { readyOn } from '../focus'
 import { topicOf } from '../topic'
 import { language, t } from '../i18n'
 
@@ -56,7 +57,8 @@ export type GroupChip = {
 
 export type TopicChip = { name: string; count: number }
 
-export type DayView = { day: Day; label: string; rows: BotItem[] }
+/** The rows of one day, or before them those with a pull request ready to merge. */
+export type DayView = { day: Day | 'ready'; label: string; rows: BotItem[] }
 
 export type SectionView = {
   key: SectionKey
@@ -152,7 +154,9 @@ export function buildView(board: Board, chosen: Choices): View {
   const answered = shown.filter(hasYourAnswer).length
 
   // an ask you answered keeps its place until its bot reads the answer, without counting as yours
-  const inNeedsYou = (item: BotItem) => asksForYou(item) || hasYourAnswer(item) || itemKey(item) === chosen.keep
+  const isReady = (item: BotItem) => readyOn(item, board).length > 0
+  const inNeedsYou = (item: BotItem) =>
+    asksForYou(item) || hasYourAnswer(item) || isReady(item) || itemKey(item) === chosen.keep
   // an item sits in one group only: what needs you, else what is stalled, else other work
   const inStalled = (item: BotItem) => !inNeedsYou(item) && item.stalled !== null
   const listed = chosen.showAll ? shown : shown.filter((item) => inNeedsYou(item) || inStalled(item))
@@ -180,7 +184,7 @@ export function buildView(board: Board, chosen: Choices): View {
       items: listed.filter((item) => !inNeedsYou(item) && !inStalled(item))
     }
   ].flatMap(({ key, label, items }) => {
-    const all = items.filter(inTopic).sort(newestFirst)
+    const all = items.filter(inTopic).sort((a, b) => Number(isReady(b)) - Number(isReady(a)) || newestFirst(a, b))
     const machines = key === 'stalled' && !narrowed ? machineStalls : []
     if (!all.length && !machines.length) return []
     const uncapped = chosen.uncapped.includes(key)
@@ -190,7 +194,15 @@ export function buildView(board: Board, chosen: Choices): View {
         key,
         label,
         count: key === 'needs_you' ? all.filter((item) => !hasYourAnswer(item)).length : all.length + machines.length,
-        days: byDay(rows, now).map((day) => ({ ...day, label: strings.days[day.day], rows: day.items })),
+        days: [
+          ...(rows.some(isReady)
+            ? [{ day: 'ready' as const, label: strings.turn.ready, rows: rows.filter(isReady) }]
+            : []),
+          ...byDay(
+            rows.filter((item) => !isReady(item)),
+            now
+          ).map(({ day, items }) => ({ day, label: strings.days[day], rows: items }))
+        ],
         hidden: all.length - rows.length,
         canCollapse: uncapped && all.length > ROW_CAP,
         machineStalls: machines

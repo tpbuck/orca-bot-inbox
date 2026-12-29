@@ -177,6 +177,8 @@ export type Deadline = {
 export type FocusRequest = { number: number; bot?: string; open?: ('detail' | 'history')[]; unfold?: boolean }
 
 export type ItemDetail = {
+  /** The event of the question these decisions are: what an answer to them is for. */
+  questionId: string | null
   /** What the bot asks, at most five, each with the replies it offers (the recommended one marked). */
   decisions: { question: string; replies: { label: string; recommended: boolean }[] }[]
   /** Questions past the fifth, left to the chat. */

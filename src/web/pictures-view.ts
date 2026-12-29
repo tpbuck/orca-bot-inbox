@@ -64,38 +64,43 @@ export function stepPicture(pictures: readonly Picture[], states: States, id: st
   return seen[(at + by + seen.length) % seen.length]?.id ?? id
 }
 
+/**
+ * The pictures beside their question: `all` at once, large, where there is room; else `one` large with the
+ * others in a strip under it, a press on which makes it the large one.
+ */
+export type PictureLayout = 'all' | 'one'
+
 export function PictureThumbs({
   pictures,
   states,
+  layout = 'one',
+  current = null,
+  onPick = () => undefined,
   onOpen,
   onRetry,
   onBroken
 }: {
   pictures: readonly Picture[]
   states: States
+  layout?: PictureLayout
+  /** The large one; the first that can be seen until another is picked. */
+  current?: string | null
+  onPick?: (id: string) => void
   onOpen: (id: string) => void
   onRetry: () => void
   onBroken: (id: string) => void
 }) {
   if (!pictures.length) return null
   const strings = t().picture
-  return html`<div
-    class=${`pictures${pictures.length > 1 ? ' several' : ''}`}
-    role="group"
-    aria-label=${strings.section}
-  >
-    ${pictures.map(({ id, name }) => {
-      const state = states[id]
-      if (state === undefined)
-        return html`<div
-          key=${id}
-          class="picture-reading"
-          role="img"
-          aria-busy="true"
-          aria-label=${strings.loading(name)}
-        ></div>`
-      if (typeof state === 'object')
-        return html`<button
+  const drawn = pictures.filter(({ id }) => typeof (states[id] ?? {}) === 'object')
+  const large = drawn.find(({ id }) => id === current) ?? drawn[0]
+  const reading = (name: string) =>
+    html`<div class="picture-reading" role="img" aria-busy="true" aria-label=${strings.loading(name)}></div>`
+  const image = (id: string) => html`<img src=${srcOf(states[id])} alt="" onError=${() => onBroken(id)} />`
+  const picture = ({ id, name }: Picture, note: string | null = null) =>
+    states[id] === undefined
+      ? html`<div key=${id} class="picture">${reading(name)}<span class="picture-name">${name}</span></div>`
+      : html`<button
           key=${id}
           class="picture"
           title=${name}
@@ -103,13 +108,52 @@ export function PictureThumbs({
           aria-haspopup="dialog"
           onClick=${() => onOpen(id)}
         >
-          <img src=${state.src} alt="" onError=${() => onBroken(id)} />
-          <span class="picture-name">${name}</span>
+          ${image(id)}
+          <span class="picture-line"
+            ><span class="picture-name">${name}</span>${note ? html`<span class="muted">${note}</span>` : null}</span
+          >
         </button>`
-      return html`<p key=${id} class="picture-why muted">
-        ${strings.line(name, strings.why[state])}${mayRetry(state) ? html` <button class="link" onClick=${onRetry}>${strings.retry}</button>` : null}
-      </p>`
-    })}
+  const refused = pictures.flatMap(({ id, name }) => {
+    const state = states[id]
+    return typeof state === 'string'
+      ? [
+          html`<p key=${id} class="picture-why muted">
+            ${strings.line(name, strings.why[state])}${mayRetry(state) ? html` <button class="link" onClick=${onRetry}>${strings.retry}</button>` : null}
+          </p>`
+        ]
+      : []
+  })
+  return html`<div
+    class=${`pictures ${layout}${drawn.length > 2 ? ' many' : ''}`}
+    role="group"
+    aria-label=${strings.section}
+  >
+    ${
+      layout === 'all'
+        ? drawn.map((one) => picture(one))
+        : large &&
+          html`${picture(large, drawn.length > 1 ? strings.count(drawn.indexOf(large) + 1, drawn.length) : null)}
+          ${
+            drawn.length > 1
+              ? html`<div class="picture-strip">
+                  ${drawn.map(({ id, name }) =>
+                    states[id] === undefined
+                      ? html`<div key=${id}>${reading(name)}</div>`
+                      : html`<button
+                          key=${id}
+                          title=${name}
+                          aria-label=${name}
+                          aria-pressed=${id === large.id}
+                          onClick=${() => onPick(id)}
+                        >
+                          ${image(id)}
+                        </button>`
+                  )}
+                </div>`
+              : null
+          }`
+    }
+    ${refused}
   </div>`
 }
 
@@ -156,11 +200,14 @@ export function LargePicture({
 /** The question's pictures on an open card: reads them, and opens one large over the panel. */
 export function QuestionPictures({
   item,
-  pictures
+  pictures,
+  layout = 'one'
 }: {
   item: Pick<BotItem, 'number' | 'bot'>
   pictures: readonly Picture[]
+  layout?: PictureLayout
 }) {
+  const [current, setCurrent] = useState<string | null>(null)
   const [states, setStates] = useState<States>({})
   const [tries, setTries] = useState(0)
   const [openId, setOpenId] = useState<string | null>(null)
@@ -198,6 +245,9 @@ export function QuestionPictures({
   return html`<${PictureThumbs}
       pictures=${pictures}
       states=${states}
+      layout=${layout}
+      current=${current}
+      onPick=${setCurrent}
       onOpen=${(id: string) => {
         setActual(false)
         setOpenId(id)

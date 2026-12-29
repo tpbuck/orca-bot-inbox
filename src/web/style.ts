@@ -56,6 +56,9 @@ main { padding: 10px 8px 16px; display: flex; flex-direction: column; gap: 12px;
 .view[aria-selected="true"] { background: var(--fg); color: var(--surface); }
 .view .n { font-size: 11px; font-weight: 500; opacity: .65; }
 .view:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+/* with threads pinned, the status line is words in the header, and the panel takes the width it is given */
+.header .status-line { flex: 0 1 auto; width: auto; min-width: 0; margin: 0 0 0 auto; border: 0; border-radius: 6px; font-size: 12px; }
+.header:has(> .status-line) { flex-wrap: nowrap; }
 .since { margin: -6px 6px 0; font-size: 11px; color: var(--muted-fg); overflow-wrap: anywhere; }
 .since a { color: var(--fg); text-decoration: underline; text-decoration-color: var(--muted-fg); }
 .icon-button { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border: 0; border-radius: 6px; background: transparent; color: var(--muted-fg); cursor: pointer; }
@@ -203,27 +206,36 @@ li.expanded { border-radius: 8px; background: color-mix(in srgb, var(--muted) 55
 li.expanded .item:hover { background: transparent; }
 li.expanded .item .title { font-size: 13px; font-weight: 600; }
 /* the unfolded item lines up under its title, past the unread dot */
-.detail { display: flex; flex-direction: column; gap: 10px; max-width: calc(62ch + 31px); padding: 0 10px 12px 21px; }
+.detail { display: flex; flex-direction: column; gap: 12px; max-width: 720px; padding: 0 10px 12px 21px; }
 .decision { display: flex; flex-direction: column; gap: 10px; }
 .who { margin: 0; display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--muted-fg); }
 .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--waiting); flex: none; }
 .dot.needs_you { background: var(--needs); }
 .dot.in_progress { background: var(--progress); }
-.ask-block { display: flex; flex-direction: column; gap: 6px; }
-.q { margin: 0; font-size: 13.5px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
+.ask-block { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.q-at { margin: 0 0 -4px; font-size: 12px; color: var(--muted-fg); }
+.q-at:empty { display: none; }
+.q { margin: 0; max-width: 62ch; font-size: 14px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
 .q.waits { font-size: 13px; font-weight: 500; }
 .q .md { font-weight: 400; }
 .q-n { color: var(--muted-fg); font-weight: 500; margin-right: 5px; }
-/* the question's pictures: one alone at the card's width, several as small tiles; a line of text where one can't be read */
-.pictures { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px; }
-.picture { display: flex; flex-direction: column; gap: 3px; max-width: 100%; padding: 4px; border: 1px solid var(--border); border-radius: 6px; background: transparent; color: var(--muted-fg); font-size: 10.5px; text-align: left; cursor: zoom-in; }
-.picture:hover { background: var(--hover); }
-.picture:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
-.picture img { display: block; max-width: 100%; max-height: 180px; border-radius: 3px; object-fit: contain; }
-.picture-name { width: 0; min-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.picture-reading { width: 220px; max-width: 100%; height: 120px; border-radius: 6px; background: var(--muted); }
-.several .picture img, .several .picture-reading { width: 104px; height: 72px; object-fit: cover; object-position: top; }
-.picture-why { flex-basis: 100%; margin: 0; font-size: 11.5px; overflow-wrap: anywhere; }
+/* the question's pictures: one large with the others in a strip, or all of them large where there is room */
+.pictures { display: grid; gap: 8px; min-width: 0; }
+.pictures.all.many { grid-template-columns: 1fr 1fr; }
+.picture { display: flex; flex-direction: column; gap: 4px; width: 100%; min-width: 0; padding: 0; border: 0; border-radius: 7px; background: transparent; color: var(--muted-fg); font-size: 12px; text-align: left; cursor: zoom-in; }
+.picture:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.picture img { display: block; max-width: 100%; max-height: 300px; margin: 0 auto 0 0; border: 1px solid var(--input); border-radius: 7px; object-fit: contain; }
+.many .picture img { max-height: 300px; }
+.picture-line { display: flex; gap: 10px; min-width: 0; }
+.picture-name { min-width: 0; color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.picture-line .muted { flex: none; }
+.picture-reading { width: 100%; height: 150px; border-radius: 7px; background: var(--muted); }
+.picture-strip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.picture-strip button { min-width: 0; padding: 0; border: 0; border-radius: 6px; background: none; cursor: pointer; opacity: .75; }
+.picture-strip button:hover, .picture-strip button[aria-pressed="true"] { opacity: 1; }
+.picture-strip button[aria-pressed="true"] img { outline: 2px solid var(--fg); outline-offset: 1px; }
+.picture-strip img, .picture-strip .picture-reading { display: block; border-radius: 6px; width: 100%; height: 72px; object-fit: cover; object-position: top; }
+.picture-why { grid-column: 1 / -1; margin: 0; font-size: 12px; overflow-wrap: anywhere; }
 .picture-why .link { padding: 0; }
 /* a picture opened large: over the whole panel, fitted, or at its own size and scrolled */
 .large { width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 8px; border: 0; background: var(--surface); color: var(--fg); }
@@ -236,43 +248,57 @@ li.expanded .item .title { font-size: 13px; font-weight: 600; }
 .large-stage { flex: 1; min-height: 0; display: flex; overflow: auto; }
 .large-stage img { max-width: 100%; max-height: 100%; margin: auto; object-fit: contain; }
 .large-stage.actual img { max-width: none; max-height: none; }
-/* the replies sit in one tinted card under the question, as Orca draws an open question: the suggested row first, on the item's own surface */
-.replies { display: flex; flex-direction: column; margin: 0; padding: 8px; list-style: none; border: 1px solid var(--border); border-radius: 10px; background: color-mix(in srgb, var(--fg) 4%, transparent); }
-.replies li { display: block; padding: 0; font-size: 13px; }
-.reply { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 34px; margin: 0; padding: 0 8px; border: 0; border-radius: 6px; background: none; color: var(--fg); text-align: left; font-size: 13px; line-height: 19px; font-weight: inherit; cursor: pointer; }
-.replies li.recommended .reply { background: var(--muted); }
+/* the replies in one frame under the question: the recommended one filled green under white words, unless a merge is the press to make */
+.replies { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; border: 1px solid var(--input); border-radius: 9px; overflow: hidden; background: var(--surface); }
+.replies li { display: flex; align-items: center; padding: 0; }
+.replies li + li { border-top: 1px solid var(--border); }
+.reply { display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; min-height: 36px; margin: 0; padding: 7px 12px; border: 0; background: none; color: var(--fg); text-align: left; font-size: 14px; line-height: 1.4; font-weight: inherit; cursor: pointer; }
 .reply.static { cursor: default; }
-.reply:not(.static):not(:disabled):hover { background: color-mix(in srgb, var(--fg) 5%, transparent); }
-.replies li.recommended .reply:not(.static):not(:disabled):hover { background: color-mix(in srgb, var(--muted) 70%, transparent); }
-.reply:disabled { cursor: default; }
-.reply.chosen { background: color-mix(in srgb, var(--fg) 6%, transparent); }
-.reply .label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.star, .picked { display: inline-flex; flex: none; color: var(--needs); }
-.star svg { fill: currentColor; }
-.k { display: inline-flex; align-items: center; justify-content: center; flex: none; min-width: 18px; height: 18px; padding: 0 4px; border: 1px solid transparent; border-radius: 4px; color: var(--muted-fg); font-size: 10.5px; line-height: 1; }
-.k.key { border-color: var(--border); }
-.reply:focus-visible, .own:focus-visible, .enter:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+.reply:not(.static):hover { background: var(--hover); }
+.reply .label { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.reply .mark { flex: none; display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 400; }
+.reply.recommended { background: var(--fill-success); color: var(--on-fill); font-weight: 600; }
+.reply.recommended:hover { background: color-mix(in srgb, var(--fill-success) 88%, #000); }
+.reply.chosen { background: var(--muted); font-weight: 600; }
+.replies.plain .reply { min-height: 32px; font-size: 13px; }
+.reply:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.reply.recommended:focus-visible { outline-color: var(--on-fill); outline-offset: -4px; }
+.own:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
 .other .reply { cursor: text; }
-.other .reply:focus-within { background: color-mix(in srgb, var(--fg) 5%, transparent); }
-.enter { display: inline-flex; flex: none; padding: 0; border: 0; border-radius: 4px; background: none; cursor: pointer; }
-.answered-line { margin: 0 -8px; }
-.answered-line + .answered-line { margin-top: -8px; }
-/* an answered question folds to one muted line: its words, then the reply, and Change on hover */
-.answered { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 30px; margin: 0; padding: 0 8px; border: 0; border-radius: 6px; background: none; color: var(--muted-fg); font-size: 12.5px; text-align: left; }
-button.answered { cursor: pointer; }
-button.answered:hover, button.answered:focus-visible { background: color-mix(in srgb, var(--fg) 5%, transparent); }
-button.answered:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
-.answered svg { flex: none; color: var(--success); }
-.aq { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ar { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg); font-weight: 500; }
-.change { flex: none; font-size: 11px; color: var(--muted-fg); opacity: 0; }
-button.answered:hover .change, button.answered:focus-visible .change { opacity: 1; }
-.upcoming { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; color: var(--muted-fg); }
-.pending { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 12px; color: var(--muted-fg); }
-.own { width: 100%; height: 28px; padding: 0 9px; border: 1px solid var(--input); border-radius: 6px; background: transparent; color: var(--fg); font: inherit; font-size: 12px; }
-.own.inline { flex: 1; min-width: 0; height: 34px; padding: 0; border: 0; font-size: 13px; outline: none; }
+.other .reply:focus-within { box-shadow: inset 0 0 0 2px var(--ring); border-radius: 0 0 8px 8px; }
+.other .small-button { margin-right: 8px; }
+.own-line { display: flex; align-items: center; gap: 8px; }
+.k { display: inline-flex; align-items: center; justify-content: center; flex: none; min-width: 18px; height: 18px; padding: 0 4px; border: 1px solid transparent; border-radius: 4px; color: var(--muted-fg); font-size: 11px; line-height: 1; }
+.k.key { border-color: var(--border); }
+/* an answered question: its words in grey, the answer under them, and the press that opens it again */
+.answered { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 8px; align-items: center; margin: 0; padding: 6px 0; border-top: 1px solid var(--border); font-size: 12px; }
+.answered:has(> .q-n) { grid-template-columns: 16px minmax(0, 1fr) auto; }
+.answered + .answered { margin-top: -10px; }
+.answered .q-n { align-self: start; margin: 0; font-weight: 400; }
+.aq { min-width: 0; color: var(--muted-fg); overflow-wrap: anywhere; }
+.answered .q-n + .aq, .answered .q-n ~ .ar { grid-column: 2; }
+.ar { grid-row: 2; min-width: 0; color: var(--fg); overflow-wrap: anywhere; }
+.answered .small-button { grid-row: 1 / 3; grid-column: -2; }
+.keep { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 2px 0 0; font-size: 12px; }
+.replaced { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 9px 12px; border: 1px solid color-mix(in srgb, var(--needs) 60%, transparent); border-radius: 9px; font-size: 12px; }
+.replaced p { flex: 1 1 220px; margin: 0; }
+.small-button { flex: none; display: inline-flex; align-items: center; gap: 5px; min-height: 24px; padding: 2px 9px; border: 1px solid var(--input); border-radius: 6px; background: transparent; color: var(--fg); font-size: 12px; white-space: nowrap; cursor: pointer; }
+.small-button:hover { background: var(--hover); }
+/* what else can be done with a card, in a quiet line of words under it */
+.acts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 20px; }
+.act { display: inline-flex; align-items: center; gap: 6px; min-height: 24px; padding: 0; border: 0; border-radius: 5px; background: none; color: var(--muted-fg); font-size: 12px; text-align: left; cursor: pointer; }
+.act:hover, .act.on, .act[aria-expanded="true"] { color: var(--fg); }
+.act.static { cursor: default; }
+.act:focus-visible, .small-button:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.evidence-link { color: var(--fg); }
+.evidence-link .chevron { transition: transform .12s; }
+.evidence-link.on .chevron { transform: rotate(90deg); }
+.wide .evidence-link.on { padding: 0 6px; margin: 0 -6px; background: var(--muted); }
+.chevron.up { transform: rotate(-90deg); }
+.pending { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0; font-size: 14px; }
+.own { width: 100%; height: 30px; padding: 0 9px; border: 1px solid var(--input); border-radius: 6px; background: transparent; color: var(--fg); font: inherit; font-size: 14px; }
+.own.inline { flex: 1; min-width: 0; height: 22px; padding: 0; border: 0; border-radius: 0; outline: none; }
 .own::placeholder { color: var(--muted-fg); }
-.answer:disabled { opacity: .45; cursor: default; }
 /* your answer from this panel, kept here since only bots write on items: who said what, replies in full */
 .you-said { margin: 0; padding-left: 10px; border-left: 2px solid var(--border); font-size: 12.5px; color: var(--muted-fg); overflow-wrap: anywhere; }
 .you-said .said { color: var(--fg); font-weight: 500; }
@@ -296,7 +322,8 @@ button.answered:hover .change, button.answered:focus-visible .change { opacity: 
 .quiet.static { cursor: default; }
 .quiet.static:hover { background: none; color: var(--muted-fg); }
 .menu-anchor { position: relative; display: inline-flex; }
-.menu { position: absolute; z-index: 5; top: 30px; left: 0; display: flex; flex-direction: column; min-width: 210px; padding: 4px; border: 1px solid var(--border); border-radius: 8px; background: var(--muted); box-shadow: 0 8px 24px rgba(0,0,0,.35); }
+.menu-head { padding: 4px 8px 6px; font-size: 12px; color: var(--muted-fg); }
+.menu { position: absolute; z-index: 5; bottom: 28px; left: 0; display: flex; flex-direction: column; min-width: 210px; padding: 4px; border: 1px solid var(--border); border-radius: 8px; background: var(--muted); box-shadow: 0 8px 24px rgba(0,0,0,.35); }
 .menu button { display: flex; justify-content: space-between; gap: 12px; padding: 6px 8px; border: 0; border-radius: 5px; background: none; text-align: left; font-size: 12px; cursor: pointer; }
 .menu button:hover, .menu button:focus-visible { background: var(--hover); outline: none; }
 .answer:focus-visible, .quiet:focus-visible, .link:focus-visible, .fold-head:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
@@ -344,12 +371,12 @@ li.expanded .item:focus-visible { outline-offset: -2px; border-radius: 8px 8px 0
 .md hr { border: 0; border-top: 1px solid var(--border); margin: 10px 0; }
 .md blockquote { margin-left: 0; padding-left: 10px; border-left: 2px solid var(--border); color: var(--muted-fg); }
 
-/* a decision brief: the ask in a highlighted box, the suggested reply filled, then the risk, situation and evidence unfolded */
-.decision.brief-box { padding: 12px; border: 1.5px solid color-mix(in srgb, var(--needs) 75%, transparent); border-radius: 10px; background: color-mix(in srgb, var(--needs) 9%, var(--surface)); }
-/* answered here: the box goes quiet, it is the bot's move */
-.decision.brief-box.settled { border-color: var(--border); background: color-mix(in srgb, var(--fg) 3%, var(--surface)); }
-.scope { margin: 0; font-size: 11.5px; font-weight: 600; color: var(--fg); overflow-wrap: anywhere; }
-.scope-label { color: var(--needs); }
+/* what is read before deciding, between the question and its replies or beside them */
+.why-first, .later { display: flex; flex-direction: column; gap: 10px; min-width: 0; font-size: 12px; }
+.later { padding-top: 10px; border-top: 1px solid var(--border); }
+.to-replies { position: sticky; bottom: 0; z-index: 4; display: flex; align-items: center; gap: 10px; margin: 0 -10px; padding: 8px 10px; border-top: 1px solid var(--input); background: var(--surface); font-size: 12px; }
+.scope { margin: 0; font-size: 12px; font-weight: 600; color: var(--fg); overflow-wrap: anywhere; }
+.scope-label { color: var(--waiting-ink); }
 /* Factory checks, under the pull requests: each one's checks and what it does to the code health counts; failures and worse counts amber */
 .factory { display: flex; flex-direction: column; gap: 4px; max-width: calc(62ch + 12px); }
 .factory-head { margin: 0; font-size: 11px; font-weight: 600; color: var(--muted-fg); }
@@ -364,21 +391,25 @@ li.expanded .item:focus-visible { outline-offset: -2px; border-radius: 8px 8px 0
 /* Merge, in the decision box: one button per pull request ready to merge, filled in the green of the Ready to merge badge, apart from
    the grey and amber replies; a one-line confirm, then merged in green or gh's error in red */
 .merge { display: flex; flex-direction: column; gap: 6px; }
-.merge-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 0; font-size: 11.5px; overflow-wrap: anywhere; }
-.merge-button { max-width: 100%; min-height: 28px; padding: 4px 12px; border: 0; border-radius: 6px; background: var(--fill-success); color: var(--on-fill); font-size: 12px; font-weight: 600; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
-.merge-button:hover { opacity: .9; }
-.merge-button:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+/* its button, then what it changes and its checks beside it, under it on a narrow panel */
+.merge-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 0; font-size: 12px; overflow-wrap: anywhere; }
+.merge-button { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; min-height: 36px; padding: 7px 14px; border: 0; border-radius: 8px; background: var(--fill-success); color: var(--on-fill); font-size: 14px; font-weight: 600; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+.merge-button:hover { background: color-mix(in srgb, var(--fill-success) 88%, #000); }
+.merge-button:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.merge-facts { flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.merge-title { font-size: 14px; }
+.merge-facts .muted { display: flex; align-items: center; gap: 5px; }
+.merge-confirm { padding: 10px 12px; border: 1px solid var(--fill-success); border-radius: 9px; font-size: 14px; }
+.merge-confirm > span { flex: 1 1 240px; }
+.merge-what { display: block; font-size: 12px; font-weight: 400; color: var(--muted-fg); }
+.not-ready { list-style: none; display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; font-size: 12px; color: var(--muted-fg); }
+.not-ready li { display: flex; align-items: flex-start; gap: 7px; overflow-wrap: anywhere; }
+.not-ready .icon { margin-top: 2px; }
 .merge-confirm > span { font-weight: 600; }
 .merge-confirm .link { align-self: center; padding: 0; }
 .merge-done { color: var(--success-ink); font-weight: 500; }
 .merge-note, .merge-error { color: var(--danger-ink); font-weight: 400; }
 .merge-error { flex-basis: 100%; margin: 0; }
-.brief-box .q { font-size: 15px; line-height: 1.35; }
-.brief-box .replies { background: var(--surface); }
-.brief-box .replies li.recommended .reply { background: var(--needs); color: #1c1200; font-weight: 600; }
-.brief-box .replies li.recommended .reply:not(.static):not(:disabled):hover { background: color-mix(in srgb, var(--needs) 85%, var(--fg)); }
-.brief-box .replies li.recommended .k, .brief-box .replies li.recommended .star, .brief-box .replies li.recommended .picked { color: inherit; }
-.brief-box .replies li.recommended .k.key { border-color: color-mix(in srgb, #1c1200 35%, transparent); }
 .why .md { color: var(--fg); }
 .brief-section { display: flex; flex-direction: column; gap: 4px; max-width: 62ch; }
 .brief-h { display: flex; align-items: center; gap: 7px; margin: 0; font-size: 12.5px; font-weight: 600; }
@@ -414,10 +445,7 @@ a:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; border-ra
 li.triage { border-radius: 8px; }
 /* hover actions sit over the end of the row, as in Gmail or Linear: the row never changes height */
 /* hover actions take the trailing column's place, never the title's: the title always stops before it (Primer's trailing actions) */
-/* an unfolded card's own actions sit in its corner, beside its age, where the folded row shows them on hover */
-.cardbar { position: absolute; top: 5px; right: calc(6px + var(--acts, 0px)); display: flex; align-items: center; gap: 2px; }
 .item .age { margin-right: var(--acts, 0px); }
-li.expanded .item .age { margin-right: calc(56px + var(--acts, 0px)); }
 /* snoozed items stay out of the list, behind one line under it */
 .snoozed { display: flex; flex-direction: column; border-top: 1px solid var(--border); padding-top: 6px; }
 .snoozed-head { display: flex; align-items: center; gap: 6px; align-self: flex-start; padding: 4px 6px; border: 0; border-radius: 6px; background: transparent; color: var(--muted-fg); font-size: 11.5px; cursor: pointer; }
@@ -442,11 +470,6 @@ li.selected { box-shadow: inset 2px 0 0 var(--fresh); }
 .announce { margin: -6px 0 0; padding: 0 4px; min-height: 0; font-size: 11px; color: var(--sent-ink); }
 .announce:empty { display: none; }
 @media (prefers-reduced-motion: reduce) { .quickbar { transition-duration: 0s; } }
-.go { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 9px; border: 0; border-radius: 6px; background: var(--orca-primary, #ededed); color: var(--orca-primary-foreground, #171717); font-size: 11.5px; font-weight: 600; cursor: pointer; }
-.go-tag { font-weight: 500; opacity: .65; font-size: 10.5px; }
-.lnk { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 8px; border: 0; border-radius: 6px; background: none; color: var(--muted-fg); font-size: 11.5px; cursor: pointer; }
-.lnk:hover { background: var(--muted); color: var(--fg); }
-.go:focus-visible, .lnk:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
 kbd { font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px; border: 1px solid var(--border); border-radius: 3px; color: inherit; opacity: .6; }
 .quick-note { display: inline-flex; align-items: center; gap: 5px; padding: 0 4px; font-size: 11.5px; color: var(--muted-fg); }
 .quick-note.sent { color: var(--sent-ink); }
@@ -474,63 +497,57 @@ kbd { font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px;
 /* an item of a request names it under its ask, small and muted */
 .item .part-of { grid-column: 2 / 4; margin-top: 1px; font-size: 11px; color: var(--muted-fg); overflow-wrap: anywhere; }
 .item .part-of .not-found { font-style: italic; }
-/* Focus: the pinned threads as cards in one tinted block, then the line the rest folds into */
-.focus { margin: 0 4px; padding: 10px 6px 4px 10px; border: 1px solid var(--input); border-radius: 10px; background: color-mix(in srgb, var(--fg) 4%, transparent); }
-.focus-head { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 12px; font-weight: 600; }
-.focus-head .muted { font-size: 11px; font-weight: 400; }
+/* Focus: yours, the bots' threads and what is not pinned, one under the other; side by side where there is room */
 .focus-hint { display: flex; align-items: flex-start; gap: 7px; margin: -2px 6px; font-size: 11.5px; color: var(--muted-fg); }
 .focus-hint .icon { margin-top: 2px; }
-.threads { list-style: none; margin: 0; padding: 0; }
-.thread { padding: 9px 0; }
-.thread + .thread { border-top: 1px solid var(--border); }
-.thread-head { display: flex; flex-direction: column; gap: 3px; }
-.opens { min-width: 0; cursor: pointer; }
-.f-top { display: flex; align-items: flex-start; gap: 6px; }
-.f-name { flex: 1; min-width: 0; display: flex; align-items: flex-start; font-size: 13px; line-height: 1.35; overflow-wrap: anywhere; }
-.f-title { font-weight: 600; }
-.thread.closed .f-title { color: var(--muted-fg); font-weight: 500; }
-.f-top .age { padding-top: 1px; font-size: 11px; color: var(--muted-fg); white-space: nowrap; }
-.f-top .pinned, .f-top > .nudge { flex: none; margin-top: -3px; }
-.pinned { color: var(--fg); }
-.pinned svg { fill: currentColor; }
-/* the pencil stays beside the name, on its first line, there without a hover */
-.f-name .pencil { width: 24px; height: 20px; margin: -1px 0 0 2px; }
-.f-turn { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
-.turn { display: inline-flex; align-items: baseline; gap: 6px; min-width: 0; font-size: 12px; font-weight: 500; color: var(--muted-fg); overflow-wrap: anywhere; }
-.turn.small { font-size: 11px; }
+.need { color: var(--waiting-ink); }
+.go { display: inline-flex; align-items: center; gap: 5px; color: var(--sent-ink); }
+.turns { display: flex; flex-direction: column; gap: 16px; padding: 2px 4px 0; }
+.turn-head { display: flex; align-items: center; justify-content: space-between; min-height: 22px; margin: 0 0 8px; font-size: 12px; font-weight: 400; color: var(--muted-fg); }
+.turn-head.need > span { padding: 1px 10px; border-radius: 999px; background: var(--needs); color: #18181b; font-weight: 600; }
+.turn-none { margin: 0; font-size: 14px; }
+.threads { list-style: none; display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; }
+.turn-next { margin: 12px 0 2px; font-size: 12px; color: var(--muted-fg); }
+.thread { min-width: 0; border-radius: 9px; background: var(--muted); }
+.thread.yours { box-shadow: inset 4px 0 0 var(--needs); }
+.thread.open { padding: 12px 14px 12px; border: 1px solid var(--input); background: transparent; }
+.thread.yours.open { border-color: color-mix(in srgb, var(--needs) 55%, transparent); border-left: 4px solid var(--needs); box-shadow: none; background: color-mix(in srgb, var(--needs) 3%, transparent); }
+.thread .rows { margin: 0; }
+/* a line: the bot, the thread's name, where it stands; the same head once open, with what changes the thread beside it */
+.thread .rows > li, .thread > .line { display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; min-width: 0; }
+.thread .item, .thread > .line { padding: 9px 12px; }
+.thread .item { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 4px 10px; border-radius: 9px; }
+.thread .rows > li > .small-button, .thread > .line .act { margin-right: 10px; }
+.thread .rows > li > :not(.item, .act, .small-button) { flex: 1 0 100%; min-width: 0; }
+.thread li.expanded { background: none; border-radius: 0; }
+.thread.open .item { padding: 0; }
+.thread.open .rows > li > .act { margin: 0; }
+.thread .name { flex: none; max-width: 45%; font-size: 12px; line-height: 19px; }
+.line-name { flex: 1; min-width: 0; font-size: 14px; line-height: 1.4; overflow-wrap: anywhere; }
+.thread.open .line-name { font-weight: 600; }
+.thread.closed .line-name { color: var(--muted-fg); }
+.line-state { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 0 10px; font-size: 12px; color: var(--muted-fg); }
+.line-state .need { color: var(--waiting-ink); }
+.thread .detail { max-width: none; margin-top: 12px; padding: 0; }
+.thread .stallbar { margin: 8px 0 0; padding: 0; font-size: 12px; }
+.thread-note { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 6px; }
+.from { margin: 0; font-size: 12px; color: var(--muted-fg); overflow-wrap: anywhere; }
+.turn { display: inline-flex; align-items: baseline; gap: 6px; min-width: 0; font-size: 12px; color: var(--muted-fg); overflow-wrap: anywhere; }
 .turn-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--waiting); }
-.turn.is-you, .turn.is-stalled { color: var(--waiting-ink); font-weight: 600; }
+.turn.is-you, .turn.is-stalled { color: var(--waiting-ink); }
 .turn.is-you .turn-dot, .turn.is-stalled .turn-dot { background: var(--needs); }
-.turn.is-working { color: var(--moving-ink); }
 .turn.is-working .turn-dot { background: var(--fresh); }
-.turn.is-sent, .turn.is-closed { color: var(--sent-ink); }
-.turn.is-sent .turn-dot, .turn.is-closed .turn-dot { background: var(--success); }
-.items-toggle { flex: none; display: inline-flex; align-items: center; gap: 3px; min-height: 20px; padding: 0 4px; border: 0; border-radius: 4px; background: transparent; color: var(--muted-fg); font-size: 11px; cursor: pointer; }
-.items-toggle[aria-expanded="true"] { color: var(--fg); }
-.items-toggle[aria-expanded="true"] .chevron, .rest-main[aria-expanded="true"] .chevron { transform: rotate(90deg); }
-.items-toggle:hover, .row-act:hover, .chooser-thread:hover, .rest-main:hover { background: var(--hover); color: var(--fg); }
-.items-toggle:focus-visible, .row-act:focus-visible, .chooser-thread:focus-visible, .rest-main:focus-visible, .rest-due:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
-.from { margin: 0; font-size: 11px; color: var(--muted-fg); overflow-wrap: anywhere; }
-.f-bots { display: flex; flex-wrap: wrap; gap: 3px 6px; margin: 4px 0 0; }
-/* a thread's row lines up with the card's name: no dot, no title, no age */
-.thread .item { grid-template-columns: minmax(0, 1fr); padding: 3px 0; border-radius: 5px; }
-.thread .item > span { grid-column: 1; }
-.thread .item .ask { margin: 0; padding-right: 66px; font-size: 12px; color: var(--fg); }
-.thread .item .from { padding-right: 66px; }
-.thread .stallbar { margin-top: 0; padding: 0; }
-.thread .quickbar { top: auto; bottom: 2px; right: 0; }
-/* the tip under the check there: above it, it would cover the question it answers */
-.thread .icon-button.send::after { top: calc(100% + 6px); bottom: auto; }
-.thread .detail { padding: 0 6px 12px; }
-.thread li.expanded { margin-left: -6px; }
-.thread li.expanded .item { padding: 7px 60px 5px 6px; }
+.turn.is-merge, .turn.is-sent, .turn.is-closed { color: var(--sent-ink); }
+.turn.is-merge .turn-dot, .turn.is-sent .turn-dot, .turn.is-closed .turn-dot { background: var(--success); }
 .plan { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; }
-.thread-items { list-style: none; margin: 6px 0 0; padding: 4px 0 0; border-top: 1px solid var(--border); }
-.thread-items li { display: flex; align-items: flex-start; gap: 8px; padding: 5px 0; font-size: 12px; }
+.thread-items { list-style: none; margin: 12px 0 0; padding: 0; }
+.thread-items li { display: flex; align-items: flex-start; gap: 8px; padding: 6px 0; border-top: 1px solid var(--border); font-size: 12px; }
+.thread-items .link { padding: 0; font-size: 12px; }
 .thread-item { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; overflow-wrap: anywhere; }
-.thread-item-state { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; font-size: 11px; }
+.thread-item-state { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
 .item-link { padding: 0; color: var(--fg); font-size: inherit; text-align: left; text-decoration-color: var(--muted-fg); overflow-wrap: anywhere; }
-.stray { display: flex; flex-direction: column; gap: 6px; margin: 6px 0 2px; padding: 7px 9px; border: 1px solid var(--input); border-left: 3px solid var(--fresh); border-radius: 6px; background: var(--surface); font-size: 11.5px; }
+.stray { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; padding: 9px 12px; border: 1px solid var(--input); border-radius: 9px; font-size: 12px; }
+.thread:not(.open) > .stray { margin: 0 10px 10px; }
 .stray p { margin: 0; }
 .stray b { font-weight: 600; }
 .stray-item { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
@@ -539,22 +556,63 @@ kbd { font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px;
 .stray-item .turn { display: flex; margin-top: 2px; }
 .stray-actions { display: flex; gap: 6px; }
 .nudge.plain { border-color: transparent; color: var(--muted-fg); }
-.rename { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
-.rename .own { background: var(--surface); font-size: 13px; font-weight: 600; }
-.rename-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
-.rename-actions .link { align-self: center; }
-.rest-line { margin: 0 4px; border: 1px solid var(--border); border-radius: 8px; background: var(--muted); }
-.rest-main { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; width: 100%; padding: 8px 10px; border: 0; border-radius: 8px; background: transparent; text-align: left; cursor: pointer; }
-.rest-main .chevron { align-self: center; color: var(--muted-fg); }
-.rest-main .muted { font-size: 11.5px; }
-.rest-count { font-size: 12.5px; font-weight: 600; }
-.rest-new { margin-left: auto; padding: 0 7px; border-radius: 999px; background: var(--fill-moving); color: var(--on-fill); font-size: 11px; font-weight: 600; line-height: 18px; }
-.rest-dues { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; padding: 0 10px 8px 31px; font-size: 11.5px; }
-.rest-dues p { margin: 0; }
-.rest-due { padding: 0; border: 0; border-radius: 3px; background: none; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
-.rest-due:hover { text-decoration: underline; text-underline-offset: 2px; }
-.rest-due b { color: var(--waiting-ink); font-weight: 600; }
-.rest-due.late b { color: var(--danger-ink); }
+.edit-thread { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; padding: 12px; border-radius: 9px; background: var(--muted); }
+.thread:not(.open) > .edit-thread { margin: 0; }
+.edit-name { display: flex; flex-direction: column; gap: 4px; }
+.edit-name .own { background: var(--surface); }
+.edit-thread .thread-items { margin: 0; }
+.edit-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.edit-actions .link { align-self: center; padding: 0; font-size: 12px; }
+.bots-line { display: flex; align-items: center; gap: 10px; min-height: 22px; margin: 0 0 8px; font-size: 12px; color: var(--muted-fg); }
+.bots-line .link { margin-left: auto; padding: 0; font-size: 12px; }
+.rest { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.rest-line { padding-top: 12px; border-top: 1px solid var(--border); font-size: 12px; color: var(--muted-fg); }
+.rest-line p { margin: 0; }
+.rest-main, .rest-due { padding: 0; border: 0; border-radius: 3px; background: none; color: var(--fg); font-size: 12px; text-align: left; text-decoration: underline; text-decoration-color: var(--muted-fg); text-underline-offset: 3px; overflow-wrap: anywhere; cursor: pointer; }
+.rest-due.go, .rest-due.need { color: var(--waiting-ink); }
+.rest-due.go { color: var(--sent-ink); }
+.rest-new { margin-left: 10px; color: var(--fresh); }
+.rest-dues { display: flex; flex-wrap: wrap; gap: 4px 22px; margin-top: 6px; }
+.rest-group { min-width: 0; overflow-wrap: anywhere; }
+.rest-group > .go { vertical-align: bottom; }
+.rest-main:focus-visible, .rest-due:focus-visible, .row-act:focus-visible, .chooser-thread:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.row-act:hover, .chooser-thread:hover { background: var(--hover); color: var(--fg); }
+/* the evidence beside its question, with a scroll of its own */
+.evidence { position: sticky; top: 12px; max-height: calc(100vh - 92px); overflow-y: auto; scrollbar-width: thin; border: 1px solid var(--input); border-radius: 10px; font-size: 12px; }
+.ev-head { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 10px; padding: 9px 14px; border-bottom: 1px solid var(--border); background: var(--surface); }
+.ev-head .link { margin-left: auto; padding: 0; font-size: 12px; }
+.ev-body, .ev-text { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.ev-body { padding: 12px 14px 14px; }
+.ev-body.split { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 24px; align-items: start; }
+.ev-pictures { min-width: 0; }
+.ev-pictures .brief-h { margin-bottom: 6px; }
+.ev-hint { font-weight: 400; }
+.evidence > .skeleton { margin: 14px; }
+@media (min-width: 1000px) {
+  main.wide { width: 100%; max-width: 2276px; margin: 0 auto; padding: 12px 16px 20px; }
+  .turns { display: grid; grid-template-columns: minmax(0, 720px) minmax(0, 500px); grid-template-rows: auto 1fr; gap: 26px 44px; }
+  .yours { grid-area: 1 / 1; min-width: 0; }
+  .rest { grid-area: 2 / 1; }
+  .side { grid-area: 1 / 2 / 3 / 3; min-width: 0; }
+  .wide.two .turns.beside { grid-template-columns: min(720px, 54%) minmax(0, 1fr); column-gap: 32px; }
+}
+@media (min-width: 2300px) {
+  .wide .turns { grid-template-columns: 720px 1040px 420px; column-gap: 32px; }
+  .wide .side { display: contents; }
+  .wide .bots { grid-area: 1 / 3 / 3 / 4; }
+  .wide .evidence { grid-area: 1 / 2 / 3 / 3; align-self: start; margin-top: 30px; }
+}
+@media (max-width: 999px) {
+  .thread .line-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .thread.open .line-name { white-space: normal; }
+}
+@media (max-width: 460px) {
+  .thread.open { padding: 10px 10px; }
+  .thread.open .item { flex-wrap: wrap; }
+  .thread.open .line-name { flex: 1 0 100%; }
+  .thread .rows > li { align-items: flex-start; }
+  .merge-button { width: 100%; justify-content: center; }
+}
 /* a listed row's plus and pin keep the end of its first line; its age and its hover actions stop before them */
 .row-acts { position: absolute; top: 5px; right: 2px; display: flex; }
 .row-act { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 5px; background: transparent; color: var(--muted-fg); cursor: pointer; }
@@ -566,7 +624,7 @@ li:has(> .row-acts > .row-act + .row-act) { --acts: 48px; }
 .chooser p { margin: 0 0 4px; }
 .chooser-thread { display: flex; align-items: flex-start; gap: 8px; padding: 5px 4px; border: 0; border-radius: 5px; background: transparent; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
 /* Orca's light grey is under 4.5:1 on a tint: a shade darker there */
-:root.light :is(.focus, .rest-line, .chooser, li:has(> .chooser)) { --muted-fg: #5f5f66; }
+:root.light :is(.thread, .edit-thread, .chooser, li:has(> .chooser)) { --muted-fg: #5f5f66; }
 /* a request: the chevron that unfolds it and its title that opens its card, then its bot, its five-step stage strip and how many of its steps and items are done */
 .requests { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
 .request-head { display: grid; grid-template-columns: 12px minmax(0, 1fr); gap: 2px 6px; padding: 8px 6px; border-radius: 7px; cursor: pointer; }

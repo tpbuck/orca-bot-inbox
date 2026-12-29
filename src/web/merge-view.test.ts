@@ -8,13 +8,17 @@ const PR: MergeablePr = {
   repo: 'example/garden-app',
   number: 42,
   url: 'https://github.com/example/garden-app/pull/42',
-  base: 'main'
+  title: 'Seed tray',
+  base: 'main',
+  passed: true
 }
 const OTHER: MergeablePr = {
   repo: 'example/seed-api',
   number: 7,
   url: 'https://github.com/example/seed-api/pull/7',
-  base: 'trunk'
+  title: null,
+  base: 'trunk',
+  passed: false
 }
 
 function drawn(ready: MergeablePr[], merges: MergeEntry[] = []) {

@@ -1,0 +1,171 @@
+import { assert, test } from 'orca/testing'
+import type { BotItem, ItemDetail } from '../protocol'
+import { NOW, item } from '../test-fixtures'
+import {
+  answersOf,
+  asksOn,
+  begun,
+  carried,
+  draftOn,
+  draftsFrom,
+  lastWins,
+  progressOf,
+  startDraft,
+  stillWanted,
+  within,
+  type Draft
+} from './drafts'
+
+const asks = (...questions: string[]): ItemDetail['decisions'] =>
+  questions.map((question) => ({ question, replies: [{ label: 'Yes', recommended: true }] }))
+const draft = (fields: Partial<Draft> = {}): Draft => ({
+  ...startDraft('q1', asks('Path?', 'Table?', 'Signs?'), NOW),
+  ...fields
+})
+const asking = (fields: Partial<BotItem> = {}) => item({ number: 7, questionId: 'q1', question: 'Path?', ...fields })
+const board = (items: BotItem[], failures: { bot: string; reason: string }[] = []) => ({ items, failures })
+
+test('the answers held are told in the order they are asked, with how many of how many', () => {
+  const some = draft({ held: { 'Signs?': 'Paint', 'Path?': 'Yes' } })
+  assert.deepEqual(answersOf(some), [
+    { question: 'Path?', reply: 'Yes' },
+    { question: 'Signs?', reply: 'Paint' }
+  ])
+  assert.deepEqual(progressOf(some), { answered: 2, of: 3 })
+})
+
+test('a draft is begun by a reply held or words typed, not by blanks or by being opened', () => {
+  assert.equal(begun(draft()), false)
+  assert.equal(begun(draft({ typed: { 'Path?': '  ' } })), false)
+  assert.equal(begun(draft({ typed: { 'Path?': 'May' } })), true)
+  assert.equal(begun(draft({ held: { 'Path?': 'Yes' } })), true)
+  assert.equal(begun(undefined), false)
+})
+
+test('the questions stay the ones begun when the bot asks others, and follow the bot when nothing is begun', () => {
+  const now = { questionId: 'q2', decisions: asks('Bench?') }
+  const half = draft({ held: { 'Path?': 'Yes' } })
+  assert.deepEqual(asksOn(half, now), { asks: half.asks, question: 'q1', replaced: true })
+  assert.deepEqual(asksOn(draft(), now), { asks: now.decisions, question: 'q2', replaced: false })
+  assert.deepEqual(asksOn(undefined, now), { asks: now.decisions, question: 'q2', replaced: false })
+  const same = { questionId: 'q1', decisions: asks('Path?', 'Table?', 'Signs?') }
+  assert.deepEqual(asksOn(half, same), { asks: same.decisions, question: 'q1', replaced: false })
+})
+
+test('a card draws the draft kept, a fresh one, or the one that lapsed moved to the questions of now', () => {
+  const now = { questionId: 'q2', decisions: asks('Path?', 'Bench?') }
+  assert.deepEqual(draftOn(undefined, now, NOW).draft, startDraft('q2', now.decisions, NOW))
+  assert.deepEqual(draftOn(draft(), now, NOW).draft, startDraft('q2', now.decisions, NOW), 'nothing begun')
+  const half = draft({ held: { 'Path?': 'Yes' } })
+  assert.equal(draftOn(half, now, NOW).draft, half)
+  assert.deepEqual(draftOn({ ...half, question: null }, now, NOW).draft, {
+    ...startDraft('q2', now.decisions, NOW),
+    held: { 'Path?': 'Yes' }
+  })
+})
+
+test('going on to the new questions keeps what was said to those still asked, word for word', () => {
+  const half = draft({
+    held: { 'Path?': 'Yes', 'Table?': 'No' },
+    typed: { 'Signs?': 'Painted, b' },
+    reopened: 'Table?',
+    changed: ['Path?', 'Table?']
+  })
+  const next = carried(half, 'q2', asks('Path?', 'Bench?', 'Signs?'), NOW + 5)
+  assert.deepEqual(next, {
+    question: 'q2',
+    asks: asks('Path?', 'Bench?', 'Signs?'),
+    held: { 'Path?': 'Yes' },
+    typed: { 'Signs?': 'Painted, b' },
+    reopened: null,
+    changed: ['Path?'],
+    at: NOW + 5
+  })
+})
+
+test('a draft goes once its item closed or its answer left, and stays while its bot cannot be read', () => {
+  const half = draft({ held: { 'Path?': 'Yes' } })
+  const drafts = { 'Cofounder#7': half }
+  assert.equal(stillWanted(drafts, board([asking()])), drafts, 'nothing to write again')
+  assert.deepEqual(stillWanted(drafts, board([])), {})
+  assert.equal(stillWanted(drafts, board([], [{ bot: 'Cofounder', reason: 'locked' }])), drafts)
+  const sent = {
+    at: NOW + 1,
+    answers: [{ question: 'Path?', reply: 'Yes' }],
+    noReply: false
+  }
+  assert.deepEqual(
+    stillWanted(drafts, board([asking({ status: 'waiting', answeredAt: NOW + 1, yourAnswer: sent })])),
+    {}
+  )
+  // answered here before the draft was begun: he is changing that answer
+  const changing = { 'Cofounder#7': { ...half, at: NOW + 9 } }
+  assert.equal(
+    stillWanted(changing, board([asking({ status: 'waiting', answeredAt: NOW + 1, yourAnswer: sent })])),
+    changing
+  )
+})
+
+test('a bot that stopped asking and asks again later shows its new questions at once, with what still fits', () => {
+  const half = draft({ held: { 'Path?': 'Yes' } })
+  const { 'Cofounder#7': lapsed } = stillWanted(
+    { 'Cofounder#7': half },
+    board([asking({ status: 'in_progress', questionId: null })])
+  )
+  assert.equal(lapsed!.question, null)
+  assert.equal(asksOn(lapsed, { questionId: 'q2', decisions: asks('Path?') }).replaced, false)
+})
+
+test('an item of the same number on another computer keeps its own draft', () => {
+  const drafts = {
+    'Cofounder#7': draft({ held: { 'Path?': 'Yes' } }),
+    'Lighthouse#7': draft({ typed: { 'Path?': 'x' } })
+  }
+  assert.deepEqual(Object.keys(stillWanted(drafts, board([asking({ bot: 'Lighthouse' })]))), ['Lighthouse#7'])
+})
+
+test('what is stored fits what Orca takes, the latest drafts kept, and comes back as it was', () => {
+  const long = 'x'.repeat(1000)
+  const many = Object.fromEntries(
+    Array.from({ length: 300 }, (_, at) => [
+      `Cofounder#${at}`,
+      draft({ at, typed: { 'Path?': long, 'Table?': long, 'Signs?': long } })
+    ])
+  )
+  const kept = within(many)
+  assert.ok(Object.keys(kept).length > 10 && 'Cofounder#299' in kept && !('Cofounder#0' in kept))
+  // the panel's message to the store may hold 64 KiB, less than the store itself takes
+  assert.ok(Buffer.byteLength(JSON.stringify({ key: 'drafts', value: kept })) < 60 * 1024)
+  assert.deepEqual(draftsFrom(JSON.parse(JSON.stringify(kept))), kept)
+})
+
+test('a question too long to store keeps its answer, and then follows the bot', () => {
+  const huge = draft({ asks: asks('Path?', 'é'.repeat(40_000)), held: { 'Path?': 'Yes' } })
+  const { 'Cofounder#7': kept } = within({ 'Cofounder#7': huge })
+  assert.deepEqual([kept!.asks, kept!.held], [[], { 'Path?': 'Yes' }])
+  assert.equal(asksOn(kept, { questionId: 'q2', decisions: asks('Path?') }).replaced, false)
+})
+
+test('a store that holds anything else is read as no draft', () => {
+  for (const odd of [null, [], 'x', { 'Cofounder#7': null }, { 'Cofounder#7': { question: 'q1' } }, { 7: draft() }])
+    assert.deepEqual(draftsFrom(odd), {})
+  assert.deepEqual(draftsFrom({ 'Cofounder#7': { ...draft(), held: { 'Path?': 4 } } }), {})
+})
+
+test('writes go one at a time and the last one wins, even after one that failed', async () => {
+  const written: number[] = []
+  let release: (() => void)[] = []
+  const save = lastWins<number>((value) => {
+    written.push(value)
+    return new Promise((done, fail) => release.push(value === 1 ? () => fail(new Error('locked')) : () => done(null)))
+  })
+  for (const value of [1, 2, 3]) save(value)
+  assert.deepEqual(written, [1])
+  release[0]!()
+  await new Promise((done) => setTimeout(done))
+  assert.deepEqual(written, [1, 3])
+  release[1]!()
+  await new Promise((done) => setTimeout(done))
+  save(4)
+  assert.deepEqual(written, [1, 3, 4])
+})

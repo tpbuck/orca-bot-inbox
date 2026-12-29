@@ -148,6 +148,7 @@ export function toItemDetail(raw: RawShow): ItemDetail {
     .sort((a, b) => b.at - a.at)
 
   return {
+    questionId: str(asked?.eventId),
     decisions: loneQuestion ? [{ question: loneQuestion, replies: [] }] : decisions.slice(0, MAX_DECISIONS),
     moreDecisions: Math.max(0, decisions.length - MAX_DECISIONS),
     explanation,

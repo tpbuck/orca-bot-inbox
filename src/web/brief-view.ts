@@ -1,7 +1,7 @@
-// A decision brief drawn as a decision page: the scope and the why join the decision box, then the
-// risk with its rating and labelled lines, the situation, and the evidence with its links open.
+// A decision brief drawn in its two parts: what is read before deciding, always open and in full, and
+// what can wait. The scope and the why of "Your decision" stand by the question itself.
 import { html } from '../vendor/preact.mjs'
-import type { Brief } from '../brief'
+import { briefParts, type Brief } from '../brief'
 import { t } from '../i18n'
 import { InlineOrTable, LinkedText, Markdown } from './markdown-view'
 
@@ -19,41 +19,50 @@ export function BriefWhy({ brief }: { brief: Brief }) {
   return brief.decision ? html`<div class="why"><${Markdown} source=${brief.decision} /></div>` : null
 }
 
-/** The rest of the brief, under the decision box, nothing folded. */
-export function BriefSections({ brief }: { brief: Brief }) {
+type RiskLines = Brief['risk']['lines']
+
+const Lines = ({ lines }: { lines: RiskLines }) =>
+  lines.length
+    ? html`<dl class="risk-lines">
+        ${lines.map(
+          (line) =>
+            html`<dt>${line.label}</dt>
+              <dd><${InlineOrTable} source=${line.text} /></dd>`
+        )}
+      </dl>`
+    : null
+
+const Section = ({ name, label, source }: { name: string; label: string; source: string }) =>
+  source
+    ? html`<section class=${`brief-section brief-${name}`} aria-label=${label}>
+        <h3 class="brief-h">${label}</h3>
+        <${Markdown} source=${source} />
+      </section>`
+    : null
+
+/** What is read before deciding, in full: the risk with its rating, what yes and no lead to, then the situation. */
+export function BriefFirst({ brief }: { brief: Brief }) {
   const strings = t().panel.brief
-  const { risk } = brief
-  return html`<section class="brief-section brief-risk" aria-label=${strings.risk}>
-      <h3 class="brief-h">
-        ${strings.risk}${risk.rating ? html`<span class=${`badge ${risk.rating}`}>${strings.rating[risk.rating]}</span>` : null}
-      </h3>
-      ${risk.note ? html`<div class="risk-note"><${InlineOrTable} source=${risk.note} /></div>` : null}
-      ${
-        risk.lines.length
-          ? html`<dl class="risk-lines">
-              ${risk.lines.map(
-                (line) =>
-                  html`<dt>${line.label}</dt>
-                    <dd><${InlineOrTable} source=${line.text} /></dd>`
-              )}
-            </dl>`
-          : null
-      }
-    </section>
-    ${
-      brief.situation
-        ? html`<section class="brief-section brief-situation" aria-label=${strings.situation}>
-            <h3 class="brief-h">${strings.situation}</h3>
-            <${Markdown} source=${brief.situation} />
+  const { first } = briefParts(brief)
+  const risk = first.rating || first.note || first.lines.length
+  return html`${
+      risk
+        ? html`<section class="brief-section brief-risk" aria-label=${strings.risk}>
+            <h3 class="brief-h">
+              ${strings.risk}${first.rating ? html`<span class=${`badge ${first.rating}`}>${strings.rating[first.rating]}</span>` : null}
+            </h3>
+            ${first.note ? html`<div class="risk-note"><${InlineOrTable} source=${first.note} /></div>` : null}
+            <${Lines} lines=${first.lines} />
           </section>`
         : null
     }
-    ${
-      brief.evidence
-        ? html`<section class="brief-section brief-evidence" aria-label=${strings.evidence}>
-            <h3 class="brief-h">${strings.evidence}</h3>
-            <${Markdown} source=${brief.evidence} />
-          </section>`
-        : null
-    }`
+    <${Section} name="situation" label=${strings.situation} source=${first.situation} />
+    <${Section} name="evidence" label=${strings.evidence} source=${first.evidence} />`
+}
+
+/** What can wait: how we'd notice and undo it, then the evidence with its links open. */
+export function BriefLater({ brief }: { brief: Brief }) {
+  const { later } = briefParts(brief)
+  return html`${later.lines.length ? html`<section class="brief-section"><${Lines} lines=${later.lines} /></section>` : null}
+    <${Section} name="evidence" label=${t().panel.brief.evidence} source=${later.evidence} />`
 }

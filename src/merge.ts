@@ -19,7 +19,11 @@ export function notReady(quality: PrQuality): NotReady | null {
 }
 
 /** A pull request the card offers to merge, with the base its confirm names. */
-export type MergeablePr = Pick<LinkedPr, 'repo' | 'number' | 'url'> & { base: string }
+export type MergeablePr = Pick<LinkedPr, 'repo' | 'number' | 'url' | 'title'> & {
+  base: string
+  /** Checks ran on it, and passed; false when its repo runs none. */
+  passed: boolean
+}
 
 /** The item's linked pull requests ready to merge, in the item's order. */
 export function mergeablePrs(prs: readonly LinkedPr[], qualities: readonly PrQuality[]): MergeablePr[] {
@@ -27,7 +31,20 @@ export function mergeablePrs(prs: readonly LinkedPr[], qualities: readonly PrQua
     if (pr.state !== 'open') return []
     const quality = qualities.find((one) => prKey(one) === prKey(pr))
     if (!quality?.merge || notReady(quality) !== null) return []
-    return [{ repo: pr.repo, number: pr.number, url: pr.url, base: quality.merge.base }]
+    const { repo, number, url, title } = pr
+    return [{ repo, number, url, title, base: quality.merge.base, passed: (quality.checks ?? []).length > 0 }]
+  })
+}
+
+/** The item's open pull requests that can't be merged yet, with why: none whose state was not read. */
+export function waitingPrs(
+  prs: readonly LinkedPr[],
+  qualities: readonly PrQuality[]
+): { pr: LinkedPr; why: Exclude<NotReady, 'unread'> }[] {
+  return prs.flatMap((pr) => {
+    const quality = qualities.find((one) => prKey(one) === prKey(pr))
+    const why = quality && (pr.state === 'open' || pr.state === 'draft') ? notReady(quality) : null
+    return why && why !== 'unread' ? [{ pr, why }] : []
   })
 }
 

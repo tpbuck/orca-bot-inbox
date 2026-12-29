@@ -1,8 +1,16 @@
-// Focus: the pinned threads on top of the list, each a card with its name, whose turn it is and the item
-// that matters most now, then the line the rest folds into. Stateless but for the name being typed.
-import { html, useEffect, useRef, useState } from '../vendor/preact.mjs'
-import { MAX_NAME, MAX_THREADS, type RestLine, type ThreadEntry, type ThreadView, type TurnState } from '../focus'
-import { asksForYou, itemKey, whenLabel } from '../items'
+// Focus: the pinned threads by whose turn it is, each a line that opens into its card, then the line the
+// rest folds into. Stateless: the panel keeps what is open and typed.
+import { html } from '../vendor/preact.mjs'
+import {
+  MAX_NAME,
+  MAX_THREADS,
+  isYourTurn,
+  type RestLine,
+  type ThreadEntry,
+  type ThreadView,
+  type TurnState
+} from '../focus'
+import { asksForYou, itemKey } from '../items'
 import type { BotItem } from '../protocol'
 import { stageStep } from '../request-lines'
 import { clock } from '../stall'
@@ -11,7 +19,8 @@ import { t } from '../i18n'
 import { Icon } from './icon'
 import { NamePill } from './meta-view'
 import { StageStrip, type ItemRef } from './requests-view'
-import { mergedLine, moreAsks, moreAsksLabel } from './view'
+import { begun, progressOf, type Draft } from './drafts'
+import { mergedLine } from './view'
 
 type Colors = Readonly<Record<string, Hue>>
 
@@ -23,6 +32,7 @@ function stateLabel(one: Pick<ThreadEntry, 'state' | 'closed' | 'item'>, now: nu
   const strings = t().focus
   const labels: Record<TurnState, () => string> = {
     you: () => strings.needsAnswer,
+    merge: () => t().turn.ready,
     stalled: () => t().stall.group,
     sent: () => strings.sent,
     working: () => strings.working,
@@ -35,27 +45,54 @@ function stateLabel(one: Pick<ThreadEntry, 'state' | 'closed' | 'item'>, now: nu
   return labels[one.state]()
 }
 
-/** Whose turn the whole thread is, with what else its other items hold. */
-function turnLabel(view: ThreadView, now: number): string {
-  const strings = t().focus
+/** What a closed thread says at the end of its line, the most pressing first; an ask in amber, a merge in green. */
+export type LinePart = { text: string; tone: 'need' | 'go' | null }
+
+/** Where a thread stands, in the few words its line has room for. */
+export function lineParts(
+  view: ThreadView,
+  held: { leaving: boolean; draft: Draft | undefined; ready: (item: BotItem) => boolean },
+  now: number
+): LinePart[] {
+  const strings = t().turn
+  const need = (text: string): LinePart => ({ text, tone: 'need' })
+  const plain = (text: string): LinePart => ({ text, tone: null })
+  if (held.leaving) return [plain(strings.leaving)]
   if (view.done) {
     const canceled = view.entries.some((one) => one.closed?.status === 'canceled')
-    return (canceled ? strings.allClosed : strings.allDone)(view.entries.length, clock(view.closedAt, now))
+    return [plain((canceled ? t().focus.allClosed : t().focus.allDone)(view.entries.length, clock(view.closedAt, now)))]
   }
-  const { shown: item, state } = view
-  const turn =
-    state === 'sent' && item?.yourAnswer
-      ? strings.sentAt(clock(item.yourAnswer.at, now))
-      : state === 'waiting' && item?.waitsOn
-        ? t().waitsOn(item.waitsOn)
-        : stateLabel({ state, closed: null, item }, now)
+  const { draft } = held
+  if (view.state === 'you' && begun(draft)) {
+    const { answered, of } = progressOf(draft)
+    if (draft.question !== null)
+      return [need(!answered ? strings.begun : answered < of ? strings.answered(answered, of) : strings.notSent)]
+  }
+  // a question that only asks for its merge is not counted beside it
+  const asks = view.entries.filter((one) => one.state === 'you' && !held.ready(one.item!))
+  const questions = asks.reduce((sum, one) => sum + 1 + one.item!.moreQuestions, 0)
+  const fresh = view.strays.reduce((sum, one) => sum + one.items.length, 0)
+  const parts = [
+    questions ? need(strings.questions(questions)) : null,
+    view.ready ? { text: strings.ready, tone: 'go' as const } : null,
+    fresh ? need(strings.newItems(fresh)) : null,
+    view.entries.some((one) => one.state === 'stalled') ? need(t().stall.group) : null
+  ].filter((part) => part !== null)
+  if (parts.length) return parts
+  const { shown, state } = view
+  const entry = view.entries.find((one) => one.state === state)!
+  const merged = shown && state === 'sent' ? mergedLine(shown) : null
+  if (merged) return [{ text: merged, tone: 'go' }]
   return [
-    turn,
-    state === 'you' && view.needsYou > 1 ? strings.moreAfter(view.needsYou - 1) : null,
-    state !== 'unread' && view.unread ? strings.moreUnread(view.unread) : null
+    plain(
+      state === 'sent' && shown?.yourAnswer
+        ? strings.notRead(clock(shown.yourAnswer.at, now))
+        : state === 'working'
+          ? strings.working
+          : stateLabel(entry, now)
+    ),
+    ...(state !== 'unread' && view.unread ? [need(t().focus.moreUnread(view.unread))] : [])
   ]
-    .filter(Boolean)
-    .join(' · ')
 }
 
 const Turn = ({ state, label, small = false }: { state: TurnState; label: string; small?: boolean }) =>
@@ -69,71 +106,65 @@ const OpenItem = ({ item, onOpenItem }: { item: ItemRef & { title: string }; onO
     ${item.title}
   </button>`
 
-/**
- * What the row of a thread's item says in its card, in place of a listed row's title, ask and badges:
- * the card's name and turn stand above it. The thread's progress shows only while nothing is asked.
- */
-export function ThreadRowText({
+/** The bot of a thread, by name; the several of one with items of several. */
+const botsOf = (view: ThreadView) => [...new Set(view.entries.map((one) => one.bot))]
+
+const Parts = ({ parts }: { parts: LinePart[] }) =>
+  html`<span class="line-state"
+    >${parts.map(
+      (part) =>
+        html`<span class=${part.tone ?? ''}
+          >${part.tone === 'go' ? html`<${Icon} name="prMerged" size=${13} />` : null}${part.text}</span
+        >`
+    )}</span
+  >`
+
+/** A thread in one line, as the row of the item it opens says it: its bot, its name, where it stands. */
+export function ThreadLine({
   view,
   item,
   room,
-  expanded,
-  now,
+  parts,
   colors
 }: {
   view: ThreadView
-  item: BotItem
+  /** The item its press opens; null when none can be. */
+  item: BotItem | null
   /** The group whose room the item was raised in, by name. */
   room: string | null
-  expanded: boolean
-  now: number
+  /** None once the thread is open: its card says the rest. */
+  parts: LinePart[] | null
   colors: Colors
 }) {
-  const strings = t()
-  const renamed = item.title !== view.name
-  const request = view.entries.find((one) => one.item?.request)?.item?.request
-  const plan =
-    request && view.state !== 'you'
-      ? html`<span class="plan"
-          ><${StageStrip} stage=${request.stage} step=${stageStep(request.stage)} />${
-            request.steps.total
-              ? html`<span>${strings.requests.stepsDone(request.steps.done, request.steps.total)}</span>`
-              : null
-          }</span
-        >`
-      : null
-  if (expanded)
-    return html`<span class="title"
-        >${
-          renamed
-            ? html`<span class="number tabular">${item.number}</span>${item.title}`
-            : html`<span class="number tabular">${strings.focus.itemNumber(item.number)}</span
-                ><span class="visually-hidden">${item.title}</span>`
-        }</span
-      >
-      ${plan ? html`<span class="meta">${plan}</span>` : null}`
-  const said = view.state === 'sent' ? item.yourAnswer?.answers.map((answer) => answer.reply).join(' · ') : null
-  const merged = mergedLine(item)
-  const ask =
-    merged || said
-      ? [merged, said ? strings.focus.youSaid(said) : null].filter(Boolean).join(' · ')
-      : asksForYou(item) && view.state === 'you'
-        ? item.question
-        : null
-  return html`<span class="visually-hidden">${item.title}</span>
-    ${ask ? html`<span class="ask clamp3">${ask}</span>` : null}
-    ${ask && !said && !merged && moreAsks(item) ? html`<span class="more-asks">${moreAsksLabel(moreAsks(item))}</span>` : null}
-    ${renamed ? html`<span class="from">${strings.focus.item(item.title)}</span>` : null}
-    <span class="meta"
-      ><${NamePill}
-        name=${item.bot}
-        label=${room ? strings.panel.inGroup(item.bot, room) : item.bot}
-        colors=${colors}
-      />${plan}</span
-    >`
+  const bot = item?.bot ?? botsOf(view)[0]!
+  return html`<${NamePill} name=${bot} label=${room ? t().panel.inGroup(bot, room) : bot} colors=${colors} />
+    <span class="line-name">${view.name}</span>
+    ${parts ? html`<${Parts} parts=${parts} />` : null}`
 }
 
-/** Every item of a thread, closed ones too: its number, the bot's own title, where it stands, and the way out. */
+/** What stands under the head of an open thread: the item's own title when the thread is called otherwise, and its progress. */
+export function ThreadNote({ view, item }: { view: ThreadView; item: BotItem }) {
+  const strings = t()
+  const request = view.entries.find((one) => one.item?.request)?.item?.request
+  const titled = item.title !== view.name
+  if (!titled && !request) return null
+  return html`<p class="from thread-note">
+    ${titled ? html`<span>${strings.focus.item(`${item.number} ${item.title}`)}</span>` : null}
+    ${
+      request
+        ? html`<span class="plan"
+            ><${StageStrip} stage=${request.stage} step=${stageStep(request.stage)} />${
+              request.steps.total
+                ? html`<span>${strings.requests.stepsDone(request.steps.done, request.steps.total)}</span>`
+                : null
+            }</span
+          >`
+        : null
+    }
+  </p>`
+}
+
+/** Every item of a thread, closed ones too: its number, the bot's own title, where it stands, and the way out while it is edited. */
 export function ItemList({
   view,
   now,
@@ -143,10 +174,10 @@ export function ItemList({
   view: ThreadView
   now: number
   onOpenItem: (item: ItemRef) => void
-  onTakeOut: (item: ThreadEntry) => void
+  onTakeOut?: (item: ThreadEntry) => void
 }) {
   const strings = t().focus
-  const severalBots = new Set(view.entries.map((one) => one.bot)).size > 1
+  const severalBots = botsOf(view).length > 1
   return html`<ul class="thread-items" aria-label=${strings.itemsOf(view.name)}>
     ${view.entries.map(
       (one) =>
@@ -160,14 +191,13 @@ export function ItemList({
               }</span
             >
           </span>
-          <button
-            class="icon-button small"
-            onClick=${() => onTakeOut(one)}
-            title=${strings.takeOut}
-            aria-label=${strings.takeOutItem(one.title)}
-          >
-            <${Icon} name="cross" size=${12} />
-          </button>
+          ${
+            onTakeOut
+              ? html`<button class="link" onClick=${() => onTakeOut(one)} aria-label=${strings.takeOutItem(one.title)}>
+                  ${t().turn.takeOut}
+                </button>`
+              : null
+          }
         </li>`
     )}
   </ul>`
@@ -223,68 +253,86 @@ export function Strays({
   })
 }
 
-/** The card's name being changed, here only: nothing is written to Orca. An empty name takes the bot's title back. */
-export function RenameForm({
-  name,
-  botTitle,
+/**
+ * All that changes a thread, behind one press: its name, here only and never written to Orca, its items, and the pin.
+ * The name typed is the panel's to keep.
+ */
+export function EditThread({
+  view,
+  now,
+  typed,
+  onType,
   onSave,
-  onCancel
+  onClose,
+  onOpenItem,
+  onTakeOut,
+  onAddItem,
+  onUnpin
 }: {
-  name: string
-  botTitle: string
+  view: ThreadView
+  now: number
+  typed: string
+  onType: (name: string) => void
+  /** The name given; null takes the bot's title back. */
   onSave: (name: string | null) => void
-  onCancel: () => void
+  onClose: () => void
+  onOpenItem: (item: ItemRef) => void
+  onTakeOut: (item: ThreadEntry) => void
+  onAddItem: () => void
+  onUnpin: () => void
 }) {
   const strings = t().focus
-  const [typed, setTyped] = useState(name)
-  const input = useRef<HTMLInputElement | null>(null)
-  useEffect(() => input.current?.select(), [])
   return html`<div
-    class="rename"
+    class="edit-thread"
     onKeyDown=${(event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.isComposing) return
       event.stopPropagation()
-      onCancel()
+      onClose()
     }}
   >
-    <input
-      class="own"
-      ref=${input}
-      type="text"
-      maxlength=${MAX_NAME}
-      aria-label=${strings.nameOfCard}
-      value=${typed}
-      onInput=${(event: Event) => setTyped((event.target as HTMLInputElement).value)}
-      onKeyDown=${(event: KeyboardEvent) => {
-        if (event.key !== 'Enter' || event.isComposing) return
-        event.preventDefault()
-        onSave(typed)
-      }}
-    />
-    <div class="rename-actions">
+    <label class="edit-name">
+      <span class="muted small">${t().turn.name}</span>
+      <input
+        class="own"
+        type="text"
+        maxlength=${MAX_NAME}
+        value=${typed}
+        onInput=${(event: Event) => onType((event.target as HTMLInputElement).value)}
+        onKeyDown=${(event: KeyboardEvent) => {
+          if (event.key !== 'Enter' || event.isComposing) return
+          event.preventDefault()
+          onSave(typed)
+        }}
+      />
+    </label>
+    <div class="edit-actions">
       <button class="answer" onClick=${() => onSave(typed)}>${strings.save}</button>
-      <button class="quiet" onClick=${onCancel}>${strings.cancel}</button>
-      <button class="link" onClick=${() => onSave(null)}>${strings.useBotTitle}</button>
+      <button class="link" title=${view.botTitle} onClick=${() => onSave(null)}>${strings.useBotTitle}</button>
     </div>
-    <p class="from">${strings.onlyHere(botTitle)}</p>
+    <${ItemList} view=${view} now=${now} onOpenItem=${onOpenItem} onTakeOut=${onTakeOut} />
+    <div class="edit-actions">
+      <button class="small-button" onClick=${onAddItem}><${Icon} name="plus" size=${12} />${t().turn.addItem}</button>
+      <button class="small-button" onClick=${onUnpin} aria-label=${strings.unpinThread(view.name)}>
+        <${Icon} name="pin" size=${12} />${strings.unpin}
+      </button>
+    </div>
   </div>`
 }
 
-/** One pinned thread. `row` is the row of the item it shows, drawn as the list draws its own. */
+/**
+ * One pinned thread: a line, or its open card. `row` is the row of the item it shows, drawn as the list
+ * draws its own; without one, the line stands alone.
+ */
 export function ThreadCard({
   view,
   now,
   colors,
   row,
-  listOpen,
-  renaming,
-  onOpen,
+  open,
+  edit,
+  onEdit,
   onOpenItem,
-  onToggleList,
-  onRename,
-  onRenamed,
   onUnpin,
-  onTakeOut,
   onAdd,
   onLeaveOut
 }: {
@@ -292,82 +340,76 @@ export function ThreadCard({
   now: number
   colors: Colors
   row: unknown
-  listOpen: boolean
-  renaming: boolean
-  /** Unfolds or folds the item the card shows, for a press on the card's head. */
-  onOpen: () => void
+  open: boolean
+  /** The form that changes the thread, while it is open. */
+  edit: unknown
+  onEdit: () => void
   onOpenItem: (item: ItemRef) => void
-  onToggleList: () => void
-  /** Opens the name's form. */
-  onRename: () => void
-  /** The name given, null for the bot's title; undefined when it stays as it was. */
-  onRenamed: (name?: string | null) => void
   onUnpin: () => void
-  onTakeOut: (item: ThreadEntry) => void
   onAdd: (item: BotItem) => void
   onLeaveOut: (item: BotItem) => void
 }) {
-  const strings = t().focus
-  // the name and the turn open the item as a listed row's title does, for the pointer; the row under them does for the
-  // keyboard. The buttons beside them are not part of what is pressed: one that redraws the card would press it too
-  const opens = row ? { class: 'opens', onClick: onOpen } : {}
-  return html`<li class=${`thread${view.done ? ' closed' : ''}`} data-thread=${view.id}>
-    <div class="thread-head">
-      <div class="f-top">
-        ${
-          renaming
-            ? html`<${RenameForm}
-                name=${view.name}
-                botTitle=${view.botTitle}
-                onSave=${onRenamed}
-                onCancel=${() => onRenamed()}
-              />`
-            : html`<span class="f-name"
-                  ><span ...${opens} class=${`f-title ${opens.class ?? ''}`.trim()}>${view.name}</span
-                  ><button
-                    class="icon-button small pencil"
-                    onClick=${onRename}
-                    title=${strings.rename}
-                    aria-label=${strings.renameThread(view.name)}
-                  >
-                    <${Icon} name="pencil" size=${12} /></button
-                ></span>
-                ${view.activityAt === null ? null : html`<span class="age tabular">${whenLabel(view.activityAt, now)}</span>`}`
-        }
-        ${
-          view.done
-            ? html`<button class="nudge" onClick=${onUnpin} aria-label=${strings.clearThread(view.name)}>
-                ${strings.clear}
-              </button>`
-            : html`<button
-                class="icon-button small pinned"
-                onClick=${onUnpin}
-                title=${strings.unpin}
-                aria-label=${strings.unpinThread(view.name)}
-              >
-                <${Icon} name="pin" size=${14} />
-              </button>`
-        }
-      </div>
-      <div class="f-turn">
-        <span ...${opens}><${Turn} state=${view.state} label=${turnLabel(view, now)} /></span>
-        <button class="items-toggle" aria-expanded=${listOpen} onClick=${onToggleList}>
-          <span class="chevron"><${Icon} name="chevron" size=${11} /></span>${strings.items(view.entries.length)}
-        </button>
-      </div>
-    </div>
+  const state = view.done ? 'closed' : isYourTurn(view) ? 'yours' : ''
+  return html`<li class=${`thread ${state}${open ? ' open' : ''}`} data-thread=${view.id}>
     ${
       row
         ? html`<ul class="rows">
             ${row}
           </ul>`
-        : html`<p class="f-bots">
-            ${[...new Set(view.entries.map((one) => one.bot))].map((bot) => html`<${NamePill} name=${bot} colors=${colors} />`)}
-          </p>`
+        : html`<div class="line">
+            <${ThreadLine}
+              view=${view}
+              item=${null}
+              room=${null}
+              parts=${lineParts(view, { leaving: false, draft: undefined, ready: () => false }, now)}
+              colors=${colors}
+            />
+            ${
+              view.done
+                ? html`<button class="small-button" onClick=${onUnpin} aria-label=${t().focus.clearThread(view.name)}>
+                    ${t().focus.clear}
+                  </button>`
+                : html`<${EditButton} name=${view.name} on=${edit !== null} onPress=${onEdit} />`
+            }
+          </div>`
     }
-    <${Strays} strays=${view.strays} now=${now} onOpenItem=${onOpenItem} onAdd=${onAdd} onLeaveOut=${onLeaveOut} />
-    ${listOpen ? html`<${ItemList} view=${view} now=${now} onOpenItem=${onOpenItem} onTakeOut=${onTakeOut} />` : null}
+    ${edit}
+    ${
+      open || !row
+        ? html`<${Strays}
+            strays=${view.strays}
+            now=${now}
+            onOpenItem=${onOpenItem}
+            onAdd=${onAdd}
+            onLeaveOut=${onLeaveOut}
+          />`
+        : null
+    }
+    ${open && !edit && view.entries.length > 1 ? html`<${ItemList} view=${view} now=${now} onOpenItem=${onOpenItem} />` : null}
   </li>`
+}
+
+export const EditButton = ({ name, on, onPress }: { name: string; on: boolean; onPress: () => void }) =>
+  html`<button
+    class=${`act edit${on ? ' on' : ''}`}
+    aria-expanded=${on}
+    aria-label=${t().turn.editThread(name)}
+    onClick=${onPress}
+  >
+    <${Icon} name="pencil" size=${13} />${t().turn.edit}
+  </button>`
+
+/** The bots' threads in one line, while something else has their place: how many, and what would wait on a look. */
+export function BotsLine({ views, onShow }: { views: readonly ThreadView[]; onShow: () => void }) {
+  const strings = t().turn
+  const stalled = views.filter((view) => view.entries.some((one) => one.state === 'stalled')).length
+  const fresh = views.reduce((sum, view) => sum + view.strays.reduce((all, one) => all + one.items.length, 0), 0)
+  return html`<p class="bots-line">
+    <span>${strings.bots}: ${strings.threads(views.length)}</span>
+    ${stalled ? html`<span class="need">${strings.stalled(stalled)}</span>` : null}
+    ${fresh ? html`<span class="need">${strings.newItems(fresh)}</span>` : null}
+    <button class="link" onClick=${onShow}>${strings.show}</button>
+  </p>`
 }
 
 /** What a press on a row's plus or pin still has to ask: the thread to add to, or the one to replace. */
@@ -450,44 +492,73 @@ export function ThreadChooser({
   </div>`
 }
 
-/** The line the items in no thread fold into: how many, how many are new, and by name what can't wait. */
+/** The items named for each reason not to wait, before the list for the rest. */
+const NAMED = 2
+
+/** The line the items in no thread fold into: how many, how many are new, and what can't wait, by name where there is room. */
 export function RestSummary({
   line,
   open,
+  named,
   onToggle,
-  onOpenItem
+  onOpen
 }: {
   line: RestLine
   open: boolean
+  /** Room to name what can't wait; else it is counted. */
+  named: boolean
   onToggle: () => void
-  onOpenItem: (item: ItemRef) => void
+  onOpen: (item: BotItem) => void
 }) {
-  const strings = t().focus
+  const strings = t().turn
   const words = [
-    line.needsYou ? strings.needYou(line.needsYou) : null,
+    line.needsYou ? t().focus.needYou(line.needsYou) : null,
+    line.others ? strings.others(line.others) : null,
     line.snoozed ? t().panel.snoozedCount(line.snoozed) : null
   ].filter(Boolean)
+  const groups = [
+    { kind: 'ready' as const, tone: 'go', label: strings.ready, items: line.ready },
+    { kind: 'overdue' as const, tone: 'need', label: strings.overdue, items: line.overdue },
+    { kind: 'today' as const, tone: '', label: strings.dueToday, items: line.today }
+  ].filter((group) => group.items.length)
+  const mark = (tone: string) => (tone === 'go' ? html`<${Icon} name="prMerged" size=${13} />` : null)
   return html`<div class="rest-line">
-    <button class="rest-main" aria-expanded=${open} onClick=${onToggle}>
-      <span class="chevron"><${Icon} name="chevron" size=${13} /></span>
-      <span class="rest-count">${strings.others(line.count)}</span>
-      ${words.length ? html`<span class="muted">${words.join(' · ')}</span>` : null}
-      ${line.fresh && !open ? html`<span class="rest-new">${strings.fresh(line.fresh)}</span>` : null}
-    </button>
+    <p>
+      ${strings.notPinned}${' '}<button class="rest-main" aria-expanded=${open} onClick=${onToggle}>
+        ${words.join(', ') || strings.nothingElse}</button
+      >${line.fresh && !open ? html`<span class="rest-new">${t().focus.fresh(line.fresh)}</span>` : null}
+    </p>
     ${
-      line.dues.length && !open
+      groups.length && !open
         ? html`<div class="rest-dues">
-            ${line.dues.map(
-              (item) =>
-                html`<button
-                  class=${`rest-due${item.deadline!.overdue ? ' late' : ''}`}
-                  key=${itemKey(item)}
-                  onClick=${() => onOpenItem({ bot: item.bot, number: item.number })}
-                >
-                  <b>${item.deadline!.overdue ? item.deadline!.label : strings.dueToday}:</b> ${item.title}
-                </button>`
+            ${groups.map(({ kind, tone, label, items }) =>
+              named
+                ? html`<span class="rest-group" key=${kind}
+                    ><span class=${tone}>${mark(tone)}${label}:</span> ${items
+                      .slice(0, NAMED)
+                      .map(
+                        (item) =>
+                          html`<span key=${itemKey(item)}
+                            ><button class="rest-due" onClick=${() => onOpen(item)}>${item.title}</button
+                            ><span>, ${item.bot}</span></span
+                          >`
+                      )}
+                    ${
+                      items.length > NAMED
+                        ? html`<button class="rest-due" onClick=${onToggle}>
+                            ${strings.more(items.length - NAMED)}
+                          </button>`
+                        : null
+                    }</span
+                  >`
+                : html`<button
+                    class=${`rest-due ${tone}`}
+                    key=${kind}
+                    onClick=${() => (items.length === 1 ? onOpen(items[0]!) : onToggle())}
+                  >
+                    ${mark(tone)}${strings.counted[kind](items.length)}
+                  </button>`
             )}
-            ${line.moreDues ? html`<p class="muted">${strings.moreDues(line.moreDues)}</p>` : null}
           </div>`
         : null
     }

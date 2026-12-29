@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { mergeablePrs, mergeAnswer, notReady, saysMerged } from './merge'
+import { mergeablePrs, mergeAnswer, notReady, saysMerged, waitingPrs } from './merge'
 import type { LinkedPr, PrCheck, PrQuality } from './protocol'
 
 const linked = (number: number, fields: Partial<LinkedPr> = {}): LinkedPr => ({
@@ -34,9 +34,22 @@ test('an open pull request, mergeable, its checks passed and no change asked, is
       repo: 'example/garden-app',
       number: 42,
       url: 'https://github.com/example/garden-app/pull/42',
-      base: 'main'
+      title: 'Seed tray 42',
+      base: 'main',
+      passed: true
     }
   ])
+})
+
+test('what is not ready says why, unless it was not read or is merged already', () => {
+  const failed = ready(42, { checks: [{ name: 'links', state: 'fail' }] })
+  assert.deepEqual(
+    waitingPrs([linked(42), linked(43), linked(44)], [failed, ready(43), { ...ready(44), state: 'reading' }]).map(
+      ({ pr, why }) => [pr.number, why]
+    ),
+    [[42, 'checks']]
+  )
+  assert.deepEqual(waitingPrs([linked(42, { state: 'merged' })], [failed]), [])
 })
 
 test('a pull request whose head runs no check is ready, and so is one measured by the factory', () => {

@@ -2,12 +2,11 @@
 // rules and stores them; the panel works out from the board what each card shows.
 import type { Board, BotItem, Thread, ThreadChange, ThreadItem } from './protocol'
 import { asksForYou, hasYourAnswer, isSnoozed, itemKey, type ItemKey } from './items.ts'
+import { readyPrs } from './merge.ts'
 
 export const MAX_THREADS = 3
 /** The longest name a card takes. */
 export const MAX_NAME = 200
-/** The items the folded line names before it only counts them. */
-const MAX_DUES = 5
 
 /** The same threads when the change made none, so nothing is stored or drawn again. */
 const changed = (before: readonly Thread[], after: Thread[]): Thread[] =>
@@ -174,6 +173,8 @@ export function threadsFrom(stored: unknown): Thread[] {
 /** Whose turn an item is, the one that matters most to the card first: what asks, what is stuck, then what moves. */
 const STATES = [
   'you',
+  /** It asks nothing, and a pull request of it is ready to merge. */
+  'merge',
   'stalled',
   'sent',
   'working',
@@ -206,6 +207,10 @@ export type ThreadView = {
   shown: BotItem | null
   /** How many of its items ask for you. */
   needsYou: number
+  /** How many questions those items ask in all. */
+  questions: number
+  /** How many pull requests of its items are ready to merge. */
+  ready: number
   /** How many of its items can't be read now. */
   unread: number
   /** Every item is closed. */
@@ -218,9 +223,14 @@ export type ThreadView = {
   strays: { bot: string; items: BotItem[] }[]
 }
 
-function turnOf(item: BotItem, now: number): TurnState {
-  if (isSnoozed(item, now)) return 'snoozed'
+/** The item's pull requests to merge now: none while it is set aside. */
+export const readyOn = (item: BotItem, board: Pick<Board, 'quality' | 'loadedAt'>) =>
+  isSnoozed(item, board.loadedAt) ? [] : readyPrs(item, board.quality[itemKey(item)])
+
+function turnOf(item: BotItem, board: Board): TurnState {
+  if (isSnoozed(item, board.loadedAt)) return 'snoozed'
   if (asksForYou(item)) return 'you'
+  if (readyOn(item, board).length) return 'merge'
   if (item.stalled) return 'stalled'
   if (hasYourAnswer(item)) return 'sent'
   if (item.status === 'planned') return 'planned'
@@ -230,18 +240,17 @@ function turnOf(item: BotItem, now: number): TurnState {
 }
 
 /**
- * What a thread's card shows. `answering` holds the items being answered from this panel, or answered a
- * moment ago: a card stays on such an item, with its Undo then its "Answer sent", before the next question.
+ * What a thread's card shows. `answering` holds the items whose answer is leaving this panel: a card stays
+ * on such an item, with its Undo, until it left.
  */
 export function threadView(thread: Thread, board: Board, answering: readonly ItemKey[] = []): ThreadView {
-  const now = board.loadedAt
   const open = new Map(board.items.map((item) => [itemKey(item), item] as const))
   const entries = thread.items.map((one): ThreadEntry => {
     const item = open.get(itemKey(one)) ?? null
-    const state = item ? turnOf(item, now) : one.closed ? 'closed' : 'unread'
+    const state = item ? turnOf(item, board) : one.closed ? 'closed' : 'unread'
     return { bot: one.bot, number: one.number, title: item?.title ?? one.title, closed: one.closed, state, item }
   })
-  const held = entries.find((one) => (one.state === 'sent' || one.state === 'you') && answering.includes(itemKey(one)))
+  const held = entries.find((one) => one.state === 'you' && answering.includes(itemKey(one)))
   const state = held?.state ?? STATES.find((each) => entries.some((one) => one.state === each)) ?? 'closed'
   // the question open the longest first, as a request does; else what moved last
   const [shown = null] = held?.item
@@ -259,12 +268,33 @@ export function threadView(thread: Thread, board: Board, answering: readonly Ite
     state,
     shown,
     needsYou: entries.filter((one) => one.state === 'you').length,
+    questions: entries.reduce((sum, one) => sum + (one.state === 'you' ? 1 + one.item!.moreQuestions : 0), 0),
+    ready: entries.reduce((sum, one) => sum + (one.item ? readyOn(one.item, board).length : 0), 0),
     unread: entries.filter((one) => one.state === 'unread').length,
     done: entries.every((one) => one.state === 'closed'),
     closedAt: Math.max(0, ...entries.map((one) => one.closed?.at ?? 0)),
     activityAt: active.length ? Math.max(...active) : null,
     strays: straysOf(thread, board)
   }
+}
+
+/** A question to answer or a pull request to merge: the thread waits on the person. */
+export const isYourTurn = ({ state }: Pick<ThreadView, 'state'>) => state === 'you' || state === 'merge'
+
+/** The threads by whose turn it is, each side in the order they were pinned. */
+export const turnsOf = (views: readonly ThreadView[]) => ({
+  yours: views.filter(isYourTurn),
+  bots: views.filter((view) => !isYourTurn(view))
+})
+
+/**
+ * The item open by itself where there is room for one: that of the first thread of yours, then the same
+ * one for as long as it waits on the person, so that nothing is swapped under them.
+ */
+export function openByItself(yours: readonly ThreadView[], last: ItemKey | null): ItemKey | null {
+  const waits = yours.some((view) => view.entries.some((one) => isYourTurn(one) && itemKey(one) === last))
+  const [first] = yours
+  return waits ? last : first?.shown ? itemKey(first.shown) : null
 }
 
 /**
@@ -313,17 +343,20 @@ export function restOf(board: Board): Board {
   return { ...board, items: board.items.filter((item) => !taken.has(itemKey(item))) }
 }
 
-/** The folded line: how many items are in no thread, whatever their status, and which of them can't wait. */
+/** The line of what is not pinned: how many items are in no thread, whatever their status, and which can't wait. */
 export type RestLine = {
   count: number
   needsYou: number
+  /** Neither for you nor set aside: with the other two, all of them. */
+  others: number
   snoozed: number
   /** How many the person has not seen since the list was last open. */
   fresh: number
-  /** Overdue, the longest first, then due today; one set aside is only counted. */
-  dues: BotItem[]
-  /** How many more are overdue or due today than `dues` names. */
-  moreDues: number
+  /** With a pull request to merge; one set aside is only counted, here and below. */
+  ready: BotItem[]
+  /** The longest first. */
+  overdue: BotItem[]
+  today: BotItem[]
 }
 
 export function restLine(board: Board, isNew: (item: BotItem) => boolean): RestLine {
@@ -331,17 +364,16 @@ export function restLine(board: Board, isNew: (item: BotItem) => boolean): RestL
   const { items } = restOf(board)
   const awake = items.filter((item) => !isSnoozed(item, now))
   const today = new Date(now).toDateString()
-  const dues = awake
-    .filter(
-      ({ deadline }) => deadline?.at != null && (deadline.overdue || new Date(deadline.at).toDateString() === today)
-    )
-    .sort((a, b) => a.deadline!.at! - b.deadline!.at!)
+  const dated = awake.filter(({ deadline }) => deadline?.at != null).sort((a, b) => a.deadline!.at! - b.deadline!.at!)
+  const needsYou = awake.filter(asksForYou).length
   return {
     count: items.length,
-    needsYou: awake.filter(asksForYou).length,
+    needsYou,
+    others: awake.length - needsYou,
     snoozed: items.length - awake.length,
     fresh: awake.filter(isNew).length,
-    dues: dues.slice(0, MAX_DUES),
-    moreDues: Math.max(0, dues.length - MAX_DUES)
+    ready: awake.filter((item) => readyOn(item, board).length),
+    overdue: dated.filter(({ deadline }) => deadline!.overdue),
+    today: dated.filter(({ deadline }) => !deadline!.overdue && new Date(deadline!.at!).toDateString() === today)
   }
 }

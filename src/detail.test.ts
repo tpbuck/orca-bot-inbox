@@ -9,6 +9,7 @@ const raw = {
   item: {
     description: '**Le problème.** Rien ne surveillait.\n\n- API : 504\n- CRM : 502',
     question: {
+      eventId: 'ask-1',
       text: questionText,
       decisions: [
         {
@@ -51,6 +52,7 @@ test('the decision comes first: every question with its replies, the recommended
     { question: 'Vers quelle heure as-tu su ?', replies: [] }
   ])
   assert.equal(detail.moreDecisions, 0)
+  assert.equal(detail.questionId, 'ask-1')
   assert.equal(detail.explanation, context)
   assert.equal(detail.description, raw.item.description)
 })
@@ -98,6 +100,7 @@ test('more than five questions keep five and count the rest; a question with no 
   assert.deepEqual(lone.decisions, [{ question: 'Première liste, 9 lignes.', replies: [] }])
   assert.equal(lone.explanation, null)
   assert.deepEqual(toItemDetail({}), {
+    questionId: null,
     decisions: [],
     moreDecisions: 0,
     explanation: null,

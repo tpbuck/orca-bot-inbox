@@ -13,12 +13,11 @@ export type Details = Record<ItemKey, DetailState>
 
 /**
  * The details once the board is read again: each card's detail is read again when it next unfolds,
- * except the card unfolded now, which keeps what it shows while its own read runs, since nothing
- * else would read it and it would stay an empty box.
+ * except the cards open now, which keep what they show while their own read runs.
  */
-export function detailsAfterBoardRead(details: Details, items: BotItem[], open: ItemKey | null): Details {
-  const kept = open !== null && details[open] && items.some((item) => itemKey(item) === open)
-  return kept ? { [open]: details[open]! } : {}
+export function detailsAfterBoardRead(details: Details, items: BotItem[], open: readonly ItemKey[]): Details {
+  const kept = items.map(itemKey).filter((key) => open.includes(key) && details[key])
+  return Object.fromEntries(kept.map((key) => [key, details[key]!]))
 }
 
 /** A card whose detail is being read shows loading, unless it already shows its content, kept until the read lands. */

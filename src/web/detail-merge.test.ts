@@ -2,7 +2,7 @@ import { assert, test } from 'orca/testing'
 import { parseBrief } from '../brief'
 import { item } from '../test-fixtures'
 import type { BotItem, ItemDetail, PrQuality } from '../protocol'
-import { Detail } from './app'
+import { Detail } from './card-view'
 import type { MergeEntry } from './merge-view'
 import { mounted, type MountedNode } from './mounted'
 
@@ -51,6 +51,7 @@ function card(
   const asked: string[] = []
   const prs = fields.prs ?? [42]
   const detail: ItemDetail = {
+    questionId: 'q7',
     decisions: [ASK],
     moreDecisions: 0,
     explanation: null,
@@ -71,6 +72,11 @@ function card(
       answers: undefined,
       onAnswer: (answers: { reply: string }[]) => asked.push(`answer ${answers.map((one) => one.reply).join()}`),
       onUndo: () => asked.push('undo'),
+      draft: undefined,
+      onDraft: () => undefined,
+      evidence: { beside: false, open: false, why: true, onToggle: () => undefined },
+      onSnooze: () => undefined,
+      onOpenChat: () => undefined,
       colors: {},
       quality: prs.map(ready),
       merge: {
@@ -89,13 +95,19 @@ const inBox = (root: MountedNode) =>
     .childNodes.filter((node) => node.nodeType === 1)
     .map((node) => node.attributes.class?.split(' ')[0])
 
-test('Merge sits in the decision box, under the replies and before the reasons, and nowhere else on the card', () => {
+test('Merge comes first in the card, before the question that waits for it, and nowhere else', () => {
   card({ detail: { brief: BRIEF } }, (root) => {
     assert.equal(root.all('.merge').length, 1)
-    const order = inBox(root)
-    assert.equal(order.indexOf('merge'), order.indexOf('ask-block') + 1, order.join(', '))
-    assert.ok(order.indexOf('merge') < order.indexOf('why'), order.join(', '))
+    assert.deepEqual(inBox(root), ['who', 'merge', 'ask-block'])
   })
+})
+
+test('the merge is the one green press while a reply only reports it; a question about something else keeps its own', () => {
+  const report = { question: 'Is it in?', replies: [{ label: 'I merged it', recommended: true }] }
+  card({ detail: { decisions: [report] } }, (root) => assert.equal(root.all('.reply.recommended').length, 0))
+  card({ prs: [], detail: { decisions: [report] } }, (root) => assert.equal(root.all('.reply.recommended').length, 1))
+  const colour = { question: 'Which colour?', replies: [{ label: 'Green', recommended: true }] }
+  card({ detail: { decisions: [colour] } }, (root) => assert.equal(root.all('.reply.recommended').length, 1))
 })
 
 test('on a card that asks nothing, Merge comes first, right under who it is from', () => {
@@ -106,7 +118,7 @@ test('on a card that asks nothing, Merge comes first, right under who it is from
 })
 
 test('the confirm, the merging, the merged and the error lines take the place of the button', () => {
-  const merge = { ...pr(42), base: 'main' }
+  const merge = { ...pr(42), base: 'main', passed: true }
   for (const [state, shown] of [
     ['confirming', '.merge-confirm'],
     ['merging', '.muted'],
@@ -125,10 +137,13 @@ test('pressing Merge, its confirm or its Cancel never sends a reply, and picking
     root.all('.merge-button')[0]!.press()
     assert.deepEqual(asked, ['ask #42'])
   })
-  card({ merges: [{ pr: { ...pr(42), base: 'main' }, question: null, state: 'confirming' }] }, (root, asked) => {
-    for (const button of root.all('.merge')[0]!.all('button')) button.press()
-    assert.deepEqual(asked, ['confirm #42', 'cancel #42'])
-  })
+  card(
+    { merges: [{ pr: { ...pr(42), base: 'main', passed: true }, question: null, state: 'confirming' }] },
+    (root, asked) => {
+      for (const button of root.all('.merge')[0]!.all('button')) button.press()
+      assert.deepEqual(asked, ['confirm #42', 'cancel #42'])
+    }
+  )
   card({}, (root, asked) => {
     root.all('.reply')[0]!.press()
     assert.deepEqual(asked, ['answer Yes, merge'])
@@ -149,7 +164,11 @@ test('a merge made here stays said on the card once the panel forgot the press',
     assert.equal(root.all('.merge-done')[0]!.text.trim(), 'example/garden-app#42 fusionnée')
   })
   // said once while the panel still remembers it
-  const done = { pr: { ...pr(42), base: 'main' }, question: null, state: { merged: true as const, note: null } }
+  const done = {
+    pr: { ...pr(42), base: 'main', passed: true },
+    question: null,
+    state: { merged: true as const, note: null }
+  }
   card({ prs: [], merges: [done], item: { merged: ['Example/Garden-App#42'] } }, (root) => {
     assert.equal(root.all('.merge-done').length, 1)
   })

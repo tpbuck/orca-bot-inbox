@@ -1,11 +1,13 @@
-// The card's Merge buttons, one per linked pull request ready to merge (src/merge.ts). A press only
+// The card's Merge buttons, one per linked pull request ready to merge (src/merge.ts), each with what it
+// changes and its checks, and why another one can't be merged yet. A press only
 // asks to confirm, in one line naming the base; the confirm alone asks the worker to merge, with the
 // person's gh login. The card then says merged, or the error gh gave.
 import { html } from '../vendor/preact.mjs'
-import type { BotItem } from '../protocol'
+import type { BotItem, LinkedPr, PrQuality } from '../protocol'
 import { prKey, type PrRef } from '../quality'
-import { prRef, type MergeablePr } from '../merge'
+import { prRef, waitingPrs, type MergeablePr } from '../merge'
 import { t } from '../i18n'
+import { Icon } from './icon'
 
 /** A merge from the card: waiting on the confirm, under way, done (with why its bot was not told), or refused with why. */
 export type MergeState = 'confirming' | 'merging' | { merged: true; note: string | null } | { error: string }
@@ -101,7 +103,9 @@ export function MergeButtons({
       const isReady = readyKeys.has(prKey(pr))
       if (state === 'confirming')
         return html`<p class="merge-line merge-confirm">
-          <span>${strings.confirm(ref, pr.base)}</span>
+          <span
+            >${strings.confirm(ref, pr.base)}${pr.title ? html`<span class="merge-what">${pr.title}</span>` : null}</span
+          >
           <button class="merge-button" onClick=${() => onConfirm(pr)}>${strings.yes}</button>
           <button class="link" onClick=${() => onCancel(pr)}>${strings.cancel}</button>
         </p>`
@@ -121,11 +125,31 @@ export function MergeButtons({
         ${
           isReady
             ? html`<button class="merge-button" title=${strings.tip(ref, pr.base)} onClick=${() => onAsk(pr)}>
-                ${strings.button(ref)}
-              </button>`
+                  <${Icon} name="prMerged" size=${14} />${strings.button(ref)}</button
+                ><span class="merge-facts"
+                  >${pr.title ? html`<span class="merge-title">${pr.title}</span>` : null}<span class="muted"
+                    ><${Icon} name="check" size=${12} />${(pr.passed ? t().turn.checksPassed : t().turn.noConflict)(
+                      pr.base
+                    )}</span
+                  ></span
+                >`
             : null
         }
       </div>`
     })}
   </section>`
+}
+
+/** Why the item's other open pull requests can't be merged yet, a line each. */
+export function NotReadyLines({ prs, quality }: { prs: readonly LinkedPr[]; quality: readonly PrQuality[] }) {
+  const waiting = waitingPrs(prs, quality)
+  if (!waiting.length) return null
+  return html`<ul class="not-ready">
+    ${waiting.map(
+      ({ pr, why }) =>
+        html`<li key=${prKey(pr)}>
+          <${Icon} name="blocked" size=${13} /><span>${prRef(pr)} · ${t().merge.notReady[why]}</span>
+        </li>`
+    )}
+  </ul>`
 }
