@@ -290,6 +290,11 @@ test('the first read notifies nothing; later, one arrival names its bot and seve
     tooltip: "Bot Inbox : 2 cartes t'attendent chez 2 bots"
   })
   assert.equal(attentionLine([]).tone, 'neutral')
+  assert.deepEqual(attentionLine([], [], 2), {
+    text: 'Bots 0, 2 à fusionner',
+    tone: 'warning',
+    tooltip: "Bot Inbox : rien ne t'attend, 2 à fusionner"
+  })
 })
 
 test('an unreadable bot keeps its items known, so its answer is no flood, and the count says it is a floor', async () => {

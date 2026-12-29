@@ -1,7 +1,7 @@
 // Which of an item's pull requests the card offers to merge: open, not a draft, no conflict with its
 // base, every check passed or skipped, and no review asking for changes. The worker asks GitHub again
 // by the same rule before it merges, so a button drawn from an older read never merges what is not ready.
-import type { LinkedPr, PrQuality } from './protocol'
+import type { BotItem, LinkedPr, PrQuality } from './protocol'
 import { prKey, type PrRef } from './quality.ts'
 
 /** Why a pull request is not ready to merge; `unread` when the worker has not read what the rule needs. */
@@ -29,6 +29,12 @@ export function mergeablePrs(prs: readonly LinkedPr[], qualities: readonly PrQua
     if (!quality?.merge || notReady(quality) !== null) return []
     return [{ repo: pr.repo, number: pr.number, url: pr.url, base: quality.merge.base }]
   })
+}
+
+/** The item's pull requests still to merge from the panel: ready, and not merged there a moment ago. */
+export function readyPrs(item: Pick<BotItem, 'prs' | 'merged'>, qualities: readonly PrQuality[] = []): MergeablePr[] {
+  const merged = new Set(item.merged.map((ref) => ref.toLowerCase()))
+  return mergeablePrs(item.prs, qualities).filter((pr) => !merged.has(prRef(pr).toLowerCase()))
 }
 
 /** A pull request as people and `gh` name it: `owner/repo#12`. */

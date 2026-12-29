@@ -360,7 +360,13 @@ declare module 'orca' {
     'item.focus': { input: FocusRequest; output: { posted: boolean } }
     /** Sends the person's answers into the chat that owns the item, once the item still waits on them. */
     'item.answer': {
-      input: { number: number; answers: { question: string; reply: string }[]; bot?: string }
+      input: {
+        number: number
+        answers: { question: string; reply: string }[]
+        bot?: string
+        /** The question's event the answers are for: once the bot asks something else, nothing is sent. */
+        asked?: string
+      }
       output: { sent: boolean; reason?: string }
     }
     /** Asks the bot of a stalled item, as mail on the item, to check where the work stands and pick it back up. */

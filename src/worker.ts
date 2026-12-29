@@ -29,7 +29,7 @@ import { codeHealthReposOf, type CodeRepo } from './codehealth.ts'
 import { qualityReader } from './server/quality.ts'
 import { prKey, qualityByItem, qualityPrs, type PrRef } from './quality.ts'
 import { mergePr } from './server/merge.ts'
-import { mergeAnswer, prRef, type Settled } from './merge.ts'
+import { mergeAnswer, prRef, readyPrs, type Settled } from './merge.ts'
 import { questionPictures, type AttachedPicture, type PicturePart } from './pictures.ts'
 import { pictureReader } from './server/pictures.ts'
 import { closedSince, threadStore } from './server/threads.ts'
@@ -418,14 +418,16 @@ const sameReplies = (a: readonly Answer[], b: readonly Answer[]) =>
  * host or CLI call answers a question as the owner, so the bot reads it as a message and goes on.
  * The item is read again first, so an answer never lands on a question already settled. `earlier`
  * is the answer this panel sent last on the item: the same replies to the same question are not sent
- * twice, and other replies change it, the message saying they replace it.
+ * twice, and other replies change it, the message saying they replace it. `asked` is the question the
+ * replies are for, when the panel says it: a bot that asks something else since gets none of them.
  */
 export async function answerItem(
   runner: Runner,
   number: number,
   answers: readonly Answer[],
   earlier: Pick<Answered[string], 'question' | 'at' | 'answers'> | null = null,
-  environment: Environment = null
+  environment: Environment = null,
+  asked?: string
 ): Promise<{ sent: true; question: string; bot: string; answers: Answer[] } | { sent: false; reason: string }> {
   const given = answers
     .map((answer) => ({ question: clean(answer.question), reply: clean(answer.reply).slice(0, MAX_REPLY) }))
@@ -437,6 +439,7 @@ export async function answerItem(
   const bot = item?.owner?.name
   if (item?.status !== 'needs_you' || typeof bot !== 'string') return { sent: false, reason: t().noLongerNeedsYou }
   const question = typeof item.question?.eventId === 'string' ? item.question.eventId : ''
+  if (asked !== undefined && asked !== question) return { sent: false, reason: t().asksSomethingElse(bot) }
   const changes = question !== '' && question === earlier?.question
   if (changes && sameReplies(given, earlier.answers)) return { sent: false, reason: t().alreadyAnswered(bot) }
   const title = typeof item.title === 'string' ? item.title : ''
@@ -806,10 +809,17 @@ export function waitingOnYou(board: Board, now: number): BotItem[] {
   return board.items.filter((item) => item.status === 'needs_you' && !isSnoozed(item, now))
 }
 
-/** The status bar item: a count you can read at a glance, coloured only when something waits. */
+/** How many pull requests the panel offers to merge, each once, less those of items set aside. */
+export function toMerge(board: Pick<Board, 'items' | 'quality'>, now: number): number {
+  const awake = board.items.filter((item) => !isSnoozed(item, now))
+  return new Set(awake.flatMap((item) => readyPrs(item, board.quality[itemKey(item)]).map(prKey))).size
+}
+
+/** The status bar item: counts you can read at a glance, coloured only when something waits. */
 export function attentionLine(
   waiting: readonly BotItem[],
-  unread: readonly string[] = []
+  unread: readonly string[] = [],
+  merges = 0
 ): {
   text: string
   tone: 'neutral' | 'warning'
@@ -818,12 +828,14 @@ export function attentionLine(
   const bots = new Set(waiting.map((item) => item.bot)).size
   // a bot that could not be read may hold more: the count says it is a floor
   const partial = unread.length ? '+' : ''
-  const missing = unread.length ? `\n${t().unreadable(unread)}` : ''
-  if (!waiting.length) return { text: `Bots 0${partial}`, tone: 'neutral', tooltip: t().tooltipNothing(missing) }
+  const ready = merges ? `, ${t().toMerge(merges)}` : ''
+  const more = `${ready}${unread.length ? `\n${t().unreadable(unread)}` : ''}`
   return {
-    text: `Bots ${waiting.length}${partial}`,
-    tone: 'warning',
-    tooltip: t().tooltipWaiting(t().needYou(waiting.length), bots > 1 ? t().acrossBots(bots) : '', missing)
+    text: `Bots ${waiting.length}${partial}${ready}`,
+    tone: waiting.length || merges ? 'warning' : 'neutral',
+    tooltip: waiting.length
+      ? t().tooltipWaiting(t().needYou(waiting.length), bots > 1 ? t().acrossBots(bots) : '', more)
+      : t().tooltipNothing(more)
   }
 }
 
@@ -1013,7 +1025,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     const waiting = waitingOnYou(board, now)
     const unread = board.failures.map((failure) => failure.bot)
     await orca.host
-      .call('statusBar.update', { id: STATUS_ITEM, ...attentionLine(waiting, unread) })
+      .call('statusBar.update', { id: STATUS_ITEM, ...attentionLine(waiting, unread, toMerge(board, now)) })
       .catch(() => undefined)
     const note = notificationOf(arrivals(known, waiting))
     known = nextKnown(known, waiting, unread)
@@ -1171,7 +1183,17 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.commands.register('bot-inbox.open', () => openPanel(orcaCli))
   orca.panels.handle('board.load', () => (latest && Date.now() - latest.loadedAt < FRESH_MS ? latest : read()))
   orca.panels.handle('board.latest', () => latest ?? read())
-  orca.panels.handle('item.answer', async ({ number, answers, bot }) => {
+  async function answerFrom({
+    number,
+    answers,
+    bot,
+    asked
+  }: {
+    number: number
+    answers: Answer[]
+    bot?: string
+    asked?: string
+  }): Promise<{ sent: boolean; reason?: string }> {
     const sent = await answered()
     // anything the bot writes on the item from the moment the answer leaves is its reply
     const at = Date.now()
@@ -1181,7 +1203,8 @@ export default function activate(orca: OrcaWorkerApi): void {
       answers,
       // an answer sent without its bot matches no earlier answer
       (bot ? sent[itemKey({ bot, number })] : undefined) ?? null,
-      await where({ bot, number })
+      await where({ bot, number }),
+      asked
     )
     if (!result.sent) return result
     if (result.question) {
@@ -1193,6 +1216,19 @@ export default function activate(orca: OrcaWorkerApi): void {
     // the bot picks it up within seconds: read again soon so the card leaves Needs you
     setTimeout(() => void read().catch(log), SETTLE_MS)
     return { sent: true }
+  }
+  // one answer at a time for an item: a panel that closed while its answer left may send it again on its return
+  const answersLeaving = new Map<string, Promise<unknown>>()
+  orca.panels.handle('item.answer', (request) => {
+    const key = `${request.bot ?? ''}#${request.number}`
+    const next = (answersLeaving.get(key) ?? Promise.resolve()).then(() => answerFrom(request))
+    const settled = next
+      .catch(() => undefined)
+      .then(() => {
+        if (answersLeaving.get(key) === settled) answersLeaving.delete(key)
+      })
+    answersLeaving.set(key, settled)
+    return next
   })
   orca.panels.handle('item.nudge', async ({ number, bot }) => {
     const item = latest?.items.find((row) => row.number === number && row.bot === bot)
