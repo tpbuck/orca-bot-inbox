@@ -223,3 +223,21 @@ test('a slow change on an older read does not reopen what closed since', async (
   const [thread] = stored.get('threads') as Board['threads']
   assert.deepEqual(thread!.items[0]!.closed, { status: 'done', at: 5 })
 })
+
+test('Orca takes every answer the worker gives, a refusal and what it could not find included', async () => {
+  listItems(BOT, [row(42)])
+  listItems(NAS_BOT, [])
+  showsItem(42, row(42))
+  await start()
+  const ask = worker!.request
+  const at = { number: 42, bot: BOT }
+  assert.equal((await ask('item.show', at)).decisions.length, 1)
+  assert.equal((await ask('item.picture', { ...at, id: 'none', part: 0 })).state, 'unshown')
+  assert.equal((await ask('item.nudge', at)).sent, false)
+  assert.equal((await ask('pr.merge', { ...at, repo: 'example/garden', pr: 5 })).merged, false)
+  assert.equal((await ask('chat.open', { chatId: 'none', bot: BOT })).opened, false)
+  showsItem(42, row(42, { status: 'done' }))
+  assert.equal((await ask('item.answer', { ...at, answers: [{ question: 'Ask 42?', reply: 'Yes' }] })).sent, false)
+  assert.deepEqual(await ask('item.focus', at), { posted: true })
+  assert.deepEqual(sentMail(), [])
+})

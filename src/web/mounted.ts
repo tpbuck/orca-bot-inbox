@@ -7,9 +7,10 @@ export class MountedNode {
   parentNode: MountedNode | null = null
   attributes: Record<string, string> = {}
   style: Record<string, string> = {}
-  /** Preact asks an element for it to learn that a click is heard as `click`. */
+  /** Preact asks an element for these to learn that a click is heard as `click`, a key and typing likewise. */
   onclick = null
   onkeydown = null
+  oninput = null
   constructor(
     readonly localName: string,
     /** A text node's words. */
