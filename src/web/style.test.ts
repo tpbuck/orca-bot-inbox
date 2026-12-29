@@ -111,6 +111,21 @@ test('Merge is a filled button, on a card and in its confirm, its words at 4.5:1
   assert.ok(!STYLES.includes('.merge-confirm .merge-button'), 'the confirm keeps the same fill')
 })
 
+test('the amber head of what is yours and the green suggested reply read at 4.5:1 or more in both themes', () => {
+  for (const selector of ['.turn-head.need > span', '.reply.recommended', '.reply.recommended:hover']) {
+    const of = (property: string) =>
+      new RegExp(`[;{ ]${property}: ([^;]+);`).exec(block(selector))?.[1] ??
+      new RegExp(`[;{ ]${property}: ([^;]+);`).exec(block(selector.replace(':hover', '')))![1]!
+    for (const css of [block(':root'), block(':root.light')]) {
+      const [, mixed, percent] = /^color-mix\(in srgb, (var\([^)]+\)) (\d+)%, #000\)$/.exec(of('background')) ?? []
+      const fill = channels(resolve(mixed ?? of('background'), css))
+      const back = mixed ? tint(fill, [0, 0, 0], Number(percent)) : fill
+      const ratio = contrast(back, channels(resolve(of('color'), css)))
+      assert.ok(ratio >= 4.5, `${selector}: ${ratio.toFixed(2)}:1`)
+    }
+  }
+})
+
 test('what says an answer was sent reads at 4.5:1 or more, on the darkest tint it sits on in both themes', () => {
   // the tints a sent reply sits on, outermost first: the unfolded item, the replies' card, the reply itself
   const themes = [

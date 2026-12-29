@@ -297,7 +297,8 @@ li.expanded .item .title { font-size: 13px; font-weight: 600; }
 .chevron.up { transform: rotate(-90deg); }
 .pending { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0; font-size: 14px; }
 .own { width: 100%; height: 30px; padding: 0 9px; border: 1px solid var(--input); border-radius: 6px; background: transparent; color: var(--fg); font: inherit; font-size: 14px; }
-.own.inline { flex: 1; min-width: 0; height: 22px; padding: 0; border: 0; border-radius: 0; outline: none; }
+textarea.own { height: auto; min-height: 30px; max-height: 180px; padding: 4px 9px; line-height: 1.4; resize: none; field-sizing: content; }
+textarea.own.inline { flex: 1; min-width: 0; min-height: 20px; padding: 0; border: 0; border-radius: 0; outline: none; }
 .own::placeholder { color: var(--muted-fg); }
 /* your answer from this panel, kept here since only bots write on items: who said what, replies in full */
 .you-said { margin: 0; padding-left: 10px; border-left: 2px solid var(--border); font-size: 12.5px; color: var(--muted-fg); overflow-wrap: anywhere; }
@@ -313,7 +314,6 @@ li.expanded .item .title { font-size: 13px; font-weight: 600; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .free { margin: 0; font-size: 11px; }
 .small { margin: 0; font-size: 11px; }
-.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 2px; }
 .answer { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; border: 0; border-radius: 6px; background: var(--orca-primary, #ededed); color: var(--orca-primary-foreground, #171717); font-size: 12px; font-weight: 600; cursor: pointer; }
 .answer:hover { opacity: .9; }
@@ -374,6 +374,7 @@ li.expanded .item:focus-visible { outline-offset: -2px; border-radius: 8px 8px 0
 /* what is read before deciding, between the question and its replies or beside them */
 .why-first, .later { display: flex; flex-direction: column; gap: 10px; min-width: 0; font-size: 12px; }
 .later { padding-top: 10px; border-top: 1px solid var(--border); }
+.later > .fold:first-child { border-top: 0; padding-top: 0; }
 .to-replies { position: sticky; bottom: 0; z-index: 4; display: flex; align-items: center; gap: 10px; margin: 0 -10px; padding: 8px 10px; border-top: 1px solid var(--input); background: var(--surface); font-size: 12px; }
 .scope { margin: 0; font-size: 12px; font-weight: 600; color: var(--fg); overflow-wrap: anywhere; }
 .scope-label { color: var(--waiting-ink); }
@@ -436,11 +437,9 @@ a:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; border-ra
 .fold-body { display: flex; flex-direction: column; gap: 6px; padding: 6px 0 2px 17px; }
 .events { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 11.5px; }
 .events li { display: grid; grid-template-columns: 46px minmax(0, 1fr); gap: 6px; }
-.truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .note { margin: 0; font-size: 11px; }
 .note.error { color: var(--destructive); }
 .skeleton.small { height: 34px; margin: 0; }
-.fresh-count { color: var(--fresh); font-weight: 600; }
 .rows > li { position: relative; }
 li.triage { border-radius: 8px; }
 /* hover actions sit over the end of the row, as in Gmail or Linear: the row never changes height */
@@ -523,10 +522,12 @@ kbd { font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px;
 .thread.open .item { padding: 0; }
 .thread.open .rows > li > .act { margin: 0; }
 .thread .name { flex: none; max-width: 45%; font-size: 12px; line-height: 19px; }
-.line-name { flex: 1; min-width: 0; font-size: 14px; line-height: 1.4; overflow-wrap: anywhere; }
+.line-name { flex: 1 1 150px; min-width: 0; font-size: 14px; line-height: 1.4; overflow-wrap: anywhere; }
 .thread.open .line-name { font-weight: 600; }
 .thread.closed .line-name { color: var(--muted-fg); }
-.line-state { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 0 10px; font-size: 12px; color: var(--muted-fg); }
+/* under the name rather than in its place when both do not fit */
+.thread:not(.open) .item, .thread > .line { flex-wrap: wrap; }
+.line-state { margin-left: auto; display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 0 10px; font-size: 12px; color: var(--muted-fg); }
 .line-state .need { color: var(--waiting-ink); }
 .thread .detail { max-width: none; margin-top: 12px; padding: 0; }
 .thread .stallbar { margin: 8px 0 0; padding: 0; font-size: 12px; }
@@ -556,7 +557,7 @@ kbd { font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px;
 .stray-item .turn { display: flex; margin-top: 2px; }
 .stray-actions { display: flex; gap: 6px; }
 .nudge.plain { border-color: transparent; color: var(--muted-fg); }
-.edit-thread { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; padding: 12px; border-radius: 9px; background: var(--muted); }
+.edit-thread { flex: 1 0 100%; box-sizing: border-box; min-width: 0; display: flex; flex-direction: column; gap: 10px; margin-top: 12px; padding: 12px; border-radius: 9px; background: var(--muted); }
 .thread:not(.open) > .edit-thread { margin: 0; }
 .edit-name { display: flex; flex-direction: column; gap: 4px; }
 .edit-name .own { background: var(--surface); }
@@ -603,12 +604,13 @@ kbd { font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px;
   .wide .evidence { grid-area: 1 / 2 / 3 / 3; align-self: start; margin-top: 30px; }
 }
 @media (max-width: 999px) {
-  .thread .line-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .thread .line-name { flex-basis: 76px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .thread.open .line-name { white-space: normal; }
 }
 @media (max-width: 460px) {
   .thread.open { padding: 10px 10px; }
   .thread.open .item { flex-wrap: wrap; }
+  .thread.open .name { max-width: 100%; }
   .thread.open .line-name { flex: 1 0 100%; }
   .thread .rows > li { align-items: flex-start; }
   .merge-button { width: 100%; justify-content: center; }

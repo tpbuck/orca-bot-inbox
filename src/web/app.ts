@@ -1242,6 +1242,25 @@ export function App() {
       }
     }
   }
+  /** What changes the thread, while it is edited: right under the head of its card. */
+  const editForm = (view: ThreadView) =>
+    editing?.thread === view.id
+      ? html`<${EditThread}
+          view=${view}
+          now=${now}
+          typed=${editing.name}
+          onType=${(name: string) => moveTo({ editing: { thread: view.id, name } })}
+          onSave=${(name: string | null) => void endRename(view, name)}
+          onClose=${() => void endRename(view)}
+          onOpenItem=${setFocus}
+          onTakeOut=${(one: ThreadEntry) => void takeOut(view, one)}
+          onAddItem=${() => {
+            setRestOpen(true)
+            focusSoon(() => document.querySelector<HTMLElement>('.row-act'))
+          }}
+          onUnpin=${() => void unpin(view)}
+        />`
+      : null
   /** A thread's line or card, about the item open in it, else the one that matters most. */
   const cardOf = (view: ThreadView) => {
     const item = shownIn(view)
@@ -1252,25 +1271,8 @@ export function App() {
       colors=${board.colors}
       row=${item ? rowOf(item, board, false, actions, view) : null}
       open=${item !== null && isOpen(item)}
-      edit=${
-        editing?.thread === view.id && (!item || isOpen(item))
-          ? html`<${EditThread}
-              view=${view}
-              now=${now}
-              typed=${editing.name}
-              onType=${(name: string) => moveTo({ editing: { thread: view.id, name } })}
-              onSave=${(name: string | null) => void endRename(view, name)}
-              onClose=${() => void endRename(view)}
-              onOpenItem=${setFocus}
-              onTakeOut=${(one: ThreadEntry) => void takeOut(view, one)}
-              onAddItem=${() => {
-                setRestOpen(true)
-                focusSoon(() => document.querySelector<HTMLElement>('.row-act'))
-              }}
-              onUnpin=${() => void unpin(view)}
-            />`
-          : null
-      }
+      editing=${editing?.thread === view.id}
+      edit=${item ? null : editForm(view)}
       onEdit=${() => editThread(view)}
       onOpenItem=${setFocus}
       onUnpin=${() => void unpin(view)}
@@ -1327,7 +1329,7 @@ export function App() {
             itemKey(item) === open.aside
               ? html`<button class="act" onClick=${() => fold(open.aside!, true)}>${t().turn.close}</button>`
               : null
-          }`
+          }${editForm(thread)}`
       }
       const kind = choosing?.key === itemKey(item) ? choosing.kind : null
       const ask = (next: Choosing) => {
@@ -1366,6 +1368,8 @@ export function App() {
       : null
   }
   ${error ? html`<div class="notice danger" role="alert"><strong>${strings.refreshFailed}</strong>${error}</div>` : null}`
+  // on the other tab the header holds the All work switch in its place
+  const statusInHeader = pinned && tab === 'inbox'
   const statusLine = html`<${StatusLine}
     status=${whole.status}
     open=${statusOpen}
@@ -1441,7 +1445,7 @@ export function App() {
   return html`<main class=${docks ? `wide ${room}` : ''}>
     <div class="header">
       <${ViewSwitch} tab=${tab} inbox=${whole.needsYou} requests=${requests?.open.length ?? 0} onPick=${switchTab} />
-      ${pinned ? statusLine : null}
+      ${statusInHeader ? statusLine : null}
       <div class="header-tools">
         ${
           // with threads pinned, the folded rest always holds all the work
@@ -1481,7 +1485,7 @@ export function App() {
           </p>`
         : null
     }
-    ${pinned ? null : statusLine}
+    ${statusInHeader ? null : statusLine}
     ${
       statusOpen
         ? html`<${StatusPanel}

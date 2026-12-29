@@ -285,9 +285,9 @@ export function EditThread({
   return html`<div
     class="edit-thread"
     onKeyDown=${(event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.isComposing) return
+      // the panel's own keys act on the item: none of them from here
       event.stopPropagation()
-      onClose()
+      if (event.key === 'Escape' && !event.isComposing) onClose()
     }}
   >
     <label class="edit-name">
@@ -329,6 +329,7 @@ export function ThreadCard({
   colors,
   row,
   open,
+  editing,
   edit,
   onEdit,
   onOpenItem,
@@ -341,7 +342,8 @@ export function ThreadCard({
   colors: Colors
   row: unknown
   open: boolean
-  /** The form that changes the thread, while it is open. */
+  editing: boolean
+  /** The form that changes the thread, for one without a row to hold it. */
   edit: unknown
   onEdit: () => void
   onOpenItem: (item: ItemRef) => void
@@ -369,7 +371,7 @@ export function ThreadCard({
                 ? html`<button class="small-button" onClick=${onUnpin} aria-label=${t().focus.clearThread(view.name)}>
                     ${t().focus.clear}
                   </button>`
-                : html`<${EditButton} name=${view.name} on=${edit !== null} onPress=${onEdit} />`
+                : html`<${EditButton} name=${view.name} on=${editing} onPress=${onEdit} />`
             }
           </div>`
     }
@@ -385,7 +387,7 @@ export function ThreadCard({
           />`
         : null
     }
-    ${open && !edit && view.entries.length > 1 ? html`<${ItemList} view=${view} now=${now} onOpenItem=${onOpenItem} />` : null}
+    ${open && !editing && view.entries.length > 1 ? html`<${ItemList} view=${view} now=${now} onOpenItem=${onOpenItem} />` : null}
   </li>`
 }
 

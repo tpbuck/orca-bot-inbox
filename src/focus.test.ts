@@ -391,6 +391,44 @@ test('threads read back from storage keep only well-formed ones', () => {
   assert.deepEqual(threadsFrom([odd]), [thread])
 })
 
+test('threads pinned before the update keep their names, their order and their items', () => {
+  // as version 0.3.1 wrote them
+  const stored = [
+    {
+      id: 'b2',
+      name: 'Bed map',
+      out: ['Garden#7'],
+      items: [
+        { bot: 'Garden', number: 1, uid: 'u1', title: 'Arrange beds', addedAt: NOW - 2 * DAY, closed: null },
+        {
+          bot: 'Garden',
+          number: 2,
+          uid: 'u2',
+          title: 'Label the paths',
+          addedAt: NOW - 2 * DAY,
+          closed: { at: NOW - DAY, status: 'done' }
+        }
+      ]
+    },
+    {
+      id: 'a1',
+      name: null,
+      out: [],
+      items: [{ bot: 'Kitchen', number: 1, uid: 'k1', title: 'Plan meals', addedAt: NOW - 2 * DAY, closed: null }]
+    }
+  ]
+  const threads = threadsFrom(JSON.parse(JSON.stringify(stored)))
+  assert.deepEqual(threads, stored)
+  const views = threads.map((thread) => threadView(thread, board([], threads)))
+  assert.deepEqual(
+    views.map((view) => [view.name, view.entries.length]),
+    [
+      ['Bed map', 2],
+      ['Plan meals', 1]
+    ]
+  )
+})
+
 test('an item being answered keeps its card while its answer can be taken back, then while it leaves', () => {
   const older = item({ number: 1, createdAt: NOW - 2 * DAY })
   const other = item({ number: 2, createdAt: NOW - DAY })

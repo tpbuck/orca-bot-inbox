@@ -82,6 +82,7 @@ const cardOf = (
       colors: {},
       row: null,
       open: false,
+      editing: false,
       edit: null,
       onEdit: no,
       onOpenItem: no,

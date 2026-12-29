@@ -231,7 +231,7 @@ export function Detail({
       focusNext === 'undo'
         ? root?.querySelector<HTMLElement>('.pending button')
         : (root?.querySelector<HTMLElement>('.ask-block.open .reply.chosen') ??
-          root?.querySelector<HTMLElement>('.ask-block.open button.reply, .ask-block.open input'))
+          root?.querySelector<HTMLElement>('.ask-block.open button.reply, .ask-block.open textarea'))
     target?.focus()
     setFocusNext(null)
   })
@@ -289,22 +289,22 @@ export function Detail({
     setFocusNext('undo')
   }
   const ownInput = (index: number, label: string, placeholder: string, className = 'own inline') =>
-    html`<input
+    html`<textarea
       class=${className}
       data-own=${index}
-      type="text"
+      rows="1"
       maxlength="1000"
       aria-label=${label}
       placeholder=${placeholder}
       value=${draft.typed[textAt(index)] ?? ''}
       onInput=${(event: Event) =>
-        save({ typed: { ...draft.typed, [textAt(index)]: (event.target as HTMLInputElement).value } })}
+        save({ typed: { ...draft.typed, [textAt(index)]: (event.target as HTMLTextAreaElement).value } })}
       onKeyDown=${(event: KeyboardEvent) => {
         if (event.key !== 'Enter' || event.isComposing) return
         event.preventDefault()
         holdOwn(index)
       }}
-    />`
+    ></textarea>`
   const useOwn = (index: number) =>
     draft.typed[textAt(index)]?.trim()
       ? html`<button class="small-button" onClick=${() => holdOwn(index)}>${turn.useThis}</button>`
@@ -327,7 +327,7 @@ export function Detail({
       if (!replies.length) return
       if (digit <= replies.length) answer(at, plainText(replies[digit - 1]!.label))
       else if (digit === replies.length + 1)
-        rootRef.current?.querySelector<HTMLInputElement>(`input[data-own="${at}"]`)?.focus()
+        rootRef.current?.querySelector<HTMLTextAreaElement>(`textarea[data-own="${at}"]`)?.focus()
       else return
       event.preventDefault()
     }
@@ -558,7 +558,6 @@ export function Detail({
           : null
       }
       ${asksNow ? questions : item.waitsOn ? html`<p class="q waits"><${LinkedText} text=${item.waitsOn} /></p>` : null}
-      ${openIndex === null ? why : null}
       ${sentHere && asksNow ? html`<p class="muted small">${strings.changeAnswer}</p>` : null}
       ${detail.moreDecisions ? html`<p class="muted small">${strings.moreQuestions(detail.moreDecisions)}</p>` : null}
       ${actions}
@@ -570,6 +569,7 @@ export function Detail({
             : null
       }
       ${openNote ? html`<p class="note error" role="status">${openNote}</p>` : null} ${mergedReply}
+      ${/* under what was answered and its Undo, which leave in seconds */ openIndex === null ? why : null}
     </section>
     <div class="acts">
       ${sendNow}

@@ -237,7 +237,7 @@ async function panel(
         Object.assign(globalThis, { innerWidth: to })
         await open()
       },
-      type: async (words, field = root.all('input')[0]!) => {
+      type: async (words, field = root.all('.own')[0]!) => {
         field.send('input', { target: { value: words } })
         await settle()
       }
@@ -1124,6 +1124,24 @@ test(
       await press('Save')
       assert.deepEqual(changesOf(asked), [{ do: 'rename', thread: 't0-0', name: 'Bed m' }])
       assert.equal(root.all('.edit-thread').length, 0)
+    })
+  )
+)
+
+test(
+  'what changes a thread opens right under its name, above the question, and its keys stay in it',
+  inEnglish(() =>
+    panel([ask(1), ask(2)], [pin(1)], async (on) => {
+      const { root, asked, press, key, cards } = on
+      await pressLine(on, 0)
+      await press('Edit thread Item 1')
+      const card = words(root, '.thread.open')[0]!
+      assert.ok(card.indexOf('Unpin') < card.indexOf('Ask 1?'), card)
+      await key('r', root.all('.edit-name input')[0]!)
+      await key('Escape', root.all('.edit-name input')[0]!)
+      assert.equal(root.all('.edit-thread').length, 0)
+      assert.equal(cards()[0]!.all('.q').length, 1, 'the card stays open')
+      assert.ok(!asked.some((one) => one.name === 'item.snooze'))
     })
   )
 )
