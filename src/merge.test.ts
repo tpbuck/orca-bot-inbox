@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { mergeablePrs, notReady } from './merge'
+import { mergeablePrs, mergeAnswer, notReady, saysMerged } from './merge'
 import type { LinkedPr, PrCheck, PrQuality } from './protocol'
 
 const linked = (number: number, fields: Partial<LinkedPr> = {}): LinkedPr => ({
@@ -99,4 +99,46 @@ test('an item linking several ready pull requests offers each, matched whatever 
     found.map((pr) => `${pr.repo}#${pr.number}`),
     ['example/garden-app#42', 'example/seed-api#7']
   )
+})
+
+test('only a reply that says the merge is made, and nothing more, says merged', () => {
+  for (const reply of [
+    'I merged it',
+    'Yes, I merged it',
+    'yes I’ve merged it.',
+    'Merge it',
+    'Yes, merge',
+    'I merged both',
+    "Je l'ai fusionnée",
+    '병합했습니다'
+  ])
+    assert.ok(saysMerged(reply), reply)
+  for (const reply of [
+    'Not yet',
+    'Yes',
+    'I merged it, not planted yet',
+    'Merge it and plant it',
+    'Do not merge it',
+    'I will merge it',
+    'Merge it tomorrow',
+    'Yes, all three'
+  ])
+    assert.ok(!saysMerged(reply), reply)
+})
+
+test('a merge answers one question that offers one such reply, with no pull request left to merge', () => {
+  const ask = (...replies: string[]) => ({ question: 'May it go live?', replies })
+  const live = ask('I merged it', 'Not yet')
+  assert.deepEqual(mergeAnswer([live], ['merged']), { question: 'May it go live?', reply: 'I merged it' })
+  assert.ok(mergeAnswer([live], ['closed', 'merged']))
+  assert.equal(mergeAnswer([live], ['merged', 'open']), null)
+  assert.equal(mergeAnswer([live, live], ['merged']), null)
+  assert.equal(mergeAnswer([], ['merged']), null)
+  assert.equal(mergeAnswer([ask('Yes', 'No')], ['merged']), null)
+  // two ways to say it: which one is the person's to say
+  assert.equal(mergeAnswer([ask('I merged it', 'Merge it')], ['merged']), null)
+  // "both" is not said of one, nor of one merged and one closed
+  assert.equal(mergeAnswer([ask('I merged both')], ['merged']), null)
+  assert.equal(mergeAnswer([ask('I merged both')], ['merged', 'closed']), null)
+  assert.ok(mergeAnswer([ask('I merged both')], ['merged', 'merged']))
 })

@@ -208,6 +208,10 @@ const en = {
     cancel: 'Cancel',
     merging: (pr: string) => `Merging ${pr}…`,
     merged: (pr: string) => `Merged ${pr}`,
+    answered: (pr: string, bot: string) => `Merged ${pr}. ${bot} has your answer.`,
+    /** The reply one press gives when the merge may not be all the question asks. */
+    iMerged: 'I merged it',
+    iMergedTip: (question: string) => `Answer "I merged it" to: ${question}`,
     notTold: (bot: string, reason: string) => `${bot} was not told: ${reason}`,
     failed: (pr: string) => `${pr} not merged:`,
     noMethod: 'This repository allows no merge method',
@@ -322,10 +326,19 @@ const en = {
       'Check where the work stands and pick it back up, or say on the item why it is waiting, with orca bot item comment or set.'
     ].join('\n'),
   mergedSubject: (number: number) => `Pull request merged on item ${number}`,
-  mergedBody: (number: number, url: string) =>
+  mergedBody: (
+    number: number,
+    url: string,
+    answer: { question: string; reply: string } | null = null,
+    replaces: string | null = null
+  ) =>
     [
       `Your owner merged ${url} from Bot Inbox.`,
       '',
+      ...(answer
+        ? [`This answers your question on item ${number}.`, `Question: ${answer.question}\nAnswer: ${answer.reply}`, '']
+        : []),
+      ...(replaces ? [`This replaces the answer sent at ${replaces}.`, ''] : []),
       `Carry on with what follows the merge, then update item ${number} with orca bot item comment or set.`
     ].join('\n'),
   nudgeSubject: (number: number) => `Nudge on item ${number}`,
@@ -728,6 +741,9 @@ const fr: Strings = {
     cancel: 'Annuler',
     merging: (pr) => `Fusion de ${pr}…`,
     merged: (pr) => `${pr} fusionnée`,
+    answered: (pr, bot) => `${pr} fusionnée. ${bot} a ta réponse.`,
+    iMerged: "Je l'ai fusionnée",
+    iMergedTip: (question) => `Répondre « Je l'ai fusionnée » à : ${question}`,
     notTold: (bot, reason) => `${bot} n'a pas été prévenu : ${reason}`,
     failed: (pr) => `${pr} non fusionnée :`,
     noMethod: "Ce dépôt n'autorise aucune méthode de fusion",
@@ -837,10 +853,18 @@ const fr: Strings = {
       'Fais le point sur le travail et reprends-le, ou dis sur la carte pourquoi elle attend, avec orca bot item comment ou set.'
     ].join('\n'),
   mergedSubject: (number) => `PR fusionnée sur la carte ${number}`,
-  mergedBody: (number, url) =>
+  mergedBody: (number, url, answer = null, replaces = null) =>
     [
       `Ton propriétaire a fusionné ${url} depuis Bot Inbox.`,
       '',
+      ...(answer
+        ? [
+            `C'est la réponse à ta question sur la carte ${number}.`,
+            `Question : ${answer.question}\nRéponse : ${answer.reply}`,
+            ''
+          ]
+        : []),
+      ...(replaces ? [`Cette réponse remplace celle envoyée à ${replaces}.`, ''] : []),
       `Continue avec ce qui suit la fusion, puis mets la carte ${number} à jour avec orca bot item comment ou set.`
     ].join('\n'),
   nudgeSubject: (number) => `Relance de la carte ${number}`,
@@ -1215,6 +1239,9 @@ const ko: Strings = {
     cancel: '취소',
     merging: (pr) => `${pr} 병합 중…`,
     merged: (pr) => `${pr} 병합됨`,
+    answered: (pr, bot) => `${pr} 병합됨. ${bot}에게 답변을 보냈습니다.`,
+    iMerged: '병합했습니다',
+    iMergedTip: (question) => `「병합했습니다」로 답변: ${question}`,
     notTold: (bot, reason) => `${bot}에게 알리지 못했습니다: ${reason}`,
     failed: (pr) => `${pr} 병합 안 됨:`,
     noMethod: '이 저장소는 허용하는 병합 방법이 없습니다',
@@ -1324,10 +1351,14 @@ const ko: Strings = {
       '작업 상황을 확인하고 다시 시작하거나, 왜 기다리는지 orca bot item comment 또는 set 명령으로 항목에 남기세요.'
     ].join('\n'),
   mergedSubject: (number) => `항목 ${number}의 풀 리퀘스트 병합됨`,
-  mergedBody: (number, url) =>
+  mergedBody: (number, url, answer = null, replaces = null) =>
     [
       `소유자가 봇 받은편지함에서 ${url}을(를) 병합했습니다.`,
       '',
+      ...(answer
+        ? [`${number}번 항목의 질문에 대한 답변입니다.`, `질문: ${answer.question}\n답변: ${answer.reply}`, '']
+        : []),
+      ...(replaces ? [`이 답변은 ${replaces}에 보낸 답변을 대체합니다.`, ''] : []),
       `병합 다음 작업을 이어서 진행한 뒤 orca bot item comment 또는 set 명령으로 ${number}번 항목을 업데이트하세요.`
     ].join('\n'),
   nudgeSubject: (number) => `항목 ${number} 재촉`,

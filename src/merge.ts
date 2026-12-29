@@ -2,7 +2,7 @@
 // base, every check passed or skipped, and no review asking for changes. The worker asks GitHub again
 // by the same rule before it merges, so a button drawn from an older read never merges what is not ready.
 import type { LinkedPr, PrQuality } from './protocol'
-import { prKey } from './quality.ts'
+import { prKey, type PrRef } from './quality.ts'
 
 /** Why a pull request is not ready to merge; `unread` when the worker has not read what the rule needs. */
 export type NotReady = 'draft' | 'conflict' | 'unknown' | 'checks' | 'changes' | 'unread'
@@ -29,4 +29,34 @@ export function mergeablePrs(prs: readonly LinkedPr[], qualities: readonly PrQua
     if (!quality?.merge || notReady(quality) !== null) return []
     return [{ repo: pr.repo, number: pr.number, url: pr.url, base: quality.merge.base }]
   })
+}
+
+/** A pull request as people and `gh` name it: `owner/repo#12`. */
+export const prRef = (pr: PrRef) => `${pr.repo}#${pr.number}`
+
+/** A reply that says the merge is made, or asks for it, and nothing else: "Yes, I merged it", "Merge it". */
+const SAYS_MERGED =
+  /^(?:(?:yes|oui)[,.!]?\s+)?(?:i(?:['’]ve| have)?(?: just)? merged(?: (?:it|this|them|both|all))?|merge(?: (?:it|this|them|both|all))?(?: now)?|je (?:l['’]ai|les ai) fusionnée?s?|병합했습니다)[.!]?$/i
+const SAYS_SEVERAL = /\b(?:them|both|all|les)\b/i
+
+export const saysMerged = (reply: string): boolean => SAYS_MERGED.test(reply.trim())
+
+/** Where a pull request linked to an item stands once one was merged; `open` also when nobody knows. */
+export type Settled = 'merged' | 'closed' | 'open'
+
+/**
+ * The reply a merge gives to what the item asks, or null when it can't be sure: the item asks one
+ * question, one of its replies says the merge is made and nothing more, and no pull request the item
+ * links is left to merge. A reply that speaks of several needs several merged.
+ */
+export function mergeAnswer(
+  asks: readonly { question: string; replies: readonly string[] }[],
+  prs: readonly Settled[]
+): { question: string; reply: string } | null {
+  const [ask] = asks
+  if (!ask || asks.length > 1 || prs.includes('open')) return null
+  const [reply, ...others] = ask.replies.filter(saysMerged)
+  if (!reply || others.length) return null
+  if (SAYS_SEVERAL.test(reply) && prs.filter((pr) => pr === 'merged').length < Math.max(2, prs.length)) return null
+  return { question: ask.question, reply }
 }

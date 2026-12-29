@@ -105,17 +105,26 @@ test('the confirmed merge asks the worker for that pull request of that item, an
     return output as never
   }
   const item = { number: 7, bot: 'Seed Keeper' }
-  assert.deepEqual(await requestMerge(answer({ merged: true, told: true }), item, PR), { merged: true, note: null })
-  assert.deepEqual(sent, [{ number: 7, bot: 'Seed Keeper', repo: 'example/garden-app', pr: 42 }])
-  assert.deepEqual(await requestMerge(answer({ merged: true, told: false, reason: 'bot not found' }), item, PR), {
-    merged: true,
-    note: "Seed Keeper n'a pas été prévenu : bot not found"
+  assert.deepEqual(await requestMerge(answer({ merged: true, told: true, answered: true }), item, PR), {
+    state: { merged: true, note: null },
+    answered: true
   })
-  assert.deepEqual(await requestMerge(answer({ merged: false, reason: 'HTTP 502' }), item, PR), { error: 'HTTP 502' })
+  assert.deepEqual(sent, [{ number: 7, bot: 'Seed Keeper', repo: 'example/garden-app', pr: 42 }])
+  assert.deepEqual(
+    await requestMerge(answer({ merged: true, told: false, answered: false, reason: 'bot not found' }), item, PR),
+    {
+      state: { merged: true, note: "Seed Keeper n'a pas été prévenu : bot not found" },
+      answered: false
+    }
+  )
+  assert.deepEqual(await requestMerge(answer({ merged: false, reason: 'HTTP 502' }), item, PR), {
+    state: { error: 'HTTP 502' },
+    answered: false
+  })
   const failing = async () => {
     throw new Error('request timed out')
   }
-  assert.deepEqual(await requestMerge(failing, item, PR), { error: 'request timed out' })
+  assert.deepEqual(await requestMerge(failing, item, PR), { state: { error: 'request timed out' }, answered: false })
 })
 
 test('only a confirm the card shows merges: a press asks, cancel takes the ask back, a stray confirm does nothing', () => {

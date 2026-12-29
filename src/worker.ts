@@ -4,8 +4,8 @@
 // to the bot, and stores the snoozes, those answers, those nudges and the pinned threads.
 import { randomUUID } from 'node:crypto'
 import type { OrcaWorkerApi } from 'orca/worker'
-import { isItemKey, isSnoozed, itemKey, toBotItem, toClosedItem, type ItemKey } from './items.ts'
-import { toItemDetail, type RawShow } from './detail.ts'
+import { isItemKey, isSnoozed, itemKey, linkedPrs, toBotItem, toClosedItem, type ItemKey } from './items.ts'
+import { plainText, toItemDetail, type RawShow } from './detail.ts'
 import { resolveLanguage, setLanguage, t } from './i18n.ts'
 import type {
   Board,
@@ -29,6 +29,7 @@ import { codeHealthReposOf, type CodeRepo } from './codehealth.ts'
 import { qualityReader } from './server/quality.ts'
 import { prKey, qualityByItem, qualityPrs, type PrRef } from './quality.ts'
 import { mergePr } from './server/merge.ts'
+import { mergeAnswer, prRef, type Settled } from './merge.ts'
 import { questionPictures, type AttachedPicture, type PicturePart } from './pictures.ts'
 import { pictureReader } from './server/pictures.ts'
 import { closedSince, threadStore } from './server/threads.ts'
@@ -599,6 +600,41 @@ export function withAnswers(board: Board, answered: Answered, now: number): Boar
 }
 
 /**
+ * Pull requests merged from this panel, by item key (bot and number): the question their item asked
+ * then, and the bot whose item it is. They stay said until the bot asks something new.
+ */
+export type Merges = Record<ItemKey, { question: string; bot: string; prs: string[] }>
+
+/** The merges the plugin's store holds, less any record not in the shape `recordOpen` writes or not kept by item key. */
+export function mergesFrom(stored: unknown): Merges {
+  if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return {}
+  return Object.fromEntries(
+    Object.entries(stored as Record<string, Partial<Merges[string]> | null>).filter(
+      ([key, entry]) =>
+        isItemKey(key) &&
+        !!entry &&
+        typeof entry.question === 'string' &&
+        typeof entry.bot === 'string' &&
+        Array.isArray(entry.prs) &&
+        entry.prs.every((pr) => typeof pr === 'string')
+    )
+  ) as Merges
+}
+
+/**
+ * Each item with the pull requests merged from this panel for the question it asks now, or asked last
+ * when its bot has gone on without asking anything new.
+ */
+export function withMerges(board: Board, merges: Merges): Board {
+  const items = board.items.map((item) => {
+    const entry = merges[itemKey(item)]
+    const same = entry && (item.questionId ?? (item.status === 'needs_you' ? null : entry.question)) === entry.question
+    return same ? { ...item, merged: entry.prs } : item
+  })
+  return { ...board, items }
+}
+
+/**
  * Nudges sent from this panel, by item key (bot and number): when each left, the bot whose item it
  * is, and `auto` when the panel sent it itself for an answer with no reply.
  */
@@ -655,26 +691,75 @@ export async function nudgeItem(
 
 type Merge = (pr: PrRef) => ReturnType<typeof mergePr>
 
+/** The answer a merge gave: the event of the question asked, and the replies the bot was told. */
+type MergeAnswered = { question: string; answers: Answer[] }
+
+/**
+ * What the item's question is answered by once `pr` is merged (`mergeAnswer`); null when it is not, or
+ * can't be sure. The item is read again: a question asked since the panel drew the card is not answered.
+ */
+async function answerOfMerge(
+  runner: Runner,
+  item: Pick<BotItem, 'number' | 'questionId'>,
+  pr: PrRef,
+  environment: Environment,
+  settled: (pr: PrRef) => Settled
+): Promise<MergeAnswered | null> {
+  if (item.questionId === null) return null
+  const { item: now } = await readShow(runner, item.number, environment)
+  if (now?.status !== 'needs_you' || now.question?.eventId !== item.questionId) return null
+  const answer = mergeAnswer(
+    (now.question.decisions ?? []).map(({ question, replies }) => ({
+      question: clean(plainText(String(question ?? ''))),
+      replies: (replies ?? []).map((reply) => clean(plainText(String(reply.label ?? ''))))
+    })),
+    linkedPrs(now.links).map((one) => {
+      if (prKey(one) === prKey(pr) || one.state === 'merged') return 'merged'
+      return one.state === 'closed' ? 'closed' : settled(one)
+    })
+  )
+  return answer && { question: item.questionId, answers: [answer] }
+}
+
 /**
  * Merges one pull request the item links, by `merge`, once the person confirmed it in the panel, then
- * tells the item's bot by mail so it carries on. A pull request the item does not link is never merged.
+ * tells the item's bot by mail so it carries on, with the answer the merge gives when it is one. A
+ * pull request the item does not link is never merged. `settled` says where the item's other pull
+ * requests stand when Orca does not; `earlier` is the last answer sent on the item.
  */
 export async function mergeAndTell(
   merge: Merge,
   runner: Runner,
-  item: Pick<BotItem, 'number' | 'bot' | 'prs'> | null,
+  item: Pick<BotItem, 'number' | 'bot' | 'prs' | 'questionId'> | null,
   pr: PrRef,
-  environment: Environment
-): Promise<{ merged: true; told: boolean; reason?: string } | { merged: false; reason: string }> {
+  environment: Environment,
+  settled: (pr: PrRef) => Settled = () => 'open',
+  earlier: Pick<Answered[string], 'question' | 'at'> | null = null
+): Promise<
+  | { merged: true; told: true; at: number; pr: PrRef; answered: MergeAnswered | null }
+  | { merged: true; told: false; pr: PrRef; reason: string }
+  | { merged: false; reason: string }
+> {
   const linked = item?.prs.find((one) => prKey(one) === prKey(pr))
   if (!item || !linked) return { merged: false, reason: t().merge.notLinked }
   const result = await merge(linked)
   if (!result.merged) return result
+  // an item that can't be read again is told of the merge alone, and its question stays open
+  const answered = await answerOfMerge(runner, item, linked, environment, settled).catch(() => null)
+  const replaces = answered && earlier?.question === answered.question ? t().time(earlier.at) : null
+  // anything the bot writes on the item from the moment the mail leaves is its reply
+  const at = Date.now()
   try {
-    await mailBot(runner, item, t().mergedSubject(item.number), t().mergedBody(item.number, linked.url), environment)
-    return { merged: true, told: true }
+    await mailBot(
+      runner,
+      item,
+      t().mergedSubject(item.number),
+      t().mergedBody(item.number, linked.url, answered?.answers[0], replaces),
+      environment
+    )
+    return { merged: true, told: true, at, pr: linked, answered }
   } catch (error) {
-    return { merged: true, told: false, reason: error instanceof Error ? error.message : String(error) }
+    return { merged: true, told: false, pr: linked, reason: error instanceof Error ? error.message : String(error) }
   }
 }
 
@@ -800,6 +885,7 @@ const FRESH_MS = 15_000
 const SNOOZES_KEY = 'snoozes'
 const ANSWERS_KEY = 'answers'
 const NUDGES_KEY = 'nudges'
+const MERGES_KEY = 'merges'
 const STATUS_ITEM = 'needs-you'
 /** The watchdogs write their files every few minutes: once a minute is enough, and spares the NAS an ssh per read. */
 const WATCHDOGS_EVERY_MS = 60_000
@@ -863,6 +949,10 @@ export default function activate(orca: OrcaWorkerApi): void {
     return nudgesFrom(await orca.storage.get(NUDGES_KEY).catch(() => null))
   }
 
+  async function merges(): Promise<Merges> {
+    return mergesFrom(await orca.storage.get(MERGES_KEY).catch(() => null))
+  }
+
   async function snoozes(): Promise<Snoozes> {
     return snoozesFrom(await orca.storage.get(SNOOZES_KEY).catch(() => null))
   }
@@ -879,7 +969,8 @@ export default function activate(orca: OrcaWorkerApi): void {
   async function publish(raw: Board): Promise<Board> {
     const now = Date.now()
     latestRead = raw
-    const answeredBoard = withAnswers(withSnoozes(raw, await snoozes(), now), await answered(), now)
+    const mergedBoard = withMerges(withSnoozes(raw, await snoozes(), now), await merges())
+    const answeredBoard = withAnswers(mergedBoard, await answered(), now)
     const board = {
       ...withStalls(answeredBoard, await nudges(), now),
       areas,
@@ -1087,21 +1178,46 @@ export default function activate(orca: OrcaWorkerApi): void {
     if (latestRead) await publish(latestRead)
     return { sent: true }
   })
-  orca.panels.handle('pr.merge', async ({ number, bot, repo, pr }) => {
+  // one merge at a time: the second of two merged together knows of the first, and both are kept
+  let merging: Promise<unknown> = Promise.resolve()
+  async function mergeFrom({ number, bot, repo, pr }: { number: number; bot: string; repo: string; pr: number }) {
     const item = latestRead?.items.find((row) => row.number === number && row.bot === bot) ?? null
+    const key = itemKey({ bot, number })
+    const before = (await merges())[key]
+    const mergedBefore = new Set(before && before.question === item?.questionId ? before.prs : [])
     const result = await mergeAndTell(
       (linked) => mergePr(gh, linked),
       orcaCli,
       item,
       { repo, number: pr },
-      await where({ bot, number })
+      await where({ bot, number }),
+      (other) => (mergedBefore.has(prRef(other)) ? 'merged' : quality.lastRead(other) === null ? 'closed' : 'open'),
+      (await answered())[key] ?? null
     )
-    // merged, the pull request leaves the card's merge offers: it and the items are read again now
-    if (result.merged) {
-      quality.readAgain({ repo, number: pr })
-      void read().catch(log)
+    if (!result.merged) return result
+    if (item?.questionId) {
+      const prs = [...mergedBefore, prRef(result.pr)]
+      const { questionId: question } = item
+      await orca.storage.set(MERGES_KEY, recordOpen(await merges(), latestRead, number, { question, bot, prs }))
     }
-    return result
+    if (result.told && result.answered)
+      await orca.storage.set(
+        ANSWERS_KEY,
+        recordOpen(await answered(), latestRead, number, { ...result.answered, at: result.at, bot })
+      )
+    // the card says so before the bots are read again
+    if (latestRead) await publish(latestRead)
+    // merged, the pull request leaves the card's merge offers: it and the items are read again now
+    quality.readAgain({ repo, number: pr })
+    void read().catch(log)
+    return result.told
+      ? { merged: true as const, told: true, answered: result.answered !== null }
+      : { merged: true as const, told: false, answered: false, reason: result.reason }
+  }
+  orca.panels.handle('pr.merge', (request) => {
+    const next = merging.then(() => mergeFrom(request))
+    merging = next.catch(() => undefined)
+    return next
   })
   orca.panels.handle('item.snooze', async ({ number, bot, until }) => {
     const now = Date.now()

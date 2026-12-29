@@ -34,6 +34,7 @@ export function item(fields: Partial<BotItem> & Pick<BotItem, 'number'>): BotIte
     chatId: null,
     groupId: null,
     prs: [],
+    merged: [],
     snoozedUntil: null,
     questionId: null,
     answeredAt: null,

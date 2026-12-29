@@ -22,6 +22,7 @@ export type RawShow = {
   item?: {
     status?: unknown
     description?: unknown
+    links?: unknown
     question?: { eventId?: unknown; text?: unknown; gist?: unknown; decisions?: RawDecision[] } | null
   }
   events?: RawEvent[]

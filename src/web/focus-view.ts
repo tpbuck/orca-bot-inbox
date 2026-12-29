@@ -11,7 +11,7 @@ import { t } from '../i18n'
 import { Icon } from './icon'
 import { NamePill } from './meta-view'
 import { StageStrip, type ItemRef } from './requests-view'
-import { moreAsks, moreAsksLabel } from './view'
+import { mergedLine, moreAsks, moreAsksLabel } from './view'
 
 type Colors = Readonly<Record<string, Hue>>
 
@@ -113,10 +113,16 @@ export function ThreadRowText({
       >
       ${plan ? html`<span class="meta">${plan}</span>` : null}`
   const said = view.state === 'sent' ? item.yourAnswer?.answers.map((answer) => answer.reply).join(' · ') : null
-  const ask = said ? strings.focus.youSaid(said) : asksForYou(item) && view.state === 'you' ? item.question : null
+  const merged = mergedLine(item)
+  const ask =
+    merged || said
+      ? [merged, said ? strings.focus.youSaid(said) : null].filter(Boolean).join(' · ')
+      : asksForYou(item) && view.state === 'you'
+        ? item.question
+        : null
   return html`<span class="visually-hidden">${item.title}</span>
     ${ask ? html`<span class="ask clamp3">${ask}</span>` : null}
-    ${ask && !said && moreAsks(item) ? html`<span class="more-asks">${moreAsksLabel(moreAsks(item))}</span>` : null}
+    ${ask && !said && !merged && moreAsks(item) ? html`<span class="more-asks">${moreAsksLabel(moreAsks(item))}</span>` : null}
     ${renamed ? html`<span class="from">${strings.focus.item(item.title)}</span>` : null}
     <span class="meta"
       ><${NamePill}

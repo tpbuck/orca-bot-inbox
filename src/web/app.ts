@@ -14,7 +14,7 @@ import { FactoryChecks, NamePill, RowMeta, SentReplies, StallLine, YouSaid, type
 import { StatusLine, StatusPanel } from './status-view'
 import { MergeButtons, nextMerge, requestMerge, type MergeEntry, type MergeStep } from './merge-view'
 import { QuestionPictures } from './pictures-view'
-import { mergeablePrs, type MergeablePr } from '../merge'
+import { mergeablePrs, prRef, saysMerged, type MergeablePr } from '../merge'
 import { prKey } from '../quality'
 import { BotMenu, EVERY_BOT, TopicChips, ViewSwitch, type Scope, type Tab } from './nav-view'
 import { Icon } from './icon'
@@ -466,10 +466,23 @@ export function Detail({
   const mergeButtons = html`<${MergeButtons}
     ready=${mergeablePrs(item.prs, quality)}
     merges=${merge.entries}
+    merged=${item.merged}
     onAsk=${(pr: MergeablePr) => merge.onStep(pr, 'ask')}
     onConfirm=${(pr: MergeablePr) => merge.onStep(pr, 'confirm')}
     onCancel=${(pr: MergeablePr) => merge.onStep(pr, 'cancel')}
   />`
+  // a merge that may not be all the question asks leaves it open: one press says so, unless a reply already does
+  const openAsk = openIndex === null ? undefined : decisions[openIndex]
+  const mergedReply =
+    openAsk && item.merged.length && !openAsk.replies.some((reply) => saysMerged(plainText(reply.label)))
+      ? html`<button
+          class="answer merged-reply"
+          title=${t().merge.iMergedTip(plainText(openAsk.question))}
+          onClick=${() => hold(openIndex!, t().merge.iMerged)}
+        >
+          ${t().merge.iMerged}
+        </button>`
+      : null
   return html`<div class="detail" ref=${rootRef}>
     <p class="visually-hidden" role="status" aria-live="polite">
       ${quick === 'pending' ? leaves : quick === 'sent' ? strings.sentTo(item.bot) : ''}
@@ -604,7 +617,7 @@ export function Detail({
       ${
         asks
           ? html`${actions} ${sentNote} ${openNote ? html`<p class="note error" role="status">${openNote}</p>` : null}
-            ${mergeButtons}`
+            ${mergeButtons} ${mergedReply}`
           : null
       }
       ${brief ? html`<${BriefWhy} brief=${brief} />` : null}
@@ -1374,7 +1387,17 @@ export function App() {
     if (next !== 'merging') return
     mergingNow.current.add(key)
     try {
-      setMerge(item, pr, await requestMerge((input) => orca.plugin.request('pr.merge', input), item, pr))
+      const { state, answered } = await requestMerge((input) => orca.plugin.request('pr.merge', input), item, pr)
+      setMerge(item, pr, state)
+      if (!answered) return
+      // the merge was the answer: the card leaves Needs you as after an answer sent, and says so for a moment
+      say(t().merge.answered(prRef(pr), item.bot))
+      stopAnswering(item)
+      setAnswering((list) => [...list, itemKey(item)])
+      sentTimers.current[itemKey(item)] = setTimeout(() => stopAnswering(item), SENT_SHOWN_MS)
+      const after = afterAnswer(latest.current.expanded, itemKey(item), 'sent')
+      setExpanded(after.expanded)
+      if (after.readBoard) void refresh()
     } finally {
       mergingNow.current.delete(key)
     }

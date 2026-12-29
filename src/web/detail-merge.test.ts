@@ -69,7 +69,7 @@ function card(
       openNote: null,
       quick: undefined,
       answers: undefined,
-      onAnswer: () => asked.push('answer'),
+      onAnswer: (answers: { reply: string }[]) => asked.push(`answer ${answers.map((one) => one.reply).join()}`),
       onUndo: () => asked.push('undo'),
       colors: {},
       quality: prs.map(ready),
@@ -131,7 +131,7 @@ test('pressing Merge, its confirm or its Cancel never sends a reply, and picking
   })
   card({}, (root, asked) => {
     root.all('.reply')[0]!.press()
-    assert.deepEqual(asked, ['answer'])
+    assert.deepEqual(asked, ['answer Yes, merge'])
   })
 })
 
@@ -142,4 +142,29 @@ test('each ready pull request of the card has its own button, naming it', () => 
       ['Fusionner example/garden-app#42', 'Fusionner example/garden-app#43']
     )
   })
+})
+
+test('a merge made here stays said on the card once the panel forgot the press', () => {
+  card({ prs: [], item: { merged: ['example/garden-app#42'] } }, (root) => {
+    assert.equal(root.all('.merge-done')[0]!.text.trim(), 'example/garden-app#42 fusionnée')
+  })
+  // said once while the panel still remembers it
+  const done = { pr: { ...pr(42), base: 'main' }, state: { merged: true as const, note: null } }
+  card({ prs: [], merges: [done], item: { merged: ['Example/Garden-App#42'] } }, (root) => {
+    assert.equal(root.all('.merge-done').length, 1)
+  })
+})
+
+test('a merge that may not be the answer offers it in one press, unless a reply already says it', () => {
+  const merged = { merged: ['example/garden-app#42'] }
+  const colour = { question: 'Which colour?', replies: [{ label: 'Green', recommended: true }] }
+  card({ prs: [], item: merged, detail: { decisions: [colour] } }, (root, asked) => {
+    const [press] = root.all('.merged-reply')
+    assert.equal(press!.text.trim(), "Je l'ai fusionnée")
+    press!.press()
+    assert.deepEqual(asked, ["answer Je l'ai fusionnée"])
+  })
+  card({ prs: [], detail: { decisions: [colour] } }, (root) => assert.equal(root.all('.merged-reply').length, 0))
+  // "Yes, merge" is among the replies
+  card({ prs: [], item: merged }, (root) => assert.equal(root.all('.merged-reply').length, 0))
 })
