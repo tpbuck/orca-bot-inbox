@@ -10,7 +10,7 @@ export type Answer = { question: string; reply: string }
 
 /** An answer begun on one item. Replies and words are kept by the question's own text, as it is sent. */
 export type Draft = {
-  /** The event of the question it answers; null once the bot stopped asking it, so the next one shows at once. */
+  /** The event of the question it answers; null for words left over from one answered, kept for whatever is asked next. */
   question: string | null
   /** What was asked then: shown on while an answer is under way, whatever the bot asks since. */
   asks: Asks
@@ -61,7 +61,12 @@ export function asksOn(
   draft: Draft | undefined,
   now: { questionId: string | null; decisions: Asks }
 ): { asks: Asks; question: string | null; replaced: boolean } {
-  const replaced = begun(draft) && draft.question !== null && draft.question !== now.questionId && draft.asks.length > 0
+  const replaced =
+    now.decisions.length > 0 &&
+    begun(draft) &&
+    draft.question !== null &&
+    draft.question !== now.questionId &&
+    draft.asks.length > 0
   return replaced
     ? { asks: draft.asks, question: draft.question, replaced }
     : { asks: now.decisions, question: now.questionId, replaced }
@@ -83,42 +88,63 @@ export function draftOn(
   }
 }
 
-/** The draft on the bot's new questions: what was said to those it still asks, word for word, is kept. */
+const offers = (asks: Asks, question: string, reply: string) =>
+  !!asks.find((ask) => asked(ask) === question)?.replies.some((one) => plainText(one.label) === reply)
+
+/** What was written to questions the bot no longer asks: a reply picked goes with its question, words of one's own do not. */
+export function looseWords(draft: Draft, asks: Asks): string[] {
+  const still = new Set(asks.map(asked))
+  const own = Object.entries(draft.held).filter(([text, reply]) => !offers(draft.asks, text, reply))
+  const typed = Object.entries(draft.typed).filter(([text]) => !(text in draft.held))
+  const loose = [...own, ...typed].filter(([text, words]) => !still.has(text) && words.trim())
+  return [...new Set(loose.map(([, words]) => words.trim()))]
+}
+
+/**
+ * The draft on the bot's new questions. Kept: what was said to those it still asks, word for word, unless it
+ * was a reply no longer offered. Words that lost their question go to the field of the next one open, unsent.
+ */
 export function carried(draft: Draft, question: string | null, asks: Asks, now: number): Draft {
   const still = new Set(asks.map(asked))
-  const kept = (all: Record<string, string>) =>
-    Object.fromEntries(Object.entries(all).filter(([text]) => still.has(text)))
-  const held = kept(draft.held)
+  const held = Object.fromEntries(
+    Object.entries(draft.held).filter(
+      ([text, reply]) => still.has(text) && (offers(asks, text, reply) || !offers(draft.asks, text, reply))
+    )
+  )
+  const typed = Object.fromEntries(Object.entries(draft.typed).filter(([text]) => still.has(text)))
+  const loose = looseWords(draft, asks)
+  const next = asks.map(asked).find((text) => !(text in held)) ?? asks.map(asked)[0]
+  if (loose.length && next !== undefined) typed[next] = [typed[next]?.trim(), ...loose].filter(Boolean).join('\n')
   return {
     question,
     asks,
     held,
-    typed: kept(draft.typed),
+    typed,
     reopened: null,
     changed: draft.changed.filter((text) => text in held),
     at: now
   }
 }
 
+/** What is left of a draft once those answers are sent: the words typed to other questions, or null. */
+export function unsentWords(draft: Draft | undefined, sent: Answer[], now: number): Draft | null {
+  const answered = new Set(sent.map((answer) => answer.question))
+  const typed = Object.entries(draft?.typed ?? {}).filter(([text, words]) => !answered.has(text) && words.trim())
+  return typed.length ? { ...startDraft(null, [], now), typed: Object.fromEntries(typed) } : null
+}
+
 /** The drafts less those of items closed or answered since; the same object when none goes. */
 export function stillWanted(drafts: Drafts, board: Pick<Board, 'items' | 'failures'>): Drafts {
   const items = new Map(board.items.map((item): [ItemKey, BotItem] => [itemKey(item), item]))
   const unread = board.failures.map((failure) => `${failure.bot}#`)
-  let same = true
-  const next = Object.entries(drafts).flatMap(([key, draft]): [ItemKey, Draft][] => {
+  const all = Object.entries(drafts)
+  const next = all.filter(([key, draft]) => {
     const item = items.get(key)
-    const gone = !item
-      ? !unread.some((bot) => key.startsWith(bot))
-      : hasYourAnswer(item) && (item.yourAnswer?.at ?? 0) >= draft.at
-    if (gone) {
-      same = false
-      return []
-    }
-    if (!item || item.status === 'needs_you' || hasYourAnswer(item) || draft.question === null) return [[key, draft]]
-    same = false
-    return [[key, { ...draft, question: null }]]
+    return item
+      ? !hasYourAnswer(item) || (item.yourAnswer?.at ?? 0) < draft.at
+      : unread.some((bot) => key.startsWith(bot))
   })
-  return same ? drafts : Object.fromEntries(next)
+  return next.length === all.length ? drafts : Object.fromEntries(next)
 }
 
 const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length

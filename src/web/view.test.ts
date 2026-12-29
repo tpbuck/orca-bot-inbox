@@ -29,7 +29,7 @@ const board = (items: Board['items'], avatars: Board['avatars'] = {}, groups: Bo
   threads: [],
   closed: []
 })
-const chosen = { bot: null, group: null, topic: null, showAll: false, uncapped: [], keep: null }
+const chosen = { bot: null, group: null, topic: null, showAll: false, uncapped: [], keep: null, open: null }
 /** Each section's rows as numbers, under their day headings. */
 const rows = (view: View) =>
   view.sections.map((section) => [
@@ -658,7 +658,7 @@ test('a row asking several questions shows the first and how many more; your ans
   })
 })
 
-test('what has a pull request ready to merge leads the list, asked about or not, and the Inbox count stays that of asks', async () => {
+test('what only waits to be merged stands under what asks you, even past the cap, and the Inbox count stays that of asks', async () => {
   await inLanguage('en', () => {
     const pr = { repo: 'example/garden-app', number: 42 }
     const prs = [{ ...pr, url: 'https://github.com/x', title: 'Map', state: 'open' as const, checks: null }]
@@ -676,8 +676,9 @@ test('what has a pull request ready to merge leads the list, asked about or not,
     assert.deepEqual(
       section!.days.map((day) => [day.label, day.rows.map((one) => one.number)]),
       [
-        ['Ready to merge', [2, 3]],
-        ['Today', [1]]
+        ['Today', [1]],
+        ['Yesterday', [2]],
+        ['Ready to merge', [3]]
       ]
     )
     assert.equal(view.needsYou, 2)

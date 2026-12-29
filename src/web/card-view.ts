@@ -10,7 +10,18 @@ import { prRef, readyPrs, saysMerged, type MergeablePr } from '../merge'
 import type { Hue } from '../topic'
 import { BriefWhy } from './brief-view'
 import type { DetailState } from './details'
-import { answersOf, asked, begun, carried, draftOn, type Answer, type Draft } from './drafts'
+import {
+  answersOf,
+  asked,
+  begun,
+  carried,
+  draftOn,
+  looseWords,
+  startDraft,
+  unsentWords,
+  type Answer,
+  type Draft
+} from './drafts'
 import { evidenceLabel, Later, Why } from './evidence-view'
 import { Icon } from './icon'
 import { InlineOrTable, LinkedText } from './markdown-view'
@@ -196,7 +207,10 @@ export function Detail({
   const turn = t().turn
   const now = Date.now()
   const detail: ItemDetail | null = state?.status === 'ready' ? state.detail : null
-  const { draft, asks, replaced } = draftOn(kept, detail ?? { questionId: null, decisions: [] }, now)
+  // until the item is read there is no question on screen, so nothing to answer
+  const { draft, asks, replaced } = detail
+    ? draftOn(kept, detail, now)
+    : { draft: kept ?? startDraft(item.questionId, [], now), asks: [], replaced: false }
   // the answer, once given, belongs to the panel: it leaves after the undo delay even if this card folds
   const given = quick !== undefined && typeof quick === 'string'
   const failed = quick !== undefined && typeof quick !== 'string' ? quick.error : null
@@ -251,7 +265,6 @@ export function Detail({
     const before = draft.held[text]
     const after = save({
       held: { ...draft.held, [text]: reply },
-      typed: { ...draft.typed, [text]: '' },
       reopened: null,
       changed: before === undefined || before === reply ? draft.changed : [...new Set([...draft.changed, text])]
     })
@@ -272,7 +285,7 @@ export function Detail({
   }
   function undo(): void {
     onUndo()
-    if (sentHere || item.answeredAt !== null) return onDraft(null)
+    if (sentHere || item.answeredAt !== null) return onDraft(unsentWords(draft, answers ?? [], now))
     // all answered, the last one reopens; sent early, the first left open does
     save({ reopened: complete ? textAt(asks.length - 1) : null })
     setFocusNext('open')
@@ -322,6 +335,9 @@ export function Detail({
       // two cards may be open side by side: the keys of one never answer the other
       const card = target.closest('li.expanded')
       if (card && !card.contains(rootRef.current)) return
+      // pressed in neither, it is for yours
+      if (!card && rootRef.current?.closest('.bots') && document.querySelector('.yours li.expanded, .rest li.expanded'))
+        return
       const digit = Number(event.key)
       const replies = shownReplies(listed[at]!.replies)
       if (!replies.length) return
@@ -403,7 +419,7 @@ export function Detail({
           ${t().merge.iMerged}
         </button>`
       : null
-  const why = evidence.why ? html`<${Why} detail=${detail} />` : null
+  const why = evidence.why ? html`<${Why} detail=${detail} newer=${replaced} />` : null
   const fits = replaced ? answersOf(carried(draft, detail.questionId, detail.decisions, now)).length : 0
   const link = asksNow || evidence.beside ? evidenceLabel(item, detail, evidence.beside) : null
   const later = !evidence.beside && (evidence.open || !asksNow)
@@ -552,7 +568,9 @@ export function Detail({
       ${
         replaced
           ? html`<div class="replaced" role="status">
-              <p>${turn.replaced(item.bot)}${held.length ? ` ${turn.stillFit(fits, held.length)}` : null}</p>
+              <p>
+                ${turn.replaced(item.bot)}${held.length ? ` ${turn.stillFit(fits, held.length)}` : null}${looseWords(draft, detail.decisions).length ? ` ${turn.wordsMove}` : null}
+              </p>
               <button class="small-button" onClick=${() => goOn(draft)}>${turn.showNew}</button>
             </div>`
           : null

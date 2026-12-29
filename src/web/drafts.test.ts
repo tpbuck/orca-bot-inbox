@@ -9,9 +9,11 @@ import {
   draftOn,
   draftsFrom,
   lastWins,
+  looseWords,
   progressOf,
   startDraft,
   stillWanted,
+  unsentWords,
   within,
   type Draft
 } from './drafts'
@@ -66,7 +68,7 @@ test('a card draws the draft kept, a fresh one, or the one that lapsed moved to 
 
 test('going on to the new questions keeps what was said to those still asked, word for word', () => {
   const half = draft({
-    held: { 'Path?': 'Yes', 'Table?': 'No' },
+    held: { 'Path?': 'Yes', 'Table?': 'Yes' },
     typed: { 'Signs?': 'Painted, b' },
     reopened: 'Table?',
     changed: ['Path?', 'Table?']
@@ -81,6 +83,26 @@ test('going on to the new questions keeps what was said to those still asked, wo
     changed: ['Path?'],
     at: NOW + 5
   })
+})
+
+test('going on drops a reply no longer offered, and moves words that lost their question to the next one open', () => {
+  const half = draft({
+    held: { 'Path?': 'Yes', 'Table?': 'By the shed' },
+    typed: { 'Table?': 'By the shed', 'Signs?': 'Painted, b' }
+  })
+  const now: ItemDetail['decisions'] = [{ question: 'Path?', replies: [{ label: 'Left', recommended: false }] }]
+  const next = carried(half, 'q2', now, NOW + 5)
+  assert.deepEqual([next.held, next.typed], [{}, { 'Path?': 'By the shed\nPainted, b' }])
+  assert.deepEqual(looseWords(half, now), ['By the shed', 'Painted, b'])
+  assert.deepEqual(looseWords(draft({ held: { 'Table?': 'Yes' } }), now), [])
+})
+
+test('of an answer sent, only words typed to a question left out of it are kept, for whatever the bot asks next', () => {
+  const half = draft({ held: { 'Path?': 'Yes' }, typed: { 'Path?': 'No, w', 'Table?': 'Two', 'Signs?': ' ' } })
+  const kept = unsentWords(half, answersOf(half), NOW + 5)
+  assert.deepEqual(kept, { ...startDraft(null, [], NOW + 5), typed: { 'Table?': 'Two' } })
+  assert.equal(unsentWords(undefined, [], NOW), null)
+  assert.equal(unsentWords(draft({ typed: { 'Path?': 'x' } }), [{ question: 'Path?', reply: 'x' }], NOW), null)
 })
 
 test('a draft goes once its item closed or its answer left, and stays while its bot cannot be read', () => {
@@ -106,14 +128,12 @@ test('a draft goes once its item closed or its answer left, and stays while its 
   )
 })
 
-test('a bot that stopped asking and asks again later shows its new questions at once, with what still fits', () => {
+test('a bot that stopped asking and asks again later is not given what was begun before', () => {
   const half = draft({ held: { 'Path?': 'Yes' } })
-  const { 'Cofounder#7': lapsed } = stillWanted(
-    { 'Cofounder#7': half },
-    board([asking({ status: 'in_progress', questionId: null })])
-  )
-  assert.equal(lapsed!.question, null)
-  assert.equal(asksOn(lapsed, { questionId: 'q2', decisions: asks('Path?') }).replaced, false)
+  const drafts = { 'Cofounder#7': half }
+  assert.equal(stillWanted(drafts, board([asking({ status: 'in_progress', questionId: null })])), drafts)
+  assert.deepEqual(asksOn(half, { questionId: null, decisions: [] }), { asks: [], question: null, replaced: false })
+  assert.equal(asksOn(half, { questionId: 'q2', decisions: asks('Path?') }).replaced, true)
 })
 
 test('an item of the same number on another computer keeps its own draft', () => {

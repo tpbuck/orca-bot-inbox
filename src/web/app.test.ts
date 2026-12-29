@@ -207,8 +207,9 @@ async function panel(
       },
       key: async (key, on = document.activeElement as unknown as MountedNode) => {
         const fields = { key, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, repeat: false }
-        if (on.send('keydown', fields))
-          await tell('document keydown', { ...fields, target: on, preventDefault: () => undefined })
+        const event = { ...fields, target: on, defaultPrevented: false, preventDefault: () => {} }
+        event.preventDefault = () => void (event.defaultPrevented = true)
+        if (on.send('keydown', fields)) await tell('document keydown', event)
         else await settle()
       },
       cards: () => root.all('li.thread'),
@@ -1161,6 +1162,240 @@ test(
       await change([ask(1, { snoozedUntil: until })])
       assert.match(root.text, /Nothing pinned needs you\./)
       assert.match(lines(root, '.bots')[0]!, /Snoozed until/)
+    })
+  )
+)
+
+const twoOn = (width: number, fields: World = {}): World => ({
+  width,
+  details: () => ({ decisions: TWO }),
+  ...fields
+})
+const field = (root: MountedNode) => root.all('.own')[0]!
+const wrote = (root: MountedNode) => field(root).attributes.value
+
+test(
+  'a digit answers nothing while the question is not on screen',
+  inEnglish(() => {
+    let broken = false
+    const details = () => {
+      if (broken) throw new Error('locked')
+      return { decisions: TWO }
+    }
+    return panel(
+      [ask(1)],
+      [pin(1)],
+      async ({ root, asked, press, key, reopen, settle, stored }) => {
+        await press('Yes')
+        broken = true
+        await reopen()
+        const before = JSON.stringify(stored.get('drafts'))
+        await key('2', root)
+        await settle(5_000)
+        assert.equal(JSON.stringify(stored.get('drafts')), before)
+        assert.deepEqual(sent(asked), [])
+        assert.equal(root.all('.evidence').length, 0, 'no evidence is said to load')
+      },
+      {},
+      {},
+      twoOn(1390, { details })
+    )
+  })
+)
+
+test(
+  'a digit pressed outside both cards answers yours, not the one open among the bots',
+  inEnglish(() => {
+    const aside = ask(2, { snoozedUntil: Date.now() + DAY })
+    return panel(
+      [ask(1), aside, ask(3)],
+      [pin(1), pin(2), pin(3)],
+      async (on) => {
+        const { root, asked, key, settle, cards } = on
+        const at = (title: RegExp) => cards().findIndex((one) => title.test(one.text))
+        await pressLine(on, at(/Item 2/))
+        await pressLine(on, at(/Item 3/))
+        await key('2', root)
+        await settle(5_000)
+        assert.deepEqual(
+          sent(asked).map((one) => (one as { number: number }).number),
+          [3]
+        )
+      },
+      {},
+      {},
+      { width: 2880 }
+    )
+  })
+)
+
+test(
+  'a bot that stops asking and asks again gets no old answer, and what was written goes along',
+  inEnglish(() => {
+    let decisions = TWO
+    return panel(
+      [ask(1)],
+      [pin(1)],
+      async ({ root, asked, press, type, change, settle }) => {
+        await press('Yes')
+        await type('Only by the pond')
+        decisions = []
+        await change([ask(1, { status: 'in_progress', questionId: null, question: null })])
+        decisions = [
+          { question: 'Snap to the grid?', replies: [{ label: 'Left grid', recommended: true }] },
+          { question: 'Colour?', replies: REPLIES }
+        ]
+        await change([ask(1, { questionId: 'q9' })])
+        await settle()
+        assert.match(words(root, '.replaced')[0]!, /asks something else now.*0 of your 1 answer.*What you wrote/)
+        await press('Show the new questions')
+        assert.match(words(root, '.q')[0]!, /Snap to the grid\?/)
+        assert.equal(wrote(root), 'Only by the pond')
+        await settle(5_000)
+        assert.deepEqual(sent(asked), [])
+      },
+      {},
+      {},
+      { width: 1390, details: () => ({ decisions }) }
+    )
+  })
+)
+
+test(
+  'words typed come back with Undo, whether they were used or a reply was picked over them',
+  inEnglish(() =>
+    panel([ask(1)], [pin(1)], async (on) => {
+      const { root, press, type } = on
+      await pressLine(on, 0)
+      await type('Only the east bed')
+      await press('Use this answer')
+      await press('Undo sending Only the east bed')
+      assert.equal(wrote(root), 'Only the east bed')
+      await press('Yes')
+      await press('Undo sending Yes')
+      assert.equal(wrote(root), 'Only the east bed')
+    })
+  )
+)
+
+test(
+  'words typed and not sent outlive the answers sent before them',
+  inEnglish(() => {
+    let decisions = TWO
+    return panel(
+      [ask(1), ask(2, { quickReply: { question: 'Ask 2?', label: 'Yes' } })],
+      [pin(1)],
+      async (on) => {
+        const { root, asked, press, type, settle, change, stored } = on
+        const typed = (key: string) =>
+          Object.values(
+            (stored.get('drafts') as Record<string, { typed: Record<string, string> }>)[key]?.typed ?? {}
+          ).filter(Boolean)
+        await press('Yes')
+        await type('Wide at the gate')
+        await press('Send this answer now')
+        await settle(5_000)
+        assert.equal(sent(asked).length, 1)
+        assert.deepEqual(typed(`${BOT}#1`), ['Wide at the gate'])
+        decisions = [{ question: 'And the gate?', replies: REPLIES }]
+        await change([ask(1, { questionId: 'q8' }), ask(2)])
+        await settle()
+        assert.equal(root.all('.replaced').length, 0, 'nothing is said to be unsent')
+        assert.equal(wrote(root), 'Wide at the gate')
+      },
+      {},
+      {},
+      { width: 1390, details: () => ({ decisions }) }
+    )
+  })
+)
+
+test(
+  'the card open in the unfolded list is there after a collapse, past the first rows and among the snoozed',
+  inEnglish(async () => {
+    const many = Array.from({ length: 14 }, (_, at) => ask(at + 1, { createdAt: NOW - at * 1000 }))
+    const aside = ask(20, { snoozedUntil: Date.now() + DAY })
+    for (const width of [380, 1390])
+      for (const number of [14, 20])
+        await panel(
+          [...many, aside],
+          [pin(1)],
+          async ({ root, fire, type, reopen }) => {
+            await fire('item.focus', { bot: BOT, number, unfold: true })
+            await type('Half a thought', root.all('.rest .own')[0]!)
+            await reopen()
+            assert.equal(root.all('.rest li.expanded').length, 1, `${number} at ${width}`)
+            assert.equal(root.all('.rest .own')[0]!.attributes.value, 'Half a thought')
+          },
+          {},
+          {},
+          { width }
+        )
+  })
+)
+
+test(
+  'a card open among the bots stays open when the panel narrows',
+  inEnglish(() =>
+    panel(
+      [ask(1), ask(2, { snoozedUntil: Date.now() + DAY })],
+      [pin(1), pin(2)],
+      async (on) => {
+        const { root, cards, widen, press } = on
+        await press('Show')
+        await pressLine(
+          on,
+          cards().findIndex((one) => /Item 2/.test(one.text))
+        )
+        await widen(380)
+        assert.match(words(root, '.thread.open')[0]!, /Item 2/)
+      },
+      {},
+      {},
+      { width: 1390 }
+    )
+  )
+)
+
+test(
+  'the evidence is that of the question on the card: while an answer leaves, and marked when the bot has new ones',
+  inEnglish(() => {
+    let of = 'the old map'
+    return panel(
+      [ask(1), ask(2)],
+      [pin(1), { do: 'add', thread: 't0-0', bot: BOT, number: 2 }],
+      async ({ root, type, change, settle }) => {
+        await type('Half')
+        of = 'the new map'
+        await change([ask(1, { questionId: 'q7' }), ask(2)])
+        await settle()
+        assert.match(words(root, '.evidence')[0]!, /This is about the new questions\. ?.*the new map/)
+      },
+      {},
+      {},
+      { width: 1390, details: () => ({ explanation: `Why: ${of}` }) }
+    )
+  })
+)
+
+test(
+  'a row answered in one press keeps the words typed in its card, back with Undo',
+  inEnglish(() =>
+    panel([ask(1)], [], async (on) => {
+      const { root, press, type, settle, button } = on
+      const row = () => root.all('button.item')[0]!.press()
+      row()
+      await settle(500)
+      await type('Only the east bed')
+      row()
+      await settle()
+      const send = root.all('.send')[0]!
+      send.press()
+      await settle()
+      row()
+      await settle()
+      await press(button('Undo sending Yes') ? 'Undo sending Yes' : 'Undo')
+      assert.equal(wrote(root), 'Only the east bed')
     })
   )
 )

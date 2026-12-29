@@ -91,6 +91,13 @@ function eventText(event: RawEvent): string | null {
 
 const sameText = (a: string, b: string) => a.replace(/\s+/g, ' ').trim() === b.replace(/\s+/g, ' ').trim()
 
+/** An answer names its question by its words: one asked again in the same words says which it is. */
+const toldApart = (decisions: ItemDetail['decisions']): ItemDetail['decisions'] =>
+  decisions.map((decision, at) => {
+    const same = decisions.slice(0, at).filter((one) => plainText(one.question) === plainText(decision.question)).length
+    return same ? { ...decision, question: `${decision.question} (${same + 1})` } : decision
+  })
+
 export function toItemDetail(raw: RawShow): ItemDetail {
   const item = raw.item ?? {}
   const asked = item.question ?? null
@@ -149,7 +156,7 @@ export function toItemDetail(raw: RawShow): ItemDetail {
 
   return {
     questionId: str(asked?.eventId),
-    decisions: loneQuestion ? [{ question: loneQuestion, replies: [] }] : decisions.slice(0, MAX_DECISIONS),
+    decisions: loneQuestion ? [{ question: loneQuestion, replies: [] }] : toldApart(decisions.slice(0, MAX_DECISIONS)),
     moreDecisions: Math.max(0, decisions.length - MAX_DECISIONS),
     explanation,
     description: str(item.description),

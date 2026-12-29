@@ -224,3 +224,40 @@ test('nothing a brief says is lost between the parts', () => {
   ])
     assert.ok(said.includes(word), word)
 })
+
+const RISKY = '**Low**\n- If you say yes: it waters.\n- If you say no: it does not.\n- Undo: one press.'
+const inFull = (risk: string, evidence = '- E.') =>
+  briefParts(
+    parseBrief(`# Your decision\nGo?\n# Risk\n${risk}\n# The situation\nS.\n# Evidence and links\n${evidence}`)!
+  )
+
+test('a line of the bot’s own after what can wait is read first, not hidden with it', () => {
+  for (const own of [
+    'If you wait: the beds dry out.',
+    '- If you wait: the beds dry out.',
+    '\nThis deletes the old rows.',
+    '- This deletes the old rows.'
+  ]) {
+    const { first, later } = inFull(`${RISKY}\n${own}`)
+    assert.match(first.lines.map((line) => `${line.label} ${line.text}`).join('\n'), /dry out|deletes/, own)
+    assert.deepEqual(later.lines, [{ label: 'Undo', text: 'one press.' }], own)
+  }
+  const { later } = inFull(`${RISKY}\n  Then wait a minute.\n  - And look.`)
+  assert.deepEqual(later.lines, [{ label: 'Undo', text: 'one press. Then wait a minute. And look.' }])
+})
+
+test('a section of the bot’s own after the evidence is read first, a part of the evidence is not', () => {
+  const { first, later } = inFull(RISKY, '- E.\n## Logs\nL.\n# If nobody answers\nIt closes on Friday.')
+  assert.match(first.situation, /S\.\n+# If nobody answers\nIt closes on Friday\./)
+  assert.equal(later.evidence, '- E.\n## Logs\nL.')
+})
+
+test('the question said again is dropped only when it adds nothing', () => {
+  const said = (line: string) =>
+    parseBrief(`# Your decision\n${line}\n\nW.\n# Risk\nLow\n# The situation\nS.\n# Evidence and links\nE.`, {
+      question: 'Merge the planner PR?',
+      replies: []
+    })!.decision
+  assert.equal(said('Do you want me to merge the planner PR now?'), 'W.')
+  assert.match(said('Should we merge the planner PR today, even though it deletes all old rows?'), /deletes/)
+})

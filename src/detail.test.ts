@@ -200,3 +200,12 @@ test('text that is no whole brief is kept to its end, even past a place that rep
   assert.equal(detail.brief, null, 'it has no evidence')
   assert.equal(detail.explanation, text)
 })
+
+test('questions in the same words are told apart, so that one answer is never sent for both', () => {
+  const replies = [{ label: 'Yes', recommended: true }]
+  const decisions = ['Go?', 'Go?', 'Then?'].map((question) => ({ question, replies }))
+  assert.deepEqual(
+    toItemDetail({ item: { question: { text: 'Go?', decisions } } }).decisions.map((one) => one.question),
+    ['Go?', 'Go? (2)', 'Then?']
+  )
+})

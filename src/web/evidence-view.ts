@@ -90,17 +90,20 @@ function PullRequests({ prs }: { prs: LinkedPr[] }) {
 
 /**
  * What explains the question, in full: the brief's risk, yes and no, and situation; without a brief, all its bot
- * wrote. Nothing here folds.
+ * wrote. Nothing here folds. `newer`: the bot asks something else than the card still shows.
  */
-export function Why({ detail }: { detail: ItemDetail }) {
+export function Why({ detail, newer = false }: { detail: ItemDetail; newer?: boolean }) {
   const { brief, explanation, decisions } = detail
+  const about = newer ? html`<p class="muted small">${t().turn.aboutNew}</p>` : null
   if (brief)
-    return html`<div class="why-first">
-      <${BriefScope} brief=${brief} />
-      <${BriefFirst} brief=${brief} />
-    </div>`
+    return html`${about}
+      <div class="why-first">
+        <${BriefScope} brief=${brief} />
+        <${BriefFirst} brief=${brief} />
+      </div>`
   return explanation
-    ? html`<div class=${`explanation${decisions.length ? '' : ' news'}`}><${Markdown} source=${explanation} /></div>`
+    ? html`${about}
+        <div class=${`explanation${decisions.length ? '' : ' news'}`}><${Markdown} source=${explanation} /></div>`
     : null
 }
 
@@ -202,10 +205,12 @@ export function EvidencePane({
   onClose,
   split,
   detail,
+  newer,
   ...props
 }: Omit<LaterProps, 'detail'> & {
   /** Null while it is read. */
   detail: ItemDetail | null
+  newer: boolean
   /** Room for the pictures beside the text, all of them at once. */
   split: boolean
   onClose: () => void
@@ -223,7 +228,7 @@ export function EvidencePane({
       detail
         ? html`<div class=${`ev-body${beside ? ' split' : ''}`}>
             <div class="ev-text">
-              <${Why} detail=${detail} />
+              <${Why} detail=${detail} newer=${newer} />
               ${beside ? null : pictures}<${Rest} ...${props} detail=${detail} />
             </div>
             ${beside ? pictures : null}

@@ -26,7 +26,7 @@ const Lines = ({ lines }: { lines: RiskLines }) =>
     ? html`<dl class="risk-lines">
         ${lines.map(
           (line) =>
-            html`<dt>${line.label}</dt>
+            html`<dt>${line.label || null}</dt>
               <dd><${InlineOrTable} source=${line.text} /></dd>`
         )}
       </dl>`

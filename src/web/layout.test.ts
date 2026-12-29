@@ -38,7 +38,7 @@ test('a thread of the bots opens beside yours, and in its place on a narrow pane
   assert.deepEqual(open({ aside: 'C#1' }), { main: 'A#1', aside: 'C#1' })
   assert.deepEqual(open({ chosen: 'C#1' }), { main: 'A#1', aside: 'C#1' }, 'opened narrow, then widened')
   assert.deepEqual(open({ chosen: 'C#1' }, 'narrow'), { main: 'C#1', aside: null })
-  assert.deepEqual(open({ aside: 'C#1' }, 'narrow'), { main: null, aside: null })
+  assert.deepEqual(open({ aside: 'C#1' }, 'narrow'), { main: 'C#1', aside: null }, 'opened wide, then narrowed')
 })
 
 test('a thread open beside that now waits on you is the open one, unless another is', () => {

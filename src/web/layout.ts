@@ -35,7 +35,7 @@ export function cardsOpen(
 ): { main: ItemKey | null; aside: ItemKey | null } {
   const here = (key: ItemKey | null | undefined) => (key && !listed.has(key) ? undefined : key)
   const chosen = here(place.chosen)
-  if (room === 'narrow') return { main: chosen ?? null, aside: null }
+  if (room === 'narrow') return { main: (chosen === undefined ? here(place.aside) : chosen) ?? null, aside: null }
   const ofBots = (key: ItemKey | null | undefined) =>
     !!key && threads.some((thread) => !isYourTurn(thread) && thread.keys.includes(key))
   const aside = here(place.aside) ?? null

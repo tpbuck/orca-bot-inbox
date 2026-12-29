@@ -10,13 +10,13 @@ import { detailsAfterBoardRead, detailsReading, type DetailState } from './detai
 import { afterAnswer } from './answering'
 import { Detail, type EvidenceHere, type MergeActions, type QuickState } from './card-view'
 import {
-  answersOf,
-  begun,
+  asksOn,
+  carried,
   draftsFrom,
   lastWins,
-  progressOf,
   startDraft,
   stillWanted,
+  unsentWords,
   within,
   type Answer,
   type Draft,
@@ -591,11 +591,13 @@ export function App() {
   useEffect(() => {
     if (board && draftsRead) setDrafts((all) => stillWanted(all, board))
   }, [board, draftsRead])
-  const setDraft = (item: BotItem, draft: Draft | null) =>
+  const changeDraft = (item: BotItem, change: (draft: Draft | undefined) => Draft | null) =>
     setDrafts((all) => {
-      const { [itemKey(item)]: _, ...others } = all
+      const { [itemKey(item)]: before, ...others } = all
+      const draft = change(before)
       return draft ? { ...others, [itemKey(item)]: draft } : others
     })
+  const setDraft = (item: BotItem, draft: Draft | null) => changeDraft(item, () => draft)
 
   const pinned = (board?.threads.length ?? 0) > 0
   const threads = board ? board.threads.map((thread) => threadView(thread, board, answering)) : []
@@ -740,9 +742,13 @@ export function App() {
     const asks = [{ question, replies: [{ label, recommended: true }] }]
     if (!sendAnswer(item, answers, item.questionId)) return
     beforeQuick.current[quickKey(item)] = before ?? null
+    // words typed in its card stay beside the reply, for its Undo
+    const from = before ?? startDraft(item.questionId, asks, Date.now())
     setDraft(item, {
-      ...startDraft(item.questionId, asks, Date.now()),
-      held: { [answers[0]!.question]: answers[0]!.reply }
+      ...(from.question === item.questionId ? from : carried(from, item.questionId, asks, Date.now())),
+      held: { [answers[0]!.question]: answers[0]!.reply },
+      reopened: null,
+      at: Date.now()
     })
   }
   // what a card held before its row's one gesture, for its Undo
@@ -805,7 +811,7 @@ export function App() {
         [key]: answer.sent ? 'sent' : { error: answer.reason ?? t().panel.notSent }
       }))
       if (!answer.sent) return
-      setDraft(item, null)
+      changeDraft(item, (draft) => unsentWords(draft, answers, Date.now()))
       say(t().panel.quickSent(answers.map((answer) => answer.reply).join(', '), item.bot, item.number))
       sentTimers.current[itemKey(item)] = setTimeout(() => stopAnswering(item), SENT_SHOWN_MS)
       const wasOpen = goOnAfter(item)
@@ -957,7 +963,7 @@ export function App() {
       stopAnswering(item)
       setAnswering((list) => [...list, itemKey(item)])
       sentTimers.current[itemKey(item)] = setTimeout(() => stopAnswering(item), SENT_SHOWN_MS)
-      setDraft(item, null)
+      changeDraft(item, (draft) => unsentWords(draft, [], Date.now()))
       void goOnAfter(item)
     } finally {
       mergingNow.current.delete(key)
@@ -1108,13 +1114,18 @@ export function App() {
 
   // with threads pinned, the list is the rest: everything in none of them
   const view = useMemo(
-    () => (board ? buildView(restOf(board), { ...scope, topic, showAll: showAll || pinned, uncapped, keep }) : null),
-    [board, scope, topic, showAll, pinned, uncapped, keep]
+    () =>
+      board
+        ? buildView(restOf(board), { ...scope, topic, showAll: showAll || pinned, uncapped, keep, open: open.main })
+        : null,
+    [board, scope, topic, showAll, pinned, uncapped, keep, open.main]
   )
   // the status line and the Inbox count speak for the whole board, the threads included
   const whole = useMemo(
     () =>
-      board && pinned ? buildView(board, { ...EVERY_BOT, topic: null, showAll: true, uncapped: [], keep: null }) : view,
+      board && pinned
+        ? buildView(board, { ...EVERY_BOT, topic: null, showAll: true, uncapped: [], keep: null, open: null })
+        : view,
     [board, pinned, view]
   )
   const requests = useMemo(() => (board ? buildRequests(board, board.loadedAt) : null), [board])
@@ -1225,10 +1236,16 @@ export function App() {
       ...all,
       evidence: withEvidence(all.evidence, evidenceKey(item), shown, evidenceOf(item, beside).byItself)
     }))
-  const mainItem = docks ? board.items.find((item) => itemKey(item) === open.main) : undefined
+  // a card keeps the item just answered while it can be taken back, and its evidence with it
+  const mainThread = threads.find((view) => view.entries.some((one) => itemKey(one) === open.main))
+  const mainItem = !docks
+    ? undefined
+    : ((mainThread && shownIn(mainThread)) ?? board.items.find((item) => itemKey(item) === open.main))
+  const unread = mainItem && details[itemKey(mainItem)]?.status === 'failed'
   // in two parts one thing at a time stands beside the question: a thread of the bots takes the evidence's place
   const givesWay = room === 'two' && open.aside !== null
-  const docked = mainItem !== undefined && !givesWay && evidenceOf(mainItem, true).open ? mainItem : undefined
+  const docked =
+    mainItem !== undefined && !unread && !givesWay && evidenceOf(mainItem, true).open ? mainItem : undefined
   const evidenceHere = (item: BotItem): EvidenceHere => {
     const beside = item === mainItem
     const shown = evidenceOf(item, beside).open && !(beside && givesWay)
@@ -1377,14 +1394,12 @@ export function App() {
   />`
   const { yours, bots } = turnsOf(threads)
   const openAt = yours.findIndex((view) => view.entries.some((one) => itemKey(one) === open.main))
-  // an item opened from the line of what is not pinned stands alone under it, the list left folded
+  const snoozedShown = view.snoozed.filter((item) => snoozedOpen || itemKey(item) === open.main)
+  const inList = restOpen && [...view.sections.flatMap(({ days }) => days.flatMap(({ rows }) => rows)), ...snoozedShown]
+  // an item opened from the line of what is not pinned stands alone under it, unless the unfolded list shows it
   const alone =
-    pinned && !restOpen && openAt < 0
-      ? board.items.find(
-          (item) =>
-            itemKey(item) === open.main &&
-            !threads.some((view) => view.entries.some((one) => itemKey(one) === open.main))
-        )
+    pinned && !mainThread && !(inList && inList.some((item) => itemKey(item) === open.main))
+      ? board.items.find((item) => itemKey(item) === open.main)
       : undefined
   // the list: everything, or with threads pinned what is in none of them
   const list = html`<div class="filters">
@@ -1428,9 +1443,9 @@ export function App() {
               <${Icon} name="clock" size=${13} />${strings.snoozedCount(view.snoozed.length)}
             </button>
             ${
-              snoozedOpen
+              snoozedShown.length
                 ? html`<${Rows}
-                    items=${view.snoozed}
+                    items=${snoozedShown}
                     label=${t().snoozedGroup}
                     board=${board}
                     showStatus=${true}
@@ -1587,6 +1602,7 @@ export function App() {
                             key=${`${evidenceKey(docked)} ${foldsOpen?.key === itemKey(docked) ? foldsOpen.seq : 0}`}
                             item=${docked}
                             detail=${mainDetail?.status === 'ready' ? mainDetail.detail : null}
+                            newer=${mainDetail?.status === 'ready' && asksOn(drafts[itemKey(docked)], mainDetail.detail).replaced}
                             quality=${board.quality[itemKey(docked)] ?? []}
                             folds=${foldsOpen?.key === itemKey(docked) ? foldsOpen.open : []}
                             split=${room === 'three'}

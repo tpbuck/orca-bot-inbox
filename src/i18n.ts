@@ -455,6 +455,8 @@ const en = {
       plural(count, 'Your answer has not been sent.', `Your ${count} answers have not been sent.`),
     replaced: (bot: string) => `${bot} asks something else now. Nothing was sent.`,
     stillFit: (count: number, of: number) => `${count} of your ${of} answers still ${plural(count, 'fits', 'fit')}.`,
+    wordsMove: 'What you wrote moves to the answer field of the new question.',
+    aboutNew: 'This is about the new questions.',
     showNew: 'Show the new questions',
     snoozeUntil: 'Snooze until…',
     setAside: (count: number) =>
@@ -1035,6 +1037,8 @@ const fr: Strings = {
       plural(count, "Ta réponse n'a pas été envoyée.", `Tes ${count} réponses n'ont pas été envoyées.`),
     replaced: (bot) => `${bot} demande autre chose maintenant. Rien n'a été envoyé.`,
     stillFit: (count, of) => `${count} de tes ${of} réponses ${plural(count, 'convient', 'conviennent')} encore.`,
+    wordsMove: 'Ce que tu as écrit passe dans le champ de réponse de la nouvelle question.',
+    aboutNew: 'Ceci concerne les nouvelles questions.',
     showNew: 'Voir les nouvelles questions',
     snoozeUntil: "Reporter jusqu'à…",
     setAside: (count) =>
@@ -1584,6 +1588,8 @@ const ko: Strings = {
     closedBefore: (count) => (count === 1 ? '답변을 보내지 않았습니다.' : `답변 ${count}개를 보내지 않았습니다.`),
     replaced: (bot) => `${bot}에서 이제 다른 질문을 합니다. 아무것도 보내지 않았습니다.`,
     stillFit: (count, of) => `답변 ${of}개 중 ${count}개는 그대로 쓸 수 있습니다.`,
+    wordsMove: '직접 쓴 내용은 새 질문의 답변란으로 옮겨집니다.',
+    aboutNew: '새 질문에 관한 내용입니다.',
     showNew: '새 질문 보기',
     snoozeUntil: '나중에…',
     setAside: (count) => (count > 1 ? `질문 ${count}개를 다음까지 미루기` : '다음까지 미루기'),
