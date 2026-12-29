@@ -1,6 +1,7 @@
 // A merge from the panel through the whole worker, on a stand-in `orca` CLI and `gh`
 // (src/stand-in-worker.ts): what it answers, what it leaves open, and what the bot is told.
 import { afterEach, assert, test, type TestWorker } from 'orca/testing'
+import { readFileSync, writeFileSync } from 'node:fs'
 import type { Board, BotItem } from './protocol'
 import { listBots, listItems, sentMail, showsItem, startWorker, stopWorker } from './stand-in-worker'
 
@@ -196,6 +197,84 @@ test('an answer already sent to that question is replaced by the merge, and the 
   await merge()
   assert.match(sentMail()[1]!, /Answer: Yes, I merged it[^]*This replaces the answer sent at/)
   assert.deepEqual((await shown()).yourAnswer?.answers, [{ question: GO_LIVE.question, reply: 'Yes, I merged it' }])
+})
+
+test('an answer that leaves during the merge is replaced by it, and the same answer is not', async () => {
+  await start(row(), { gh: gh('sleep 0.6; exit 0') })
+  const answer = (reply: string) =>
+    worker!.request('item.answer', { number: 7, bot: BOT, answers: [{ question: GO_LIVE.question, reply }] })
+  const merging = merge()
+  await new Promise((resolve) => setTimeout(resolve, 250))
+  await answer('Not yet')
+  await merging
+  assert.equal(sentMail().length, 2)
+  assert.match(sentMail()[1]!, /This replaces the answer sent at/)
+})
+
+test('an answer that already said it was merged is not said to be replaced', async () => {
+  await start(row())
+  const answers = [{ question: GO_LIVE.question, reply: 'Yes, I merged it' }]
+  await worker!.request('item.answer', { number: 7, bot: BOT, answers })
+  await merge()
+  assert.match(sentMail()[1]!, /Answer: Yes, I merged it/)
+  assert.ok(!/replaces/.test(sentMail()[1]!))
+})
+
+test('an answer to another item, on its way during the merge, does not undo what the merge answered', async () => {
+  const other = 'Seed Keeper'
+  listBots([{ name: BOT }, { name: other }])
+  asksNow(row())
+  const second = { ...row({ prs: {} }, other), number: 8 }
+  listItems(other, [second])
+  showsItem(8, second)
+  worker = await startWorker({ gh: gh(), settings: LANGUAGE })
+  await worker.request('board.load')
+  // the answer to item 8 takes longer to leave than the whole merge
+  const cli = process.env.ORCA_CLI_COMMAND!
+  const slow = `case "$*" in *'--item 8'*) sleep 1 ;; esac\ncase "$*" in\n'bot list'`
+  writeFileSync(cli, readFileSync(cli, 'utf8').replace(`case "$*" in\n'bot list'`, slow))
+  const answering = worker.request('item.answer', {
+    number: 8,
+    bot: other,
+    answers: [{ question: GO_LIVE.question, reply: 'Not yet' }]
+  })
+  await new Promise((resolve) => setTimeout(resolve, 100))
+  await merge()
+  await answering
+  const { items } = await worker.request('board.latest')
+  assert.deepEqual(
+    items.map((item) => item.status),
+    ['waiting', 'waiting']
+  )
+})
+
+test('a merge is said to be made even when the plugin’s store refuses to keep it', async () => {
+  await start(row(), {
+    results: {
+      'storage.set': () => {
+        throw new Error('storage full')
+      }
+    }
+  })
+  assert.deepEqual(await merge(), { merged: true, told: true, answered: true })
+  assert.equal(sentMail().length, 1)
+})
+
+test('once the bot asked something new, the merge is not said again', async () => {
+  await start(row())
+  await merge()
+  const realNow = Date.now
+  let ahead = 20_000
+  Date.now = () => realNow() + ahead
+  try {
+    listItems(BOT, [row({ event: 'ask-2', prs: { 42: 'merged' } })])
+    await worker!.request('board.load')
+    ahead = 40_000
+    listItems(BOT, [row({ status: 'waiting', question: null, prs: { 42: 'merged' } })])
+    assert.deepEqual((await worker!.request('board.load')).items[0]!.merged, [])
+  } finally {
+    Date.now = realNow
+  }
 })
 
 test('an item of the same number on the other computer is not touched', async () => {

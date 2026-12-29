@@ -59,6 +59,8 @@ function shownReplies<Reply extends { recommended: boolean }>(replies: Reply[]):
 const UNDO_MS = 4_000
 /** How long a thread's card says an answer was sent before it goes on to the thread's next question. */
 const SENT_SHOWN_MS = 5_000
+/** Several calls to GitHub, a message, and maybe another merge before this one: the longest Orca waits. */
+const MERGE_TIMEOUT_MS = 120_000
 const FIRST_READ_RETRIES = 3
 const RETRY_AFTER_MS = 3_000
 
@@ -476,7 +478,7 @@ export function Detail({
   const mergedReply =
     openAsk && item.merged.length && !openAsk.replies.some((reply) => saysMerged(plainText(reply.label)))
       ? html`<button
-          class="answer merged-reply"
+          class="nudge merged-reply"
           title=${t().merge.iMergedTip(plainText(openAsk.question))}
           onClick=${() => hold(openIndex!, t().merge.iMerged)}
         >
@@ -1372,7 +1374,7 @@ export function App() {
   const setMerge = (item: BotItem, pr: MergeablePr, state: MergeEntry['state'] | null) =>
     setMerges((all) => {
       const entries = { ...all[itemKey(item)] }
-      if (state) entries[prKey(pr)] = { pr, state }
+      if (state) entries[prKey(pr)] = { pr, state, question: item.questionId }
       else delete entries[prKey(pr)]
       return { ...all, [itemKey(item)]: entries }
     })
@@ -1387,7 +1389,11 @@ export function App() {
     if (next !== 'merging') return
     mergingNow.current.add(key)
     try {
-      const { state, answered } = await requestMerge((input) => orca.plugin.request('pr.merge', input), item, pr)
+      const { state, answered } = await requestMerge(
+        (input) => orca.plugin.request('pr.merge', input, { timeoutMs: MERGE_TIMEOUT_MS }),
+        item,
+        pr
+      )
       setMerge(item, pr, state)
       if (!answered) return
       // the merge was the answer: the card leaves Needs you as after an answer sent, and says so for a moment
@@ -1692,7 +1698,11 @@ export function App() {
     onSnooze: snooze,
     nudge: (item: BotItem) => nudges[itemKey(item)],
     onNudge: nudge,
-    merges: (item: BotItem) => Object.values(merges[itemKey(item)] ?? {}),
+    merges: (item: BotItem) =>
+      Object.values(merges[itemKey(item)] ?? {}).filter(
+        ({ state, question }) =>
+          item.questionId === null || question === item.questionId || !(typeof state === 'object' && 'merged' in state)
+      ),
     onMerge: (item: BotItem, pr: MergeablePr, step: MergeStep) => void mergeStep(item, pr, step),
     acts: (item: BotItem) => {
       const kind = choosing?.key === itemKey(item) ? choosing.kind : null

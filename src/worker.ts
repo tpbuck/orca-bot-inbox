@@ -713,10 +713,12 @@ async function answerOfMerge(
       question: clean(plainText(String(question ?? ''))),
       replies: (replies ?? []).map((reply) => clean(plainText(String(reply.label ?? ''))))
     })),
-    linkedPrs(now.links).map((one) => {
-      if (prKey(one) === prKey(pr) || one.state === 'merged') return 'merged'
-      return one.state === 'closed' ? 'closed' : settled(one)
-    })
+    linkedPrs(now.links).map((one) => ({
+      repo: one.repo,
+      number: one.number,
+      state:
+        prKey(one) === prKey(pr) || one.state === 'merged' ? 'merged' : one.state === 'closed' ? 'closed' : settled(one)
+    }))
   )
   return answer && { question: item.questionId, answers: [answer] }
 }
@@ -725,7 +727,8 @@ async function answerOfMerge(
  * Merges one pull request the item links, by `merge`, once the person confirmed it in the panel, then
  * tells the item's bot by mail so it carries on, with the answer the merge gives when it is one. A
  * pull request the item does not link is never merged. `settled` says where the item's other pull
- * requests stand when Orca does not; `earlier` is the last answer sent on the item.
+ * requests stand when Orca does not; `earlier` gives the last answer sent on the item, asked once the
+ * merge is made: one may have left meanwhile.
  */
 export async function mergeAndTell(
   merge: Merge,
@@ -734,7 +737,7 @@ export async function mergeAndTell(
   pr: PrRef,
   environment: Environment,
   settled: (pr: PrRef) => Settled = () => 'open',
-  earlier: Pick<Answered[string], 'question' | 'at'> | null = null
+  earlier: () => Promise<Pick<Answered[string], 'question' | 'at' | 'answers'> | null> = async () => null
 ): Promise<
   | { merged: true; told: true; at: number; pr: PrRef; answered: MergeAnswered | null }
   | { merged: true; told: false; pr: PrRef; reason: string }
@@ -746,7 +749,11 @@ export async function mergeAndTell(
   if (!result.merged) return result
   // an item that can't be read again is told of the merge alone, and its question stays open
   const answered = await answerOfMerge(runner, item, linked, environment, settled).catch(() => null)
-  const replaces = answered && earlier?.question === answered.question ? t().time(earlier.at) : null
+  const last = answered && (await earlier())
+  const replaces =
+    last?.question === answered?.question && last && !sameReplies(last.answers, answered!.answers)
+      ? t().time(last.at)
+      : null
   // anything the bot writes on the item from the moment the mail leaves is its reply
   const at = Date.now()
   try {
@@ -957,6 +964,21 @@ export default function activate(orca: OrcaWorkerApi): void {
     return snoozesFrom(await orca.storage.get(SNOOZES_KEY).catch(() => null))
   }
 
+  let keeping: Promise<unknown> = Promise.resolve()
+  /**
+   * Changes a store, read just before it is written, one change at a time: of two that land together both
+   * are kept. What was sent or merged stays so when the store refuses, so that is only logged.
+   */
+  function keep<T extends Parameters<typeof orca.storage.set>[1]>(
+    key: string,
+    read: () => Promise<T>,
+    change: (kept: T) => T
+  ): Promise<void> {
+    const next = keeping.then(async () => orca.storage.set(key, change(await read()))).then(() => undefined, log)
+    keeping = next
+    return next
+  }
+
   const threads = threadStore(orca.storage)
   /** The threads once `make` changed them; none while the store can't be read, so every item stays in the list. */
   const threadsOrNone = (make: (threads: Thread[]) => Thread[]): Promise<Thread[]> =>
@@ -969,6 +991,11 @@ export default function activate(orca: OrcaWorkerApi): void {
   async function publish(raw: Board): Promise<Board> {
     const now = Date.now()
     latestRead = raw
+    // a merge is said until its item asks something new, and not again after
+    const isPast = ([key, entry]: [string, Merges[string]]) =>
+      raw.items.some((item) => itemKey(item) === key && item.questionId !== null && item.questionId !== entry.question)
+    if (Object.entries(await merges()).some(isPast))
+      await keep(MERGES_KEY, merges, (kept) => Object.fromEntries(Object.entries(kept).filter((one) => !isPast(one))))
     const mergedBoard = withMerges(withSnoozes(raw, await snoozes(), now), await merges())
     const answeredBoard = withAnswers(mergedBoard, await answered(), now)
     const board = {
@@ -1159,10 +1186,8 @@ export default function activate(orca: OrcaWorkerApi): void {
     if (!result.sent) return result
     if (result.question) {
       const { question, bot: itemBot, answers: replies } = result
-      await orca.storage.set(
-        ANSWERS_KEY,
-        recordOpen(sent, latestRead, number, { question, at, bot: itemBot, answers: replies })
-      )
+      const entry = { question, at, bot: itemBot, answers: replies }
+      await keep(ANSWERS_KEY, answered, (kept) => recordOpen(kept, latestRead, number, entry))
       if (latestRead) await publish(latestRead)
     }
     // the bot picks it up within seconds: read again soon so the card leaves Needs you
@@ -1192,19 +1217,18 @@ export default function activate(orca: OrcaWorkerApi): void {
       { repo, number: pr },
       await where({ bot, number }),
       (other) => (mergedBefore.has(prRef(other)) ? 'merged' : quality.lastRead(other) === null ? 'closed' : 'open'),
-      (await answered())[key] ?? null
+      async () => (await answered())[key] ?? null
     )
     if (!result.merged) return result
     if (item?.questionId) {
       const prs = [...mergedBefore, prRef(result.pr)]
       const { questionId: question } = item
-      await orca.storage.set(MERGES_KEY, recordOpen(await merges(), latestRead, number, { question, bot, prs }))
+      await keep(MERGES_KEY, merges, (kept) => recordOpen(kept, latestRead, number, { question, bot, prs }))
     }
-    if (result.told && result.answered)
-      await orca.storage.set(
-        ANSWERS_KEY,
-        recordOpen(await answered(), latestRead, number, { ...result.answered, at: result.at, bot })
-      )
+    if (result.told && result.answered) {
+      const entry = { ...result.answered, at: result.at, bot }
+      await keep(ANSWERS_KEY, answered, (kept) => recordOpen(kept, latestRead, number, entry))
+    }
     // the card says so before the bots are read again
     if (latestRead) await publish(latestRead)
     // merged, the pull request leaves the card's merge offers: it and the items are read again now

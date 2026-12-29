@@ -532,6 +532,27 @@ const mergedNow = (number: number) =>
     merged: ['example/garden-app#42']
   })
 
+test(
+  'a merge made on a card is not said of what its bot asks next',
+  inEnglish(async () => {
+    const { item: one, quality } = toMerge(1)
+    await panel(
+      [one],
+      [],
+      async ({ root, press, change }) => {
+        root.all('button.item')[0]!.press()
+        await press('Refresh')
+        await press('Merge example/garden-app#42')
+        await press('Merge')
+        assert.match(root.text, /Merged example/)
+        await change([ask(1, { questionId: 'next', question: 'What now?' })])
+        assert.ok(!/Merged example/.test(root.text))
+      },
+      quality
+    )
+  })
+)
+
 for (const pinned of [false, true])
   test(
     `a merge that answers ${pinned ? 'a pinned thread' : 'a listed item'} takes it out of what needs you, with no second press`,

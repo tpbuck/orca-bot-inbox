@@ -38,6 +38,19 @@ export const prRef = (pr: PrRef) => `${pr.repo}#${pr.number}`
 const SAYS_MERGED =
   /^(?:(?:yes|oui)[,.!]?\s+)?(?:i(?:['’]ve| have)?(?: just)? merged(?: (?:it|this|them|both|all))?|merge(?: (?:it|this|them|both|all))?(?: now)?|je (?:l['’]ai|les ai) fusionnée?s?|병합했습니다)[.!]?$/i
 const SAYS_SEVERAL = /\b(?:them|both|all|les)\b/i
+/** "Merge it" asks for a merge, of anything; "I merged it" says one was made. */
+const ASKS_TO_MERGE = /^(?:(?:yes|oui)[,.!]?\s+)?merge\b/i
+const SPEAKS_OF_A_PR = /#\d|\/pull\/\d|\bpull requests?\b|\bPRs?\b/i
+/** `owner/repo#12`, `#12` or a pull request's address. */
+const NAMED = /(?:([\w.-]+\/[\w.-]+))?(?:#|\/pull\/)(\d+)/g
+
+/** Whether everything the question names by number is one of these pull requests. */
+const namesOnly = (question: string, prs: readonly PrRef[]) =>
+  [...question.matchAll(NAMED)].every(([, repo, number]) =>
+    prs.some(
+      (pr) => pr.number === Number(number) && (repo === undefined || repo.toLowerCase() === pr.repo.toLowerCase())
+    )
+  )
 
 export const saysMerged = (reply: string): boolean => SAYS_MERGED.test(reply.trim())
 
@@ -46,17 +59,21 @@ export type Settled = 'merged' | 'closed' | 'open'
 
 /**
  * The reply a merge gives to what the item asks, or null when it can't be sure: the item asks one
- * question, one of its replies says the merge is made and nothing more, and no pull request the item
- * links is left to merge. A reply that speaks of several needs several merged.
+ * question, one of its replies says the merge is made and nothing more, no pull request the item links
+ * is left to merge, and the question names no other one. A reply that speaks of several needs several
+ * merged, and one that asks to merge needs a question about a pull request.
  */
 export function mergeAnswer(
   asks: readonly { question: string; replies: readonly string[] }[],
-  prs: readonly Settled[]
+  prs: readonly (PrRef & { state: Settled })[]
 ): { question: string; reply: string } | null {
   const [ask] = asks
-  if (!ask || asks.length > 1 || prs.includes('open')) return null
+  if (!ask || asks.length > 1 || prs.some((pr) => pr.state === 'open')) return null
   const [reply, ...others] = ask.replies.filter(saysMerged)
   if (!reply || others.length) return null
-  if (SAYS_SEVERAL.test(reply) && prs.filter((pr) => pr === 'merged').length < Math.max(2, prs.length)) return null
+  const merged = prs.filter((pr) => pr.state === 'merged')
+  if (SAYS_SEVERAL.test(reply) && merged.length < Math.max(2, prs.length)) return null
+  if (ASKS_TO_MERGE.test(reply) && !SPEAKS_OF_A_PR.test(ask.question)) return null
+  if (!namesOnly(ask.question, merged)) return null
   return { question: ask.question, reply }
 }

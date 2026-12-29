@@ -11,7 +11,12 @@ import { t } from '../i18n'
 export type MergeState = 'confirming' | 'merging' | { merged: true; note: string | null } | { error: string }
 
 /** A pull request this card asked about merging, and where that stands. */
-export type MergeEntry = { pr: MergeablePr; state: MergeState }
+export type MergeEntry = {
+  pr: MergeablePr
+  state: MergeState
+  /** What the item asked then: a merge made is not said of what it asks next. */
+  question: string | null
+}
 
 /** A step of a merge from the card: the press that asks to confirm, the confirm, or taking the ask back. */
 export type MergeStep = 'ask' | 'confirm' | 'cancel'
@@ -73,13 +78,18 @@ export function MergeButtons({
   const strings = t().merge
   const stateOf = (pr: PrRef) => merges.find((entry) => prKey(entry.pr) === prKey(pr))?.state
   const readyKeys = new Set(ready.map(prKey))
+  // the worker knows what was merged even when its answer to the press was lost
+  const known = new Set(merged.map((ref) => ref.toLowerCase()))
   // a confirm or a retry is only offered while the pull request is ready; what happened stays said
   const shown = [
     ...ready,
     ...merges
       .filter((entry) => !readyKeys.has(prKey(entry.pr)) && entry.state !== 'confirming')
       .map((entry) => entry.pr)
-  ]
+  ].filter((pr) => {
+    const state = stateOf(pr)
+    return !known.has(prRef(pr).toLowerCase()) || (typeof state === 'object' && 'merged' in state)
+  })
   const said = new Set(shown.map((pr) => prRef(pr).toLowerCase()))
   const kept = merged.filter((ref) => !said.has(ref.toLowerCase()))
   if (!shown.length && !kept.length) return null
