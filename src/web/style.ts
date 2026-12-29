@@ -557,7 +557,7 @@ kbd { font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px;
 .stray-item .turn { display: flex; margin-top: 2px; }
 .stray-actions { display: flex; gap: 6px; }
 .nudge.plain { border-color: transparent; color: var(--muted-fg); }
-.edit-thread { flex: 1 0 100%; box-sizing: border-box; min-width: 0; display: flex; flex-direction: column; gap: 10px; margin-top: 12px; padding: 12px; border-radius: 9px; background: var(--muted); }
+.edit-thread { flex: 1 0 100%; box-sizing: border-box; min-width: 0; display: flex; flex-direction: column; gap: 10px; margin: 12px 0; padding: 12px; border-radius: 9px; background: var(--muted); }
 .thread:not(.open) > .edit-thread { margin: 0; }
 .edit-name { display: flex; flex-direction: column; gap: 4px; }
 .edit-name .own { background: var(--surface); }
@@ -626,7 +626,7 @@ li:has(> .row-acts > .row-act + .row-act) { --acts: 48px; }
 .chooser p { margin: 0 0 4px; }
 .chooser-thread { display: flex; align-items: flex-start; gap: 8px; padding: 5px 4px; border: 0; border-radius: 5px; background: transparent; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
 /* Orca's light grey is under 4.5:1 on a tint: a shade darker there */
-:root.light :is(.thread, .edit-thread, .chooser, li:has(> .chooser)) { --muted-fg: #5f5f66; }
+:root.light :is(.thread, .edit-thread, .chooser, .menu, li:has(> .chooser)) { --muted-fg: #5f5f66; }
 /* a request: the chevron that unfolds it and its title that opens its card, then its bot, its five-step stage strip and how many of its steps and items are done */
 .requests { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
 .request-head { display: grid; grid-template-columns: 12px minmax(0, 1fr); gap: 2px 6px; padding: 8px 6px; border-radius: 7px; cursor: pointer; }
