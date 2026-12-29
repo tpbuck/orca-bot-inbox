@@ -75,7 +75,14 @@ const LIST_ITEM = /^\s*(?:[-*+]|\d+[.)])\s+/
 /** "- **If you say yes:** …", "*Undo:* …", "How we'd notice — …": the label, up to its separator. */
 const RISK_LABEL =
   /^(?:\d+[.)])?[\s*_+-]*(if you say yes|if you say no[^:*_—–]{0,40}|how we['’]?d notice|undo)[*_]*\s*[:\-–—][\s*_]*/i
-const RATING = /\b(low|medium|high)\b/i
+/** "**If nobody decides:** …": a label of the bot's own, in bold at the start of a line. */
+const OWN_LABEL = /^(?:[-*+]\s+)?(?:\*\*|__)([^*_]{1,60}?)\s*(?::(?:\*\*|__)|(?:\*\*|__)\s*:)\s*/
+/** A rating where one is given: at the start of its line, or after no more than "The risk is". */
+const RATING =
+  /^(?:(?:the|overall|risk|rating|level|is)[^\p{L}\p{N}]{1,6}){0,4}(low|medium|high)(?![\p{L}\p{N}]|-\p{L})/iu
+/** What may follow it: a sign or its emphasis closing, or a word that goes on from a rating, not from "High water". */
+const AFTER_RATING =
+  /^(?:\s*$|\s*[^\p{L}\p{N}\s]|\s+(?:from|because|since|as|for|risk|if|to|when|but|and|with|overall)(?!\p{L}))/iu
 
 const words = (text: string): string[] =>
   text
@@ -107,24 +114,33 @@ function joined(text: string, line: string): string {
   return `${text}${beside.includes('|') || line.includes('|') ? '\n' : ' '}${line}`
 }
 
+/** The rating a line gives, and what else it says: a line that is a sentence is kept whole. */
+function ratingOf(line: string): { rating: RiskRating; note: string } | null {
+  const start = strip(line, MARKS + '-', 'start')
+  const found = RATING.exec(start)
+  const after = found && start.slice(found[0].length)
+  if (!found || !AFTER_RATING.test(after!)) return null
+  const rest = strip(after!, MARKS + '.:', 'start').trim()
+  const alone = found[0].toLowerCase() === found[1]!.toLowerCase() || !rest
+  return { rating: found[1]!.toLowerCase() as RiskRating, note: alone ? rest : line.trim() }
+}
+
 function riskOf(lines: string[]): Brief['risk'] {
   let rating: RiskRating | null = null
   let note = ''
   const labelled: Brief['risk']['lines'] = []
   for (const line of lines) {
     if (!line.trim()) continue
-    const entry = RISK_LABEL.exec(line.trimStart())
-    const found = !rating && !note && !labelled.length ? RATING.exec(line) : null
-    if (entry) labelled.push({ label: entry[1]!.trim(), text: line.trimStart().slice(entry[0].length).trim() })
+    const bare = line.trimStart()
+    const entry: RegExpExecArray | null = RISK_LABEL.exec(bare) ?? (labelled.length ? OWN_LABEL.exec(bare) : null)
+    const found: ReturnType<typeof ratingOf> = !rating && !note && !labelled.length ? ratingOf(line) : null
+    if (entry) labelled.push({ label: entry[1]!.trim(), text: bare.slice(entry[0].length).trim() })
     else if (labelled.length) {
       const last = labelled[labelled.length - 1]!
       last.text = joined(last.text, line.replace(LIST_ITEM, '').trim())
     } else if (found) {
-      // the rating word leaves the line with its emphasis and full stop; the rest is the note
-      rating = found[1]!.toLowerCase() as RiskRating
-      const before = strip(line.slice(0, found.index), MARKS)
-      const after = strip(line.slice(found.index + found[0].length), MARKS + '.:', 'start').trim()
-      note = [before, after].filter(Boolean).join(' ')
+      rating = found.rating
+      note = found.note
     } else note = joined(note, line.trim())
   }
   return { rating, note, lines: labelled }
@@ -169,5 +185,31 @@ export function parseBrief(markdown: string, ask?: { question: string; replies: 
     risk: riskOf(parts.risk),
     situation: text(parts.situation),
     evidence: text(parts.evidence)
+  }
+}
+
+type RiskLines = Brief['risk']['lines']
+
+/**
+ * The brief in the two parts it is read in: what the person reads before they decide, open on every
+ * card, and what can wait. A line the format does not know is read first. When the rating, "If you
+ * say yes", "If you say no" or the situation is missing or worded otherwise, the whole brief is.
+ */
+export function briefParts({ risk, situation, evidence }: Brief): {
+  first: { rating: RiskRating | null; note: string; lines: RiskLines; situation: string; evidence: string }
+  later: { lines: RiskLines; evidence: string }
+} {
+  const has = (label: RegExp) => risk.lines.some((line) => label.test(line.label))
+  const whole = !risk.rating || !situation || !has(/^if you say yes/i) || !has(/^if you say no/i)
+  const waits = (line: RiskLines[number]) => !whole && /^(?:how we['’]?d notice|undo)$/i.test(line.label)
+  return {
+    first: {
+      rating: risk.rating,
+      note: risk.note,
+      lines: risk.lines.filter((line) => !waits(line)),
+      situation,
+      evidence: whole ? evidence : ''
+    },
+    later: { lines: risk.lines.filter(waits), evidence: whole ? '' : evidence }
   }
 }

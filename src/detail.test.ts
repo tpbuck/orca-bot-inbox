@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { contextOf, plainText, proseOf, toItemDetail } from './detail'
+import { plainText, proseOf, toItemDetail } from './detail'
 import { inLanguage } from './test-fixtures'
 
 const context = 'La panne du 25/11 a été vue avec 1 h 44 de retard.\nJe propose un service extérieur.'
@@ -108,11 +108,15 @@ test('more than five questions keep five and count the rest; a question with no 
   })
 })
 
-test('prose helpers', () => {
-  assert.equal(contextOf("Pourquoi.\n\nJ'envoie ?\n - Oui", ["J'envoie ?"]), 'Pourquoi.')
-  assert.equal(contextOf("J'envoie ?", ["J'envoie ?"]), null)
+test('what explains an ask is its text without the decisions, or nothing when it says only them', () => {
+  const explained = (text: string, question: string, replies: string[] = []) =>
+    toItemDetail({
+      item: { question: { text, decisions: [{ question, replies: replies.map((label) => ({ label })) }] } }
+    }).explanation
+  assert.equal(explained("Pourquoi.\n\nJ'envoie ?\n - Oui", "J'envoie ?", ['Oui']), 'Pourquoi.')
+  assert.equal(explained("J'envoie ?", "J'envoie ?"), null)
   assert.equal(
-    contextOf('Pourquoi.\n\nOn y va ?\n   - Oui (recommended)\n   - Non', ['Autre libellé ?'], ['Oui', 'Non']),
+    explained('Pourquoi.\n\nOn y va ?\n   - Oui (recommended)\n   - Non', 'Autre libellé ?', ['Oui', 'Non']),
     'Pourquoi.\n\nOn y va ?'
   )
   assert.equal(plainText('[a](b) **c** `d`'), 'a c d')
@@ -174,4 +178,22 @@ test('the prose without the decisions Orca appends at its end', () => {
     proseOf('Pourquoi.\n\nOn y va ?\n - Oui\n\nEt après.', ['On y va ?'], ['Oui']),
     'Pourquoi.\n\nOn y va ?\n - Oui\n\nEt après.'
   )
+})
+
+test('text that is no whole brief is kept to its end, even past a place that repeats the replies', () => {
+  const text = [
+    '## Your decision\nWater the beds?\n\n- Yes\n- No',
+    '## Risk\n**Low.**\n- If you say yes: wet soil.',
+    '## The situation\nThe beds are dry.'
+  ].join('\n\n')
+  const detail = toItemDetail({
+    item: {
+      question: {
+        text: `${text}\n\n1. Water the beds?\n   - Yes\n   - No`,
+        decisions: [{ question: 'Water the beds?', replies: [{ label: 'Yes' }, { label: 'No' }] }]
+      }
+    }
+  })
+  assert.equal(detail.brief, null, 'it has no evidence')
+  assert.equal(detail.explanation, text)
 })

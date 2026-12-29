@@ -45,18 +45,6 @@ const bareLine = (line: string) =>
     .replace(/\s*\(recommended\)\s*$/, '')
     .trim()
 
-/** The question's prose before its numbered or bulleted decisions: what explains the ask. */
-export function contextOf(text: string, decisions: string[], replies: string[] = []): string | null {
-  const lines = text.split('\n')
-  const first = lines.findIndex((line) => {
-    const bare = bareLine(line)
-    // the prose ends at the first decision, or at the first reply when the decision line differs
-    return bare !== '' && (decisions.includes(bare) || (/^\s*[-*]\s/.test(line) && replies.includes(bare)))
-  })
-  const prose = (first < 0 ? lines : lines.slice(0, first)).join('\n').trim()
-  return prose && !decisions.includes(prose) ? prose : null
-}
-
 /**
  * The question's text without the decisions Orca appends at its end, even when the prose already
  * says them word for word, as a decision brief does.
@@ -117,7 +105,9 @@ export function toItemDetail(raw: RawShow): ItemDetail {
   const askedText = str(asked?.text)
   const questions = decisions.map((decision) => decision.question)
   const replies = decisions.flatMap((decision) => decision.replies.map((reply) => reply.label))
-  const fromQuestion = askedText ? contextOf(askedText, questions, replies) : null
+  // to its end, past a place in the middle that repeats the replies: what follows one explains the ask too
+  const prose = askedText ? proseOf(askedText, questions, replies) : ''
+  const fromQuestion = prose && !questions.includes(prose) ? prose : null
   // a question with no decision block is itself the ask
   const loneQuestion = askedText && !decisions.length ? (fromQuestion ?? askedText) : null
 
@@ -127,7 +117,7 @@ export function toItemDetail(raw: RawShow): ItemDetail {
     .sort((a, b) => (b.at as number) - (a.at as number))
   const latestComment = comments[0] ? str(comments[0].data?.text)! : null
   const explanation = loneQuestion ? null : (fromQuestion ?? latestComment)
-  const briefSource = askedText ? proseOf(askedText, questions, replies) : explanation
+  const briefSource = askedText ? prose : explanation
 
   const history = events
     .filter((event) => {

@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { parseBrief } from './brief'
+import { briefParts, parseBrief } from './brief'
 
 // Invented asks in the four-section shape bots write, with the variations seen in practice.
 const hashes = `## Your decision
@@ -145,4 +145,82 @@ test('long runs of spaces, marks or blank lines are read in linear time', () => 
     )
   }
   assert.ok(performance.now() - started < 1000, `took ${Math.round(performance.now() - started)} ms`)
+})
+
+const withRisk = (risk: string, rest = '# The situation\nDry beds.\n# Evidence and links\n- A log.') =>
+  parseBrief(`# Your decision\nGo?\n# Risk\n${risk}\n${rest}`)!
+
+test('a word in the middle of a sentence is no rating, and a sentence that rates keeps its words', () => {
+  for (const sentence of [
+    'High water could flood the low beds.',
+    'It could be a very low harvest.',
+    'Low-lying beds flood.'
+  ])
+    assert.deepEqual(withRisk(sentence).risk, { rating: null, note: sentence, lines: [] })
+  assert.deepEqual(withRisk('The risk is low, since the tap has a valve.').risk, {
+    rating: 'low',
+    note: 'The risk is low, since the tap has a valve.',
+    lines: []
+  })
+  assert.equal(withRisk('Rating: **Medium**').risk.rating, 'medium')
+})
+
+test('a line under a label of the bot’s own stands by itself, never in the text of the line before it', () => {
+  const { lines } = withRisk(
+    'Low.\n- Undo: turn it off.\n- **If nobody decides:** the beds dry out.\n  By Friday.'
+  ).risk
+  assert.deepEqual(lines, [
+    { label: 'Undo', text: 'turn it off.' },
+    { label: 'If nobody decides', text: 'the beds dry out. By Friday.' }
+  ])
+})
+
+const ALL =
+  '**Low**\n- If you say yes: it waters.\n- If you say no or wait: it does not.\n- How we’d notice: wet soil.\n- Undo: turn it off.'
+const labels = (lines: { label: string }[]) => lines.map((line) => line.label)
+
+test('what is read before deciding comes first: the rating, yes and no, the situation; the rest can wait', () => {
+  const parts = briefParts(withRisk(ALL))
+  assert.deepEqual(labels(parts.first.lines), ['If you say yes', 'If you say no or wait'])
+  assert.deepEqual([parts.first.rating, parts.first.situation, parts.first.evidence], ['low', 'Dry beds.', ''])
+  assert.deepEqual(labels(parts.later.lines), ['How we’d notice', 'Undo'])
+  assert.equal(parts.later.evidence, '- A log.')
+})
+
+test('a line the format does not know is read first too', () => {
+  const parts = briefParts(withRisk(`${ALL}\n- **If nobody decides:** they dry out.`))
+  assert.deepEqual(labels(parts.first.lines), ['If you say yes', 'If you say no or wait', 'If nobody decides'])
+})
+
+test('with the rating, yes, no or the situation missing or worded otherwise, the whole brief is read first', () => {
+  const odd = [
+    withRisk(ALL.replace('**Low**', 'Hard to say.')),
+    withRisk(ALL.replace('If you say yes', 'Should you agree')),
+    withRisk(ALL.replace('If you say no or wait', 'Otherwise')),
+    withRisk(ALL, '# The situation\n# Evidence and links\n- A log.')
+  ]
+  for (const brief of odd) {
+    const { first, later } = briefParts(brief)
+    assert.deepEqual(first.lines, brief.risk.lines)
+    assert.equal(first.evidence, '- A log.')
+    assert.deepEqual(later, { lines: [], evidence: '' })
+  }
+})
+
+test('nothing a brief says is lost between the parts', () => {
+  const text = `${ALL}\nBeside that:\n## Costs\nTwo dollars a day.`
+  const { first, later } = briefParts(withRisk(text))
+  const said = JSON.stringify([first, later])
+  for (const word of [
+    'waters',
+    'does not',
+    'wet soil',
+    'turn it off',
+    'Beside that',
+    'Costs',
+    'Two dollars',
+    'Dry beds',
+    'A log'
+  ])
+    assert.ok(said.includes(word), word)
 })
