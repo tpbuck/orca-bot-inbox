@@ -59,13 +59,20 @@ export class MountedNode {
     for (let node: MountedNode | null = this; node; node = node.parentNode)
       node.listeners.click?.call(node, { type: 'click', target: this })
   }
-  /** Every element inside, in the order they are read, that has the class or is of the tag. */
-  all(match: `.${string}` | string): MountedNode[] {
-    const own = (node: MountedNode) =>
-      match.startsWith('.')
-        ? (node.attributes.class ?? '').split(' ').includes(match.slice(1))
-        : node.localName === match
-    return this.childNodes.flatMap((child) => [...(own(child) ? [child] : []), ...child.all(match)])
+  /** Whether it is of the tag, has the class, or both: `li`, `.item`, `button.item`. */
+  matches(match: string): boolean {
+    const [tag, name] = match.split('.')
+    return (!tag || this.localName === tag) && (!name || (this.attributes.class ?? '').split(' ').includes(name))
+  }
+  /** Every element inside, in the order they are read, that `matches`. */
+  all(match: string): MountedNode[] {
+    return this.childNodes.flatMap((child) => [...(child.matches(match) ? [child] : []), ...child.all(match)])
+  }
+  querySelector(match: string): MountedNode | null {
+    return this.all(match)[0] ?? null
+  }
+  closest(match: string): MountedNode | null {
+    return this.matches(match) ? this : (this.parentNode?.closest(match) ?? null)
   }
 }
 

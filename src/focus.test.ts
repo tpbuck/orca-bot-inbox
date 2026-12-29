@@ -168,9 +168,9 @@ const threadOf = (items: BotItem[]): Thread[] =>
       (threads, one) => change(threads, { do: 'add', thread: 't1', bot: one.bot, number: one.number }, items),
       pinned(items[0]!)
     )
-const look = (items: BotItem[], justAnswered: string | null = null) => {
+const look = (items: BotItem[], held: string[] = []) => {
   const threads = threadOf(items)
-  return threadView(threads[0]!, board(items, threads), justAnswered)
+  return threadView(threads[0]!, board(items, threads), held)
 }
 const answered = { at: NOW - 60_000, answers: [{ question: 'Q?', reply: 'Yes' }], noReply: false }
 
@@ -200,7 +200,7 @@ test('with no question left a card says whose turn it is', () => {
 test('an answer just sent shows before the next question, for the moment the panel holds it', () => {
   const sent = garden(1, { status: 'waiting', answeredAt: answered.at, yourAnswer: answered })
   assert.equal(look([sent, garden(2)]).state, 'you')
-  const held = look([sent, garden(2)], itemKey(sent))
+  const held = look([sent, garden(2)], [itemKey(sent)])
   assert.deepEqual([held.state, held.shown?.number, held.needsYou], ['sent', 1, 1])
 })
 
@@ -316,4 +316,11 @@ test('threads read back from storage keep only well-formed ones', () => {
     assert.deepEqual(threadsFrom(nothing), [])
   const odd = { ...thread, name: 4, out: 'x', items: [...thread!.items, { bot: 'B' }, null] }
   assert.deepEqual(threadsFrom([odd]), [thread])
+})
+
+test('an item being answered keeps its card while its answer can be taken back, then while it leaves', () => {
+  const older = item({ number: 1, createdAt: NOW - 2 * DAY })
+  const other = item({ number: 2, createdAt: NOW - DAY })
+  assert.equal(look([older, other]).shown?.number, 1)
+  assert.equal(look([older, other], [itemKey(other)]).shown?.number, 2)
 })

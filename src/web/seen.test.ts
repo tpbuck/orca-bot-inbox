@@ -1,6 +1,6 @@
 import { assert, test } from 'orca/testing'
 import { item } from '../test-fixtures'
-import { isFresh, markSeen, seenFrom } from './seen'
+import { isFresh, isNewSince, markListed, markSeen, seenFrom } from './seen'
 
 test('seen marks are kept by bot and number: reading item 70 on one computer leaves the other unread', () => {
   const here = item({ number: 70, bot: 'Seed Keeper', questionId: 'q-1' })
@@ -28,4 +28,16 @@ test('seen marks read back from storage keep only those kept by bot and number; 
   assert.deepEqual(seenFrom({ '70': 'q-1', 'Greenhouse#70': 'q-2', 'Weeder#3': 4 }), { 'Greenhouse#70': 'q-2' })
   assert.equal(seenFrom(null), null)
   assert.equal(seenFrom(['x']), null)
+})
+
+test('new since the list was last open: an item not listed then, or asking something new', () => {
+  const known = item({ number: 1, questionId: 'q1' })
+  const listed = markListed({}, [known, item({ number: 2 })])
+  assert.equal(isNewSince(listed, known), false)
+  assert.equal(isNewSince(listed, item({ number: 3 })), true)
+  assert.equal(isNewSince(listed, { ...known, questionId: 'q2' }), true)
+  assert.equal(isNewSince(listed, { ...known, questionId: null }), false, 'a question answered is nothing new')
+  assert.equal(isNewSince(null, item({ number: 3 })), false, 'nothing is new until the list was once shown')
+  assert.equal(markListed(listed, [known]), listed, 'the same marks, so nothing is written')
+  assert.equal(isNewSince(listed, item({ number: 1, bot: 'Weeder' })), true, 'the same number of another bot')
 })

@@ -227,10 +227,10 @@ function turnOf(item: BotItem, now: number): TurnState {
 }
 
 /**
- * What a thread's card shows. `justAnswered` is the item answered from this panel a moment ago: its
- * card says so before it goes on to the thread's next question.
+ * What a thread's card shows. `answering` holds the items being answered from this panel, or answered a
+ * moment ago: a card stays on such an item, with its Undo then its "Answer sent", before the next question.
  */
-export function threadView(thread: Thread, board: Board, justAnswered: ItemKey | null = null): ThreadView {
+export function threadView(thread: Thread, board: Board, answering: readonly ItemKey[] = []): ThreadView {
   const now = board.loadedAt
   const open = new Map(board.items.map((item) => [itemKey(item), item] as const))
   const entries = thread.items.map((one): ThreadEntry => {
@@ -238,7 +238,7 @@ export function threadView(thread: Thread, board: Board, justAnswered: ItemKey |
     const state = item ? turnOf(item, now) : one.closed ? 'closed' : 'unread'
     return { bot: one.bot, number: one.number, title: item?.title ?? one.title, closed: one.closed, state, item }
   })
-  const held = entries.find((one) => one.state === 'sent' && itemKey(one) === justAnswered)
+  const held = entries.find((one) => (one.state === 'sent' || one.state === 'you') && answering.includes(itemKey(one)))
   const state = held?.state ?? STATES.find((each) => entries.some((one) => one.state === each)) ?? 'closed'
   // the question open the longest first, as a request does; else what moved last
   const [shown = null] = held?.item
