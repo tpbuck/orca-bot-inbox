@@ -260,10 +260,11 @@ export type PrQuality = { repo: string; number: number; checks?: PrCheck[]; merg
   | { state: 'draft' }
   /** The run for its head is queued or under way. */
   | { state: 'running' }
-  /** No run for its head, or one that stopped, was cancelled or skipped before it measured anything. */
+  /** No factory-quality workflow in its repo, no run for its head, or one that stopped, was cancelled or skipped before it measured anything. */
   | { state: 'none' }
   /** Not read yet since it was linked or the worker started. */
   | { state: 'reading' }
+  /** The pull request could not be read, or only its quality: `checks` and `merge` are there when it was. */
   | { state: 'failed'; reason: string }
 )
 

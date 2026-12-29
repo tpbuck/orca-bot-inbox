@@ -10,7 +10,7 @@ export type NotReady = 'draft' | 'conflict' | 'unknown' | 'checks' | 'changes' |
 /** Why the pull request's last read is not ready to merge, or null when it is. */
 export function notReady(quality: PrQuality): NotReady | null {
   if (quality.state === 'draft') return 'draft'
-  if (quality.state === 'reading' || quality.state === 'failed' || !quality.checks || !quality.merge) return 'unread'
+  if (quality.state === 'reading' || !quality.checks || !quality.merge) return 'unread'
   if (quality.merge.mergeable === 'CONFLICTING') return 'conflict'
   if (quality.merge.mergeable !== 'MERGEABLE') return 'unknown'
   if (quality.checks.some((check) => check.state !== 'pass' && check.state !== 'skipped')) return 'checks'

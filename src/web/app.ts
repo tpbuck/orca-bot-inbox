@@ -314,7 +314,7 @@ function waitLine(item: BotItem): string {
 
 const dayLabel = (at: number) => t().dayLabel(at)
 
-function Detail({
+export function Detail({
   item,
   room,
   state,
@@ -525,6 +525,14 @@ function Detail({
   const showDescription = descriptionOpen ?? descriptionOpensFirst(detail)
   const showHistory = historyOpen ?? brief !== null
   const history = historyAll ? detail.history : detail.history.slice(0, HISTORY_SHOWN)
+  // beside what you decide: under the replies, or first on a card that asks nothing
+  const mergeButtons = html`<${MergeButtons}
+    ready=${mergeablePrs(item.prs, quality)}
+    merges=${merge.entries}
+    onAsk=${(pr: MergeablePr) => merge.onStep(pr, 'ask')}
+    onConfirm=${(pr: MergeablePr) => merge.onStep(pr, 'confirm')}
+    onCancel=${(pr: MergeablePr) => merge.onStep(pr, 'cancel')}
+  />`
   return html`<div class="detail" ref=${rootRef}>
     <p class="visually-hidden" role="status" aria-live="polite">
       ${quick === 'pending' ? leaves : quick === 'sent' ? strings.sentTo(item.bot) : ''}
@@ -539,7 +547,7 @@ function Detail({
         ><${NamePill} name=${item.bot} label=${room ? strings.inGroup(item.bot, room) : item.bot} colors=${colors} />
         ${waitLine(item)}
       </p>
-      ${brief ? html`<${BriefScope} brief=${brief} />` : null}
+      ${asks ? null : mergeButtons} ${brief ? html`<${BriefScope} brief=${brief} />` : null}
       <${QuestionPictures} item=${item} pictures=${detail.pictures} />
       ${
         asks
@@ -658,7 +666,8 @@ function Detail({
       ${detail.moreDecisions ? html`<p class="muted small">${strings.moreQuestions(detail.moreDecisions)}</p>` : null}
       ${
         asks
-          ? html`${actions} ${sentNote} ${openNote ? html`<p class="note error" role="status">${openNote}</p>` : null}`
+          ? html`${actions} ${sentNote} ${openNote ? html`<p class="note error" role="status">${openNote}</p>` : null}
+            ${mergeButtons}`
           : null
       }
       ${brief ? html`<${BriefWhy} brief=${brief} />` : null}
@@ -681,13 +690,6 @@ function Detail({
     ${asks ? null : html`${actions}${openNote ? html`<p class="note error" role="status">${openNote}</p>` : null}`}
     <${PullRequests} prs=${item.prs} />
     <${FactoryChecks} prs=${item.prs} qualities=${quality} />
-    <${MergeButtons}
-      ready=${mergeablePrs(item.prs, quality)}
-      merges=${merge.entries}
-      onAsk=${(pr: MergeablePr) => merge.onStep(pr, 'ask')}
-      onConfirm=${(pr: MergeablePr) => merge.onStep(pr, 'confirm')}
-      onCancel=${(pr: MergeablePr) => merge.onStep(pr, 'cancel')}
-    />
     ${
       detail.description
         ? html`<${Fold}

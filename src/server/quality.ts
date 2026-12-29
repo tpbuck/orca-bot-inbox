@@ -13,6 +13,8 @@ const ARTIFACT = 'factory-quality'
 const FILE = 'quality.json'
 /** Runs that stop before measuring anything. */
 const UNCHECKED = new Set(['cancelled', 'skipped'])
+/** What `gh run list` says when the repo has no workflow by that name. */
+const NO_WORKFLOW = `could not find any workflows named ${WORKFLOW}`
 /** What `gh run download` says when the run left no artifact by that name, or none at all. */
 const NO_ARTIFACT = [
   'no artifact matches any of the names or patterns provided',
@@ -34,6 +36,21 @@ export function qualityMetricsOf(parsed: unknown): QualityMetric[] {
       return [{ key, base: entry.base, current: entry.current, worse: entry.worse === true }]
     })
     .sort((a, b) => a.key.localeCompare(b.key))
+}
+
+type Run = { databaseId?: unknown; conclusion?: unknown; status?: unknown }
+
+/** The factory-quality runs of the head, newest first; none when the repo has no such workflow. */
+async function runsOf(gh: Gh, repo: string, head: string): Promise<Run[]> {
+  const fields = 'databaseId,conclusion,status'
+  try {
+    return JSON.parse(
+      await gh(['run', 'list', '-R', repo, '--workflow', WORKFLOW, '--commit', head, '--json', fields])
+    ) as Run[]
+  } catch (error) {
+    if (reasonOf(error).includes(NO_WORKFLOW)) return []
+    throw error
+  }
 }
 
 /** The run's quality.json, downloaded into a folder of its own and removed once read; null when it left none. */
@@ -122,33 +139,21 @@ export function mergeFactsOf(view: PrView): MergeFacts | null {
  */
 export async function readPrQuality(gh: Gh, pr: PrRef, measured: Map<string, PrQuality>): Promise<PrQuality | null> {
   const { repo, number } = pr
+  // what the pull request itself says, kept when only its quality fails to read
+  let fresh: Pick<PrQuality, 'checks' | 'merge'> = {}
   try {
     const view = await viewPr(gh, pr)
     if (view.state !== 'OPEN') return null
     // the checks, reviews and conflicts move while the head stays: they come with every read, never from what was kept
     const found = checksOf(view.statusCheckRollup)
     const merge = mergeFactsOf(view)
-    const fresh = { ...(found ? { checks: found } : {}), ...(merge ? { merge } : {}) }
+    fresh = { ...(found ? { checks: found } : {}), ...(merge ? { merge } : {}) }
     if (view.isDraft === true) return { repo, number, ...fresh, state: 'draft' }
     const head = typeof view.headRefOid === 'string' ? view.headRefOid : ''
     const known = measured.get(headKey(repo, head))
     if (known) return { ...known, ...fresh }
-    const runs = JSON.parse(
-      await gh([
-        'run',
-        'list',
-        '-R',
-        repo,
-        '--workflow',
-        WORKFLOW,
-        '--commit',
-        head,
-        '--json',
-        'databaseId,conclusion,status'
-      ])
-    ) as { databaseId?: unknown; conclusion?: unknown; status?: unknown }[]
-    // newest first: a run started again replaces the one before
-    const run = runs[0]
+    // a run started again replaces the one before
+    const [run] = await runsOf(gh, repo, head)
     if (!run || typeof run.databaseId !== 'number') return { repo, number, ...fresh, state: 'none' }
     if (run.status !== 'completed') return { repo, number, ...fresh, state: 'running' }
     if (UNCHECKED.has(String(run.conclusion))) return { repo, number, ...fresh, state: 'none' }
@@ -159,7 +164,7 @@ export async function readPrQuality(gh: Gh, pr: PrRef, measured: Map<string, PrQ
     measured.set(headKey(repo, head), quality)
     return { ...quality, ...fresh }
   } catch (error) {
-    return { repo, number, state: 'failed', reason: reasonOf(error) }
+    return { repo, number, ...fresh, state: 'failed', reason: reasonOf(error) }
   }
 }
 

@@ -44,6 +44,16 @@ test('a pull request whose head runs no check is ready, and so is one measured b
   assert.equal(notReady(ready(42, { state: 'measured', head: 'a1b2c3d', metrics: [] } as Partial<PrQuality>)), null)
 })
 
+test('a pull request whose quality could not be read is judged on its checks and what GitHub says of merging it', () => {
+  const failed = { state: 'failed', reason: 'HTTP 502' } as Partial<PrQuality>
+  const { merge } = ready(42)
+  assert.equal(notReady(ready(42, failed)), null)
+  assert.equal(notReady(ready(42, { ...failed, checks: [{ name: 'lint', state: 'fail' }] })), 'checks')
+  assert.equal(notReady(ready(42, { ...failed, merge: { ...merge!, mergeable: 'CONFLICTING' } })), 'conflict')
+  assert.equal(notReady(ready(42, { ...failed, merge: { ...merge!, mergeable: 'UNKNOWN' } })), 'unknown')
+  assert.equal(notReady(ready(42, { ...failed, merge: { ...merge!, changesRequested: true } })), 'changes')
+})
+
 test('each pull request not ready to merge is left out, with why', () => {
   const base = ready(42).merge!
   const cases: [string, PrQuality, ReturnType<typeof notReady>][] = [
