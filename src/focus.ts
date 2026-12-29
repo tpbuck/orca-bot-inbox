@@ -86,16 +86,19 @@ export function changeThreads(
 }
 
 /**
- * The threads brought up to date with the open items: what an open item is called now, one that was
+ * The threads brought up to date with the open items: what an open item is called now and whose it is, one that was
  * closed and is open again, and every item whose "Part of request:" line names one of the thread.
  */
 export function withItems(threads: Thread[], items: readonly BotItem[], now: number): Thread[] {
   const open = new Map(items.map((item) => [itemKey(item), item] as const))
+  const held = new Set(threads.flatMap((thread) => thread.items.map(itemKey)))
+  // an item given to another bot has a new bot, and maybe a new number, but the same uid
+  const moved = new Map(items.flatMap((item) => (item.uid && !held.has(itemKey(item)) ? [[item.uid, item]] : [])))
   const next = threads.map((thread) => ({
     ...thread,
     items: thread.items.map((one) => {
-      const item = open.get(itemKey(one))
-      return item ? { ...one, uid: item.uid, title: item.title, closed: null } : one
+      const item = open.get(itemKey(one)) ?? (one.uid ? moved.get(one.uid) : undefined)
+      return item ? { ...one, bot: item.bot, number: item.number, uid: item.uid, title: item.title, closed: null } : one
     })
   }))
   const taken = new Set(next.flatMap((thread) => thread.items.map(itemKey)))
@@ -264,8 +267,25 @@ export function threadView(thread: Thread, board: Board, answering: readonly Ite
   }
 }
 
+/**
+ * The item a card shows: one whose answer can still be taken back, for its Undo, else the one unfolded
+ * in it, else the one that matters most.
+ */
+export function itemOnCard(
+  view: ThreadView,
+  leaving: (item: BotItem) => boolean,
+  expanded: ItemKey | null
+): BotItem | null {
+  const items = view.entries.flatMap((one) => one.item ?? [])
+  return items.find(leaving) ?? items.find((one) => itemKey(one) === expanded) ?? view.shown
+}
+
 function straysOf(thread: Thread, board: Board): ThreadView['strays'] {
   const taken = threadKeys(board)
+  // an item of a request is offered only where the thread holds another item of that request
+  const requests = new Set(
+    board.items.flatMap((item) => (item.partOf && holds(thread, itemKey(item)) ? item.partOf.uid : []))
+  )
   return [...new Set(thread.items.map((one) => one.bot))].flatMap((bot) => {
     const since = Math.min(...thread.items.filter((one) => one.bot === bot).map((one) => one.addedAt))
     const items = board.items
@@ -273,6 +293,7 @@ function straysOf(thread: Thread, board: Board): ThreadView['strays'] {
         (item) =>
           item.bot === bot &&
           item.createdAt > since &&
+          (!item.partOf || requests.has(item.partOf.uid)) &&
           !taken.has(itemKey(item)) &&
           !thread.out.includes(itemKey(item)) &&
           !isSnoozed(item, board.loadedAt)

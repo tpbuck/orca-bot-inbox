@@ -412,7 +412,8 @@ export function ThreadChooser({
   onCancel: () => void
 }) {
   const strings = t().focus
-  // the panel's own keys would act on the row, and a digit would answer an open question
+  // the panel's own keys would act on the row, and a digit would answer an open question; a press on
+  // the words of the chooser keeps the keyboard in it, as it can hold the focus itself
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.metaKey || event.ctrlKey || event.altKey) return
     event.stopPropagation()
@@ -424,6 +425,7 @@ export function ThreadChooser({
   }
   return html`<div
     class="chooser"
+    tabindex="-1"
     role="group"
     aria-label=${kind === 'add' ? strings.addToWhich : `${strings.holdsThree} ${strings.inPlaceOf}`}
     onKeyDown=${onKeyDown}

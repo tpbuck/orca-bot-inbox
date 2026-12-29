@@ -9,7 +9,8 @@ import {
   threadsFrom,
   threadView,
   withClosed,
-  withItems
+  withItems,
+  itemOnCard
 } from './focus'
 import { itemKey } from './items'
 import { DAY, item, NOW } from './test-fixtures'
@@ -323,4 +324,34 @@ test('an item being answered keeps its card while its answer can be taken back, 
   const other = item({ number: 2, createdAt: NOW - DAY })
   assert.equal(look([older, other]).shown?.number, 1)
   assert.equal(look([older, other], [itemKey(other)]).shown?.number, 2)
+})
+
+test('an item given to another bot stays in its thread, under its new bot and number', () => {
+  const threads = threadOf([garden(1), garden(2)])
+  const given = item({ number: 7, bot: 'Seed Keeper', uid: 'uid-1', title: 'Item 1' })
+  const next = withItems(threads, [given, garden(2)], NOW)
+  assert.deepEqual(next[0]!.items.map(itemKey), ['Seed Keeper#7', itemKey(garden(2))])
+  assert.deepEqual(restOf(board([given, garden(2)], next)).items, [])
+})
+
+test('an item of another request is not offered as new to a thread; one of the same request is', () => {
+  const part = (uid: string) => ({ partOf: { uid, title: 'A request' } })
+  const child = garden(1, part('r1'))
+  const threads = threadOf([child])
+  const strays = (other: BotItem) => threadView(threads[0]!, board([child, other], threads)).strays.length
+  assert.equal(strays(garden(8, { createdAt: NOW + 1, ...part('r2') })), 0)
+  assert.equal(strays(garden(8, { createdAt: NOW + 1, ...part('r1') })), 1)
+  assert.equal(strays(garden(8, { createdAt: NOW + 1 })), 1)
+})
+
+test('a card shows the item whose answer can be taken back before the one unfolded in it', () => {
+  const items = [garden(1), garden(2)]
+  const threads = threadOf(items)
+  const view = threadView(threads[0]!, board(items, threads))
+  const shown = (leaving: number, expanded: string | null) =>
+    itemOnCard(view, (one) => one.number === leaving, expanded)?.number
+  assert.deepEqual(
+    [shown(2, itemKey(items[0]!)), shown(0, itemKey(items[1]!)), shown(0, null)],
+    [2, 2, view.shown!.number]
+  )
 })

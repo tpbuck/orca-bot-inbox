@@ -178,3 +178,48 @@ test('answering and snoozing an item of a thread work as in the list, on the rig
   assert.ok(!at(BOT).answeredAt && at(BOT).snoozedUntil)
   assert.deepEqual(titles(board), [['NAS item 42']])
 })
+
+test('a closed item of the same bot and number but another uid is another item', async () => {
+  listItems(BOT, [row(42)])
+  listItems(NAS_BOT, [])
+  await start()
+  await pin(BOT, 42)
+  listItems(BOT, [])
+  showsItem(42, row(42, { uid: 'uid-other', status: 'done', closedAt: 5 }))
+  assert.equal((await readAgain()).threads[0]!.items[0]!.closed, null)
+})
+
+test('a slow change on an older read does not reopen what closed since', async () => {
+  listItems(BOT, [row(42), row(43)])
+  listItems(NAS_BOT, [])
+  const stored = new Map<string, unknown>()
+  let hold: Promise<void> | null = null
+  await start({
+    results: {
+      'storage.get': async ({ key }: { key: string }) => {
+        const wait = key === 'nudges' ? hold : null
+        hold = wait ? null : hold
+        await wait
+        return { value: stored.get(key) ?? null }
+      },
+      'storage.set': ({ key, value }: { key: string; value: unknown }) => {
+        stored.set(key, value)
+        return { ok: true }
+      }
+    }
+  })
+  await pin(BOT, 42)
+  let release = () => undefined as void
+  hold = new Promise((done) => (release = done))
+  const slow = worker!.request('item.snooze', { bot: BOT, number: 43, until: Date.now() + 86_400_000 })
+  while (hold) await new Promise((done) => setTimeout(done, 5))
+  listItems(BOT, [row(43)])
+  showsItem(42, row(42, { status: 'done', closedAt: 5 }))
+  const next = readAgain()
+  while (!JSON.stringify(stored.get('threads')).includes('done')) await new Promise((done) => setTimeout(done, 5))
+  release()
+  await slow
+  await next
+  const [thread] = stored.get('threads') as Board['threads']
+  assert.deepEqual(thread!.items[0]!.closed, { status: 'done', at: 5 })
+})

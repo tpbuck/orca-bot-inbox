@@ -561,6 +561,7 @@ kbd { font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px;
 li:has(> .row-acts) { --acts: 24px; }
 li:has(> .row-acts > .row-act + .row-act) { --acts: 48px; }
 .chooser { display: flex; flex-direction: column; gap: 2px; margin: 4px 6px 8px 21px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--muted); font-size: 12px; }
+.chooser:focus { outline: none; }
 .chooser p { margin: 0 0 4px; }
 .chooser-thread { display: flex; align-items: flex-start; gap: 8px; padding: 5px 4px; border: 0; border-radius: 5px; background: transparent; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
 /* Orca's light grey is under 4.5:1 on a tint: a shade darker there */

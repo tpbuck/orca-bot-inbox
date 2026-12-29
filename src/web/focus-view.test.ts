@@ -464,7 +464,13 @@ test('a key acts on the row it is pressed on; from the parts of a card, J and K 
       const rows = (node: MountedNode) => keyRows(node as unknown as HTMLElement) as unknown as Record<string, unknown>
       assert.deepEqual(rows(row!), { own: row, from: row, onRow: true })
       const pencil = button(root, 'Rename Arrange beds')!
-      assert.deepEqual(rows(pencil), { own: row, from: row, onRow: false }, 'Enter on it never sends an answer')
+      assert.deepEqual(rows(pencil), { own: null, from: row, onRow: false }, 'nor on the item under another part')
+      const reply = root.all('.quickbar')[0]!.all('button')[0]!
+      assert.deepEqual(
+        rows(reply),
+        { own: row, from: row, onRow: false },
+        'Enter on a button beside the row presses it'
+      )
       const out = button(root, 'Take Pick a bin icon out of this thread')!
       assert.deepEqual(rows(out), { own: null, from: row, onRow: false }, 'the keys never act on another item')
     })

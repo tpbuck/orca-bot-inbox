@@ -22,7 +22,7 @@ import { followBoard } from './live-updates'
 import { readNotice } from './read-notice'
 import { isFresh as isFreshAsk, isNewSince, markListed, markSeen as markRead, seenFrom, type Seen } from './seen'
 import { keyRows } from './keys'
-import { MAX_THREADS, restLine, restOf, threadView, type ThreadView } from '../focus'
+import { MAX_THREADS, itemOnCard, restLine, restOf, threadView, type ThreadEntry, type ThreadView } from '../focus'
 import { RestSummary, RowActs, ThreadCard, ThreadChooser, ThreadRowText, type Choosing } from './focus-view'
 import { buildRequests, partOfLine } from '../request'
 import { PartOfLine, RequestsList, type ItemRef } from './requests-view'
@@ -1191,11 +1191,18 @@ export function App() {
   }, [])
   const listOnScreen = tab === 'inbox' && board !== null && (!board.threads.length || restOpen)
   useEffect(() => {
-    if (!listedRead || !listOnScreen || document.visibilityState !== 'visible') return
-    const next = markListed(listed ?? {}, board.items)
-    if (next === listed) return
-    setListed(next)
-    void orca.host.call('storage.set', { key: LISTED_KEY, value: next }).catch(() => undefined)
+    if (!listedRead || !listOnScreen) return
+    const mark = () => {
+      if (document.visibilityState !== 'visible') return
+      const next = markListed(listed ?? {}, board.items)
+      if (next === listed) return
+      setListed(next)
+      void orca.host.call('storage.set', { key: LISTED_KEY, value: next }).catch(() => undefined)
+    }
+    mark()
+    // what came in while the panel was hidden is seen once it shows again
+    document.addEventListener('visibilitychange', mark)
+    return () => document.removeEventListener('visibilitychange', mark)
   }, [board, listed, listedRead, listOnScreen])
 
   // a reply from the row leaves after a few seconds, so a slip of the finger can still be taken back
@@ -1203,6 +1210,7 @@ export function App() {
   const [quickAnswers, setQuickAnswers] = useState<Record<string, Answer[]>>({})
   const quickKey = (item: BotItem) => `${itemKey(item)}:${item.questionId ?? ''}`
   const timers = useRef<Record<string, ReturnType<typeof setTimeout>>>({})
+  const isLeaving = (item: BotItem) => quick[quickKey(item)] === 'pending'
   const [announce, setAnnounce] = useState<string | null>(null)
   function say(text: string): void {
     setAnnounce(text)
@@ -1216,6 +1224,7 @@ export function App() {
     // a refused answer can be sent again; one waiting or gone cannot be sent twice
     if (!given.length || (quick[key] && typeof quick[key] === 'string')) return
     markSeen(item)
+    stopAnswering(item)
     setAnswering((list) => [...list, itemKey(item)])
     setQuickAnswers((all) => ({ ...all, [key]: given }))
     setQuick((all) => ({ ...all, [key]: 'pending' }))
@@ -1223,7 +1232,13 @@ export function App() {
     if (expanded !== itemKey(item)) say(t().panel.answerLeaves(given.map((answer) => answer.reply).join(', ')))
     timers.current[key] = setTimeout(() => void deliver(item, key, given), UNDO_MS)
   }
-  const stopAnswering = (item: BotItem) => setAnswering((list) => list.filter((key) => key !== itemKey(item)))
+  // by item: when its card goes on after an answer sent, called off when the item is answered again. A refused
+  // answer keeps its card, so that it is not missed
+  const sentTimers = useRef<Record<ItemKey, ReturnType<typeof setTimeout>>>({})
+  function stopAnswering(item: BotItem): void {
+    clearTimeout(sentTimers.current[itemKey(item)])
+    setAnswering((list) => list.filter((key) => key !== itemKey(item)))
+  }
   function undoQuick(item: BotItem): void {
     const key = quickKey(item)
     clearTimeout(timers.current[key])
@@ -1261,7 +1276,7 @@ export function App() {
       if (after.readBoard) void refresh()
       if (answer.sent) {
         say(t().panel.quickSent(answers.map((answer) => answer.reply).join(', '), item.bot, item.number))
-        setTimeout(() => stopAnswering(item), SENT_SHOWN_MS)
+        sentTimers.current[itemKey(item)] = setTimeout(() => stopAnswering(item), SENT_SHOWN_MS)
         // the list keeps its place: once the card has folded, the row after it is in view, with the keyboard if it had it;
         // a thread's card stays, and goes on to the thread's next question
         const next = rows[at]?.closest('.thread') ? rows[at] : (rows[at + 1] ?? rows[at - 1])
@@ -1381,24 +1396,28 @@ export function App() {
     setTimeout(() => find()?.focus({ preventScroll: true }), 100)
   const inCard = (thread: string, part: string) =>
     document.querySelector<HTMLElement>(`[data-thread="${CSS.escape(thread)}"] ${part}`)
-  /** Changes the pinned threads, as the worker keeps them, and says it; whether it was done. */
-  async function changeThread(change: ThreadChange, said: string | null = null): Promise<boolean> {
+  /** Changes the pinned threads, as the worker keeps them; the board with them, or null when it failed. */
+  async function changeThread(change: ThreadChange): Promise<Board | null> {
     setChoosing(null)
     try {
-      setBoard(await orca.plugin.request('thread.change', change))
+      const next = await orca.plugin.request('thread.change', change)
+      setBoard(next)
       setThreadError(null)
-      if (said) say(said)
-      return true
+      return next
     } catch (failure) {
       setThreadError(failure instanceof Error ? failure.message : String(failure))
-      return false
+      return null
     }
   }
+  /** Whether a thread holds the item: one that closed in the meantime can't be pinned or added. */
+  const isPinned = (next: Board | null, item: BotItem) =>
+    next?.threads.some((thread) => thread.items.some((one) => itemKey(one) === itemKey(item))) ?? false
   async function pinItem(item: BotItem, replace?: string): Promise<void> {
     const { bot, number, title } = item
     // the first pin folds the rest away; with others pinned, an open list stays open
     if (!board?.threads.length) setRestOpen(false)
-    if (!(await changeThread({ do: 'pin', bot, number, replace }, t().focus.pinned(title)))) return
+    if (!isPinned(await changeThread({ do: 'pin', bot, number, replace }), item)) return
+    say(t().focus.pinned(title))
     if (expanded === itemKey(item)) setExpanded(null)
     setTimeout(() => {
       rowButton(item)?.focus()
@@ -1409,8 +1428,8 @@ export function App() {
     const rows = [...document.querySelectorAll<HTMLButtonElement>('button.item[data-key]')]
     const at = rows.findIndex((row) => row.dataset.key === itemKey(item))
     const { bot, number, title } = item
-    if (!(await changeThread({ do: 'add', thread: thread.id, bot, number }, t().focus.added(title, thread.name))))
-      return
+    if (!isPinned(await changeThread({ do: 'add', thread: thread.id, bot, number }), item)) return
+    say(t().focus.added(title, thread.name))
     if (expanded === itemKey(item)) setExpanded(null)
     focusSoon(() =>
       fromCard
@@ -1419,12 +1438,13 @@ export function App() {
     )
   }
   async function unpin(thread: ThreadView): Promise<void> {
-    const said = thread.done ? null : t().focus.backInList(thread.name)
-    if (await changeThread({ do: 'unpin', thread: thread.id }, said))
-      focusSoon(() => document.querySelector<HTMLElement>('.thread .item, .rest-main, button.item'))
+    if (!(await changeThread({ do: 'unpin', thread: thread.id }))) return
+    if (!thread.done) say(t().focus.backInList(thread.name))
+    focusSoon(() => document.querySelector<HTMLElement>('.thread .item, .rest-main, button.item'))
   }
-  async function takeOut(thread: ThreadView, { bot, number, title }: ItemRef & { title: string }): Promise<void> {
-    if (!(await changeThread({ do: 'take_out', thread: thread.id, bot, number }, t().focus.backInList(title)))) return
+  async function takeOut(thread: ThreadView, { bot, number, title, item }: ThreadEntry): Promise<void> {
+    if (!(await changeThread({ do: 'take_out', thread: thread.id, bot, number }))) return
+    if (item) say(t().focus.backInList(title))
     if (expanded === itemKey({ bot, number })) setExpanded(null)
     focusSoon(
       () => inCard(thread.id, '.items-toggle') ?? document.querySelector<HTMLElement>('.rest-main, button.item')
@@ -1479,7 +1499,8 @@ export function App() {
     setUncapped((list) => (list.includes(key) ? list : [...list, key]))
     // unfold: false only selects the card, as J and K do, so its triage bar shows
     // a card shows one item of its thread: another one is only seen unfolded
-    const drawn = !thread || threadView(thread, board, answering).shown?.number === item.number
+    const card = thread && itemOnCard(threadView(thread, board, answering), isLeaving, expanded)
+    const drawn = !card || itemKey(card) === itemKey(item)
     if (focus.unfold === false && drawn) {
       setSelected(itemKey(item))
       setTimeout(() => rowButton(item)?.focus(), 100)
@@ -1606,7 +1627,7 @@ export function App() {
   const threadsNeedYou = threads.reduce((sum, thread) => sum + thread.needsYou, 0)
   /** A thread's card, showing the item unfolded in it, else the one that matters most. */
   const cardOf = (thread: ThreadView) => {
-    const item = thread.entries.find((one) => itemKey(one) === expanded)?.item ?? thread.shown
+    const item = itemOnCard(thread, isLeaving, expanded)
     const openItem = ({ bot, number }: ItemRef) => setFocus({ bot, number })
     return html`<${ThreadCard}
       key=${thread.id}
@@ -1625,7 +1646,7 @@ export function App() {
       onRename=${() => setRenaming(thread.id)}
       onRenamed=${(name?: string | null) => void endRename(thread, name)}
       onUnpin=${() => void unpin(thread)}
-      onTakeOut=${(one: ItemRef & { title: string }) => void takeOut(thread, one)}
+      onTakeOut=${(one: ThreadEntry) => void takeOut(thread, one)}
       onAdd=${(one: BotItem) => void addItem(one, thread, true)}
       onLeaveOut=${(one: BotItem) => void leaveOut(thread, one)}
     />`

@@ -888,7 +888,8 @@ export default function activate(orca: OrcaWorkerApi): void {
       codeHealth,
       quality: qualityByItem(raw.items, codeRepos, quality.lastRead),
       closed,
-      threads: await threadsOrNone((held) => withItems(held, raw.items, now))
+      // by the newest read, which may have come in since: an older one would reopen what closed after it
+      threads: await threadsOrNone((held) => withItems(held, latestRead!.items, now))
     }
     latest = board
     const waiting = waitingOnYou(board, now)
@@ -977,6 +978,7 @@ export default function activate(orca: OrcaWorkerApi): void {
       .then(async (board) => {
         const kept = withLastRead(board, latestRead)
         refreshQuality(kept.items)
+        latestRead = kept
         // asked before the board is shown, so an item just closed never reads as one that can't be read
         const pinned = await threadsOrNone((held) => held)
         await threadsOrNone(
