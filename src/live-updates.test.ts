@@ -66,7 +66,11 @@ test('an inbox too long for one post still reaches the open panel whole', async 
 
   // a change made after the panel's own read
   const set = { number: 1, bot: BOTS[0]!, until: Date.now() + 86_400_000 }
-  const changed = await worker.request('item.snooze', set)
+  await worker.request('item.snooze', set)
+  // a pin answers with the whole board, which Orca would refuse past its limit
+  const pinned = await worker.request('thread.change', { do: 'pin', bot: BOTS[1]!, number: 1 })
+  assert.equal(pinned.items.length, board.items.length)
+  assert.equal(pinned.threads.length, 1)
   const posts = worker.posts.filter((post) => post.event === 'board.changed')
   assert.ok(posts.length >= 2, 'each change is posted')
   for (const post of posts) assert.ok(sizeOf(post.payload) <= POST_LIMIT, `posted ${sizeOf(post.payload)} bytes`)
@@ -79,7 +83,7 @@ test('an inbox too long for one post still reaches the open panel whole', async 
   )
   hear()
   await new Promise((resolve) => setTimeout(resolve, 0))
-  assert.deepEqual(shown, [changed])
+  assert.deepEqual(shown, [pinned])
   assert.equal(shown[0]!.snoozedHere.length, 1)
   assert.ok(sizeOf(shown[0]) <= ANSWER_LIMIT, `answered ${sizeOf(shown[0])} bytes`)
   assert.deepEqual(worker.refusals, [])

@@ -4,6 +4,7 @@ import { mockHost, mountWorker, type MockHostOptions, type TestWorker } from 'or
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
+import { carryPost, carryStored, panelSide } from './orca-bridge'
 
 const realEnv = Object.fromEntries(
   ['HOME', 'PATH', 'ORCA_CLI_COMMAND', 'ORCA_USER_DATA_PATH'].map((name) => [name, process.env[name]])
@@ -68,6 +69,7 @@ case "$*" in
 *done,canceled*) exec cat none.json ;;
 'bot item list'*) exec cat "$bot.json" ;;
 'bot item show'*) exec cat "show-$on-$4.json" ;;
+'agent list'*) echo '{"ok":true,"result":{"agents":[]}}' ;;
 'orchestration send'*) printf '%s\\0' "$*" >> sent.log; echo '{"ok":true,"result":{}}' ;;
 *) exit 1 ;;
 esac`
@@ -79,10 +81,14 @@ esac`
   globalThis.setInterval = ((...args: Parameters<typeof realSetInterval>) =>
     realSetInterval(...args).unref()) as typeof realSetInterval
   // the home folder is looked up as the module loads, so it loads once the stand-in is set
-  return mountWorker(await import('./worker'), { host: mockHost(host) })
+  const standIn = mockHost(host)
+  const worker = await mountWorker(await import('./worker'), { host: standIn })
+  // the mounted worker's own `request` skips what Orca checks between a panel and it
+  const { request } = panelSide(standIn)
+  return Object.assign(worker, { request: request as TestWorker['request'] })
 }
 
-/** Stops the worker and puts this machine's own settings back. */
+/** Stops the worker, puts this machine's own settings back, and fails on what it posted or stored that Orca would not take. */
 export async function stopWorker(worker: TestWorker | undefined): Promise<void> {
   await worker?.deactivate()
   rmSync(join(home, 'sent.log'), { force: true })
@@ -91,4 +97,6 @@ export async function stopWorker(worker: TestWorker | undefined): Promise<void> 
     if (value === undefined) delete process.env[name]
     else process.env[name] = value
   }
+  for (const { event, payload } of worker?.posts ?? []) carryPost(event, payload)
+  for (const stored of worker?.host.callsOf('storage.set') ?? []) carryStored(stored as { key: string; value: unknown })
 }

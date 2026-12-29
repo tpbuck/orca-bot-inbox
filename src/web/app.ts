@@ -1416,7 +1416,9 @@ export function App() {
     const { bot, number, title } = item
     // the first pin folds the rest away; with others pinned, an open list stays open
     if (!board?.threads.length) setRestOpen(false)
-    if (!isPinned(await changeThread({ do: 'pin', bot, number, replace }), item)) return
+    // Orca refuses a request holding an undefined value, so `replace` is left out when there is none
+    const change: ThreadChange = { do: 'pin', bot, number, ...(replace === undefined ? {} : { replace }) }
+    if (!isPinned(await changeThread(change), item)) return
     say(t().focus.pinned(title))
     if (expanded === itemKey(item)) setExpanded(null)
     setTimeout(() => {

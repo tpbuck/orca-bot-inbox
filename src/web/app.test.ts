@@ -1,11 +1,12 @@
 // The whole panel on made-up boards: `App` with its effects, over the thread rules the worker applies,
 // on the few document calls it makes (mounted.ts). What it asks the worker is kept in `asked`.
-import { assert, test } from 'orca/testing'
+import { assert, mockHost, test } from 'orca/testing'
 import { html, render } from '../vendor/preact.mjs'
 import type { Board, BotItem, ThreadChange } from '../protocol'
 import { DAY, inLanguage, item } from '../test-fixtures'
 import { changeThreads, withItems } from '../focus'
 import { itemKey } from '../items'
+import { carryPost, panelSide } from '../orca-bridge'
 import { App } from './app'
 import { MountedNode } from './mounted'
 
@@ -47,7 +48,12 @@ type Panel = {
 }
 
 /** Mounts the panel on the items, with the threads those changes make, runs the check, and takes it down. */
-async function panel(start: BotItem[], changes: ThreadChange[], check: (panel: Panel) => Promise<void>): Promise<void> {
+async function panel(
+  start: BotItem[],
+  changes: ThreadChange[],
+  check: (panel: Panel) => Promise<void>,
+  quality: Board['quality'] = {}
+): Promise<void> {
   let items = start
   let threads: Board['threads'] = []
   const apply = (change: ThreadChange) => {
@@ -65,7 +71,7 @@ async function panel(start: BotItem[], changes: ThreadChange[], check: (panel: P
     colors: {},
     watchdogs: [],
     codeHealth: [],
-    quality: {},
+    quality,
     threads,
     closed: []
   })
@@ -79,6 +85,33 @@ async function panel(start: BotItem[], changes: ThreadChange[], check: (panel: P
   }
   changes.forEach(apply)
   const root = new MountedNode('root')
+  const answerTo = (name: string, input: unknown): unknown => {
+    asked.push({ name, input })
+    if (name === 'thread.change') apply(input as ThreadChange)
+    if (name === 'item.answer' || name === 'item.nudge') return { sent: true }
+    if (name === 'chat.open') return { opened: true }
+    if (name === 'pr.merge') return { merged: true, told: true }
+    if (name === 'item.picture') return { state: 'waiting' }
+    if (name === 'item.show')
+      return {
+        decisions: [],
+        moreDecisions: 0,
+        explanation: null,
+        description: null,
+        history: [],
+        brief: null,
+        pictures: [{ id: 'p1', name: 'Bed map' }]
+      }
+    return board()
+  }
+  const host = mockHost({
+    results: {
+      'plugin.request': ({ name, input }: { name: string; input: unknown }) => ({ output: answerTo(name, input) }),
+      'storage.get': ({ key }: { key: string }) => ({ value: stored.get(key) ?? null }),
+      'storage.set': ({ key, value }: { key: string; value: unknown }) => (stored.set(key, value), { ok: true })
+    }
+  })
+  const orca = panelSide(host)
   const fakes: Record<string, unknown> = {
     document: {
       visibilityState: 'visible',
@@ -94,31 +127,7 @@ async function panel(start: BotItem[], changes: ThreadChange[], check: (panel: P
     },
     setTimeout: (run: () => void, ms = 0) => wait(run, ms / FASTER),
     CSS: { escape: (text: string) => text },
-    orca: {
-      plugin: {
-        on: listen,
-        request: async (name: string, input: never) => {
-          asked.push({ name, input })
-          if (name === 'thread.change') apply(input)
-          if (name === 'item.answer') return { sent: true }
-          if (name === 'item.show')
-            return {
-              decisions: [],
-              moreDecisions: 0,
-              explanation: null,
-              description: null,
-              history: [],
-              brief: null,
-              pictures: []
-            }
-          return board()
-        }
-      },
-      host: {
-        call: async (method: string, { key, value }: { key: string; value: unknown }) =>
-          method === 'storage.get' ? { value: stored.get(key) ?? null } : (stored.set(key, value), { ok: true })
-      }
-    }
+    orca: { plugin: { on: listen, request: orca.request }, host: { call: orca.call } }
   }
   const before = Object.keys(fakes).map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const)
   for (const [name, value] of Object.entries(fakes))
@@ -157,12 +166,16 @@ async function panel(start: BotItem[], changes: ThreadChange[], check: (panel: P
         threads = withItems(threads, items, NOW)
         if (told) await tell('board.changed', null)
       },
-      fire: tell,
+      fire: (event, payload) => {
+        carryPost(event, payload)
+        return tell(event, payload)
+      },
       hide: async (hidden) => {
         Object.assign(document, { visibilityState: hidden ? 'hidden' : 'visible' })
         await tell('document visibilitychange', {})
       }
     })
+    assert.deepEqual(host.refusals, [], 'Orca takes all the panel sends')
   } finally {
     render(null as never, root as unknown as HTMLElement)
     for (const [name, was] of before)
@@ -170,6 +183,7 @@ async function panel(start: BotItem[], changes: ThreadChange[], check: (panel: P
       else delete (globalThis as Record<string, unknown>)[name]
   }
 }
+const STALLED: BotItem['stalled'] = { kind: 'quiet', at: NOW - DAY, nudgedAt: null, autoNudged: false }
 const pin = (number: number): ThreadChange => ({ do: 'pin', bot: BOT, number })
 const inEnglish = (check: () => Promise<void>) => () => inLanguage('en', check)
 const changesOf = (asked: Panel['asked']) => asked.filter((one) => one.name === 'thread.change').map((one) => one.input)
@@ -399,4 +413,91 @@ test(
       }
     )
   )
+)
+
+test(
+  'Orca takes every change to a thread',
+  inEnglish(() =>
+    panel([ask(1), ask(2), ask(3), ask(4), ask(5)], [], async ({ root, asked, button, press, settle, change }) => {
+      const type = async (name: string) => {
+        const field = root.all('input').find((one) => one.attributes['aria-label'] === 'Name of this card')!
+        field.send('input', { target: { value: name } })
+        await settle()
+      }
+      await press('Pin Item 1 as a new thread')
+      root.all('.rest-main')[0]!.press()
+      await settle()
+      await press('Add Item 2 to a thread')
+      await press('2 items')
+      await press('Take Item 2 out of this thread')
+      await press('Rename Item 1')
+      await type('Bed map')
+      await press('Save')
+      await press('Rename Bed map')
+      await press("Use the bot's title")
+      await change([ask(1), ask(2), ask(3), ask(4), ask(5), ask(6, { createdAt: Date.now() + 1000 })])
+      await press('Leave Item 6 out of this thread')
+      for (const number of [2, 3]) await press(`Pin Item ${number} as a new thread`)
+      await press('Pin Item 4 as a new thread')
+      root.all('.chooser-thread')[0]!.press()
+      await settle()
+      await press('Unpin Item 4')
+      assert.ok(!button('Unpin Item 4') && !root.text.includes('Focus could not be changed'))
+      const made = changesOf(asked) as ThreadChange[]
+      assert.deepEqual(
+        made.map((one) => (one.do === 'pin' && one.replace ? 'replace' : one.do)),
+        ['pin', 'add', 'take_out', 'rename', 'rename', 'leave_out', 'pin', 'pin', 'replace', 'unpin']
+      )
+      assert.deepEqual(
+        made.flatMap((one) => (one.do === 'rename' ? [one.name] : [])),
+        ['Bed map', null]
+      )
+    })
+  )
+)
+
+test(
+  'Orca takes everything else the panel sends',
+  inEnglish(() => {
+    const pr = { repo: 'example/garden', number: 5 }
+    const linked = { ...pr, url: 'https://github.com/example/garden/pull/5', title: null, checks: null }
+    return panel(
+      [ask(1, { chatId: 'c1', prs: [{ ...linked, state: 'open' }], stalled: STALLED }), ask(2)],
+      [],
+      async ({ root, asked, press, key, settle }) => {
+        const row = root.all('button.item')[0]!
+        row.press()
+        await settle()
+        await press('Merge example/garden#5')
+        await press('Merge')
+        await press('Nudge')
+        await key('c', row)
+        await key('r', row)
+        await press('Refresh')
+        await press('Reply Yes to Garden Builder')
+        await settle(4_000)
+        const names = new Set(asked.map((one) => one.name))
+        assert.deepEqual([...names].sort(), [
+          'board.load',
+          'chat.open',
+          'item.answer',
+          'item.nudge',
+          'item.picture',
+          'item.show',
+          'item.snooze',
+          'pr.merge'
+        ])
+      },
+      {
+        [`${BOT}#1`]: [
+          {
+            ...pr,
+            state: 'none',
+            checks: [],
+            merge: { base: 'main', head: 'abc', mergeable: 'MERGEABLE', changesRequested: false }
+          }
+        ]
+      }
+    )
+  })
 )
