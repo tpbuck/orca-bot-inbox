@@ -1,10 +1,8 @@
 // The worker and the panel's live updates together, on a stand-in `orca` CLI listing a long, invented
-// inbox: `ssh` and `gh` stand in too, and the home folder is empty, so nothing of this machine is read.
-import { afterEach, assert, mockHost, mountWorker, test, type TestWorker } from 'orca/testing'
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { delimiter, join } from 'node:path'
+// inbox (src/stand-in-worker.ts).
+import { afterEach, assert, test, type TestWorker } from 'orca/testing'
 import type { Board } from './protocol'
+import { listBots, listItems, refuse, startWorker, stopWorker } from './stand-in-worker'
 import { followBoard } from './web/live-updates'
 
 /** What Orca carries from a worker: one post to the panels, and one answer to a panel's request. */
@@ -43,63 +41,24 @@ const row = (bot: number, number: number) => ({
   }))
 })
 
-const realEnv = Object.fromEntries(
-  ['HOME', 'PATH', 'ORCA_CLI_COMMAND', 'ORCA_USER_DATA_PATH'].map((name) => [name, process.env[name]])
-)
-const realSetInterval = globalThis.setInterval
-// one folder for every test: the worker keeps the stand-in's path from when its module loads
-const home = mkdtempSync(join(tmpdir(), 'bot-inbox-'))
-process.once('exit', () => rmSync(home, { recursive: true, force: true }))
 let worker: TestWorker | undefined
-
 afterEach(async () => {
-  await worker?.deactivate()
+  await stopWorker(worker)
   worker = undefined
-  globalThis.setInterval = realSetInterval
-  for (const [name, value] of Object.entries(realEnv)) {
-    if (value === undefined) delete process.env[name]
-    else process.env[name] = value
-  }
 })
 
-function script(name: string, body: string): string {
-  const file = join(home, name)
-  writeFileSync(file, `#!/bin/sh\n${body}\n`)
-  chmodSync(file, 0o755)
-  return file
-}
-
-const refuse = 'echo "not reached in tests" >&2; exit 1'
-
-async function startWorker({ gh = refuse, settings = {} as Record<string, string> } = {}): Promise<TestWorker> {
-  const answer = (name: string, result: unknown) =>
-    writeFileSync(join(home, `${name}.json`), JSON.stringify({ ok: true, result }))
-  answer('bots', { bots: BOTS.map((name) => ({ id: name, name })) })
-  answer('none', { items: [], nextCursor: null })
+function listInbox(): void {
+  listBots(BOTS.map((name) => ({ name })))
   BOTS.forEach((name, bot) =>
-    answer(name, { items: Array.from({ length: PER_BOT }, (_, at) => row(bot, at + 1)), nextCursor: null })
+    listItems(
+      name,
+      Array.from({ length: PER_BOT }, (_, at) => row(bot, at + 1))
+    )
   )
-  script('ssh', refuse)
-  script('gh', gh)
-  process.env.ORCA_CLI_COMMAND = script(
-    'orca',
-    `cd "${home}"
-[ "$2" = list ] && exec cat bots.json
-case "$*" in *done,canceled*) exec cat none.json ;; esac
-while [ $# -gt 0 ]; do [ "$1" = --bot ] && exec cat "$2.json"; shift; done
-exit 1`
-  )
-  process.env.HOME = home
-  process.env.ORCA_USER_DATA_PATH = home
-  process.env.PATH = [home, realEnv.PATH].join(delimiter)
-  // the worker reads on a timer for as long as Orca runs, which would keep the test process open
-  globalThis.setInterval = ((...args: Parameters<typeof realSetInterval>) =>
-    realSetInterval(...args).unref()) as typeof realSetInterval
-  // the home folder is looked up as the module loads, so it loads once the stand-in is set
-  return mountWorker(await import('./worker'), { host: mockHost({ settings }) })
 }
 
 test('an inbox too long for one post still reaches the open panel whole', async () => {
+  listInbox()
   worker = await startWorker()
   const board = await worker.request('board.load')
   assert.equal(board.items.length, BOTS.length * PER_BOT)
@@ -128,6 +87,7 @@ test('an inbox too long for one post still reaches the open panel whole', async 
 
 test('the settings reach the code health read: of two repos with no workflow, only the listed one is so by design', async () => {
   const baseline = Buffer.from(JSON.stringify({ metrics: { 'design:errors': 4 } })).toString('base64')
+  listInbox()
   worker = await startWorker({
     gh: `case "$2" in
 */contents/*) echo '{"content":"${baseline}"}' ;;

@@ -26,3 +26,15 @@ export function seenFrom(stored: unknown): Seen | null {
     Object.entries(stored).filter(([key, mark]) => isItemKey(key) && typeof mark === 'string')
   ) as Seen
 }
+
+/** Not in the list, or asking something else, when it was last open; nothing is until the list was once shown. */
+export function isNewSince(listed: Seen | null, item: BotItem): boolean {
+  const mark = listed?.[itemKey(item)]
+  return listed !== null && (mark === undefined || (item.questionId !== null && item.questionId !== mark))
+}
+
+/** The marks with these items as the list shows them now; the same object when it already did, so nothing is written. */
+export function markListed(listed: Seen, items: readonly BotItem[]): Seen {
+  const next = { ...listed, ...Object.fromEntries(items.map((item) => [itemKey(item), item.questionId ?? ''])) }
+  return Object.entries(next).every(([key, mark]) => listed[key] === mark) ? listed : next
+}

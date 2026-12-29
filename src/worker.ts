@@ -1,12 +1,22 @@
 // The plugin's worker: reads every bot's open items through the `orca` CLI, since no host method
 // lists them, and keeps reading them while Orca runs, to count what waits on you in the status bar
 // and notify what newly does. It changes and closes nothing; it sends your answers and nudges as mail
-// to the bot, and stores the snoozes, those answers and those nudges.
+// to the bot, and stores the snoozes, those answers, those nudges and the pinned threads.
+import { randomUUID } from 'node:crypto'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { isItemKey, isSnoozed, itemKey, toBotItem, toClosedItem, type ItemKey } from './items.ts'
 import { toItemDetail, type RawShow } from './detail.ts'
 import { resolveLanguage, setLanguage, t } from './i18n.ts'
-import type { Board, BotGroup, BotItem, ClosedItem, CodeHealth, ItemDetail, MachineWatchdog } from './protocol.ts'
+import type {
+  Board,
+  BotGroup,
+  BotItem,
+  ClosedItem,
+  CodeHealth,
+  ItemDetail,
+  MachineWatchdog,
+  Thread
+} from './protocol.ts'
 import { botAvatars } from './server/avatars.ts'
 import { run, runForBytes } from './server/exec.ts'
 import { storedGroups, type StoredGroup } from './server/groups.ts'
@@ -21,6 +31,8 @@ import { prKey, qualityByItem, qualityPrs, type PrRef } from './quality.ts'
 import { mergePr } from './server/merge.ts'
 import { questionPictures, type AttachedPicture, type PicturePart } from './pictures.ts'
 import { pictureReader } from './server/pictures.ts'
+import { closedSince, threadStore } from './server/threads.ts'
+import { changeThreads, withItems } from './focus.ts'
 
 /** Pages of 100, the CLI's maximum; a bot past this many open items is cut short. */
 const PAGE = 100
@@ -226,6 +238,8 @@ export async function loadBoard(
     watchdogs: [],
     codeHealth: [],
     quality: {},
+    // the pinned threads are the store's: `publish` puts them on each board
+    threads: [],
     // read on their own clock, slower than the open items: `publish` puts the last read on each board
     closed: []
   }
@@ -768,7 +782,8 @@ const fingerprint = (board: Board) =>
     board.watchdogs,
     board.codeHealth,
     board.quality,
-    board.closed
+    board.closed,
+    board.threads
   ])
 
 /** Shows this plugin's panel: no host method does, so the CLI opens it by the key Orca gave the plugin. */
@@ -852,6 +867,14 @@ export default function activate(orca: OrcaWorkerApi): void {
     return snoozesFrom(await orca.storage.get(SNOOZES_KEY).catch(() => null))
   }
 
+  const threads = threadStore(orca.storage)
+  /** The threads once `make` changed them; none while the store can't be read, so every item stays in the list. */
+  const threadsOrNone = (make: (threads: Thread[]) => Thread[]): Promise<Thread[]> =>
+    threads(make).catch((error: unknown) => {
+      orca.log(`threads not kept: ${error instanceof Error ? error.message : String(error)}`)
+      return threads((held) => held).catch(() => [])
+    })
+
   /** Applies the snoozes, updates the count, notifies what is new, and tells the panels of a change. */
   async function publish(raw: Board): Promise<Board> {
     const now = Date.now()
@@ -864,7 +887,9 @@ export default function activate(orca: OrcaWorkerApi): void {
       watchdogs: await watchdogs(),
       codeHealth,
       quality: qualityByItem(raw.items, codeRepos, quality.lastRead),
-      closed
+      closed,
+      // by the newest read, which may have come in since: an older one would reopen what closed after it
+      threads: await threadsOrNone((held) => withItems(held, latestRead!.items, now))
     }
     latest = board
     const waiting = waitingOnYou(board, now)
@@ -950,9 +975,15 @@ export default function activate(orca: OrcaWorkerApi): void {
         () => groups
       )
     )
-      .then((board) => {
+      .then(async (board) => {
         const kept = withLastRead(board, latestRead)
         refreshQuality(kept.items)
+        latestRead = kept
+        // asked before the board is shown, so an item just closed never reads as one that can't be read
+        const pinned = await threadsOrNone((held) => held)
+        await threadsOrNone(
+          await closedSince(pinned, kept, (one) => readShow(orcaCli, one.number, environmentOf(kept, one)))
+        )
         return publish(kept)
       })
       .finally(() => {
@@ -1084,6 +1115,11 @@ export default function activate(orca: OrcaWorkerApi): void {
     } else kept[key] = until
     await orca.storage.set(SNOOZES_KEY, kept)
     return latestRead ? publish(latestRead) : read()
+  })
+  orca.panels.handle('thread.change', async (change) => {
+    const { items } = latestRead ?? (await read())
+    await threads((held) => changeThreads(held, change, items, Date.now(), randomUUID()))
+    return publish(latestRead!)
   })
   orca.panels.handle('item.show', async ({ number, bot }) => {
     // an unfolded card is where a merge is weighed: its pull requests are read now, not on the clock

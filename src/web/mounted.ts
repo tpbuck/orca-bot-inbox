@@ -9,6 +9,7 @@ export class MountedNode {
   style: Record<string, string> = {}
   /** Preact asks an element for it to learn that a click is heard as `click`. */
   onclick = null
+  onkeydown = null
   constructor(
     readonly localName: string,
     /** A text node's words. */
@@ -59,13 +60,60 @@ export class MountedNode {
     for (let node: MountedNode | null = this; node; node = node.parentNode)
       node.listeners.click?.call(node, { type: 'click', target: this })
   }
-  /** Every element inside, in the order they are read, that has the class or is of the tag. */
-  all(match: `.${string}` | string): MountedNode[] {
-    const own = (node: MountedNode) =>
-      match.startsWith('.')
-        ? (node.attributes.class ?? '').split(' ').includes(match.slice(1))
-        : node.localName === match
-    return this.childNodes.flatMap((child) => [...(own(child) ? [child] : []), ...child.all(match)])
+  /** Sends the element an event of the type, which goes up through the elements around it until one stops it; whether none did. */
+  send(type: string, fields: Record<string, unknown> = {}): boolean {
+    let stopped = false
+    const event = {
+      type,
+      target: this,
+      preventDefault: () => undefined,
+      stopPropagation: () => (stopped = true),
+      ...fields
+    }
+    for (let node: MountedNode | null = this; node && !stopped; node = node.parentNode)
+      node.listeners[type]?.call(node, event)
+    return !stopped
+  }
+  /** Whether a selector picks it: tags, classes, `[name="value"]`, one inside another, and lists of these. */
+  matches(selector: string): boolean {
+    return selector.split(', ').some((one) => {
+      const parts = one.split(/ (?![^[]*\])/)
+      const last = [...parts.pop()!.matchAll(/^[\w-]+|\.([\w-]+)|\[([\w-]+)(?:="([^"]*)")?\]/g)]
+      const own = last.every(([whole, name, attribute, value]) =>
+        name
+          ? (this.attributes.class ?? '').split(' ').includes(name)
+          : attribute
+            ? value === undefined
+              ? attribute in this.attributes
+              : this.attributes[attribute] === value
+            : this.localName === whole
+      )
+      return own && (!parts.length || !!this.parentNode?.closest(parts.join(' ')))
+    })
+  }
+  /** Every element inside, in the order they are read, that `matches`. */
+  all(match: string): MountedNode[] {
+    return this.childNodes.flatMap((child) => [...(child.matches(match) ? [child] : []), ...child.all(match)])
+  }
+  querySelectorAll(match: string): MountedNode[] {
+    return this.all(match)
+  }
+  get dataset() {
+    return { key: this.attributes['data-key'] }
+  }
+  contains(node: MountedNode | null): boolean {
+    return !!node && (node === this || this.contains(node.parentNode))
+  }
+  focus() {
+    ;(globalThis.document as unknown as { activeElement: MountedNode }).activeElement = this
+  }
+  select() {}
+  scrollIntoView() {}
+  querySelector(match: string): MountedNode | null {
+    return this.all(match)[0] ?? null
+  }
+  closest(match: string): MountedNode | null {
+    return this.matches(match) ? this : (this.parentNode?.closest(match) ?? null)
   }
 }
 
