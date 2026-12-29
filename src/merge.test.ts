@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { mergeablePrs, notReady } from './merge'
+import { mergeablePrs, mergeAnswer, notReady, saysMerged } from './merge'
 import type { LinkedPr, PrCheck, PrQuality } from './protocol'
 
 const linked = (number: number, fields: Partial<LinkedPr> = {}): LinkedPr => ({
@@ -99,4 +99,59 @@ test('an item linking several ready pull requests offers each, matched whatever 
     found.map((pr) => `${pr.repo}#${pr.number}`),
     ['example/garden-app#42', 'example/seed-api#7']
   )
+})
+
+test('only a reply that says the merge is made, and nothing more, says merged', () => {
+  for (const reply of [
+    'I merged it',
+    'Yes, I merged it',
+    'yes I’ve merged it.',
+    'Merge it',
+    'Yes, merge',
+    'I merged both',
+    "Je l'ai fusionnée",
+    '병합했습니다'
+  ])
+    assert.ok(saysMerged(reply), reply)
+  for (const reply of [
+    'Not yet',
+    'Yes',
+    'I merged it, not planted yet',
+    'Merge it and plant it',
+    'Do not merge it',
+    'I will merge it',
+    'Merge it tomorrow',
+    'Yes, all three'
+  ])
+    assert.ok(!saysMerged(reply), reply)
+})
+
+test('a merge answers one question that offers one such reply, with no pull request left to merge', () => {
+  const ask = (...replies: string[]) => ({ question: 'May it go live?', replies })
+  const live = ask('I merged it', 'Not yet')
+  const pr = (state: 'merged' | 'closed' | 'open', number = 42) => ({ repo: 'example/garden-app', number, state })
+  assert.deepEqual(mergeAnswer([live], [pr('merged')]), { question: 'May it go live?', reply: 'I merged it' })
+  assert.ok(mergeAnswer([live], [pr('closed', 41), pr('merged')]))
+  assert.equal(mergeAnswer([live], [pr('merged'), pr('open', 43)]), null)
+  assert.equal(mergeAnswer([live, live], [pr('merged')]), null)
+  assert.equal(mergeAnswer([], [pr('merged')]), null)
+  assert.equal(mergeAnswer([ask('Yes', 'No')], [pr('merged')]), null)
+  // two ways to say it: which one is the person's to say
+  assert.equal(mergeAnswer([ask('I merged it', 'I just merged it')], [pr('merged')]), null)
+  // "both" is not said of one, nor of one merged and one closed
+  assert.equal(mergeAnswer([ask('I merged both')], [pr('merged')]), null)
+  assert.equal(mergeAnswer([ask('I merged both')], [pr('merged'), pr('closed', 43)]), null)
+  assert.ok(mergeAnswer([ask('I merged both')], [pr('merged'), pr('merged', 43)]))
+  // a question that names another pull request, or an item, is not known to be about this one
+  const about = (question: string, reply: string) => mergeAnswer([{ question, replies: [reply, 'No'] }], [pr('merged')])
+  assert.equal(about('Did you merge example/seed-api#42 yet?', 'I merged it'), null)
+  assert.equal(about('Is #7 in?', 'I merged it'), null)
+  assert.equal(about('Is https://github.com/example/garden-app/pull/7 in?', 'I merged it'), null)
+  assert.ok(about('Is example/garden-app#42 in?', 'I merged it'))
+  assert.ok(about('Is https://github.com/example/garden-app/pull/42 in?', 'I merged it'))
+  // "Merge it" may be said of anything: only of a question that speaks of a pull request
+  assert.equal(about('The two planting lists overlap. Keep both?', 'Merge'), null)
+  assert.equal(about('The two planting lists overlap. Keep both?', 'Merge it'), null)
+  assert.ok(about('The pull request is ready. Merge it?', 'Merge it'))
+  assert.ok(about('May #42 go live?', 'Yes, merge it'))
 })

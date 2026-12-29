@@ -1425,7 +1425,8 @@ test('a pull request merged from the card is told to its bot as mail on the item
     { repo: 'Example/Garden-App', number: 42 },
     'NAS'
   )
-  assert.deepEqual(result, { merged: true, told: true })
+  assert.ok(result.merged && result.told)
+  assert.equal(result.answered, null, 'the item asks nothing')
   assert.deepEqual(merged, ['example/garden-app#42'])
   assert.deepEqual(calls, [
     [
@@ -1509,5 +1510,5 @@ test('a merge whose mail to the bot fails is still merged, and says the bot was 
     { repo: 'example/garden-app', number: 42 },
     null
   )
-  assert.deepEqual(result, { merged: true, told: false, reason: 'bot not found' })
+  assert.deepEqual(result, { merged: true, told: false, pr: MERGE_PR, reason: 'bot not found' })
 })

@@ -257,13 +257,18 @@ function machineStallRow(machine: 'laptop' | 'nas', stall: MachineStall, now: nu
   }
 }
 
+/** What was merged from this panel for the question the item asked, once that question needs nothing more of you. */
+export const mergedLine = (item: BotItem): string | null =>
+  item.merged.length && !asksForYou(item) ? t().merge.merged(item.merged.join(', ')) : null
+
 /** What a row says it waits on: your answer while its bot has not read it, else the bot's question, else its waits-on note. */
 export function askOf(item: BotItem, now: number): string | null {
-  if (hasYourAnswer(item) && item.yourAnswer)
-    return t().youAnswered(
-      clock(item.yourAnswer.at, now),
-      item.yourAnswer.answers.map((answer) => answer.reply).join(' · ')
-    )
+  const merged = mergedLine(item)
+  if (hasYourAnswer(item) && item.yourAnswer) {
+    const replies = item.yourAnswer.answers.map((answer) => answer.reply).join(' · ')
+    return [merged, t().youAnswered(clock(item.yourAnswer.at, now), replies)].filter(Boolean).join(' · ')
+  }
+  if (merged) return merged
   return item.question ?? (item.waitsOn ? t().waitsOn(item.waitsOn) : null)
 }
 

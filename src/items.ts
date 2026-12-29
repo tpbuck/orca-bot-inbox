@@ -281,6 +281,8 @@ export function toBotItem(bot: string, raw: RawItem, now = Date.now()): BotItem 
     groupId: null,
     deadline: deadlineOf(now, createdAt, title, ...questions, waitsOn),
     prs: linkedPrs(raw.links),
+    // the worker sets it once your merges are applied
+    merged: [],
     snoozedUntil: typeof raw.snoozedUntil === 'number' && raw.snoozedUntil > now ? raw.snoozedUntil : null,
     // the worker sets it once your answers and nudges are applied
     stalled: null,

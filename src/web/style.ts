@@ -188,6 +188,7 @@ main { padding: 10px 8px 16px; display: flex; flex-direction: column; gap: 12px;
 .nudge { height: 20px; padding: 0 8px; border: 1px solid var(--border); border-radius: 5px; background: transparent; color: var(--fg); font-size: 11px; font-weight: 500; cursor: pointer; }
 .nudge:hover { background: var(--hover); }
 .nudge:disabled { opacity: .5; cursor: default; }
+.merged-reply { align-self: flex-start; }
 .nudge:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
 .more { margin: 2px 0 0 15px; font-weight: 500; padding: 4px 6px; border: 0; border-radius: 6px; background: transparent; color: var(--muted-fg); font-size: 11px; text-align: left; cursor: pointer; align-self: flex-start; }
 .more:hover { background: var(--hover); color: var(--fg); }

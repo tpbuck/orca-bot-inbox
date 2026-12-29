@@ -4,16 +4,19 @@
 import { html } from '../vendor/preact.mjs'
 import type { BotItem } from '../protocol'
 import { prKey, type PrRef } from '../quality'
-import type { MergeablePr } from '../merge'
+import { prRef, type MergeablePr } from '../merge'
 import { t } from '../i18n'
 
 /** A merge from the card: waiting on the confirm, under way, done (with why its bot was not told), or refused with why. */
 export type MergeState = 'confirming' | 'merging' | { merged: true; note: string | null } | { error: string }
 
 /** A pull request this card asked about merging, and where that stands. */
-export type MergeEntry = { pr: MergeablePr; state: MergeState }
-
-const refOf = (pr: PrRef) => `${pr.repo}#${pr.number}`
+export type MergeEntry = {
+  pr: MergeablePr
+  state: MergeState
+  /** What the item asked then: a merge made is not said of what it asks next. */
+  question: string | null
+}
 
 /** A step of a merge from the card: the press that asks to confirm, the confirm, or taking the ask back. */
 export type MergeStep = 'ask' | 'confirm' | 'cancel'
@@ -28,29 +31,36 @@ export function nextMerge(now: MergeState | undefined, step: MergeStep): MergeSt
   return now === 'confirming' ? 'merging' : undefined
 }
 
-/** Asks the worker to merge the item's pull request, once confirmed, and reads what came of it. */
+/**
+ * Asks the worker to merge the item's pull request, once confirmed, and reads what came of it.
+ * `answered` when the merge was the answer to what the item asks.
+ */
 export async function requestMerge(
   request: (input: {
     number: number
     bot: string
     repo: string
     pr: number
-  }) => Promise<{ merged: true; told: boolean; reason?: string } | { merged: false; reason: string }>,
+  }) => Promise<
+    { merged: true; told: boolean; answered: boolean; reason?: string } | { merged: false; reason: string }
+  >,
   item: Pick<BotItem, 'number' | 'bot'>,
   pr: MergeablePr
-): Promise<Exclude<MergeState, 'confirming' | 'merging'>> {
+): Promise<{ state: Exclude<MergeState, 'confirming' | 'merging'>; answered: boolean }> {
   try {
     const answer = await request({ number: item.number, bot: item.bot, repo: pr.repo, pr: pr.number })
-    if (!answer.merged) return { error: answer.reason }
-    return { merged: true, note: answer.told ? null : t().merge.notTold(item.bot, answer.reason ?? '') }
+    if (!answer.merged) return { state: { error: answer.reason }, answered: false }
+    const note = answer.told ? null : t().merge.notTold(item.bot, answer.reason ?? '')
+    return { state: { merged: true, note }, answered: answer.answered }
   } catch (failure) {
-    return { error: failure instanceof Error ? failure.message : String(failure) }
+    return { state: { error: failure instanceof Error ? failure.message : String(failure) }, answered: false }
   }
 }
 
 export function MergeButtons({
   ready,
   merges,
+  merged = [],
   onAsk,
   onConfirm,
   onCancel
@@ -59,6 +69,8 @@ export function MergeButtons({
   ready: readonly MergeablePr[]
   /** The merges this card asked about; one no longer ready still says merged, merging, or why it failed. */
   merges: readonly MergeEntry[]
+  /** The pull requests merged from this panel for what the item asks now, as the worker keeps them. */
+  merged?: readonly string[]
   onAsk: (pr: MergeablePr) => void
   onConfirm: (pr: MergeablePr) => void
   onCancel: (pr: MergeablePr) => void
@@ -66,17 +78,25 @@ export function MergeButtons({
   const strings = t().merge
   const stateOf = (pr: PrRef) => merges.find((entry) => prKey(entry.pr) === prKey(pr))?.state
   const readyKeys = new Set(ready.map(prKey))
+  // the worker knows what was merged even when its answer to the press was lost
+  const known = new Set(merged.map((ref) => ref.toLowerCase()))
   // a confirm or a retry is only offered while the pull request is ready; what happened stays said
   const shown = [
     ...ready,
     ...merges
       .filter((entry) => !readyKeys.has(prKey(entry.pr)) && entry.state !== 'confirming')
       .map((entry) => entry.pr)
-  ]
-  if (!shown.length) return null
+  ].filter((pr) => {
+    const state = stateOf(pr)
+    return !known.has(prRef(pr).toLowerCase()) || (typeof state === 'object' && 'merged' in state)
+  })
+  const said = new Set(shown.map((pr) => prRef(pr).toLowerCase()))
+  const kept = merged.filter((ref) => !said.has(ref.toLowerCase()))
+  if (!shown.length && !kept.length) return null
   return html`<section class="merge" aria-label=${strings.section}>
+    ${kept.map((ref) => html`<p class="merge-line merge-done">${strings.merged(ref)}</p>`)}
     ${shown.map((pr) => {
-      const ref = refOf(pr)
+      const ref = prRef(pr)
       const state = stateOf(pr)
       const isReady = readyKeys.has(prKey(pr))
       if (state === 'confirming')

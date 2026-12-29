@@ -40,6 +40,8 @@ export type BotItem = {
   deadline: Deadline | null
   /** The pull requests the bot linked to the item, as Orca last checked them. */
   prs: LinkedPr[]
+  /** The pull requests merged from this panel while the bot asked what it asks now, as `owner/repo#12`. */
+  merged: string[]
   /** Set aside until then, in Orca or in this panel; null when it is not. */
   snoozedUntil: number | null
   /** Why the item looks stuck, by the rules of src/stall.ts; null while its work moves. */
@@ -366,10 +368,11 @@ declare module 'orca' {
     /**
      * Merges a pull request the item links, once the person confirmed it, if GitHub still finds it ready,
      * then tells the item's bot by mail; `told` is false, with why, when that mail did not leave.
+     * `answered` when the merge was the answer to the item's question, and the mail said so.
      */
     'pr.merge': {
       input: { number: number; bot: string; repo: string; pr: number }
-      output: { merged: true; told: boolean; reason?: string } | { merged: false; reason: string }
+      output: { merged: true; told: boolean; answered: boolean; reason?: string } | { merged: false; reason: string }
     }
     /** Sets an item aside until a time, or brings it back with null; kept in the plugin's own store. */
     'item.snooze': { input: { number: number; bot: string; until: number | null }; output: Board }

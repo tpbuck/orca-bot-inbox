@@ -52,7 +52,8 @@ async function panel(
   start: BotItem[],
   changes: ThreadChange[],
   check: (panel: Panel) => Promise<void>,
-  quality: Board['quality'] = {}
+  quality: Board['quality'] = {},
+  merged: Record<string, unknown> = { merged: true, told: true, answered: false }
 ): Promise<void> {
   let items = start
   let threads: Board['threads'] = []
@@ -90,7 +91,7 @@ async function panel(
     if (name === 'thread.change') apply(input as ThreadChange)
     if (name === 'item.answer' || name === 'item.nudge') return { sent: true }
     if (name === 'chat.open') return { opened: true }
-    if (name === 'pr.merge') return { merged: true, told: true }
+    if (name === 'pr.merge') return merged
     if (name === 'item.picture') return { state: 'waiting' }
     if (name === 'item.show')
       return {
@@ -499,5 +500,109 @@ test(
         ]
       }
     )
+  })
+)
+
+/** An item with a pull request ready to merge, and the board's read of it. */
+const toMerge = (number: number, fields: Partial<BotItem> = {}) => {
+  const pr = { repo: 'example/garden-app', number: 42 }
+  return {
+    item: ask(number, {
+      prs: [{ ...pr, url: 'https://github.com/example/garden-app/pull/42', title: null, state: 'open', checks: null }],
+      ...fields
+    }),
+    quality: {
+      [`${BOT}#${number}`]: [
+        {
+          ...pr,
+          state: 'none' as const,
+          checks: [],
+          merge: { base: 'main', head: 'abc', mergeable: 'MERGEABLE' as const, changesRequested: false }
+        }
+      ]
+    }
+  }
+}
+const YES = { question: 'Ask 1?', reply: 'I merged it' }
+const mergedNow = (number: number) =>
+  ask(number, {
+    status: 'waiting',
+    answeredAt: NOW,
+    yourAnswer: { at: NOW, answers: [YES], noReply: false },
+    merged: ['example/garden-app#42']
+  })
+
+test(
+  'a merge made on a card is not said of what its bot asks next',
+  inEnglish(async () => {
+    const { item: one, quality } = toMerge(1)
+    await panel(
+      [one],
+      [],
+      async ({ root, press, change }) => {
+        root.all('button.item')[0]!.press()
+        await press('Refresh')
+        await press('Merge example/garden-app#42')
+        await press('Merge')
+        assert.match(root.text, /Merged example/)
+        await change([ask(1, { questionId: 'next', question: 'What now?' })])
+        assert.ok(!/Merged example/.test(root.text))
+      },
+      quality
+    )
+  })
+)
+
+for (const pinned of [false, true])
+  test(
+    `a merge that answers ${pinned ? 'a pinned thread' : 'a listed item'} takes it out of what needs you, with no second press`,
+    inEnglish(async () => {
+      const { item: one, quality } = toMerge(1)
+      await panel(
+        [one, ask(2)],
+        pinned ? [pin(1)] : [],
+        async ({ root, asked, press, change, cards, settle }) => {
+          root.all('button.item')[0]!.press()
+          await settle()
+          await press('Merge example/garden-app#42')
+          const merging = press('Merge')
+          await change([mergedNow(1), ask(2)])
+          await merging
+          assert.match(root.text, /Merged example\/garden-app#42\. Garden Builder has your answer\./)
+          assert.equal(root.all('li.expanded').length, 0, 'the card folds, as after an answer')
+          const place = pinned ? cards()[0]! : root.all('li').find((row) => row.attributes.id === `item-${BOT}#1`)!
+          assert.match(place.text, /Merged example\/garden-app#42 · You (?:answered|said)/)
+          assert.match(root.text, /Inbox\s*1/)
+          await settle(6_000)
+          assert.ok(!asked.some((each) => each.name === 'item.answer'), 'nothing more is sent')
+        },
+        quality,
+        { merged: true, told: true, answered: true }
+      )
+    })
+  )
+
+test(
+  'a merge that is not the answer, and one that fails, leave the card open on its question',
+  inEnglish(async () => {
+    const { item: one, quality } = toMerge(1)
+    for (const result of [
+      { merged: true, told: true, answered: false },
+      { merged: false, reason: 'HTTP 502' }
+    ])
+      await panel(
+        [one],
+        [],
+        async ({ root, press }) => {
+          root.all('button.item')[0]!.press()
+          await press('Refresh')
+          await press('Merge example/garden-app#42')
+          await press('Merge')
+          assert.equal(root.all('li.expanded').length, 1)
+          assert.match(root.text, result.merged ? /Merged example/ : /not merged: HTTP 502/)
+        },
+        quality,
+        result
+      )
   })
 )
