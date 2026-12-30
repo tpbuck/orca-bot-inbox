@@ -9,7 +9,7 @@ import { itemKey } from '../items'
 import { carryPost, panelSide } from '../orca-bridge'
 import { parseBrief } from '../brief'
 import { App } from './app'
-import { MountedNode } from './mounted'
+import { elementAt, MountedNode } from './mounted'
 
 const NOW = Date.now()
 /** The panel's timers run this much faster, so no test waits out the seconds an answer can be undone. */
@@ -154,6 +154,7 @@ async function panel(
       querySelector: (selector: string) => root.querySelector(selector),
       querySelectorAll: (selector: string) => root.querySelectorAll(selector),
       getElementById: () => null,
+      elementFromPoint: elementAt,
       addEventListener: (type: string, listener: (event: never) => void) => listen(`document ${type}`, listener),
       removeEventListener: (type: string, listener: never) => void heard.get(`document ${type}`)?.delete(listener)
     },
@@ -1496,6 +1497,93 @@ test(
       quality,
       { merged: true, told: true, answered: false },
       { width: 1390, ...ahead }
+    )
+  })
+)
+
+/** The keys a digit reached: what was sent, by item. */
+const answeredBy = (asked: Panel['asked']) => sent(asked).map((one) => (one as { number: number }).number)
+
+test(
+  'a digit answers only the question the keyboard is on: not from another row, nor from a button elsewhere',
+  inEnglish(async () => {
+    for (const width of [380, 1390, 2880])
+      await panel(
+        [ask(1), ask(3), ask(4)],
+        [pin(1), pin(4)],
+        async (on) => {
+          const { root, asked, key, settle, cards, button } = on
+          root.all('.rest-main')[0]!.press()
+          await settle()
+          if (!cards()[0]!.all('li.expanded').length) await pressLine(on, 0)
+          const row = (number: number) =>
+            root.all('button.item').find((one) => one.attributes['data-key'] === `${BOT}#${number}`)!
+          for (const elsewhere of [row(3), row(4), button('Refresh')!, root.all('.rest-main')[0]!]) {
+            elsewhere.focus()
+            await key('2')
+          }
+          await settle(5_000)
+          assert.deepEqual(answeredBy(asked), [], `at ${width}`)
+          row(1).focus()
+          await key('2')
+          await settle(5_000)
+          assert.deepEqual(answeredBy(asked), [1], `at ${width}`)
+        },
+        {},
+        {},
+        { width }
+      )
+  })
+)
+
+test(
+  'a digit never answers a question scrolled out of sight, with the keyboard on its card or on nothing',
+  inEnglish(async () => {
+    for (const width of [380, 1390, 2880])
+      for (const part of ['.ask-block', '.ask-block .q', '.replies'])
+        await panel(
+          [ask(1)],
+          [pin(1)],
+          async (on) => {
+            const { root, asked, key, settle, cards } = on
+            if (!cards()[0]!.all('li.expanded').length) await pressLine(on, 0)
+            const away = cards()[0]!.all(part)[0]!
+            away.away = true
+            await key('2', root)
+            await key('2', cards()[0]!.all('.item')[0]!)
+            await settle(5_000)
+            assert.deepEqual(answeredBy(asked), [], `${part} at ${width}`)
+            away.away = false
+            await key('2', root)
+            await settle(5_000)
+            assert.deepEqual(answeredBy(asked), [1])
+          },
+          {},
+          {},
+          { width }
+        )
+  })
+)
+
+test(
+  'with the keyboard on nothing, a digit answers the one open question in view',
+  inEnglish(() => {
+    const aside = ask(2, { snoozedUntil: Date.now() + DAY })
+    return panel(
+      [ask(1), aside],
+      [pin(1), pin(2)],
+      async (on) => {
+        const { root, asked, key, settle, cards } = on
+        const at = (title: RegExp) => cards().findIndex((one) => title.test(one.text))
+        await pressLine(on, at(/Item 2/))
+        cards()[at(/Item 1/)]!.all('.ask-block')[0]!.away = true
+        await key('2', root)
+        await settle(5_000)
+        assert.deepEqual(answeredBy(asked), [2])
+      },
+      {},
+      {},
+      { width: 2880 }
     )
   })
 )

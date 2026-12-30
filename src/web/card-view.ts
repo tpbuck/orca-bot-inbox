@@ -154,6 +154,29 @@ function waitLine(item: BotItem): string {
   return line.planned
 }
 
+/** Whether the middle of the element can be seen: on screen, and with nothing over it. */
+function inView(element: Element | null | undefined): boolean {
+  if (!element) return false
+  const { left, top, width, height } = element.getBoundingClientRect()
+  return element.contains(document.elementFromPoint(left + width / 2, top + height / 2))
+}
+
+/**
+ * Whether a key pressed on `target` is for that open question, never one out of sight: the keyboard is in its
+ * card or, when it is on nothing, this is the only one in view, or the only one that is yours beside one of
+ * the bots'.
+ */
+function hasKeys(block: HTMLElement, target: HTMLElement): boolean {
+  const seen = (one: HTMLElement) => inView(one.querySelector('.q'))
+  if (!seen(block)) return false
+  const card = target.closest('li.expanded')
+  if (card) return card.contains(block)
+  if (target.closest('button, a, summary, [tabindex]')) return false
+  const all = [...document.querySelectorAll<HTMLElement>('.ask-block.open')].filter(seen)
+  const yours = all.filter((one) => !one.closest('.bots'))
+  return all.length === 1 || (yours.length === 1 && yours[0] === block)
+}
+
 export function Detail({
   item,
   room,
@@ -322,7 +345,8 @@ export function Detail({
     draft.typed[textAt(index)]?.trim()
       ? html`<button class="small-button" onClick=${() => holdOwn(index)}>${turn.useThis}</button>`
       : null
-  // a digit answers the open question, in the order its replies are listed; the next digit writes your own
+  // a digit answers the open question in view that has the keyboard, in the order its replies are listed; the
+  // next digit writes your own
   const latestAsk = useRef({ asks, openIndex, hold })
   latestAsk.current = { asks, openIndex, hold }
   useEffect(() => {
@@ -332,15 +356,12 @@ export function Detail({
       if (at === null || event.defaultPrevented || event.repeat) return
       if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || !/^[1-9]$/.test(event.key)) return
       if (target.closest('input, textarea, select, [role="menu"]')) return
-      // two cards may be open side by side: the keys of one never answer the other
-      const card = target.closest('li.expanded')
-      if (card && !card.contains(rootRef.current)) return
-      // pressed in neither, it is for yours
-      if (!card && rootRef.current?.closest('.bots') && document.querySelector('.yours li.expanded, .rest li.expanded'))
-        return
+      const block = rootRef.current?.querySelector<HTMLElement>('.ask-block.open')
+      if (!block || !hasKeys(block, target)) return
       const digit = Number(event.key)
       const replies = shownReplies(listed[at]!.replies)
-      if (!replies.length) return
+      // an answer is given to a question and a reply that can be read
+      if (!replies.length || !inView(block.querySelector('.replies')?.children[digit - 1])) return
       if (digit <= replies.length) answer(at, plainText(replies[digit - 1]!.label))
       else if (digit === replies.length + 1)
         rootRef.current?.querySelector<HTMLTextAreaElement>(`textarea[data-own="${at}"]`)?.focus()
