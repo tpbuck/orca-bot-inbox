@@ -219,6 +219,9 @@ test('a merge answers no question that points at another pull request', () => {
     // beside the one merged
     'Are PRs 42 and 43 in?',
     'Are #42 and 43 in?',
+    'Are PRs 42/43 in?',
+    'Merge PRs 42 + 43?',
+    'Merge PR 42 plus 43?',
     'Merge PRs 42, 43 and 44 into main?',
     'Merge PR #42 (libfoo 1.8.1), then #43?',
     // in another repository, also under the same number
@@ -274,4 +277,12 @@ test('a merge answers a question that names the one merged, or none by number, h
     assert.ok(answered(question), question)
   assert.ok(answered('Merge the libfoo 1.3.1 upgrade (pull request 42) into main?', 'Yes, merge it'))
   assert.ok(answered('Are PRs 42 and 43 in?', 'I merged both', [42, 43]))
+})
+
+test('a question of any shape is weighed at once', () => {
+  for (const part of ['_', 'a_', 'a-', '/_', '#42, ', 'PR 42 and ', 'a.b/']) {
+    const started = performance.now()
+    answered(`${part.repeat(Math.ceil((part === '_' ? 26 : 4000) / part.length))} ?`)
+    assert.ok(performance.now() - started < 500, `${part}: ${Math.round(performance.now() - started)} ms`)
+  }
 })

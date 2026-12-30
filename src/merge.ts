@@ -94,7 +94,7 @@ const NUMBER = String.raw`(?<![\d.])\d+(?!\.?\d)`
 /** What follows a number that stands for a pull request; "3 fixes", "3 upgrade" and "75%" count or version something. */
 const ENDS = String.raw`(?=\s*(?:[^\s\p{L}\p{N}%]|$)|\s+(?:in|into|to|on|and|or|ready|merged|live|now|yet|already|first|dans|et|ou|déjà)(?!\p{L}))`
 /** A word written as a repository's name is: "seed-api", "example/garden". */
-const REPO = String.raw`(?<repo>\w[\w.]*(?:[-_/][\w.]*\w)+)`
+const REPO = String.raw`(?<repo>[a-z\d.]+(?:[-_/]+[a-z\d.]+)+)`
 const POINTERS = [
   // "#12", "seed-api#12", an address
   String.raw`(?:(?<repo>[\w./:-]*\w))?(?:#|/pull/)(?<number>\d+)`,
@@ -105,8 +105,8 @@ const POINTERS = [
   String.raw`(?<number>${NUMBER})\s+(?:of|in|from|de|du|dans)\s+${REPO}`,
   // "Did you merge 12?"
   String.raw`\b(?:merged?|fusionnée?s?|fusionner)\s+(?<number>${NUMBER})${ENDS}`,
-  // "PRs 12 and 13", "#12, 13 and 14": each number after the first
-  String.raw`(?<=(?:#|${CALLED})\d+(?:\s*(?:,|&|and|et|or|ou)\s*#?\d+)*\s*(?:,|&|and|et|or|ou)\s*)(?<number>${NUMBER})${ENDS}`
+  // "PRs 12 and 13", "PRs 12/13", "#12, 13 and 14": each number after the first
+  String.raw`(?<=(?:#|${CALLED})\d+(?:\s*(?:[,&/+]|and|plus|et|or|ou)\s*#?\d+)*\s*(?:[,&/+]|and|plus|et|or|ou)\s*)(?<number>${NUMBER})${ENDS}`
 ].map((pointer) => new RegExp(pointer, 'giu'))
 /** What stands before a "#" and is no repo: "PR#12". */
 const NO_REPO = /^(?:prs?|mrs?|gh|requests?)$/i
