@@ -8,6 +8,8 @@ import { listBots, listItems, sentMail, showsItem, startWorker, stopWorker } fro
 const BOT = 'Garden Builder'
 const REPO = 'example/garden-app'
 const START = Date.now()
+/** The commit and base the card showed. */
+const SEEN = { head: 'a1b2c3d', base: 'main' }
 const LANGUAGE = { language: 'en' }
 
 type Ask = { question: string; replies: string[] }
@@ -51,6 +53,7 @@ const row = (
 /** `gh` as it answers for pull requests ready to merge; `merge` is what `gh pr merge` does. */
 const gh = (merge = 'exit 0') => `case "$1 $2" in
 'pr view') echo '{"baseRefName":"main","headRefOid":"a1b2c3d","isDraft":false,"mergeable":"MERGEABLE","reviewDecision":"","state":"OPEN","statusCheckRollup":[]}' ;;
+'run list') echo '[]' ;;
 'repo view') echo '{"squashMergeAllowed":true}' ;;
 'pr merge') ${merge} ;;
 *) exit 1 ;;
@@ -73,7 +76,7 @@ function asksNow(item: ReturnType<typeof row>): void {
   listItems(BOT, [item])
   showsItem(7, item)
 }
-const merge = (pr = 42) => worker!.request('pr.merge', { number: 7, bot: BOT, repo: REPO, pr })
+const merge = (pr = 42) => worker!.request('pr.merge', { number: 7, bot: BOT, repo: REPO, pr, ...SEEN })
 const shown = async (): Promise<BotItem> => (await worker!.request('board.latest')).items[0]!
 
 test('a merge from the card answers the question that asked for it: it leaves Needs you, and the bot gets one message', async () => {
@@ -151,6 +154,12 @@ test('with another pull request still to merge, or one nobody can tell of, the q
   await staysOpen(await merge())
 })
 
+for (const question of ['Merge PR 43?', 'Did you merge seed-api 43?', 'Did you merge GH-43?'])
+  test(`a question that points at another pull request stays open: ${question}`, async () => {
+    await start(row({ asks: [{ question, replies: ['I merged it', 'Not yet'] }] }))
+    await staysOpen(await merge())
+  })
+
 test('two pull requests, merged at the same moment: the second one answers, for both', async () => {
   await start(
     row({
@@ -175,6 +184,27 @@ test('a question the bot asked since the card was drawn is not answered', async 
   assert.deepEqual(result, { merged: true, told: true, answered: false })
   assert.equal((await shown()).status, 'needs_you')
   assert.ok(!/Question:/.test(sentMail()[0]!))
+})
+
+test('a merge made after the bot asked anew, before the board shows it, is still said beside the new question', async () => {
+  await start(row())
+  const next = row({ event: 'ask-2', prs: { 42: 'merged' } })
+  asksNow(next)
+  await merge()
+  assert.deepEqual((await shown()).merged, ['example/garden-app#42'])
+  const realNow = Date.now
+  let ahead = 20_000
+  Date.now = () => realNow() + ahead
+  try {
+    const [item] = (await worker!.request('board.load')).items
+    assert.equal(item!.questionId, 'ask-2')
+    assert.deepEqual(item!.merged, ['example/garden-app#42'])
+    ahead = 40_000
+    listItems(BOT, [row({ event: 'ask-3', prs: { 42: 'merged' } })])
+    assert.deepEqual((await worker!.request('board.load')).items[0]!.merged, [])
+  } finally {
+    Date.now = realNow
+  }
 })
 
 test('a merge GitHub refuses answers nothing and tells the bot nothing', async () => {
@@ -286,7 +316,7 @@ test('an item of the same number on the other computer is not touched', async ()
   showsItem(7, far, 'NAS')
   worker = await startWorker({ gh: gh(), settings: LANGUAGE })
   await worker.request('board.load')
-  await worker.request('pr.merge', { number: 7, bot: other, repo: REPO, pr: 42 })
+  await worker.request('pr.merge', { number: 7, bot: other, repo: REPO, pr: 42, ...SEEN })
   const { items } = await worker.request('board.latest')
   assert.deepEqual(Object.fromEntries(items.map((item) => [item.bot, item.status])), {
     [BOT]: 'needs_you',

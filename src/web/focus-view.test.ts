@@ -7,17 +7,20 @@ import { itemKey } from '../items'
 import { draw, findAll, textOf, withClass, type Drawn } from './drawn'
 import { mounted, MountedNode } from './mounted'
 import {
+  BotsLine,
+  EditThread,
   ItemList,
-  RenameForm,
   RestSummary,
   RowActs,
   Strays,
   ThreadCard,
   ThreadChooser,
-  ThreadRowText
+  ThreadNote,
+  lineParts
 } from './focus-view'
 import { keyRows } from './keys'
 import { Row } from './app'
+import { startDraft } from './drafts'
 
 const board = (items: BotItem[], threads: Thread[] = [], fields: Partial<Board> = {}): Board => ({
   loadedAt: NOW,
@@ -78,126 +81,170 @@ const cardOf = (
       now: NOW,
       colors: {},
       row: null,
-      listOpen: false,
-      renaming: false,
-      onOpen: no,
+      open: false,
+      editing: false,
+      edit: null,
+      onEdit: no,
       onOpenItem: no,
-      onToggleList: no,
-      onRename: no,
-      onRenamed: no,
       onUnpin: no,
-      onTakeOut: no,
       onAdd: no,
       onLeaveOut: no,
       ...props
     })
   )
 }
-const rowText = (items: BotItem[], fields: Partial<Thread> = {}, expanded = false) => {
-  const thread = { ...threadOf(...items), ...fields }
-  const view = threadView(thread, board(items, [thread]))
-  return draw(ThreadRowText({ view, item: view.shown!, room: null, expanded, now: NOW, colors: {} }))
-}
+/** What the line of a thread of the items says at its end. */
+const lineOf = (
+  items: BotItem[],
+  held: Partial<Parameters<typeof lineParts>[1]> = {},
+  thread = threadOf(...items),
+  fields: Partial<Board> = {}
+) =>
+  lineParts(
+    threadView(thread, board(items, [thread], fields)),
+    { leaving: false, draft: undefined, ready: () => false, ...held },
+    NOW
+  ).map(({ text, tone }) => (tone ? `${tone}: ${text}` : text))
+const working = { ...beds, status: 'in_progress' as const, question: null, questionId: null }
 const press = (node: Drawn) =>
   (node.props.onClick as (event: unknown) => void)({ preventDefault: no, stopPropagation: no })
 const labelled = (label: string) => (node: Drawn) => node.props['aria-label'] === label
 
-test('a card says its name, whose turn it is, how many questions follow and how many items it holds', () =>
+test('a line says how many questions wait, and how far an answer begun on them is', () =>
   inLanguage('en', () => {
-    const drawn = cardOf([beds, bin])
-    assert.equal(textOf(findAll(drawn, withClass('f-title'))), 'Arrange beds')
-    assert.equal(textOf(findAll(drawn, withClass('turn'))), 'Needs your answer · 1 more after this')
-    assert.equal(textOf(findAll(drawn, withClass('items-toggle'))), '2 items')
-    assert.equal(textOf(findAll(cardOf([beds]), withClass('items-toggle'))), '1 item')
+    assert.deepEqual(lineOf([beds]), ['need: 1 question'])
+    assert.deepEqual(lineOf([{ ...beds, moreQuestions: 2 }, bin]), ['need: 4 questions'])
+    const asks = ['Snap?', 'Wide?'].map((question) => ({ question, replies: [] }))
+    const draft = startDraft('q1', asks, NOW)
+    assert.deepEqual(lineOf([beds], { draft }), ['need: 1 question'], 'nothing answered yet')
+    assert.deepEqual(lineOf([beds], { draft: { ...draft, typed: { 'Snap?': 'only' } } }), ['need: Answer begun'])
+    assert.deepEqual(lineOf([beds], { draft: { ...draft, held: { 'Snap?': 'Yes' } } }), ['need: 1 of 2 answered'])
+    const all = { ...draft, held: { 'Snap?': 'Yes', 'Wide?': 'No' } }
+    assert.deepEqual(lineOf([beds], { draft: all }), ['need: Answered, not sent'])
+    assert.deepEqual(lineOf([beds], { draft: all, leaving: true }), ['Leaves in a few seconds'])
   }))
 
-test('the pencil is a labelled button beside the name, there without a hover, and the form takes its place', () =>
+test('a line says Ready to merge in green, and counts what is asked beside the merge', () =>
   inLanguage('en', () => {
-    let renamed = 0
-    const drawn = cardOf([beds], undefined, { onRename: () => renamed++ })
-    const [pencil] = findAll(drawn, labelled('Rename Arrange beds'))
-    assert.equal(pencil?.type, 'button')
-    press(pencil!)
-    assert.equal(renamed, 1)
+    const pr = { repo: 'example/garden-app', number: 7 }
+    const linked = { ...pr, url: '', title: null, state: 'open' as const, checks: null }
+    const merging = { ...beds, prs: [linked] }
+    const merge = { base: 'main', head: 'abc', mergeable: 'MERGEABLE' as const, changesRequested: false }
+    const quality = { [itemKey(beds)]: [{ ...pr, state: 'none' as const, checks: [], merge }] }
+    const line = (items: BotItem[]) =>
+      lineOf(items, { ready: (one) => one.prs.length > 0 }, threadOf(...items), { quality })
+    assert.deepEqual(line([merging]), ['go: Ready to merge'])
+    assert.deepEqual(line([merging, bin]), ['need: 1 question', 'go: Ready to merge'])
   }))
 
-test('renaming: Save gives what was typed, the bot title gives null, and both show in the form', () =>
+test('a line of the bots says what would wait on a look first: a new item, a stall; else what they do', () =>
   inLanguage('en', () => {
-    const given: (string | null)[] = []
-    const props = {
-      name: 'Bed map',
-      botTitle: 'Arrange beds',
-      onSave: (name: string | null) => given.push(name),
-      onCancel: no
+    assert.deepEqual(lineOf([working]), ['Working'])
+    const stalled = {
+      ...working,
+      stalled: { kind: 'quiet' as const, at: NOW - DAY, nudgedAt: null, autoNudged: false }
     }
-    mounted(RenameForm, props, (root) => {
+    assert.deepEqual(lineOf([stalled]), ['need: Stalled'])
+    const stray = item({ number: 80, bot: GARDEN, createdAt: NOW, uid: 'u80' })
+    assert.deepEqual(lineOf([working, stray], {}, threadOf(working)), ['need: 1 new item'])
+    assert.deepEqual(lineOf([{ ...beds, snoozedUntil: NOW + 2 * DAY }]), ['Snoozed until Fri, Nov 27'])
+  }))
+
+test('a line says when an answer left, and what was merged when that was the answer', () =>
+  inLanguage('en', () => {
+    const at = NOW - 60_000
+    const yourAnswer = { at, answers: [{ question: 'Snap?', reply: 'Snap to the grid' }], noReply: false }
+    const sent = { ...beds, status: 'waiting' as const, answeredAt: at, yourAnswer }
+    assert.match(lineOf([sent])[0]!, /^Answered at .+, not read yet$/)
+    assert.deepEqual(lineOf([{ ...sent, merged: ['example/garden-app#7'] }]), ['go: Merged example/garden-app#7'])
+  }))
+
+test('the bots in one line: how many threads, what is stalled and what is new', () =>
+  inLanguage('en', () => {
+    let shown = 0
+    const stalled = {
+      ...working,
+      stalled: { kind: 'quiet' as const, at: NOW - DAY, nudgedAt: null, autoNudged: false }
+    }
+    const views = [stalled, bin].map((one) => threadView(threadOf(one), board([one])))
+    const drawn = draw(BotsLine({ views, onShow: () => shown++ }))
+    assert.match(textOf(drawn), /Bots' turn: 2 threads\s*1 stalled/)
+    press(findAll(drawn, withClass('link'))[0]!)
+    assert.equal(shown, 1)
+  }))
+
+test('an open thread says the item it is on when it is called otherwise, and how far its request is', () =>
+  inLanguage('en', () => {
+    const note = (one: BotItem, fields: Partial<Thread> = {}) => {
+      const thread = { ...threadOf(one), ...fields }
+      return draw(ThreadNote({ view: threadView(thread, board([one], [thread])), item: one }))
+    }
+    assert.equal(textOf(note(bin)), '')
+    assert.match(textOf(note(bin, { name: 'Bins' })), /Item: 60 Pick a bin icon/)
+    assert.match(textOf(note(working)), /12 of 17 steps done/)
+  }))
+
+test('all that changes a thread is in one form: the name typed, the bot title, its items, the pin', () =>
+  inLanguage('en', () => {
+    const did: unknown[] = []
+    const thread = threadOf(beds, bin)
+    const props = {
+      view: threadView(thread, board([beds, bin], [thread])),
+      now: NOW,
+      typed: 'Bed map',
+      onType: (name: string) => did.push(['type', name]),
+      onSave: (name: string | null) => did.push(['save', name]),
+      onClose: () => did.push('close'),
+      onOpenItem: no,
+      onTakeOut: (one: { number: number }) => did.push(['out', one.number]),
+      onAddItem: () => did.push('add'),
+      onUnpin: () => did.push('unpin')
+    }
+    mounted(EditThread, props, (root) => {
       const [input] = root.all('input')
-      assert.equal(input!.attributes['aria-label'], 'Name of this card')
       assert.equal(input!.attributes.maxlength, '200')
-      assert.match(root.text, /Only changes the name here\. Bot's title: Arrange beds/)
-      const button = (text: string) => root.all('button').find((one) => one.text === text)!
-      button('Save').press()
-      button("Use the bot's title").press()
-      assert.deepEqual(given, ['Bed map', null])
+      input!.send('input', { target: { value: 'Beds' } })
+      const by = (text: string) => root.all('button').find((one) => one.text.trim() === text)!
+      by('Save').press()
+      by("Use the bot's title").press()
+      button(root, 'Take Pick a bin icon out of this thread')!.press()
+      by('Add an item').press()
+      button(root, 'Unpin Arrange beds')!.press()
+      input!.send('keydown', { key: 'Escape' })
+      assert.deepEqual(did, [
+        ['type', 'Beds'],
+        ['save', 'Bed map'],
+        ['save', null],
+        ['out', 60],
+        'add',
+        'unpin',
+        'close'
+      ])
     })
   }))
 
-test('the progress of the request hides while the card asks, and shows otherwise', () =>
-  inLanguage('en', () => {
-    assert.equal(findAll(rowText([beds]), withClass('stage-strip')).length, 0)
-    const working = { ...beds, status: 'in_progress' as const, question: null, questionId: null }
-    const drawn = rowText([working])
-    assert.equal(findAll(drawn, withClass('stage-strip')).length, 1)
-    assert.match(textOf(drawn), /12 of 17 steps done/)
-    assert.equal(findAll(rowText([working], {}, true), withClass('stage-strip')).length, 1, 'unfolded too')
-  }))
-
-test('a card shows the question, and the item it is from only when the card has another name', () =>
-  inLanguage('en', () => {
-    assert.match(textOf(rowText([beds])), /Snap to the grid\?/)
-    assert.equal(findAll(rowText([beds]), withClass('from')).length, 0)
-    assert.equal(textOf(findAll(rowText([beds], { name: 'Bed map' }), withClass('from'))), 'Item: Arrange beds')
-  }))
-
-test('an answer just sent shows when it left and what you said', () =>
-  inLanguage('en', () => {
-    const at = NOW - 60_000
-    const sent = {
-      ...beds,
-      status: 'waiting' as const,
-      answeredAt: at,
-      yourAnswer: { at, answers: [{ question: 'Snap?', reply: 'Snap to the grid' }], noReply: false }
-    }
-    assert.match(textOf(findAll(cardOf([sent]), withClass('turn'))), /^Answer sent at .+, not read yet$/)
-    assert.match(textOf(rowText([sent])), /You said: Snap to the grid/)
-  }))
-
-test('a card with nothing left open says so, and is cleared by a press; one that cannot be read does not', () =>
+test('a thread with nothing left open says so, and is cleared by a press; one that cannot be read does not', () =>
   inLanguage('en', () => {
     const thread = threadOf(beds, bin)
     const closed = { status: 'done' as const, at: NOW - 60_000 }
     const done = { ...thread, items: thread.items.map((one) => ({ ...one, closed })) }
     let cleared = 0
     const drawn = cardOf([], done, { onUnpin: () => cleared++ })
-    assert.match(textOf(findAll(drawn, withClass('turn'))), /^All 2 items done, the last at /)
+    assert.match(textOf(findAll(drawn, withClass('line-state'))), /^All 2 items done, the last at /)
     press(findAll(drawn, labelled('Clear Arrange beds'))[0]!)
     assert.equal(cleared, 1)
-    const lost = cardOf([], thread)
-    assert.equal(textOf(findAll(lost, withClass('turn'))), "Can't be read now")
+    let edited = 0
+    const lost = cardOf([], thread, { onEdit: () => edited++ })
+    assert.equal(textOf(findAll(lost, withClass('line-state'))), "Can't be read now")
     assert.equal(findAll(lost, labelled('Clear Arrange beds')).length, 0)
-    const half = cardOf([beds], { ...thread, items: thread.items })
-    assert.match(textOf(findAll(half, withClass('turn'))), /· 1 can't be read$/)
+    press(findAll(lost, labelled('Edit thread Arrange beds'))[0]!)
+    assert.equal(edited, 1, 'it can still be unpinned')
+    assert.deepEqual(lineOf([working], {}, thread), ['Working', "need: 1 can't be read"])
     const canceled = {
       ...done,
       items: done.items.map((one) => ({ ...one, closed: { ...closed, status: 'canceled' as const } }))
     }
-    assert.match(textOf(findAll(cardOf([], canceled), withClass('turn'))), /^All 2 items closed, the last at /)
-  }))
-
-test('a snoozed item stays in its card and says until when', () =>
-  inLanguage('en', () => {
-    const asleep = { ...beds, snoozedUntil: NOW + 2 * DAY }
-    assert.equal(textOf(findAll(cardOf([asleep]), withClass('turn'))), 'Snoozed until Fri, Nov 27')
+    assert.match(textOf(findAll(cardOf([], canceled), withClass('line-state'))), /^All 2 items closed, the last at /)
   }))
 
 test('the item list opens an item, takes one out, and names the bots when there are several', () =>
@@ -297,36 +344,42 @@ test('the thread is chosen by a press or its digit, and the keys stay inside the
     assert.equal(stopped, 4)
   }))
 
-test('the folded line counts everything in no thread and names what is overdue or due today', () =>
+test('the line of what is not pinned counts all of it, and names what cannot wait where there is room', () =>
   inLanguage('en', () => {
-    const due = {
-      ...bin,
-      title: 'Pay the bill',
-      deadline: { label: 'Overdue since Nov 20', at: NOW - 5 * DAY, overdue: true }
-    }
+    const late = { label: 'Overdue since Nov 20', at: NOW - 5 * DAY, overdue: true }
+    const due = { ...bin, title: 'Pay the bill', deadline: late }
     const asleep = item({ number: 5, snoozedUntil: NOW + DAY })
     const thread = threadOf(beds)
-    const opened: number[] = []
-    const line = restLine(board([beds, due, asleep], [thread]), (one) => one.number === 60)
-    const drawn = draw(RestSummary({ line, open: false, onToggle: no, onOpenItem: (one) => opened.push(one.number) }))
-    assert.match(textOf(drawn), /2 other items.*1 needs you · 1 snoozed.*1 new.*Overdue since Nov 20: Pay the bill/s)
-    press(findAll(drawn, withClass('rest-due'))[0]!)
-    assert.deepEqual(opened, [60])
-    const open = draw(RestSummary({ line, open: true, onToggle: no, onOpenItem: no }))
-    assert.ok(!/Pay the bill|1 new/.test(textOf(open)))
+    const did: unknown[] = []
+    const line = restLine(board([beds, due, asleep, { ...working, number: 6 }], [thread]), (one) => one.number === 60)
+    const summary = (props: Partial<Parameters<typeof RestSummary>[0]> = {}) =>
+      draw(
+        RestSummary({
+          line,
+          open: false,
+          named: true,
+          onToggle: () => did.push('list'),
+          onOpen: (one) => did.push(one.number),
+          ...props
+        })
+      )
     assert.match(
-      textOf(
-        draw(
-          RestSummary({
-            line: { ...line, count: 0, needsYou: 0, snoozed: 0, dues: [], fresh: 0 },
-            open: false,
-            onToggle: no,
-            onOpenItem: no
-          })
-        )
-      ),
-      /No other items/
+      textOf(summary()),
+      /Not pinned: \s*1 needs you, 1 other, 1 snoozed\s*1 new\s*Overdue:\s*Pay the bill, Garden Builder/
     )
+    press(findAll(summary(), withClass('rest-due'))[0]!)
+    const narrow = summary({ named: false })
+    assert.match(textOf(narrow), /1 overdue/)
+    assert.ok(!/Pay the bill/.test(textOf(narrow)))
+    press(findAll(narrow, withClass('rest-due'))[0]!)
+    assert.deepEqual(did, [60, 60], 'the only one opens at once')
+    const three = { ...line, overdue: [due, due, due].map((one, at) => ({ ...one, number: at })) }
+    press(findAll(summary({ line: three, named: false }), withClass('rest-due'))[0]!)
+    assert.match(textOf(summary({ line: three })), /1 more/)
+    assert.deepEqual(did.slice(2), ['list'], 'of several the list opens')
+    assert.ok(!/Pay the bill|1 new/.test(textOf(summary({ open: true }))))
+    const nothing = { ...line, count: 0, needsYou: 0, others: 0, snoozed: 0, overdue: [], fresh: 0 }
+    assert.match(textOf(summary({ line: nothing })), /Not pinned: \s*nothing/)
   }))
 
 /** The card of a thread with its row in it, as the panel draws it. */
@@ -363,21 +416,20 @@ function drawnThread(
     onAnswer: no,
     onUndo: no,
     onNudge: no,
+    draft: undefined,
+    onDraft: no,
+    evidence: { beside: false, open: false, why: true, onToggle: no },
     ...row
   }
   const card = {
     view,
     now: NOW,
     colors: {},
-    listOpen: true,
-    renaming: false,
-    onOpen: no,
+    open: expanded,
+    edit: null,
+    onEdit: no,
     onOpenItem: no,
-    onToggleList: no,
-    onRename: no,
-    onRenamed: no,
     onUnpin: no,
-    onTakeOut: no,
     onAdd: no,
     onLeaveOut: no
   }
@@ -386,29 +438,35 @@ function drawnThread(
 const button = (root: MountedNode, label: string) =>
   root.all('button').find((one) => one.attributes['aria-label'] === label)
 
-test('an item in a thread is answered, snoozed and nudged from its row there, as in the list', () =>
+test('an item in a thread is opened from its line, and nudged and snoozed once it is open', () =>
   inLanguage('en', () => {
     const pressed: string[] = []
-    const quick = {
-      ...beds,
-      quickReply: { question: 'Snap to the grid?', label: 'Yes' },
-      stalled: { kind: 'quiet' as const, at: NOW - DAY, nudgedAt: null, autoNudged: false }
+    const stalled = { kind: 'quiet' as const, at: NOW - DAY, nudgedAt: null, autoNudged: false }
+    const did = {
+      onToggle: () => pressed.push('open'),
+      onNudge: () => pressed.push('nudge'),
+      onSnooze: () => pressed.push('snooze')
     }
-    drawnThread(
-      [quick],
-      false,
-      {
-        onQuick: () => pressed.push('answer'),
-        onSnooze: () => pressed.push('snooze'),
-        onNudge: () => pressed.push('nudge')
-      },
-      (root) => {
-        button(root, 'Reply Yes to Garden Builder')!.press()
-        button(root, 'Snooze until tomorrow, 9 AM')!.press()
-        button(root, 'Nudge Garden Builder to pick the work back up')!.press()
-      }
-    )
-    assert.deepEqual(pressed, ['answer', 'snooze', 'nudge'])
+    drawnThread([{ ...beds, stalled }], false, did, (root) => {
+      assert.equal(root.all('button').length, 1, 'the line is one press')
+      root.all('.item')[0]!.press()
+    })
+    const detail = {
+      questionId: 'q1',
+      decisions: [],
+      moreDecisions: 0,
+      explanation: null,
+      description: null,
+      history: [],
+      brief: null,
+      pictures: [],
+      files: { names: [], on: null }
+    }
+    drawnThread([{ ...beds, stalled }], true, { ...did, detail: { status: 'ready', detail } }, (root) => {
+      button(root, 'Nudge Garden Builder to pick the work back up')!.press()
+      assert.ok(root.all('button').some((one) => one.text.trim() === 'Snooze until…'))
+    })
+    assert.deepEqual(pressed, ['open', 'nudge'])
   }))
 
 test('an item unfolded in a thread takes a reply and merges, as in the list', () =>
@@ -416,13 +474,15 @@ test('an item unfolded in a thread takes a reply and merges, as in the list', ()
     const answers: unknown[] = []
     const steps: string[] = []
     const detail = {
+      questionId: 'q1',
       decisions: [{ question: 'Snap to the grid?', replies: [{ label: 'Yes', recommended: true }] }],
       moreDecisions: 0,
       explanation: null,
       description: null,
       history: [],
       brief: null,
-      pictures: []
+      pictures: [],
+      files: { names: [], on: null }
     }
     const pr = {
       repo: 'example/garden-app',
@@ -458,34 +518,29 @@ test('an item unfolded in a thread takes a reply and merges, as in the list', ()
   }))
 
 test('a key acts on the row it is pressed on; from the parts of a card, J and K go on from its row', () =>
-  inLanguage('en', () =>
-    drawnThread([beds, bin], false, {}, (root) => {
+  inLanguage('en', () => {
+    const detail = {
+      questionId: 'q1',
+      decisions: [],
+      moreDecisions: 0,
+      explanation: null,
+      description: null,
+      history: [],
+      brief: null,
+      pictures: [],
+      files: { names: [], on: null }
+    }
+    drawnThread([beds, bin], true, { detail: { status: 'ready', detail } }, (root) => {
       const [row] = root.all('.item')
       const rows = (node: MountedNode) => keyRows(node as unknown as HTMLElement) as unknown as Record<string, unknown>
       assert.deepEqual(rows(row!), { own: row, from: row, onRow: true })
-      const pencil = button(root, 'Rename Arrange beds')!
-      assert.deepEqual(rows(pencil), { own: null, from: row, onRow: false }, 'nor on the item under another part')
-      const reply = root.all('.quickbar')[0]!.all('button')[0]!
+      const other = root.all('.item-link')[0]!
+      assert.deepEqual(rows(other), { own: null, from: row, onRow: false }, 'the keys never act on another item')
+      const snooze = root.all('.act')[0]!
       assert.deepEqual(
-        rows(reply),
+        rows(snooze),
         { own: row, from: row, onRow: false },
         'Enter on a button beside the row presses it'
       )
-      const out = button(root, 'Take Pick a bin icon out of this thread')!
-      assert.deepEqual(rows(out), { own: null, from: row, onRow: false }, 'the keys never act on another item')
     })
-  ))
-
-test('a press on the name or the turn opens the item of the card; one on the pencil does not', () =>
-  inLanguage('en', () => {
-    let opened = 0
-    const drawn = cardOf([beds], undefined, { row: 'row', onOpen: () => opened++ })
-    const presses = findAll(drawn, (node) => typeof node.props.onClick === 'function' && node.type !== 'button')
-    assert.deepEqual(
-      presses.map((node) => textOf([node])),
-      ['Arrange beds', 'Needs your answer']
-    )
-    presses.forEach(press)
-    assert.equal(opened, 2)
-    assert.equal(findAll(presses, (node) => node.type === 'button').length, 0)
   }))

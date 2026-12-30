@@ -186,7 +186,7 @@ test("a CLI row carries its last activity, its brief's scope line and what its l
   assert.equal(row?.activityAt, NOW - DAY)
   assert.equal(row?.scope, 'Garden app: Planner')
   assert.deepEqual(row?.progress, {
-    prs: [{ state: 'merged', checks: 'success', changesRequested: false }],
+    prs: [{ link: { repo: 'acme/app', number: 3 }, state: 'merged', checks: 'success', changesRequested: false }],
     workerRunning: false,
     pageLinked: true,
     wakesAt: []

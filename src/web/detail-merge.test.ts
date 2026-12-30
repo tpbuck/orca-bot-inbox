@@ -1,8 +1,8 @@
 import { assert, test } from 'orca/testing'
 import { parseBrief } from '../brief'
-import { item } from '../test-fixtures'
+import { inLanguage, item } from '../test-fixtures'
 import type { BotItem, ItemDetail, PrQuality } from '../protocol'
-import { Detail } from './app'
+import { Detail } from './card-view'
 import type { MergeEntry } from './merge-view'
 import { mounted, type MountedNode } from './mounted'
 
@@ -45,12 +45,19 @@ Seeds dry out.
 
 /** The unfolded card of an item with ready pull requests: what it draws, and what each press asked for. */
 function card(
-  fields: { detail?: Partial<ItemDetail>; item?: Partial<BotItem>; prs?: number[]; merges?: MergeEntry[] },
+  fields: {
+    detail?: Partial<ItemDetail>
+    item?: Partial<BotItem>
+    prs?: number[]
+    merges?: MergeEntry[]
+    quality?: PrQuality[]
+  },
   check: (root: MountedNode, asked: string[]) => void
 ) {
   const asked: string[] = []
   const prs = fields.prs ?? [42]
   const detail: ItemDetail = {
+    questionId: 'q7',
     decisions: [ASK],
     moreDecisions: 0,
     explanation: null,
@@ -58,6 +65,7 @@ function card(
     history: [],
     brief: null,
     pictures: [],
+    files: { names: [], on: null },
     ...fields.detail
   }
   mounted(
@@ -71,8 +79,13 @@ function card(
       answers: undefined,
       onAnswer: (answers: { reply: string }[]) => asked.push(`answer ${answers.map((one) => one.reply).join()}`),
       onUndo: () => asked.push('undo'),
+      draft: undefined,
+      onDraft: () => undefined,
+      evidence: { beside: false, open: false, why: true, onToggle: () => undefined },
+      onSnooze: () => undefined,
+      onOpenChat: () => undefined,
       colors: {},
-      quality: prs.map(ready),
+      quality: fields.quality ?? prs.map(ready),
       merge: {
         entries: fields.merges ?? [],
         onStep: (one: { number: number }, step: string) => asked.push(`${step} #${one.number}`)
@@ -89,13 +102,19 @@ const inBox = (root: MountedNode) =>
     .childNodes.filter((node) => node.nodeType === 1)
     .map((node) => node.attributes.class?.split(' ')[0])
 
-test('Merge sits in the decision box, under the replies and before the reasons, and nowhere else on the card', () => {
+test('Merge comes first in the card, before the question that waits for it, and nowhere else', () => {
   card({ detail: { brief: BRIEF } }, (root) => {
     assert.equal(root.all('.merge').length, 1)
-    const order = inBox(root)
-    assert.equal(order.indexOf('merge'), order.indexOf('ask-block') + 1, order.join(', '))
-    assert.ok(order.indexOf('merge') < order.indexOf('why'), order.join(', '))
+    assert.deepEqual(inBox(root), ['who', 'merge', 'ask-block'])
   })
+})
+
+test('the merge is the one green press while a reply only reports it; a question about something else keeps its own', () => {
+  const report = { question: 'Is it in?', replies: [{ label: 'I merged it', recommended: true }] }
+  card({ detail: { decisions: [report] } }, (root) => assert.equal(root.all('.reply.recommended').length, 0))
+  card({ prs: [], detail: { decisions: [report] } }, (root) => assert.equal(root.all('.reply.recommended').length, 1))
+  const colour = { question: 'Which colour?', replies: [{ label: 'Green', recommended: true }] }
+  card({ detail: { decisions: [colour] } }, (root) => assert.equal(root.all('.reply.recommended').length, 1))
 })
 
 test('on a card that asks nothing, Merge comes first, right under who it is from', () => {
@@ -106,14 +125,15 @@ test('on a card that asks nothing, Merge comes first, right under who it is from
 })
 
 test('the confirm, the merging, the merged and the error lines take the place of the button', () => {
-  const merge = { ...pr(42), base: 'main' }
+  const merge = { ...pr(42), base: 'main', head: 'a1b2c3d', passed: true }
   for (const [state, shown] of [
     ['confirming', '.merge-confirm'],
     ['merging', '.muted'],
     [{ merged: true, note: null }, '.merge-done'],
-    [{ error: 'HTTP 502' }, '.merge-error']
+    [{ error: 'HTTP 502' }, '.merge-error'],
+    [{ changed: 'new commits' }, '.merge-changed']
   ] as const)
-    card({ merges: [{ pr: merge, question: null, state }] }, (root) => {
+    card({ merges: [{ pr: merge, asks: [null], state }] }, (root) => {
       const [box] = root.all('.decision')
       assert.equal(root.all('.merge').length, 1)
       assert.equal(box!.all('.merge')[0]?.all(shown).length, 1, shown)
@@ -125,10 +145,13 @@ test('pressing Merge, its confirm or its Cancel never sends a reply, and picking
     root.all('.merge-button')[0]!.press()
     assert.deepEqual(asked, ['ask #42'])
   })
-  card({ merges: [{ pr: { ...pr(42), base: 'main' }, question: null, state: 'confirming' }] }, (root, asked) => {
-    for (const button of root.all('.merge')[0]!.all('button')) button.press()
-    assert.deepEqual(asked, ['confirm #42', 'cancel #42'])
-  })
+  card(
+    { merges: [{ pr: { ...pr(42), base: 'main', head: 'a1b2c3d', passed: true }, asks: [null], state: 'confirming' }] },
+    (root, asked) => {
+      for (const button of root.all('.merge')[0]!.all('button')) button.press()
+      assert.deepEqual(asked, ['confirm #42', 'cancel #42'])
+    }
+  )
   card({}, (root, asked) => {
     root.all('.reply')[0]!.press()
     assert.deepEqual(asked, ['answer Yes, merge'])
@@ -149,7 +172,11 @@ test('a merge made here stays said on the card once the panel forgot the press',
     assert.equal(root.all('.merge-done')[0]!.text.trim(), 'example/garden-app#42 fusionnée')
   })
   // said once while the panel still remembers it
-  const done = { pr: { ...pr(42), base: 'main' }, question: null, state: { merged: true as const, note: null } }
+  const done = {
+    pr: { ...pr(42), base: 'main', head: 'a1b2c3d', passed: true },
+    asks: [null],
+    state: { merged: true as const, note: null }
+  }
   card({ prs: [], merges: [done], item: { merged: ['Example/Garden-App#42'] } }, (root) => {
     assert.equal(root.all('.merge-done').length, 1)
   })
@@ -174,3 +201,29 @@ test('a merge that may not be the answer offers it in one press, unless a reply 
   // "Yes, merge" is among the replies
   card({ prs: [], item: merged }, (root) => assert.equal(root.all('.merged-reply').length, 0))
 })
+
+test('a pull request with no button says why in its place, wherever its item stands; checks that passed or never ran are told apart', () =>
+  inLanguage('en', () => {
+    const merge = ready(42).merge!
+    const said = (quality: PrQuality, status: BotItem['status'] = 'in_progress') => {
+      let text = ''
+      card({ quality: [quality], item: { status } }, (root) => {
+        text = [...root.all('.merge-facts .muted'), ...root.all('.not-ready li')].map((one) => one.text.trim()).join()
+      })
+      return text.replace(/\s+/g, ' ')
+    }
+    const ref = 'example/garden-app#42 · '
+    const { repo, number } = ready(42)
+    assert.equal(said({ repo, number, state: 'reading' }), `${ref}Checking whether this can be merged…`)
+    const unknown = { ...merge, mergeable: 'UNKNOWN' as const }
+    assert.equal(said({ ...ready(42), merge: unknown, checking: true }), `${ref}Checking whether this can be merged…`)
+    assert.match(said({ ...ready(42), merge: unknown }), /GitHub has not yet worked out/)
+    assert.match(said({ repo, number, state: 'failed', reason: 'HTTP 502' }), /could not be read/)
+    assert.match(said({ ...ready(42), checks: [{ name: 'test', state: 'running' }] }), /its checks are still running/)
+    assert.match(said({ repo, number, state: 'running', checks: [], merge }), /its checks are still running/)
+    assert.equal(said(ready(42)), 'No checks on this pull request, no conflict with main')
+    assert.equal(
+      said({ ...ready(42), checks: [{ name: 'test', state: 'pass' }] }),
+      'Checks passed, no conflict with main'
+    )
+  }))

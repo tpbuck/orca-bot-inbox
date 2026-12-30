@@ -10,7 +10,10 @@ import {
   threadView,
   withClosed,
   withItems,
-  itemOnCard
+  itemOnCard,
+  isYourTurn,
+  openByItself,
+  turnsOf
 } from './focus'
 import { itemKey } from './items'
 import { DAY, item, NOW } from './test-fixtures'
@@ -198,11 +201,77 @@ test('with no question left a card says whose turn it is', () => {
   assert.equal(states(garden(1, { status: 'waiting', waitsOn: null, yourAnswer: answered })), 'working')
 })
 
-test('an answer just sent shows before the next question, for the moment the panel holds it', () => {
+test('an answer sent leaves the card to the next question at once; one still leaving keeps it', () => {
   const sent = garden(1, { status: 'waiting', answeredAt: answered.at, yourAnswer: answered })
-  assert.equal(look([sent, garden(2)]).state, 'you')
-  const held = look([sent, garden(2)], [itemKey(sent)])
-  assert.deepEqual([held.state, held.shown?.number, held.needsYou], ['sent', 1, 1])
+  const view = look([sent, garden(2)], [itemKey(sent)])
+  assert.deepEqual([view.state, view.shown?.number, view.needsYou], ['you', 2, 1])
+})
+
+const PR = { repo: 'example/garden-app', number: 42 }
+const linked = (state: 'open' | 'merged' = 'open') => [
+  { ...PR, url: 'https://github.com/example/garden-app/pull/42', title: 'Map', state, checks: 'success' as const }
+]
+/** The board's read of that pull request, ready to merge, for each item given. */
+const readyFor = (...items: BotItem[]): Partial<Board> => ({
+  quality: Object.fromEntries(
+    items.map((one) => [
+      itemKey(one),
+      [
+        {
+          ...PR,
+          state: 'none' as const,
+          checks: [],
+          merge: { base: 'main', head: 'a1', mergeable: 'MERGEABLE' as const, changesRequested: false }
+        }
+      ]
+    ])
+  )
+})
+
+test('a pull request ready to merge makes it your turn, after an open question and before all else', () => {
+  const [question, ready] = [garden(1), garden(2, { ...working, prs: linked() })]
+  const items = [question, ready, garden(3, working)]
+  const threads = threadOf(items)
+  const all = threadView(threads[0]!, board(items, threads, readyFor(ready)))
+  assert.deepEqual([all.state, all.shown?.number, all.questions, all.ready], ['you', 1, 1, 1])
+  const rest = items.slice(1)
+  const later = threadView(threads[0]!, board(rest, threads, readyFor(ready)))
+  assert.deepEqual([later.state, later.shown?.number, later.questions, later.ready], ['merge', 2, 0, 1])
+  assert.equal(isYourTurn(later) && isYourTurn(all), true)
+  // merged from the panel a moment ago, or set aside: nothing is asked of you
+  for (const fields of [{ merged: ['example/garden-app#42'] }, { snoozedUntil: NOW + DAY }]) {
+    const one = { ...ready, ...fields }
+    const view = threadView(threads[0]!, board([one], threads, readyFor(one)))
+    assert.equal(isYourTurn(view), false)
+    assert.equal(view.ready, 0)
+  }
+})
+
+test('a card counts every question its items ask, not only the first of each', () => {
+  assert.equal(look([garden(1, { moreQuestions: 3 }), garden(2), garden(3, working)]).questions, 5)
+})
+
+test('the threads are yours or the bots’, each in the order pinned; an open one keeps its place', () => {
+  const items = [garden(1, working), garden(2), garden(3)]
+  const threads = pinned(...items)
+  const all = board(items, threads)
+  const { yours, bots } = turnsOf(threads.map((thread) => threadView(thread, all)))
+  assert.deepEqual([yours.map((one) => one.id), bots.map((one) => one.id)], [['t2', 't3'], ['t1']])
+})
+
+test('the card open by itself is the first of yours, and stays while it is yours, whoever asks before it', () => {
+  const items = [garden(1, working), garden(2), garden(3)]
+  const threads = pinned(...items)
+  const yours = (now: BotItem[]) => {
+    const all = board(now, threads)
+    return turnsOf(threads.map((thread) => threadView(thread, all))).yours
+  }
+  assert.equal(openByItself(yours(items), null), itemKey(items[1]!))
+  const earlier = [garden(1), garden(2), garden(3)]
+  assert.equal(openByItself(yours(earlier), itemKey(items[1]!)), itemKey(items[1]!), 'never swapped')
+  const answeredNow = [garden(1), garden(2, working), garden(3)]
+  assert.equal(openByItself(yours(answeredNow), itemKey(items[1]!)), itemKey(items[0]!))
+  assert.equal(openByItself([], null), null)
 })
 
 test('a snoozed item does not ask, and says so only when nothing else goes on', () => {
@@ -291,7 +360,7 @@ test('no open item is ever missing from both Focus and the folded list', () => {
   })
 })
 
-test('the folded line counts every item left, and names those overdue before those due today', () => {
+test('the line of what is not pinned counts every item left, and names what is ready, overdue and due today', () => {
   const today = new Date(new Date(NOW).toDateString()).getTime()
   const late = (number: number, days: number) =>
     garden(number, { deadline: { label: `Overdue ${days}`, at: today - days * DAY, overdue: true } })
@@ -300,14 +369,17 @@ test('the folded line counts every item left, and names those overdue before tho
     garden(2, { deadline: { label: 'Today', at: today, overdue: false } }),
     late(3, 1),
     late(4, 5),
-    garden(5, { ...working, deadline: { label: 'Friday', at: today + 2 * DAY, overdue: false } }),
+    garden(5, { ...working, prs: linked(), deadline: { label: 'Friday', at: today + 2 * DAY, overdue: false } }),
     { ...late(6, 2), snoozedUntil: NOW + DAY }
   ]
-  const line = restLine(board(items, pinned(items[0]!)), (one) => one.number === 3 || one.number === 6)
+  const all = board(items, pinned(items[0]!), readyFor(items[4]!))
+  const line = restLine(all, (one) => one.number === 3 || one.number === 6)
+  const numbered = (list: BotItem[]) => list.map((one) => one.number)
   assert.deepEqual(
-    { ...line, dues: line.dues.map((one) => one.number) },
-    { count: 5, needsYou: 3, snoozed: 1, fresh: 1, dues: [4, 3, 2], moreDues: 0 }
+    { ...line, ready: numbered(line.ready), overdue: numbered(line.overdue), today: numbered(line.today) },
+    { count: 5, needsYou: 3, others: 1, snoozed: 1, fresh: 1, ready: [5], overdue: [4, 3], today: [2] }
   )
+  assert.equal(line.needsYou + line.others + line.snoozed, line.count, 'nothing is left out of the counts')
 })
 
 test('threads read back from storage keep only well-formed ones', () => {
@@ -317,6 +389,44 @@ test('threads read back from storage keep only well-formed ones', () => {
     assert.deepEqual(threadsFrom(nothing), [])
   const odd = { ...thread, name: 4, out: 'x', items: [...thread!.items, { bot: 'B' }, null] }
   assert.deepEqual(threadsFrom([odd]), [thread])
+})
+
+test('threads pinned before the update keep their names, their order and their items', () => {
+  // as version 0.3.1 wrote them
+  const stored = [
+    {
+      id: 'b2',
+      name: 'Bed map',
+      out: ['Garden#7'],
+      items: [
+        { bot: 'Garden', number: 1, uid: 'u1', title: 'Arrange beds', addedAt: NOW - 2 * DAY, closed: null },
+        {
+          bot: 'Garden',
+          number: 2,
+          uid: 'u2',
+          title: 'Label the paths',
+          addedAt: NOW - 2 * DAY,
+          closed: { at: NOW - DAY, status: 'done' }
+        }
+      ]
+    },
+    {
+      id: 'a1',
+      name: null,
+      out: [],
+      items: [{ bot: 'Kitchen', number: 1, uid: 'k1', title: 'Plan meals', addedAt: NOW - 2 * DAY, closed: null }]
+    }
+  ]
+  const threads = threadsFrom(JSON.parse(JSON.stringify(stored)))
+  assert.deepEqual(threads, stored)
+  const views = threads.map((thread) => threadView(thread, board([], threads)))
+  assert.deepEqual(
+    views.map((view) => [view.name, view.entries.length]),
+    [
+      ['Bed map', 2],
+      ['Plan meals', 1]
+    ]
+  )
 })
 
 test('an item being answered keeps its card while its answer can be taken back, then while it leaves', () => {

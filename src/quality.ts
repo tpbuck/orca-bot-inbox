@@ -10,28 +10,55 @@ export type PrRef = { repo: string; number: number }
 /** A pull request as the worker keeps its last read: the same whatever case its repo is written in. */
 export const prKey = (pr: PrRef) => `${pr.repo.toLowerCase()}#${pr.number}`
 
-/** The item's linked pull requests still open (or not checked by Orca yet) in a repo of the Code health repos setting. */
-export function qualityPrs(item: BotItem, repos: readonly CodeRepo[]): PrRef[] {
+/** A pull request to read, for its merge alone when its repo is not one of the Code health repos setting. */
+export type PrToRead = PrRef & { mergeOnly?: true }
+/** What the last read of a pull request found: once merged or closed, nothing more is read of it. */
+export type PrRead = PrQuality | 'merged' | 'closed'
+type LastRead = (pr: PrRef) => PrRead | undefined
+
+/** The item's linked pull requests to read: all but those Orca saw merged or closed. */
+export function qualityPrs(item: BotItem, repos: readonly CodeRepo[]): PrToRead[] {
   const listed = new Set(repos.map((one) => one.repo.toLowerCase()))
   return item.prs
-    .filter((pr) => pr.state !== 'merged' && pr.state !== 'closed' && listed.has(pr.repo.toLowerCase()))
-    .map(({ repo, number }) => ({ repo, number }))
+    .filter((pr) => pr.state !== 'merged' && pr.state !== 'closed')
+    .map(({ repo, number }) => ({
+      repo,
+      number,
+      ...(listed.has(repo.toLowerCase()) ? {} : { mergeOnly: true as const })
+    }))
 }
 
 /**
- * Each item's pull request quality, by item key; `lastRead` gives a pull request's last read, null
- * once it was found merged or closed, undefined before its first read.
+ * The item with its pull requests as GitHub last said they stand. Orca's own look at a link may be missing,
+ * or older than the merge; one it saw merged or closed stays so.
  */
+export function withPrsRead(item: BotItem, lastRead: LastRead): BotItem {
+  const stateOf = <State extends string | null>(pr: PrRef, state: State) => {
+    const read = state === 'merged' || state === 'closed' ? undefined : lastRead(pr)
+    if (typeof read === 'string') return read
+    return read?.merge ? (read.state === 'draft' ? 'draft' : 'open') : state
+  }
+  return {
+    ...item,
+    prs: item.prs.map((pr) => ({ ...pr, state: stateOf(pr, pr.state) })),
+    progress: {
+      ...item.progress,
+      prs: item.progress.prs.map((pr) => (pr.link ? { ...pr, state: stateOf(pr.link, pr.state) } : pr))
+    }
+  }
+}
+
+/** What was read of each item's open pull requests, by item key; `lastRead` gives none before the first read. */
 export function qualityByItem(
   items: readonly BotItem[],
   repos: readonly CodeRepo[],
-  lastRead: (pr: PrRef) => PrQuality | null | undefined
+  lastRead: LastRead
 ): Record<string, PrQuality[]> {
   const byItem: Record<string, PrQuality[]> = {}
   for (const item of items) {
     const qualities = qualityPrs(item, repos).flatMap((pr) => {
       const found = lastRead(pr)
-      return found === null ? [] : [found ?? { ...pr, state: 'reading' as const }]
+      return typeof found === 'string' ? [] : [found ?? { ...pr, state: 'reading' as const }]
     })
     if (qualities.length) byItem[itemKey(item)] = qualities
   }

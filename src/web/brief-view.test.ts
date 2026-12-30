@@ -1,7 +1,7 @@
 import { assert, test } from 'orca/testing'
 import { parseBrief } from '../brief'
 import { inLanguage } from '../test-fixtures'
-import { BriefScope, BriefSections, BriefWhy } from './brief-view'
+import { BriefFirst, BriefLater, BriefScope, BriefWhy } from './brief-view'
 import { draw, findAll, textOf, withClass } from './drawn'
 
 const brief = parseBrief(`## Your decision
@@ -28,7 +28,7 @@ The reminder fixes that.
 
 test('the risk shows a coloured rating and its four lines as a labelled list', async () => {
   await inLanguage('en', () => {
-    const drawn = draw(BriefSections({ brief }))
+    const drawn = [...draw(BriefFirst({ brief })), ...draw(BriefLater({ brief }))]
     const [badge] = findAll(drawn, withClass('badge'))
     assert.equal(badge!.props.class, 'badge high')
     assert.equal(textOf([badge!]), 'High')
@@ -49,7 +49,7 @@ test('the risk shows a coloured rating and its four lines as a labelled list', a
 })
 
 test('the situation is plain paragraphs, and the evidence opens only web links', () => {
-  const drawn = draw(BriefSections({ brief }))
+  const drawn = [...draw(BriefFirst({ brief })), ...draw(BriefLater({ brief }))]
   const situation = findAll(drawn, withClass('brief-situation'))
   assert.deepEqual(
     findAll(situation, (node) => node.type === 'p').map((node) => textOf([node])),
@@ -71,10 +71,24 @@ test('the situation is plain paragraphs, and the evidence opens only web links',
 
 test('a rating that is missing draws no badge, and an empty section is left out', () => {
   const bare = parseBrief('## Your decision\nGo?\n## Risk\nUnsure.\n## The situation\n## Evidence and links\n- E')!
-  const drawn = draw(BriefSections({ brief: bare }))
+  const drawn = draw(BriefFirst({ brief: bare }))
   assert.equal(findAll(drawn, withClass('badge')).length, 0)
   assert.equal(findAll(drawn, withClass('brief-situation')).length, 0)
   assert.equal(findAll(drawn, withClass('brief-evidence')).length, 1)
+})
+
+test('what waits is how we would notice, undo and the evidence; all else is read first', async () => {
+  await inLanguage('en', () => {
+    const heads = (nodes: ReturnType<typeof draw>) =>
+      findAll(nodes, (node) => node.type === 'dt' || node.type === 'h3').map((node) => textOf([node]))
+    assert.deepEqual(heads(draw(BriefFirst({ brief }))), [
+      'RiskHigh',
+      'If you say yes',
+      'If you say no or wait',
+      'The situation'
+    ])
+    assert.deepEqual(heads(draw(BriefLater({ brief }))), ["How we'd notice", 'Undo', 'Evidence and links'])
+  })
 })
 
 test('the decision box carries the scope above the question and the why under the replies', async () => {
@@ -109,7 +123,7 @@ test('a table in any section of a brief is drawn as one, in the risk too', () =>
   const tables = (nodes: ReturnType<typeof draw>) =>
     findAll(nodes, (node) => node.type === 'table').map((node) => textOf([node]))
   assert.deepEqual(tables(draw(BriefWhy({ brief }))), ['BedSunNorthnone'])
-  const drawn = draw(BriefSections({ brief }))
+  const drawn = [...draw(BriefFirst({ brief })), ...draw(BriefLater({ brief }))]
   assert.deepEqual(tables(drawn), Array(4).fill('BedSunNorthnone'))
   assert.equal(textOf(findAll(drawn, withClass('risk-note'))), 'overallBedSunNorthnoneRead twice.')
 })

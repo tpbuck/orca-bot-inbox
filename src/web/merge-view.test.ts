@@ -1,20 +1,27 @@
 import { assert, test } from 'orca/testing'
 import '../test-fixtures'
 import { draw, findAll, textOf, withClass, type Drawn } from './drawn'
-import { MergeButtons, nextMerge, requestMerge, type MergeEntry } from './merge-view'
+import { closeConfirms, MergeButtons, nextMerge, requestMerge, type MergeEntry } from './merge-view'
 import type { MergeablePr } from '../merge'
+import type { PrQuality } from '../protocol'
 
 const PR: MergeablePr = {
   repo: 'example/garden-app',
   number: 42,
   url: 'https://github.com/example/garden-app/pull/42',
-  base: 'main'
+  title: 'Seed tray',
+  base: 'main',
+  head: 'a1b2c3d',
+  passed: true
 }
 const OTHER: MergeablePr = {
   repo: 'example/seed-api',
   number: 7,
   url: 'https://github.com/example/seed-api/pull/7',
-  base: 'trunk'
+  title: null,
+  base: 'trunk',
+  head: 'b2c3d4e',
+  passed: false
 }
 
 function drawn(ready: MergeablePr[], merges: MergeEntry[] = []) {
@@ -25,7 +32,8 @@ function drawn(ready: MergeablePr[], merges: MergeEntry[] = []) {
       merges,
       onAsk: (pr) => asked.push(`ask ${pr.repo}#${pr.number}`),
       onConfirm: (pr) => asked.push(`confirm ${pr.repo}#${pr.number}`),
-      onCancel: (pr) => asked.push(`cancel ${pr.repo}#${pr.number}`)
+      onCancel: (pr) => asked.push(`cancel ${pr.repo}#${pr.number}`),
+      onLook: (pr) => asked.push(`look ${pr.repo}#${pr.number}`)
     })
   )
   const buttons = findAll(nodes, (node) => node.type === 'button')
@@ -52,7 +60,7 @@ test('each ready pull request has its own Merge button naming its repo and numbe
 })
 
 test('confirming asks in one line, naming the base, and only its own button merges', () => {
-  const { text, buttons, press, asked } = drawn([PR, OTHER], [{ pr: PR, question: null, state: 'confirming' }])
+  const { text, buttons, press, asked } = drawn([PR, OTHER], [{ pr: PR, asks: [null], state: 'confirming' }])
   assert.match(text, /Fusionner example\/garden-app#42 dans main \?/)
   assert.deepEqual(
     buttons.map((one) => textOf([one]).trim()),
@@ -64,29 +72,87 @@ test('confirming asks in one line, naming the base, and only its own button merg
 })
 
 test('a pull request no longer ready drops its confirm: nothing can merge it', () => {
-  assert.deepEqual(drawn([], [{ pr: PR, question: null, state: 'confirming' }]).nodes, [])
+  assert.deepEqual(drawn([], [{ pr: PR, asks: [null], state: 'confirming' }]).nodes, [])
+})
+
+test('a confirm names and sends what was pressed, not what the pull request became since', () => {
+  const asked: MergeablePr[] = []
+  const nodes = draw(
+    MergeButtons({
+      ready: [{ ...PR, base: 'release', head: 'ffff999' }],
+      merges: [{ pr: PR, asks: [null], state: 'confirming' }],
+      onAsk: () => undefined,
+      onConfirm: (pr) => asked.push(pr),
+      onCancel: () => undefined,
+      onLook: () => undefined
+    })
+  )
+  assert.match(textOf(nodes).replace(/\s+/g, ' '), /dans main \?/)
+  const [yes] = findAll(nodes, (node) => node.type === 'button')
+  ;(yes!.props.onClick as () => void)()
+  assert.deepEqual(asked, [PR])
+})
+
+test('one that changed since the press says so, with no Merge, and offers to look again', () => {
+  const state = { changed: 'Elle a de nouveaux commits.' }
+  for (const ready of [[PR], []]) {
+    const { text, buttons, press, asked } = drawn(ready, [{ pr: PR, asks: [null], state }])
+    assert.match(text, /example\/garden-app#42 a changé .* Elle a de nouveaux commits\./)
+    assert.equal(buttons.length, 1)
+    press('Regarder à nouveau')
+    assert.deepEqual(asked, ['look example/garden-app#42'])
+  }
+})
+
+test('an open confirm closes when the last commit or the base changes, saying why, or when it is no longer ready', () => {
+  const read = (merge: object = {}, fields: object = {}): PrQuality[] => [
+    {
+      repo: PR.repo,
+      number: PR.number,
+      state: 'none',
+      checks: [],
+      merge: { base: 'main', head: 'a1b2c3d', mergeable: 'MERGEABLE', changesRequested: false, ...merge },
+      ...fields
+    } as PrQuality
+  ]
+  const open = { 'example/garden-app#42': { pr: PR, asks: [null], state: 'confirming' as const } }
+  const after = (qualities: PrQuality[]) => closeConfirms(open, qualities)['example/garden-app#42']?.state
+  assert.equal(closeConfirms(open, read()), open, 'nothing changed')
+  assert.deepEqual(after(read({ head: 'ffff999' })), { changed: 'Elle a de nouveaux commits.' })
+  assert.deepEqual(after(read({ base: 'release' })), {
+    changed: 'Elle serait maintenant fusionnée dans release, et non dans main.'
+  })
+  // the new commit's checks run: it is not ready, and still says what changed
+  assert.deepEqual(after(read({ head: 'ffff999' }, { checks: [{ name: 'test', state: 'running' }] })), {
+    changed: 'Elle a de nouveaux commits.'
+  })
+  // the same commit, not ready any more: the card's own line says why
+  assert.equal(after(read({ changesRequested: true })), undefined)
+  // only an open confirm: a merge under way is the worker's to refuse
+  const merging = { 'example/garden-app#42': { ...open['example/garden-app#42'], state: 'merging' as const } }
+  assert.equal(closeConfirms(merging, read({ head: 'ffff999' })), merging)
 })
 
 test('while it merges the card says so, with nothing to press', () => {
-  const { text, buttons } = drawn([PR], [{ pr: PR, question: null, state: 'merging' }])
+  const { text, buttons } = drawn([PR], [{ pr: PR, asks: [null], state: 'merging' }])
   assert.match(text, /Fusion de example\/garden-app#42…/)
   assert.equal(buttons.length, 0)
 })
 
 test('a merge says merged, even once the pull request is no longer offered, and when its bot was not told', () => {
-  const merged = drawn([], [{ pr: PR, question: null, state: { merged: true, note: null } }])
+  const merged = drawn([], [{ pr: PR, asks: [null], state: { merged: true, note: null } }])
   assert.equal(merged.text, 'example/garden-app#42 fusionnée')
   assert.equal(merged.buttons.length, 0)
   const untold = drawn(
     [],
-    [{ pr: PR, question: null, state: { merged: true, note: "Seed Keeper n'a pas été prévenu : bot not found" } }]
+    [{ pr: PR, asks: [null], state: { merged: true, note: "Seed Keeper n'a pas été prévenu : bot not found" } }]
   )
   assert.match(untold.text, /fusionnée Seed Keeper n'a pas été prévenu : bot not found/)
 })
 
 test('a merge refused shows the exact error gh gave, and Merge again while the pull request is ready', () => {
   const error = 'X Pull request example/garden-app#42 is not mergeable: the base branch policy prohibits the merge.'
-  const refused = drawn([PR], [{ pr: PR, question: null, state: { error } }])
+  const refused = drawn([PR], [{ pr: PR, asks: [null], state: { error } }])
   const [alert] = findAll(refused.nodes, (node: Drawn) => node.props.role === 'alert')
   assert.equal(textOf([alert!]).replace(/\s+/g, ' ').trim(), `example/garden-app#42 non fusionnée : ${error}`)
   assert.deepEqual(
@@ -94,9 +160,9 @@ test('a merge refused shows the exact error gh gave, and Merge again while the p
     ['Fusionner example/garden-app#42']
   )
   // no longer ready: the error stays, the button does not
-  assert.equal(drawn([], [{ pr: PR, question: null, state: { error } }]).buttons.length, 0)
+  assert.equal(drawn([], [{ pr: PR, asks: [null], state: { error } }]).buttons.length, 0)
   assert.equal(
-    findAll(drawn([], [{ pr: PR, question: null, state: { error } }]).nodes, withClass('merge-error')).length,
+    findAll(drawn([], [{ pr: PR, asks: [null], state: { error } }]).nodes, withClass('merge-error')).length,
     1
   )
 })
@@ -112,7 +178,9 @@ test('the confirmed merge asks the worker for that pull request of that item, an
     state: { merged: true, note: null },
     answered: true
   })
-  assert.deepEqual(sent, [{ number: 7, bot: 'Seed Keeper', repo: 'example/garden-app', pr: 42 }])
+  assert.deepEqual(sent, [
+    { number: 7, bot: 'Seed Keeper', repo: 'example/garden-app', pr: 42, head: 'a1b2c3d', base: 'main' }
+  ])
   assert.deepEqual(
     await requestMerge(answer({ merged: true, told: false, answered: false, reason: 'bot not found' }), item, PR),
     {
@@ -122,6 +190,11 @@ test('the confirmed merge asks the worker for that pull request of that item, an
   )
   assert.deepEqual(await requestMerge(answer({ merged: false, reason: 'HTTP 502' }), item, PR), {
     state: { error: 'HTTP 502' },
+    answered: false
+  })
+  const changed = answer({ merged: false, changed: true, reason: 'Elle a de nouveaux commits.' })
+  assert.deepEqual(await requestMerge(changed, item, PR), {
+    state: { changed: 'Elle a de nouveaux commits.' },
     answered: false
   })
   const failing = async () => {
@@ -135,6 +208,14 @@ test('only a confirm the card shows merges: a press asks, cancel takes the ask b
   assert.equal(nextMerge({ error: 'HTTP 502' }, 'ask'), 'confirming')
   assert.equal(nextMerge('confirming', 'cancel'), null)
   assert.equal(nextMerge('confirming', 'confirm'), 'merging')
-  for (const state of [undefined, 'merging', { error: 'HTTP 502' }, { merged: true, note: null }] as const)
+  assert.equal(nextMerge({ changed: 'new commits' }, 'look'), null)
+  assert.equal(nextMerge({ changed: 'new commits' }, 'ask'), undefined)
+  for (const state of [
+    undefined,
+    'merging',
+    { changed: 'new commits' },
+    { error: 'HTTP 502' },
+    { merged: true, note: null }
+  ] as const)
     assert.equal(nextMerge(state, 'confirm'), undefined, JSON.stringify(state))
 })

@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { contextOf, plainText, proseOf, toItemDetail } from './detail'
+import { plainText, proseOf, toItemDetail } from './detail'
 import { inLanguage } from './test-fixtures'
 
 const context = 'La panne du 25/11 a été vue avec 1 h 44 de retard.\nJe propose un service extérieur.'
@@ -9,6 +9,7 @@ const raw = {
   item: {
     description: '**Le problème.** Rien ne surveillait.\n\n- API : 504\n- CRM : 502',
     question: {
+      eventId: 'ask-1',
       text: questionText,
       decisions: [
         {
@@ -51,6 +52,7 @@ test('the decision comes first: every question with its replies, the recommended
     { question: 'Vers quelle heure as-tu su ?', replies: [] }
   ])
   assert.equal(detail.moreDecisions, 0)
+  assert.equal(detail.questionId, 'ask-1')
   assert.equal(detail.explanation, context)
   assert.equal(detail.description, raw.item.description)
 })
@@ -98,21 +100,27 @@ test('more than five questions keep five and count the rest; a question with no 
   assert.deepEqual(lone.decisions, [{ question: 'Première liste, 9 lignes.', replies: [] }])
   assert.equal(lone.explanation, null)
   assert.deepEqual(toItemDetail({}), {
+    questionId: null,
     decisions: [],
     moreDecisions: 0,
     explanation: null,
     description: null,
     history: [],
     brief: null,
-    pictures: []
+    pictures: [],
+    files: { names: [], on: null }
   })
 })
 
-test('prose helpers', () => {
-  assert.equal(contextOf("Pourquoi.\n\nJ'envoie ?\n - Oui", ["J'envoie ?"]), 'Pourquoi.')
-  assert.equal(contextOf("J'envoie ?", ["J'envoie ?"]), null)
+test('what explains an ask is its text without the decisions, or nothing when it says only them', () => {
+  const explained = (text: string, question: string, replies: string[] = []) =>
+    toItemDetail({
+      item: { question: { text, decisions: [{ question, replies: replies.map((label) => ({ label })) }] } }
+    }).explanation
+  assert.equal(explained("Pourquoi.\n\nJ'envoie ?\n - Oui", "J'envoie ?", ['Oui']), 'Pourquoi.')
+  assert.equal(explained("J'envoie ?", "J'envoie ?"), null)
   assert.equal(
-    contextOf('Pourquoi.\n\nOn y va ?\n   - Oui (recommended)\n   - Non', ['Autre libellé ?'], ['Oui', 'Non']),
+    explained('Pourquoi.\n\nOn y va ?\n   - Oui (recommended)\n   - Non', 'Autre libellé ?', ['Oui', 'Non']),
     'Pourquoi.\n\nOn y va ?'
   )
   assert.equal(plainText('[a](b) **c** `d`'), 'a c d')
@@ -174,4 +182,45 @@ test('the prose without the decisions Orca appends at its end', () => {
     proseOf('Pourquoi.\n\nOn y va ?\n - Oui\n\nEt après.', ['On y va ?'], ['Oui']),
     'Pourquoi.\n\nOn y va ?\n - Oui\n\nEt après.'
   )
+})
+
+test('text that is no whole brief is kept to its end, even past a place that repeats the replies', () => {
+  const text = [
+    '## Your decision\nWater the beds?\n\n- Yes\n- No',
+    '## Risk\n**Low.**\n- If you say yes: wet soil.',
+    '## The situation\nThe beds are dry.'
+  ].join('\n\n')
+  const detail = toItemDetail({
+    item: {
+      question: {
+        text: `${text}\n\n1. Water the beds?\n   - Yes\n   - No`,
+        decisions: [{ question: 'Water the beds?', replies: [{ label: 'Yes' }, { label: 'No' }] }]
+      }
+    }
+  })
+  assert.equal(detail.brief, null, 'it has no evidence')
+  assert.equal(detail.explanation, text)
+})
+
+test('questions in the same words are told apart, so that one answer is never sent for both', () => {
+  const replies = [{ label: 'Yes', recommended: true }]
+  const decisions = ['Go?', 'Go?', 'Then?'].map((question) => ({ question, replies }))
+  assert.deepEqual(
+    toItemDetail({ item: { question: { text: 'Go?', decisions } } }).decisions.map((one) => one.question),
+    ['Go?', 'Go? (2)', 'Then?']
+  )
+})
+
+test('a file attached to the question is named in its text and told of apart, with the computer it is on', () => {
+  const path = '/home/gardener/agent-session-attachments/11111111-2222-4333-8444-555555555555'
+  const said = (text: string) => ({ id: 'e1', kind: 'commented', at: 1, actor: { kind: 'bot' }, data: { text } })
+  const asking = toItemDetail(
+    { item: { question: { eventId: 'e1', text: `Plant it? See @${path}/plan.md` }, description: null }, events: [] },
+    'NAS'
+  )
+  assert.equal(asking.decisions[0]!.question, 'Plant it? See plan.md')
+  assert.deepEqual(asking.files, { names: ['plan.md'], on: 'NAS' })
+  const told = toItemDetail({ item: {}, events: [said(`The plan: @${path}/plan.md`)] })
+  assert.equal(told.explanation, 'The plan: plan.md')
+  assert.deepEqual(told.files, { names: ['plan.md'], on: null })
 })

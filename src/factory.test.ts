@@ -176,3 +176,18 @@ test('what an item’s pull requests failed or made worse adds up in words, for 
     assert.deepEqual(factoryWords([{ item: item({ number: 9 }), qualities: [] }]), { summary: [], items: [] })
   })
 })
+
+test('a pull request read for its merge alone names its checks, with no quality line', () =>
+  inLanguage('en', () => {
+    const { repo, number } = pr(7)
+    for (const state of ['none', 'reading', 'draft'] as const)
+      assert.deepEqual(
+        read([pr(7)], [{ repo, number, mergeOnly: true, state, checks: [check('lint', 'pass')] }]).map((one) => one[2]),
+        [null],
+        state
+      )
+    assert.match(
+      String(read([pr(7)], [{ repo, number, mergeOnly: true, state: 'none', checks: [check('lint', 'fail')] }])[0]![1]),
+      /lint/
+    )
+  }))

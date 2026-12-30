@@ -56,7 +56,7 @@ export function factoryPrs(prs: readonly LinkedPr[], qualities: readonly PrQuali
       url: pr.url,
       title: pr.title,
       checks: quality?.checks ? namedParts(quality.checks) : orcaParts(pr),
-      quality: quality ? qualityLines([quality])[0]! : null
+      quality: quality && !quality.mergeOnly ? qualityLines([quality])[0]! : null
     }
   })
   const loud = (one: FactoryPr) =>

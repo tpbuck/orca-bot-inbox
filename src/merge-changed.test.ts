@@ -1,0 +1,112 @@
+// A merge confirmed for a pull request that changed since the card was drawn, through the whole worker on
+// a stand-in `orca` CLI and `gh` (src/stand-in-worker.ts): only what the person saw is ever merged.
+import { afterEach, assert, test, type TestWorker } from 'orca/testing'
+import { readyPrs } from './merge'
+import {
+  ghCalls,
+  listBots,
+  listItems,
+  LOGS_GH,
+  sentMail,
+  showsItem,
+  startWorker,
+  stopWorker,
+  viewsPr,
+  VIEWS_PR
+} from './stand-in-worker'
+
+const BOT = 'Garden Builder'
+const REPO = 'example/garden-app'
+const SEEN = { head: 'a1b2c3d', base: 'main' }
+const START = Date.now()
+const ITEM = {
+  number: 7,
+  uid: 'uid-7',
+  status: 'needs_you',
+  title: 'Bed map',
+  createdAt: START - 60_000,
+  lastActivityAt: START - 60_000,
+  question: { eventId: 'ask-1', decisions: [{ question: 'May it go live?', replies: [{ label: 'I merged it' }] }] },
+  links: [{ kind: 'pr', ref: `${REPO}#42`, pr: { state: 'open', title: 'Bed map' } }],
+  owner: { name: BOT }
+}
+const VIEW = {
+  baseRefName: 'main',
+  headRefOid: 'a1b2c3d',
+  isDraft: false,
+  mergeable: 'MERGEABLE',
+  reviewDecision: '',
+  state: 'OPEN',
+  statusCheckRollup: []
+}
+const GH = `${LOGS_GH}
+case "$1 $2" in
+'pr view') ${VIEWS_PR} ;;
+'repo view') echo '{"squashMergeAllowed":true}' ;;
+'run list') echo '[]' ;;
+'pr merge') exit 0 ;;
+*) exit 1 ;;
+esac`
+
+let worker: TestWorker | undefined
+afterEach(async () => {
+  await stopWorker(worker)
+  worker = undefined
+})
+
+/** What the card has to merge now: the commit and base a press on its button keeps. */
+async function offered() {
+  const { items, quality } = await worker!.request('board.latest')
+  const [pr] = readyPrs(items[0]!, Object.values(quality)[0])
+  return pr && { head: pr.head, base: pr.base }
+}
+/** The worker started on one item, once the card offers its merge. */
+async function start(): Promise<void> {
+  listBots([{ name: BOT }])
+  listItems(BOT, [ITEM])
+  showsItem(7, ITEM)
+  viewsPr(VIEW)
+  worker = await startWorker({ gh: GH, settings: { language: 'en' } })
+  await worker.request('board.load')
+  for (let tries = 0; tries < 120 && !(await offered()); tries++) await new Promise((done) => setTimeout(done, 25))
+  assert.deepEqual(await offered(), SEEN)
+}
+const confirm = (seen: object) =>
+  worker!.request('pr.merge', { number: 7, bot: BOT, repo: REPO, pr: 42, ...seen } as never)
+const merges = () => ghCalls().filter((call) => call.startsWith('pr merge'))
+
+test('unchanged since the card showed it, a pull request is merged at that commit', async () => {
+  await start()
+  assert.deepEqual(await confirm(SEEN), { merged: true, told: true, answered: true })
+  assert.deepEqual(merges(), [`pr merge 42 -R ${REPO} --squash --match-head-commit a1b2c3d`])
+})
+
+for (const [what, change, reason, now] of [
+  ['a new commit', { headRefOid: 'ffff999' }, /It has new commits\./, { ...SEEN, head: 'ffff999' }],
+  ['another base', { baseRefName: 'release' }, /into release, not main/, { ...SEEN, base: 'release' }]
+] as const)
+  test(`with ${what} since, nothing is merged or told, and the card has what it is now to look at`, async () => {
+    await start()
+    viewsPr({ ...VIEW, ...change })
+    const result = await confirm(SEEN)
+    assert.ok(!result.merged && result.changed)
+    assert.match(result.reason, reason)
+    assert.deepEqual(merges(), [])
+    assert.deepEqual(sentMail(), [])
+    // read again before the refusal is given: looking again shows no old commit
+    assert.deepEqual(await offered(), now)
+    assert.equal((await worker!.request('board.latest')).items[0]!.status, 'needs_you')
+    // confirmed anew for what it is now, it is merged
+    assert.equal((await confirm(now)).merged, true)
+    assert.equal(merges().length, 1)
+  })
+
+test('a confirm that names no commit or no base is refused, never merged on trust', async () => {
+  await start()
+  for (const seen of [{}, { head: SEEN.head }, { base: SEEN.base }, { head: '', base: '' }]) {
+    const result = await confirm(seen)
+    assert.equal(result.merged, false, JSON.stringify(seen))
+  }
+  assert.deepEqual(merges(), [])
+  assert.deepEqual(sentMail(), [])
+})

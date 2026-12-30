@@ -5,7 +5,8 @@
 import { randomUUID } from 'node:crypto'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { isItemKey, isSnoozed, itemKey, linkedPrs, toBotItem, toClosedItem, type ItemKey } from './items.ts'
-import { plainText, toItemDetail, type RawShow } from './detail.ts'
+import { withFilesNamed } from './files.ts'
+import { MAX_REPLY, plainText, toItemDetail, type RawShow } from './detail.ts'
 import { resolveLanguage, setLanguage, t } from './i18n.ts'
 import type {
   Board,
@@ -14,6 +15,7 @@ import type {
   ClosedItem,
   CodeHealth,
   ItemDetail,
+  MergeRequest,
   MachineWatchdog,
   Thread
 } from './protocol.ts'
@@ -27,9 +29,9 @@ import { laptopWatchdog, nasWatchdog } from './server/watchdogs.ts'
 import { readCodeHealth } from './server/codehealth.ts'
 import { codeHealthReposOf, type CodeRepo } from './codehealth.ts'
 import { qualityReader } from './server/quality.ts'
-import { prKey, qualityByItem, qualityPrs, type PrRef } from './quality.ts'
+import { prKey, qualityByItem, qualityPrs, withPrsRead, type PrRef } from './quality.ts'
 import { mergePr } from './server/merge.ts'
-import { mergeAnswer, prRef, type Settled } from './merge.ts'
+import { mergeAnswer, prRef, readyPrs, type Settled } from './merge.ts'
 import { questionPictures, type AttachedPicture, type PicturePart } from './pictures.ts'
 import { pictureReader } from './server/pictures.ts'
 import { closedSince, threadStore } from './server/threads.ts'
@@ -135,7 +137,7 @@ async function listedItems<T>(
     if (cursor) args.push('--cursor', cursor)
     const result = await cli<{ items?: unknown[]; nextCursor?: unknown }>(runner, onServer(args, environment))
     for (const raw of result.items ?? []) {
-      const item = keep(bot, raw as Parameters<typeof toClosedItem>[1])
+      const item = keep(bot, withFilesNamed(raw) as Parameters<typeof toClosedItem>[1])
       if (item) items.push(item)
     }
     cursor = typeof result.nextCursor === 'string' ? result.nextCursor : null
@@ -329,7 +331,7 @@ const readShow = (runner: Runner, number: number, environment: Environment): Pro
   cli(runner, onServer(['bot', 'item', 'show', String(number)], environment))
 
 export async function showItem(runner: Runner, number: number, environment: Environment = null): Promise<ItemDetail> {
-  return toItemDetail(await readShow(runner, number, environment))
+  return toItemDetail(await readShow(runner, number, environment), environment)
 }
 
 /**
@@ -347,7 +349,7 @@ export function itemPictures(runner: Runner, read: ReturnType<typeof pictureRead
   }
   return {
     show: async (number: number, environment: Environment): Promise<ItemDetail> =>
-      toItemDetail((await readItem(number, environment)).raw),
+      toItemDetail((await readItem(number, environment)).raw, environment),
     part: async (number: number, id: string, part: number, environment: Environment): Promise<PicturePart> => {
       // a worker started since the card opened has shown nothing yet: the item is read first
       const pictures = named.get(`${environment ?? ''} ${number}`) ?? (await readItem(number, environment)).pictures
@@ -396,7 +398,6 @@ async function mailBot(
 /** One question of the item and the reply the person chose or wrote for it. */
 export type Answer = { question: string; reply: string }
 
-const MAX_REPLY = 1000
 // control characters would break the bot's reading of the message, or pass for a new line of it
 const clean = (text: string) => text.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '').trim()
 
@@ -418,25 +419,31 @@ const sameReplies = (a: readonly Answer[], b: readonly Answer[]) =>
  * host or CLI call answers a question as the owner, so the bot reads it as a message and goes on.
  * The item is read again first, so an answer never lands on a question already settled. `earlier`
  * is the answer this panel sent last on the item: the same replies to the same question are not sent
- * twice, and other replies change it, the message saying they replace it.
+ * twice, and other replies change it, the message saying they replace it. `asked` is the question the
+ * replies are for, when the panel says it: a bot that asks something else since gets none of them.
  */
 export async function answerItem(
   runner: Runner,
   number: number,
   answers: readonly Answer[],
   earlier: Pick<Answered[string], 'question' | 'at' | 'answers'> | null = null,
-  environment: Environment = null
+  environment: Environment = null,
+  asked?: string
 ): Promise<{ sent: true; question: string; bot: string; answers: Answer[] } | { sent: false; reason: string }> {
   const given = answers
-    .map((answer) => ({ question: clean(answer.question), reply: clean(answer.reply).slice(0, MAX_REPLY) }))
+    .map((answer) => ({ question: clean(answer.question), reply: clean(answer.reply) }))
     .filter((answer) => answer.reply)
   if (!given.length) return { sent: false, reason: t().pickAnAnswer }
+  // refused whole, with the words still on the card: an answer cut short may say something else
+  if (given.some((answer) => answer.reply.length > MAX_REPLY))
+    return { sent: false, reason: t().answerTooLong(MAX_REPLY) }
   const { item } = await cli<{
     item?: { status?: unknown; title?: unknown; owner?: { name?: unknown }; question?: { eventId?: unknown } | null }
   }>(runner, onServer(['bot', 'item', 'show', String(number)], environment))
   const bot = item?.owner?.name
   if (item?.status !== 'needs_you' || typeof bot !== 'string') return { sent: false, reason: t().noLongerNeedsYou }
   const question = typeof item.question?.eventId === 'string' ? item.question.eventId : ''
+  if (asked !== undefined && asked !== question) return { sent: false, reason: t().asksSomethingElse(bot) }
   const changes = question !== '' && question === earlier?.question
   if (changes && sameReplies(given, earlier.answers)) return { sent: false, reason: t().alreadyAnswered(bot) }
   const title = typeof item.title === 'string' ? item.title : ''
@@ -601,9 +608,12 @@ export function withAnswers(board: Board, answered: Answered, now: number): Boar
 
 /**
  * Pull requests merged from this panel, by item key (bot and number): the question their item asked
- * then, and the bot whose item it is. They stay said until the bot asks something new.
+ * then, and the bot whose item it is; `newer` is what it asked already when the board did not show it yet.
+ * They stay said until the bot asks something new.
  */
-export type Merges = Record<ItemKey, { question: string; bot: string; prs: string[] }>
+export type Merges = Record<ItemKey, { question: string; newer?: string; bot: string; prs: string[] }>
+const mergedWhileAsking = ({ question, newer }: Merges[string], asks: string | null) =>
+  asks === question || (newer !== undefined && asks === newer)
 
 /** The merges the plugin's store holds, less any record not in the shape `recordOpen` writes or not kept by item key. */
 export function mergesFrom(stored: unknown): Merges {
@@ -614,6 +624,7 @@ export function mergesFrom(stored: unknown): Merges {
         isItemKey(key) &&
         !!entry &&
         typeof entry.question === 'string' &&
+        (entry.newer === undefined || typeof entry.newer === 'string') &&
         typeof entry.bot === 'string' &&
         Array.isArray(entry.prs) &&
         entry.prs.every((pr) => typeof pr === 'string')
@@ -628,7 +639,8 @@ export function mergesFrom(stored: unknown): Merges {
 export function withMerges(board: Board, merges: Merges): Board {
   const items = board.items.map((item) => {
     const entry = merges[itemKey(item)]
-    const same = entry && (item.questionId ?? (item.status === 'needs_you' ? null : entry.question)) === entry.question
+    const same =
+      entry && mergedWhileAsking(entry, item.questionId ?? (item.status === 'needs_you' ? null : entry.question))
     return same ? { ...item, merged: entry.prs } : item
   })
   return { ...board, items }
@@ -703,10 +715,12 @@ async function answerOfMerge(
   item: Pick<BotItem, 'number' | 'questionId'>,
   pr: PrRef,
   environment: Environment,
-  settled: (pr: PrRef) => Settled
+  settled: (pr: PrRef) => Settled,
+  onRead: (question: string | null) => void
 ): Promise<MergeAnswered | null> {
   if (item.questionId === null) return null
-  const { item: now } = await readShow(runner, item.number, environment)
+  const { item: now } = withFilesNamed(await readShow(runner, item.number, environment))
+  onRead(typeof now?.question?.eventId === 'string' ? now.question.eventId : null)
   if (now?.status !== 'needs_you' || now.question?.eventId !== item.questionId) return null
   const answer = mergeAnswer(
     (now.question.decisions ?? []).map(({ question, replies }) => ({
@@ -728,7 +742,7 @@ async function answerOfMerge(
  * tells the item's bot by mail so it carries on, with the answer the merge gives when it is one. A
  * pull request the item does not link is never merged. `settled` says where the item's other pull
  * requests stand when Orca does not; `earlier` gives the last answer sent on the item, asked once the
- * merge is made: one may have left meanwhile.
+ * merge is made: one may have left meanwhile. `onRead` hears which question the item asks by then.
  */
 export async function mergeAndTell(
   merge: Merge,
@@ -737,18 +751,19 @@ export async function mergeAndTell(
   pr: PrRef,
   environment: Environment,
   settled: (pr: PrRef) => Settled = () => 'open',
-  earlier: () => Promise<Pick<Answered[string], 'question' | 'at' | 'answers'> | null> = async () => null
+  earlier: () => Promise<Pick<Answered[string], 'question' | 'at' | 'answers'> | null> = async () => null,
+  onRead: (question: string | null) => void = () => undefined
 ): Promise<
   | { merged: true; told: true; at: number; pr: PrRef; answered: MergeAnswered | null }
   | { merged: true; told: false; pr: PrRef; reason: string }
-  | { merged: false; reason: string }
+  | { merged: false; reason: string; changed?: true }
 > {
   const linked = item?.prs.find((one) => prKey(one) === prKey(pr))
   if (!item || !linked) return { merged: false, reason: t().merge.notLinked }
   const result = await merge(linked)
   if (!result.merged) return result
   // an item that can't be read again is told of the merge alone, and its question stays open
-  const answered = await answerOfMerge(runner, item, linked, environment, settled).catch(() => null)
+  const answered = await answerOfMerge(runner, item, linked, environment, settled, onRead).catch(() => null)
   const last = answered && (await earlier())
   const replaces =
     last?.question === answered?.question && last && !sameReplies(last.answers, answered!.answers)
@@ -806,10 +821,17 @@ export function waitingOnYou(board: Board, now: number): BotItem[] {
   return board.items.filter((item) => item.status === 'needs_you' && !isSnoozed(item, now))
 }
 
-/** The status bar item: a count you can read at a glance, coloured only when something waits. */
+/** How many pull requests the panel offers to merge, each once, less those of items set aside. */
+export function toMerge(board: Pick<Board, 'items' | 'quality'>, now: number): number {
+  const awake = board.items.filter((item) => !isSnoozed(item, now))
+  return new Set(awake.flatMap((item) => readyPrs(item, board.quality[itemKey(item)]).map(prKey))).size
+}
+
+/** The status bar item: counts you can read at a glance, coloured only when something waits. */
 export function attentionLine(
   waiting: readonly BotItem[],
-  unread: readonly string[] = []
+  unread: readonly string[] = [],
+  merges = 0
 ): {
   text: string
   tone: 'neutral' | 'warning'
@@ -818,12 +840,14 @@ export function attentionLine(
   const bots = new Set(waiting.map((item) => item.bot)).size
   // a bot that could not be read may hold more: the count says it is a floor
   const partial = unread.length ? '+' : ''
-  const missing = unread.length ? `\n${t().unreadable(unread)}` : ''
-  if (!waiting.length) return { text: `Bots 0${partial}`, tone: 'neutral', tooltip: t().tooltipNothing(missing) }
+  const ready = merges ? `, ${t().toMerge(merges)}` : ''
+  const more = `${ready}${unread.length ? `\n${t().unreadable(unread)}` : ''}`
   return {
-    text: `Bots ${waiting.length}${partial}`,
-    tone: 'warning',
-    tooltip: t().tooltipWaiting(t().needYou(waiting.length), bots > 1 ? t().acrossBots(bots) : '', missing)
+    text: `Bots ${waiting.length}${partial}${ready}`,
+    tone: waiting.length || merges ? 'warning' : 'neutral',
+    tooltip: waiting.length
+      ? t().tooltipWaiting(t().needYou(waiting.length), bots > 1 ? t().acrossBots(bots) : '', more)
+      : t().tooltipNothing(more)
   }
 }
 
@@ -908,6 +932,8 @@ const GH_TIMEOUT_MS = 20_000
  * at once: each ask is a GitHub call, and a merged or closed one is never asked about again.
  */
 const QUALITY_EVERY_MS = 10 * 60_000
+/** While many pull requests are read one after another, the panel is told of those read since this often. */
+const READS_SHOWN_EVERY_MS = 2_000
 /** A request's closed items change only when one closes: read every two minutes, not with every read. */
 const CLOSED_EVERY_MS = 2 * 60_000
 
@@ -940,7 +966,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     codeHealthRead = codeHealthReader(gh, repos)
   }
   // each linked pull request's quality, as last read: a card says it is reading until its first read
-  const quality = qualityReader(gh, QUALITY_EVERY_MS)
+  const quality = qualityReader(gh, QUALITY_EVERY_MS, Date.now, { onRead: () => publishSoon() })
   // the closed items tied to requests, as last read: the board shows them from the first read on
   let closed: ClosedItem[] = []
   const closedRead = cachedFor(CLOSED_EVERY_MS, () => loadClosed(orcaCli, closed))
@@ -993,10 +1019,13 @@ export default function activate(orca: OrcaWorkerApi): void {
     latestRead = raw
     // a merge is said until its item asks something new, and not again after
     const isPast = ([key, entry]: [string, Merges[string]]) =>
-      raw.items.some((item) => itemKey(item) === key && item.questionId !== null && item.questionId !== entry.question)
+      raw.items.some(
+        (item) => itemKey(item) === key && item.questionId !== null && !mergedWhileAsking(entry, item.questionId)
+      )
     if (Object.entries(await merges()).some(isPast))
       await keep(MERGES_KEY, merges, (kept) => Object.fromEntries(Object.entries(kept).filter((one) => !isPast(one))))
-    const mergedBoard = withMerges(withSnoozes(raw, await snoozes(), now), await merges())
+    const items = raw.items.map((item) => withPrsRead(item, quality.lastRead))
+    const mergedBoard = withMerges(withSnoozes({ ...raw, items }, await snoozes(), now), await merges())
     const answeredBoard = withAnswers(mergedBoard, await answered(), now)
     const board = {
       ...withStalls(answeredBoard, await nudges(), now),
@@ -1013,7 +1042,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     const waiting = waitingOnYou(board, now)
     const unread = board.failures.map((failure) => failure.bot)
     await orca.host
-      .call('statusBar.update', { id: STATUS_ITEM, ...attentionLine(waiting, unread) })
+      .call('statusBar.update', { id: STATUS_ITEM, ...attentionLine(waiting, unread, toMerge(board, now)) })
       .catch(() => undefined)
     const note = notificationOf(arrivals(known, waiting))
     known = nextKnown(known, waiting, unread)
@@ -1025,6 +1054,20 @@ export default function activate(orca: OrcaWorkerApi): void {
     }
     void nudgeUnanswered(board)
     return board
+  }
+
+  let soon: ReturnType<typeof setTimeout> | undefined
+  let readsShownAt = 0
+  /** Sends the board again with what was read of the pull requests since: at once, then once in a while. */
+  function publishSoon(): void {
+    soon ??= setTimeout(
+      () => {
+        soon = undefined
+        readsShownAt = Date.now()
+        if (latestRead) void publish(latestRead).catch(log)
+      },
+      Math.min(READS_SHOWN_EVERY_MS, Math.max(0, readsShownAt + READS_SHOWN_EVERY_MS - Date.now()))
+    )
   }
 
   // one round at a time: two reads that land together must not nudge the same answer twice
@@ -1114,7 +1157,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   const where = async (key: Parameters<typeof environmentOf>[1]) =>
     environmentOf(latestRead ?? (await read().catch(() => null)), key)
 
-  // as the code health: never waited on, and the board is sent again once a pull request's changes
+  // as the code health: never waited on. A card open now is told at once, the list as its reads come in
   function refreshQuality(items: readonly BotItem[], unfolded = false): void {
     void quality
       .refresh(
@@ -1123,7 +1166,9 @@ export default function activate(orca: OrcaWorkerApi): void {
       )
       .then(
         (changed) => {
-          if (changed && latestRead) void publish(latestRead).catch(log)
+          if (!changed || !latestRead) return
+          if (unfolded) void publish(latestRead).catch(log)
+          else publishSoon()
         },
         (error: unknown) =>
           orca.log(`pull request quality not read: ${error instanceof Error ? error.message : String(error)}`)
@@ -1149,9 +1194,8 @@ export default function activate(orca: OrcaWorkerApi): void {
       )
     )
   }
-  void applySettings()
-    .then(() => read())
-    .catch(log)
+  const settingsRead = applySettings()
+  void settingsRead.then(() => read()).catch(log)
   orca.settings.onDidChange(() => {
     void applySettings()
       .then(() => read())
@@ -1169,9 +1213,21 @@ export default function activate(orca: OrcaWorkerApi): void {
     pictureReader({ ssh: (args) => runForBytes('ssh', args, undefined, PICTURE_TIMEOUT_MS) })
   )
   orca.commands.register('bot-inbox.open', () => openPanel(orcaCli))
-  orca.panels.handle('board.load', () => (latest && Date.now() - latest.loadedAt < FRESH_MS ? latest : read()))
+  orca.panels.handle('board.load', () =>
+    latest && Date.now() - latest.loadedAt < FRESH_MS ? latest : settingsRead.then(read)
+  )
   orca.panels.handle('board.latest', () => latest ?? read())
-  orca.panels.handle('item.answer', async ({ number, answers, bot }) => {
+  async function answerFrom({
+    number,
+    answers,
+    bot,
+    asked
+  }: {
+    number: number
+    answers: Answer[]
+    bot?: string
+    asked?: string
+  }): Promise<{ sent: boolean; reason?: string }> {
     const sent = await answered()
     // anything the bot writes on the item from the moment the answer leaves is its reply
     const at = Date.now()
@@ -1181,7 +1237,8 @@ export default function activate(orca: OrcaWorkerApi): void {
       answers,
       // an answer sent without its bot matches no earlier answer
       (bot ? sent[itemKey({ bot, number })] : undefined) ?? null,
-      await where({ bot, number })
+      await where({ bot, number }),
+      asked
     )
     if (!result.sent) return result
     if (result.question) {
@@ -1193,6 +1250,19 @@ export default function activate(orca: OrcaWorkerApi): void {
     // the bot picks it up within seconds: read again soon so the card leaves Needs you
     setTimeout(() => void read().catch(log), SETTLE_MS)
     return { sent: true }
+  }
+  // one answer at a time for an item: a panel that closed while its answer left may send it again on its return
+  const answersLeaving = new Map<string, Promise<unknown>>()
+  orca.panels.handle('item.answer', (request) => {
+    const key = `${request.bot ?? ''}#${request.number}`
+    const next = (answersLeaving.get(key) ?? Promise.resolve()).then(() => answerFrom(request))
+    const settled = next
+      .catch(() => undefined)
+      .then(() => {
+        if (answersLeaving.get(key) === settled) answersLeaving.delete(key)
+      })
+    answersLeaving.set(key, settled)
+    return next
   })
   orca.panels.handle('item.nudge', async ({ number, bot }) => {
     const item = latest?.items.find((row) => row.number === number && row.bot === bot)
@@ -1205,25 +1275,41 @@ export default function activate(orca: OrcaWorkerApi): void {
   })
   // one merge at a time: the second of two merged together knows of the first, and both are kept
   let merging: Promise<unknown> = Promise.resolve()
-  async function mergeFrom({ number, bot, repo, pr }: { number: number; bot: string; repo: string; pr: number }) {
+  async function mergeFrom({ number, bot, repo, pr, head, base }: MergeRequest) {
     const item = latestRead?.items.find((row) => row.number === number && row.bot === bot) ?? null
     const key = itemKey({ bot, number })
     const before = (await merges())[key]
-    const mergedBefore = new Set(before && before.question === item?.questionId ? before.prs : [])
+    let asksNow: string | null = null
+    const mergedBefore = new Set(before && item && mergedWhileAsking(before, item.questionId) ? before.prs : [])
     const result = await mergeAndTell(
-      (linked) => mergePr(gh, linked),
+      (linked) => mergePr(gh, { repo: linked.repo, number: linked.number, head, base }),
       orcaCli,
       item,
       { repo, number: pr },
       await where({ bot, number }),
-      (other) => (mergedBefore.has(prRef(other)) ? 'merged' : quality.lastRead(other) === null ? 'closed' : 'open'),
-      async () => (await answered())[key] ?? null
+      (other) => {
+        const last = quality.lastRead(other)
+        return mergedBefore.has(prRef(other)) ? 'merged' : typeof last === 'string' ? last : 'open'
+      },
+      async () => (await answered())[key] ?? null,
+      (question) => (asksNow = question)
     )
-    if (!result.merged) return result
+    if (!result.merged) {
+      // the card is to be looked at again: it has what the pull request is now before it hears of the refusal
+      if (result.changed && item) {
+        quality.readAgain({ repo, number: pr })
+        const now = qualityPrs(item, codeRepos).filter((one) => prKey(one) === prKey({ repo, number: pr }))
+        await quality.refresh(now, { unfolded: true })
+        if (latestRead) await publish(latestRead)
+      }
+      return result
+    }
     if (item?.questionId) {
       const prs = [...mergedBefore, prRef(result.pr)]
       const { questionId: question } = item
-      await keep(MERGES_KEY, merges, (kept) => recordOpen(kept, latestRead, number, { question, bot, prs }))
+      const newer = asksNow !== null && asksNow !== question ? { newer: asksNow } : {}
+      const entry: Merges[string] = { question, ...newer, bot, prs }
+      await keep(MERGES_KEY, merges, (kept) => recordOpen(kept, latestRead, number, entry))
     }
     if (result.told && result.answered) {
       const entry = { ...result.answered, at: result.at, bot }
@@ -1262,9 +1348,10 @@ export default function activate(orca: OrcaWorkerApi): void {
     return publish(latestRead!)
   })
   orca.panels.handle('item.show', async ({ number, bot }) => {
+    const environment = await where({ bot, number })
     // an unfolded card is where a merge is weighed: its pull requests are read now, not on the clock
     refreshQuality(latestRead?.items.filter((item) => item.number === number && (!bot || item.bot === bot)) ?? [], true)
-    return pictures.show(number, await where({ bot, number }))
+    return pictures.show(number, environment)
   })
   orca.panels.handle('item.picture', async ({ number, bot, id, part }) =>
     pictures.part(number, id, part, await where({ bot, number }))

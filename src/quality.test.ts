@@ -1,7 +1,7 @@
 import { assert, test } from 'orca/testing'
 import { inLanguage, item } from './test-fixtures'
 import type { LinkedPr, PrQuality, QualityMetric } from './protocol'
-import { qualityByItem, qualityLines, qualityPrs } from './quality'
+import { qualityByItem, qualityLines, qualityPrs, withPrsRead, type PrRead } from './quality'
 
 const REPOS = [{ name: 'Garden', repo: 'example/garden-app' }]
 const pr = (number: number, fields: Partial<LinkedPr> = {}): LinkedPr => ({
@@ -32,7 +32,7 @@ const read = (qualities: PrQuality[]) =>
     (line) => `${line.lead} ${line.parts.map((part) => (part.warn ? `[${part.text}]` : part.text)).join(' · ')}`
   )
 
-test('an item weighs its open and draft pull requests in a code health repo, whatever its case', () => {
+test('an item’s open and draft pull requests are read, for their merge alone outside the code health repos', () => {
   const card = item({
     number: 7,
     prs: [
@@ -47,10 +47,16 @@ test('an item weighs its open and draft pull requests in a code health repo, wha
     ]
   })
   assert.deepEqual(
-    qualityPrs(card, REPOS).map((one) => `${one.repo}#${one.number}`),
-    ['example/garden-app#1', 'example/garden-app#2', 'example/garden-app#5', 'Example/Garden-App#6']
+    qualityPrs(card, REPOS).map((one) => `${one.repo}#${one.number}${one.mergeOnly ? ' merge' : ''}`),
+    [
+      'example/garden-app#1',
+      'example/garden-app#2',
+      'example/garden-app#5',
+      'Example/Garden-App#6',
+      'example/other-app#8 merge'
+    ]
   )
-  assert.deepEqual(qualityPrs(card, []), [])
+  assert.ok(qualityPrs(card, []).every((one) => one.mergeOnly))
 })
 
 test('the board holds each item’s quality by its item key, a pull request not read yet as reading', () => {
@@ -60,14 +66,55 @@ test('the board holds each item’s quality by its item key, a pull request not 
     item({ number: 7, bot: 'Ops Bot', prs: [pr(3)] }),
     item({ number: 9, prs: [pr(8, { repo: 'example/other-app' })] })
   ]
-  const lastRead = new Map<string, PrQuality | null>([
+  const lastRead = new Map<string, PrRead>([
     ['example/garden-app#1', first],
     // merged since Orca last looked: no line
-    ['example/garden-app#3', null]
+    ['example/garden-app#3', 'merged']
   ])
   assert.deepEqual(
     qualityByItem(items, REPOS, (one) => lastRead.get(`${one.repo}#${one.number}`)),
-    { 'Seed Keeper#7': [first, { repo: 'example/garden-app', number: 2, state: 'reading' }] }
+    {
+      'Seed Keeper#7': [first, { repo: 'example/garden-app', number: 2, state: 'reading' }],
+      'Cofounder#9': [{ repo: 'example/other-app', number: 8, mergeOnly: true, state: 'reading' }]
+    }
+  )
+})
+
+test('GitHub’s last word says where a pull request stands, not what Orca saw earlier', () => {
+  const merge = { base: 'main', head: 'a1b2c3d', mergeable: 'MERGEABLE' as const, changesRequested: false }
+  const open = (state: 'none' | 'draft'): PrRead => ({ repo: 'example/garden-app', number: 0, state, merge })
+  const reads: Record<number, PrRead> = {
+    1: 'merged',
+    2: 'closed',
+    3: open('none'),
+    4: open('draft'),
+    5: { repo: 'example/garden-app', number: 5, state: 'failed', reason: 'HTTP 502' },
+    7: open('none')
+  }
+  const link = (number: number) => ({ repo: 'example/garden-app', number })
+  const card = withPrsRead(
+    item({
+      number: 7,
+      prs: [pr(1), pr(2), pr(3, { state: null }), pr(4), pr(5), pr(6), pr(7, { state: 'merged' })],
+      progress: {
+        prs: [
+          { link: link(1), state: 'open', checks: null, changesRequested: false },
+          { state: 'open', checks: null, changesRequested: false }
+        ],
+        workerRunning: false,
+        pageLinked: false,
+        wakesAt: []
+      }
+    }),
+    (one) => reads[one.number]
+  )
+  assert.deepEqual(
+    card.prs.map((one) => one.state),
+    ['merged', 'closed', 'open', 'draft', 'open', 'open', 'merged']
+  )
+  assert.deepEqual(
+    card.progress.prs.map((one) => one.state),
+    ['merged', 'open']
   )
 })
 

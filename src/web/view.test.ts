@@ -29,7 +29,7 @@ const board = (items: Board['items'], avatars: Board['avatars'] = {}, groups: Bo
   threads: [],
   closed: []
 })
-const chosen = { bot: null, group: null, topic: null, showAll: false, uncapped: [], keep: null }
+const chosen = { bot: null, group: null, topic: null, showAll: false, uncapped: [], keep: null, open: null }
 /** Each section's rows as numbers, under their day headings. */
 const rows = (view: View) =>
   view.sections.map((section) => [
@@ -655,5 +655,32 @@ test('a row asking several questions shows the first and how many more; your ans
   await inLanguage('en', () => {
     assert.equal(moreAsksLabel(1), '+1 more question')
     assert.equal(moreAsksLabel(2), '+2 more questions')
+  })
+})
+
+test('what only waits to be merged stands under what asks you, even past the cap, and the Inbox count stays that of asks', async () => {
+  await inLanguage('en', () => {
+    const pr = { repo: 'example/garden-app', number: 42 }
+    const prs = [{ ...pr, url: 'https://github.com/x', title: 'Map', state: 'open' as const, checks: null }]
+    const facts = { base: 'main', head: 'a1', mergeable: 'MERGEABLE' as const, changesRequested: false }
+    const ready = [{ ...pr, state: 'none' as const, checks: [], merge: facts }]
+    const items = [
+      item({ number: 1, activityAt: NOW - 1 }),
+      item({ number: 2, prs, activityAt: NOW - DAY }),
+      item({ number: 3, prs, status: 'in_progress', activityAt: NOW - 2 * DAY }),
+      item({ number: 4, prs, status: 'in_progress', snoozedUntil: NOW + DAY })
+    ]
+    const quality = Object.fromEntries(items.map((one) => [`${one.bot}#${one.number}`, one.prs.length ? ready : []]))
+    const view = buildView({ ...board(items), quality }, chosen)
+    const [section] = view.sections
+    assert.deepEqual(
+      section!.days.map((day) => [day.label, day.rows.map((one) => one.number)]),
+      [
+        ['Today', [1]],
+        ['Yesterday', [2]],
+        ['Ready to merge', [3]]
+      ]
+    )
+    assert.equal(view.needsYou, 2)
   })
 })

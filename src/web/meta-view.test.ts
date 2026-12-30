@@ -258,7 +258,7 @@ test('a nudge on its way disables the button, and one refused says why', () => {
 
 test('a new question shows what you said before it, with its time', async () => {
   const line = draw(YouSaid({ answer: answered(false), now: NOW }))
-  assert.equal(textOf(line), 'Tu as dit à 11:20 : Oui, ce soir')
+  assert.equal(textOf(line), 'Tu as dit à 11:20 : Arroser les semis ? Oui, ce soir')
   assert.equal(textOf(findAll(line, withClass('said'))), 'Oui, ce soir')
   const several = draw(
     YouSaid({
@@ -273,9 +273,18 @@ test('a new question shows what you said before it, with its time', async () => 
       now: NOW
     })
   )
-  assert.equal(textOf(findAll(several, withClass('said'))), 'Oui · Ce soir')
+  assert.deepEqual(
+    ['said-to', 'said'].map((name) => findAll(several, withClass(name)).map((one) => textOf([one]))),
+    [
+      ['Arroser ?', 'Quand ?'],
+      ['Oui', 'Ce soir']
+    ]
+  )
   await inLanguage('en', () =>
-    assert.equal(textOf(draw(YouSaid({ answer: answered(false), now: NOW }))), 'You said at 11:20 AM: Oui, ce soir')
+    assert.equal(
+      textOf(draw(YouSaid({ answer: answered(false), now: NOW }))),
+      'You said at 11:20 AM: Arroser les semis ? Oui, ce soir'
+    )
   )
 })
 

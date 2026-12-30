@@ -17,6 +17,7 @@ import { machineStallLabel, stalledCheck, unreadCheck, watchdogCheck } from '../
 import { projectStatus } from '../codehealth'
 import { statusOf, type StatusView } from '../status'
 import { byDay, newestFirst, type Day } from '../grouping'
+import { readyOn } from '../focus'
 import { topicOf } from '../topic'
 import { language, t } from '../i18n'
 
@@ -41,6 +42,8 @@ export type Choices = {
   uncapped: SectionKey[]
   /** An unfolded card kept in Needs you once it moved on, so an answer does not take it out of sight. */
   keep: ItemKey | null
+  /** The open card, listed past the cap too. */
+  open: ItemKey | null
 }
 
 export type BotChip = { name: string; needsYou: number; open: number }
@@ -56,7 +59,8 @@ export type GroupChip = {
 
 export type TopicChip = { name: string; count: number }
 
-export type DayView = { day: Day; label: string; rows: BotItem[] }
+/** The rows of one day, or after them those with a pull request ready to merge. */
+export type DayView = { day: Day | 'ready'; label: string; rows: BotItem[] }
 
 export type SectionView = {
   key: SectionKey
@@ -152,7 +156,9 @@ export function buildView(board: Board, chosen: Choices): View {
   const answered = shown.filter(hasYourAnswer).length
 
   // an ask you answered keeps its place until its bot reads the answer, without counting as yours
-  const inNeedsYou = (item: BotItem) => asksForYou(item) || hasYourAnswer(item) || itemKey(item) === chosen.keep
+  const isReady = (item: BotItem) => readyOn(item, board).length > 0
+  const inNeedsYou = (item: BotItem) =>
+    asksForYou(item) || hasYourAnswer(item) || isReady(item) || itemKey(item) === chosen.keep
   // an item sits in one group only: what needs you, else what is stalled, else other work
   const inStalled = (item: BotItem) => !inNeedsYou(item) && item.stalled !== null
   const listed = chosen.showAll ? shown : shown.filter((item) => inNeedsYou(item) || inStalled(item))
@@ -184,15 +190,21 @@ export function buildView(board: Board, chosen: Choices): View {
     const machines = key === 'stalled' && !narrowed ? machineStalls : []
     if (!all.length && !machines.length) return []
     const uncapped = chosen.uncapped.includes(key)
-    const rows = uncapped ? all : all.slice(0, ROW_CAP)
+    // what only waits to be merged stands under the questions, and is never held back
+    const onlyReady = all.filter((item) => isReady(item) && !asksForYou(item))
+    const others = all.filter((item) => !onlyReady.includes(item))
+    const listed = others.filter((item, at) => uncapped || at < ROW_CAP || itemKey(item) === chosen.open)
     return [
       {
         key,
         label,
         count: key === 'needs_you' ? all.filter((item) => !hasYourAnswer(item)).length : all.length + machines.length,
-        days: byDay(rows, now).map((day) => ({ ...day, label: strings.days[day.day], rows: day.items })),
-        hidden: all.length - rows.length,
-        canCollapse: uncapped && all.length > ROW_CAP,
+        days: [
+          ...byDay(listed, now).map(({ day, items }) => ({ day, label: strings.days[day], rows: items })),
+          ...(onlyReady.length ? [{ day: 'ready' as const, label: strings.turn.ready, rows: onlyReady }] : [])
+        ],
+        hidden: others.length - listed.length,
+        canCollapse: uncapped && others.length > ROW_CAP,
         machineStalls: machines
       }
     ]

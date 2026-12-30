@@ -3,8 +3,9 @@ import '../test-fixtures'
 import { t } from '../i18n'
 import { mergePr } from './merge'
 
-const PR = { repo: 'example/garden-app', number: 42 }
 const HEAD = 'a1b2c3d'
+/** The pull request as the card showed it when its merge was pressed. */
+const PR = { repo: 'example/garden-app', number: 42, head: HEAD, base: 'main' }
 
 const view = (fields: Record<string, unknown> = {}) => ({
   baseRefName: 'main',
@@ -22,13 +23,17 @@ const view = (fields: Record<string, unknown> = {}) => ({
 const ALL_ALLOWED = { squashMergeAllowed: true, mergeCommitAllowed: true, rebaseMergeAllowed: true }
 
 /** A `gh` that answers as GitHub would, logging each call; `merge` is what `gh pr merge` prints or fails with. */
-function fakeGh(answers: { view?: unknown; repo?: unknown; merge?: string | Error } = {}) {
+function fakeGh(answers: { view?: unknown; repo?: unknown; runs?: unknown[] | Error; merge?: string | Error } = {}) {
   const calls: string[][] = []
   const gh = async (args: string[]) => {
     calls.push(args)
     const [group, command] = args
     if (group === 'pr' && command === 'view') return JSON.stringify(answers.view ?? view())
     if (group === 'repo' && command === 'view') return JSON.stringify(answers.repo ?? ALL_ALLOWED)
+    if (group === 'run' && command === 'list') {
+      if (answers.runs instanceof Error) throw answers.runs
+      return JSON.stringify(answers.runs ?? [])
+    }
     if (group === 'pr' && command === 'merge') {
       if (answers.merge instanceof Error) throw answers.merge
       return answers.merge ?? ''
@@ -42,6 +47,19 @@ test('a ready pull request is read again, then squashed into its base: the one r
   const { gh, calls } = fakeGh()
   assert.deepEqual(await mergePr(gh, PR), { merged: true, base: 'main' })
   assert.deepEqual(calls, [
+    ['repo', 'view', 'example/garden-app', '--json', 'squashMergeAllowed,mergeCommitAllowed,rebaseMergeAllowed'],
+    [
+      'run',
+      'list',
+      '-R',
+      'example/garden-app',
+      '--workflow',
+      'factory-quality',
+      '--commit',
+      HEAD,
+      '--json',
+      'databaseId,conclusion,status'
+    ],
     [
       'pr',
       'view',
@@ -51,7 +69,6 @@ test('a ready pull request is read again, then squashed into its base: the one r
       '--json',
       'baseRefName,headRefOid,isDraft,mergeable,reviewDecision,state,statusCheckRollup'
     ],
-    ['repo', 'view', 'example/garden-app', '--json', 'squashMergeAllowed,mergeCommitAllowed,rebaseMergeAllowed'],
     ['pr', 'merge', '42', '-R', 'example/garden-app', '--squash', '--match-head-commit', HEAD]
   ])
 })
@@ -108,8 +125,56 @@ test('a pull request GitHub no longer finds ready is not merged, and says why', 
   for (const [fields, reason] of cases) {
     const { gh, calls } = fakeGh({ view: view(fields) })
     assert.deepEqual(await mergePr(gh, PR), { merged: false, reason }, JSON.stringify(fields))
-    assert.equal(calls.length, 1, JSON.stringify(fields))
+    assert.ok(!calls.some((args) => args[1] === 'merge'), JSON.stringify(fields))
   }
+})
+
+test('a pull request with another last commit or base than the one seen is not merged, and says what changed', async () => {
+  const commits = t().merge.changed.commits
+  const base = t().merge.changed.base('main', 'release')
+  const cases: [Record<string, unknown>, string][] = [
+    [{ headRefOid: 'ffff999' }, commits],
+    [{ baseRefName: 'release' }, base],
+    [{ headRefOid: 'ffff999', baseRefName: 'release' }, `${commits} ${base}`],
+    // what changed is said before what it is not ready for: a new commit's checks are often still running
+    [{ headRefOid: 'ffff999', mergeable: 'UNKNOWN' }, commits]
+  ]
+  for (const [fields, reason] of cases) {
+    const { gh, calls } = fakeGh({ view: view(fields) })
+    assert.deepEqual(await mergePr(gh, PR), { merged: false, changed: true, reason }, JSON.stringify(fields))
+    assert.ok(!calls.some((args) => args[1] === 'merge'), JSON.stringify(fields))
+  }
+})
+
+test('while the quality workflow of that commit runs, nothing is merged, also when no check is listed yet', async () => {
+  const none = view({ statusCheckRollup: [] })
+  for (const status of ['queued', 'in_progress']) {
+    const { gh, calls } = fakeGh({ view: none, runs: [{ databaseId: 1, conclusion: '', status }] })
+    assert.deepEqual(await mergePr(gh, PR), { merged: false, reason: t().merge.notReady.running }, status)
+    assert.ok(!calls.some((args) => args[1] === 'merge'), status)
+  }
+  // done, or in a repo with no such workflow, it holds nothing
+  const done = [{ databaseId: 1, conclusion: 'success', status: 'completed' }]
+  for (const runs of [done, new Error('could not find any workflows named factory-quality')])
+    assert.equal((await mergePr(fakeGh({ view: none, runs }).gh, PR)).merged, true)
+})
+
+test('a confirm that does not say which commit and base were seen merges nothing', async () => {
+  for (const missing of [{ head: undefined }, { base: undefined }, { head: '' }, { base: '' }, { head: null }]) {
+    const { gh, calls } = fakeGh()
+    const seen = { ...PR, ...missing } as typeof PR
+    assert.deepEqual(await mergePr(gh, seen), { merged: false, changed: true, reason: t().merge.changed.unseen })
+    assert.deepEqual(calls, [])
+  }
+})
+
+test('the last thing asked before the merge is how the pull request stands', async () => {
+  const { gh, calls } = fakeGh()
+  await mergePr(gh, PR)
+  assert.deepEqual(
+    calls.slice(-2).map((args) => args.slice(0, 2).join(' ')),
+    ['pr view', 'pr merge']
+  )
 })
 
 test('what gh says when the merge fails is what the card shows', async () => {
@@ -131,5 +196,5 @@ test('a read that fails before the merge says why, and merges nothing', async ()
     throw new Error('HTTP 502: Bad Gateway')
   }
   assert.deepEqual(await mergePr(gh, PR), { merged: false, reason: 'HTTP 502: Bad Gateway' })
-  assert.equal(calls.length, 1)
+  assert.ok(!calls.some((args) => args[1] === 'merge'))
 })

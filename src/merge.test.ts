@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { mergeablePrs, mergeAnswer, notReady, saysMerged } from './merge'
+import { mergeablePrs, mergeAnswer, notReady, saysMerged, waitingPrs } from './merge'
 import type { LinkedPr, PrCheck, PrQuality } from './protocol'
 
 const linked = (number: number, fields: Partial<LinkedPr> = {}): LinkedPr => ({
@@ -34,9 +34,26 @@ test('an open pull request, mergeable, its checks passed and no change asked, is
       repo: 'example/garden-app',
       number: 42,
       url: 'https://github.com/example/garden-app/pull/42',
-      base: 'main'
+      title: 'Seed tray 42',
+      base: 'main',
+      head: 'a1b2c3d',
+      passed: true
     }
   ])
+})
+
+test('what has no button says why, also while it is read, unless it is merged already', () => {
+  const failed = ready(42, { checks: [{ name: 'links', state: 'fail' }] })
+  assert.deepEqual(
+    waitingPrs([linked(42), linked(43), linked(44)], [failed, ready(43), { ...ready(44), state: 'reading' }]).map(
+      ({ pr, why }) => [pr.number, why]
+    ),
+    [
+      [42, 'checks'],
+      [44, 'checking']
+    ]
+  )
+  assert.deepEqual(waitingPrs([linked(42, { state: 'merged' })], [failed]), [])
 })
 
 test('a pull request whose head runs no check is ready, and so is one measured by the factory', () => {
@@ -61,12 +78,29 @@ test('each pull request not ready to merge is left out, with why', () => {
     ['in conflict with its base', ready(42, { merge: { ...base, mergeable: 'CONFLICTING' } }), 'conflict'],
     ['not yet weighed by GitHub', ready(42, { merge: { ...base, mergeable: 'UNKNOWN' } }), 'unknown'],
     ['with a failed check', ready(42, { checks: [...passed, { name: 'lint', state: 'fail' }] }), 'checks'],
-    ['with a check still running', ready(42, { checks: [...passed, { name: 'lint', state: 'running' }] }), 'checks'],
+    ['with a check still running', ready(42, { checks: [...passed, { name: 'lint', state: 'running' }] }), 'running'],
+    [
+      'with a failed check and one still running',
+      ready(42, {
+        checks: [
+          { name: 'lint', state: 'running' },
+          { name: 'test', state: 'fail' }
+        ]
+      }),
+      'checks'
+    ],
+    ['whose quality workflow runs, with no check listed yet', ready(42, { state: 'running', checks: [] }), 'running'],
     ['with a cancelled check', ready(42, { checks: [{ name: 'lint', state: 'cancelled' }] }), 'checks'],
     ['whose review asks for changes', ready(42, { merge: { ...base, changesRequested: true } }), 'changes'],
     ['whose checks were not read', ready(42, { checks: undefined }), 'unread'],
+    ['with no last commit read', ready(42, { merge: { ...base, head: '' } }), 'unread'],
     ['not read for merging', ready(42, { merge: undefined }), 'unread'],
-    ['still being read', { repo: 'example/garden-app', number: 42, state: 'reading' }, 'unread'],
+    ['still being read', { repo: 'example/garden-app', number: 42, state: 'reading' }, 'checking'],
+    [
+      'GitHub is asked again about',
+      ready(42, { merge: { ...base, mergeable: 'UNKNOWN' }, checking: true }),
+      'checking'
+    ],
     [
       'that could not be read',
       { repo: 'example/garden-app', number: 42, state: 'failed', reason: 'HTTP 502' },
@@ -79,9 +113,11 @@ test('each pull request not ready to merge is left out, with why', () => {
   }
 })
 
-test('a pull request Orca saw merged, closed, as a draft or not at all is never offered, whatever its last read', () => {
-  for (const state of ['merged', 'closed', 'draft', null] as const)
-    assert.deepEqual(mergeablePrs([linked(42, { state })], [ready(42)]), [], String(state))
+test('GitHub’s last read decides, whatever Orca saw or did not; one Orca saw merged or closed is never offered', () => {
+  for (const state of ['open', 'draft', null] as const)
+    assert.equal(mergeablePrs([linked(42, { state })], [ready(42)]).length, 1, String(state))
+  for (const state of ['merged', 'closed'] as const)
+    assert.deepEqual(mergeablePrs([linked(42, { state })], [ready(42)]), [], state)
 })
 
 test('a linked pull request the worker did not read is not offered', () => {
@@ -154,4 +190,99 @@ test('a merge answers one question that offers one such reply, with no pull requ
   assert.equal(about('The two planting lists overlap. Keep both?', 'Merge it'), null)
   assert.ok(about('The pull request is ready. Merge it?', 'Merge it'))
   assert.ok(about('May #42 go live?', 'Yes, merge it'))
+})
+
+/** What the merge of these numbers answers to the question, on an item that links only them. */
+const answered = (question: string, reply = 'I merged it', numbers = [42]) =>
+  mergeAnswer(
+    [{ question, replies: [reply, 'Not yet'] }],
+    numbers.map((number) => ({ repo: 'example/garden-app', number, state: 'merged' as const }))
+  )
+
+test('a merge answers no question that points at another pull request', () => {
+  for (const question of [
+    // another number beside what a pull request is called
+    'Merge PR 43?',
+    'Did you merge pull request 43?',
+    'Did you merge pull request no. 43?',
+    'Is PR-43 in?',
+    'Did you merge GH-43?',
+    'Merge the seed list update (pull request 43) into main?',
+    'As-tu fusionné la PR 43 ?',
+    'PR 43을 병합했나요?',
+    'Did you merge 43?',
+    // after a "#", or in a link
+    'Is #43 in?',
+    'Merge the bed map (#43)?',
+    'Did you merge garden-app#43?',
+    'Is https://github.com/example/garden-app/pull/43 in?',
+    // beside the one merged
+    'Are PRs 42 and 43 in?',
+    'Are #42 and 43 in?',
+    'Are PRs 42/43 in?',
+    'Merge PRs 42 + 43?',
+    'Merge PR 42 plus 43?',
+    'Merge PRs 42, 43 and 44 into main?',
+    'Merge PR #42 (libfoo 1.8.1), then #43?',
+    // in another repository, also under the same number
+    'Did you merge seed-api 43?',
+    'Did you merge seed-api 42?',
+    'Did you merge seed-api #42?',
+    'Did you merge seed-api#42?',
+    'Did you merge example/seed-api PR 42?',
+    'Did you merge PR 42 of seed-api?',
+    'Is github.com/example/seed-api/pull/42 in?',
+    'Merge PR 42 (the same fix as seed-api 7)?'
+  ])
+    assert.equal(answered(question), null, question)
+  assert.equal(answered('Merge PR 43?', 'Merge it'), null)
+})
+
+test('a merge answers a question that names the one merged, or none by number, however it describes it', () => {
+  for (const question of [
+    // described, not numbered
+    'Are the small fixes ready to merge?',
+    'May the bed map go live?',
+    'Did you merge the docs change?',
+    'Did you merge the docs PR?',
+    'Is the pull request for the docs in?',
+    'Merge the page-width browser test on pull requests into main?',
+    'Merge the change that makes sowing runs go one at a time, before your other merges?',
+    '문서 PR을 병합했나요?',
+    // numbers that count, date or version something
+    'Are the 3 small fixes ready?',
+    'Merge 3 small fixes?',
+    'Merge the fix that adds the 94 large beds to the list?',
+    'Merge the libfoo 1.3.1 upgrade?',
+    'Merge the seed-parser 1.3.1 upgrade?',
+    'Merge the seed-parser 3 upgrade?',
+    'Merge the review rule (2 days, 75%) before January 2?',
+    // the one merged by its number, whatever else is said
+    'Did you merge PR 42?',
+    'Did you merge 42?',
+    'Did you merge GH-42?',
+    'Is PR#42 in?',
+    'Did you merge garden-app 42?',
+    'Did you merge garden-app#42?',
+    'Did you merge example/garden-app PR 42?',
+    'Is github.com/example/garden-app/pull/42 in?',
+    'Merge the libfoo 1.3.1 upgrade (pull request 42) into main?',
+    'Should I merge PR #42 (libfoo 1.8.1) into main?',
+    'Merge the date-test fix (pull request 42) into main now?',
+    'Merge PR 42 and 3 small fixes?',
+    'Is PR #42 (the bed map, 12 beds) in?',
+    'As-tu fusionné la PR 42 ?',
+    'PR 42를 병합했나요?'
+  ])
+    assert.ok(answered(question), question)
+  assert.ok(answered('Merge the libfoo 1.3.1 upgrade (pull request 42) into main?', 'Yes, merge it'))
+  assert.ok(answered('Are PRs 42 and 43 in?', 'I merged both', [42, 43]))
+})
+
+test('a question of any shape is weighed at once', () => {
+  for (const part of ['_', 'a_', 'a-', '/_', '#42, ', 'PR 42 and ', 'a.b/']) {
+    const started = performance.now()
+    answered(`${part.repeat(Math.ceil((part === '_' ? 26 : 4000) / part.length))} ?`)
+    assert.ok(performance.now() - started < 500, `${part}: ${Math.round(performance.now() - started)} ms`)
+  }
 })

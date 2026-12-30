@@ -4,10 +4,13 @@
 import type { ItemDetail } from './protocol'
 import { t } from './i18n.ts'
 import { parseBrief } from './brief.ts'
+import { filesIn, withFilesNamed } from './files.ts'
 import { questionPictures } from './pictures.ts'
 
 /** Lists in the detail view stop at five, as the owner's reading style asks. */
 export const MAX_DECISIONS = 5
+/** The longest answer taken, in characters: far more than one types, so words that moved together still leave whole. */
+export const MAX_REPLY = 4000
 const MAX_HISTORY = 20
 
 type RawEvent = {
@@ -44,18 +47,6 @@ const bareLine = (line: string) =>
     .replace(/^\s*(?:\d+[.)]|[-*])\s+/, '')
     .replace(/\s*\(recommended\)\s*$/, '')
     .trim()
-
-/** The question's prose before its numbered or bulleted decisions: what explains the ask. */
-export function contextOf(text: string, decisions: string[], replies: string[] = []): string | null {
-  const lines = text.split('\n')
-  const first = lines.findIndex((line) => {
-    const bare = bareLine(line)
-    // the prose ends at the first decision, or at the first reply when the decision line differs
-    return bare !== '' && (decisions.includes(bare) || (/^\s*[-*]\s/.test(line) && replies.includes(bare)))
-  })
-  const prose = (first < 0 ? lines : lines.slice(0, first)).join('\n').trim()
-  return prose && !decisions.includes(prose) ? prose : null
-}
 
 /**
  * The question's text without the decisions Orca appends at its end, even when the prose already
@@ -103,7 +94,16 @@ function eventText(event: RawEvent): string | null {
 
 const sameText = (a: string, b: string) => a.replace(/\s+/g, ' ').trim() === b.replace(/\s+/g, ' ').trim()
 
-export function toItemDetail(raw: RawShow): ItemDetail {
+/** An answer names its question by its words: one asked again in the same words says which it is. */
+const toldApart = (decisions: ItemDetail['decisions']): ItemDetail['decisions'] =>
+  decisions.map((decision, at) => {
+    const same = decisions.slice(0, at).filter((one) => plainText(one.question) === plainText(decision.question)).length
+    return same ? { ...decision, question: `${decision.question} (${same + 1})` } : decision
+  })
+
+/** What the card shows of an item, from `orca bot item show --json`; `on` is the paired server it is on. */
+export function toItemDetail(given: RawShow, on: string | null = null): ItemDetail {
+  const raw = withFilesNamed(given)
   const item = raw.item ?? {}
   const asked = item.question ?? null
   const decisions = (asked?.decisions ?? []).flatMap((decision) => {
@@ -117,7 +117,9 @@ export function toItemDetail(raw: RawShow): ItemDetail {
   const askedText = str(asked?.text)
   const questions = decisions.map((decision) => decision.question)
   const replies = decisions.flatMap((decision) => decision.replies.map((reply) => reply.label))
-  const fromQuestion = askedText ? contextOf(askedText, questions, replies) : null
+  // to its end, past a place in the middle that repeats the replies: what follows one explains the ask too
+  const prose = askedText ? proseOf(askedText, questions, replies) : ''
+  const fromQuestion = prose && !questions.includes(prose) ? prose : null
   // a question with no decision block is itself the ask
   const loneQuestion = askedText && !decisions.length ? (fromQuestion ?? askedText) : null
 
@@ -127,7 +129,9 @@ export function toItemDetail(raw: RawShow): ItemDetail {
     .sort((a, b) => (b.at as number) - (a.at as number))
   const latestComment = comments[0] ? str(comments[0].data?.text)! : null
   const explanation = loneQuestion ? null : (fromQuestion ?? latestComment)
-  const briefSource = askedText ? proseOf(askedText, questions, replies) : explanation
+  // the comment shown, as the bot wrote it: its files are read off their paths
+  const shown = explanation === latestComment && comments[0] ? given.events![raw.events!.indexOf(comments[0])] : null
+  const briefSource = askedText ? prose : explanation
 
   const history = events
     .filter((event) => {
@@ -158,7 +162,8 @@ export function toItemDetail(raw: RawShow): ItemDetail {
     .sort((a, b) => b.at - a.at)
 
   return {
-    decisions: loneQuestion ? [{ question: loneQuestion, replies: [] }] : decisions.slice(0, MAX_DECISIONS),
+    questionId: str(asked?.eventId),
+    decisions: loneQuestion ? [{ question: loneQuestion, replies: [] }] : toldApart(decisions.slice(0, MAX_DECISIONS)),
     moreDecisions: Math.max(0, decisions.length - MAX_DECISIONS),
     explanation,
     description: str(item.description),
@@ -173,6 +178,7 @@ export function toItemDetail(raw: RawShow): ItemDetail {
           }
         )
       : null,
-    pictures: questionPictures(raw).map(({ id, name }) => ({ id, name }))
+    pictures: questionPictures(raw).map(({ id, name }) => ({ id, name })),
+    files: { names: filesIn([given.item?.question?.text, given.item?.description, shown?.data?.text]), on }
   }
 }

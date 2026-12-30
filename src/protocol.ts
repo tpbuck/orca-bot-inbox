@@ -154,6 +154,8 @@ export type Progress = {
 }
 
 export type PrProgress = {
+  /** Which pull request it is, when its link names one. */
+  link?: { repo: string; number: number }
   state: 'open' | 'draft' | 'merged' | 'closed'
   /** `neutral` when the pull request has no checks; null when Orca does not know yet. */
   checks: 'success' | 'failure' | 'pending' | 'neutral' | null
@@ -177,6 +179,8 @@ export type Deadline = {
 export type FocusRequest = { number: number; bot?: string; open?: ('detail' | 'history')[]; unfold?: boolean }
 
 export type ItemDetail = {
+  /** The event of the question these decisions are: what an answer to them is for. */
+  questionId: string | null
   /** What the bot asks, at most five, each with the replies it offers (the recommended one marked). */
   decisions: { question: string; replies: { label: string; recommended: boolean }[] }[]
   /** Questions past the fifth, left to the chat. */
@@ -191,6 +195,8 @@ export type ItemDetail = {
   brief: Brief | null
   /** The pictures of the question asked now, without their content: each is read once its card is open. */
   pictures: Picture[]
+  /** The other files its text names, by name, and the paired server they are on; null for this computer. */
+  files: { names: string[]; on: string | null }
 }
 
 /** A computer whose factory watchdog writes a status file: this laptop, or the NAS (read over ssh). */
@@ -285,12 +291,29 @@ export type MergeFacts = {
   changesRequested: boolean
 }
 
+/** A pull request as the person saw it when they pressed Merge: its last commit, and the branch it goes into. */
+export type SeenPr = Pick<MergeFacts, 'head' | 'base'>
+/** The merge of a linked pull request, as confirmed on its item's card. */
+export type MergeRequest = { number: number; bot: string; repo: string; pr: number } & SeenPr
+export type MergeOutcome =
+  | { merged: true; told: boolean; answered: boolean; reason?: string }
+  | { merged: false; reason: string; changed?: true }
+
 /**
  * What a linked, open pull request's factory-quality run says of its head, or why it says nothing.
  * `checks` names the head's checks and `merge` what GitHub says of merging it, from the same read;
  * both absent when the pull request could not be read.
  */
-export type PrQuality = { repo: string; number: number; checks?: PrCheck[]; merge?: MergeFacts } & (
+export type PrQuality = {
+  repo: string
+  number: number
+  checks?: PrCheck[]
+  merge?: MergeFacts
+  /** Its repo is not one of the Code health repos setting: read for its merge alone, with no quality to show. */
+  mergeOnly?: true
+  /** GitHub is still working out whether it can be merged, and is asked again within seconds. */
+  checking?: true
+} & (
   | { state: 'measured'; head: string; metrics: QualityMetric[] }
   /** A draft runs no check. */
   | { state: 'draft' }
@@ -336,8 +359,8 @@ export type Board = {
   /** Each project of the Code health repos setting, in its order, as last read (at most hourly). */
   codeHealth: CodeHealth[]
   /**
-   * By item key (bot and number), the quality of each open pull request the item links in a repo of the
-   * Code health repos setting; an item with none is left out.
+   * By item key (bot and number), what was read of each open pull request the item links: whether it can be
+   * merged and, in a repo of the Code health repos setting, its quality. An item with none is left out.
    */
   quality: Record<string, PrQuality[]>
   /** The threads pinned to Focus, in their order. */
@@ -360,19 +383,26 @@ declare module 'orca' {
     'item.focus': { input: FocusRequest; output: { posted: boolean } }
     /** Sends the person's answers into the chat that owns the item, once the item still waits on them. */
     'item.answer': {
-      input: { number: number; answers: { question: string; reply: string }[]; bot?: string }
+      input: {
+        number: number
+        answers: { question: string; reply: string }[]
+        bot?: string
+        /** The question's event the answers are for: once the bot asks something else, nothing is sent. */
+        asked?: string
+      }
       output: { sent: boolean; reason?: string }
     }
     /** Asks the bot of a stalled item, as mail on the item, to check where the work stands and pick it back up. */
     'item.nudge': { input: { number: number; bot: string }; output: { sent: boolean; reason?: string } }
     /**
      * Merges a pull request the item links, once the person confirmed it, if GitHub still finds it ready,
-     * then tells the item's bot by mail; `told` is false, with why, when that mail did not leave.
+     * at the commit and into the base the card showed: with either missing or changed since, nothing is merged,
+     * and `changed` says so. It then tells the item's bot by mail; `told` is false, with why, when that mail did not leave.
      * `answered` when the merge was the answer to the item's question, and the mail said so.
      */
     'pr.merge': {
-      input: { number: number; bot: string; repo: string; pr: number }
-      output: { merged: true; told: boolean; answered: boolean; reason?: string } | { merged: false; reason: string }
+      input: MergeRequest
+      output: MergeOutcome
     }
     /** Sets an item aside until a time, or brings it back with null; kept in the plugin's own store. */
     'item.snooze': { input: { number: number; bot: string; until: number | null }; output: Board }

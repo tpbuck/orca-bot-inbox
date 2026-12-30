@@ -2,6 +2,10 @@
 // calls it makes, and the test reads the elements back and presses them. For stateless views, see drawn.ts.
 import { html, render } from '../vendor/preact.mjs'
 
+const lines: MountedNode[] = []
+/** The element drawn at that height, as `document.elementFromPoint` finds it. */
+export const elementAt = (_: number, y: number): MountedNode | null => lines[Math.floor(y / 10)] ?? null
+
 export class MountedNode {
   childNodes: MountedNode[] = []
   parentNode: MountedNode | null = null
@@ -25,6 +29,9 @@ export class MountedNode {
   get nextSibling() {
     const around = this.parentNode?.childNodes ?? []
     return around[around.indexOf(this) + 1] ?? null
+  }
+  get children(): MountedNode[] {
+    return this.childNodes.filter((child) => child.nodeType === 1)
   }
   get text(): string {
     return this.data + this.childNodes.map((child) => child.text).join('')
@@ -108,6 +115,17 @@ export class MountedNode {
   focus() {
     ;(globalThis.document as unknown as { activeElement: MountedNode }).activeElement = this
   }
+  /** Scrolled out of sight, with all it holds. */
+  away = false
+  private get outOfSight(): boolean {
+    return this.away || !!this.parentNode?.outOfSight
+  }
+  /** Where the element is: a line of its own, which `elementAt` finds again, or far above the page. */
+  getBoundingClientRect() {
+    const top = this.outOfSight ? -10_000 : (this.line ??= (lines.push(this) - 1) * 10)
+    return { left: 0, top, width: 100, height: 10, right: 100, bottom: top + 10 }
+  }
+  private line: number | undefined
   select() {}
   scrollIntoView() {}
   querySelector(match: string): MountedNode | null {
