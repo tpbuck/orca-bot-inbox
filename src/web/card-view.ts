@@ -332,16 +332,25 @@ export function Detail({
   }
   function undo(): void {
     onUndo()
-    if (sentHere || item.answeredAt !== null) return onDraft(unsentWords(draft, answers ?? [], now))
+    if (sentHere || item.answeredAt !== null) {
+      // the answer sent before stands again; what was ticked and written to change it is back on the card
+      const ofOne = (answers ?? []).filter(({ question }) => !isSeveral(asks.find((ask) => asked(ask) === question)))
+      const back = { ...draft, held: {}, changed: [], typed: unsentWords(draft, ofOne, now)?.typed ?? {}, at: now }
+      return onDraft(begun(back) ? back : null)
+    }
     // all answered, the last one reopens; sent early, the first left open does
     save({ reopened: complete ? textAt(asks.length - 1) : null })
     setFocusNext('open')
   }
-  /** Another reply to a question whose answer already left: the whole answer is sent again with it. */
   const sentReply = (index: number) => sentHere?.answers.find((answer) => answer.question === textAt(index))?.reply
-  function changeSent(index: number, reply: string): void {
+  /** What a card already answered says now: the boxes and words as they stand, a change not taken yet, or what was sent. */
+  const saysNow = (index: number): string | undefined =>
+    (isSeveral(asks[index]) ? picksText(asks[index]!, pickedAt(index), wordsAt(index)) : heldAt(index)) ||
+    sentReply(index)
+  /** Another reply to a question whose answer already left: all the card says is sent again with it. */
+  function changeSent(index = -1, reply = ''): void {
     const replies = asks.flatMap((ask, at): [string, string][] => {
-      const answer = at === index ? reply : sentReply(at)
+      const answer = at === index ? reply : saysNow(at)
       return answer ? [[asked(ask), answer]] : []
     })
     const after = save({ held: Object.fromEntries(replies) })
@@ -401,6 +410,8 @@ export function Detail({
     return () => document.removeEventListener('keydown', onKey)
   }, [])
 
+  // choices ticked and not taken yet would be left out
+  const picking = openIndex !== null && isSeveral(asks[openIndex]) && pickedAt(openIndex).length > 0
   const pendingLabel = (answers ?? []).map((answer) => answer.reply).join(', ')
   // several replies are already listed above it: the line only says they are leaving
   const leaves = (answers?.length ?? 0) > 1 ? strings.answersLeave : strings.answerLeaves(pendingLabel)
@@ -413,13 +424,15 @@ export function Detail({
         </p>`
       : quick === 'sending'
         ? html`<p class="pending">${strings.sending}</p>`
-        : failed && canAnswer && !replaced && held.length
+        : failed && canAnswer && !picking && reopened < 0 && !replaced && held.length
           ? html`<button class="answer" onClick=${() => onAnswer(held, draft.question)}>${strings.sendAgain}</button>`
           : unsent
             ? // the panel closed while they were leaving: they never leave by themselves
               html`<p class="pending" role="status">
                 <span>${turn.closedBefore(held.length)}</span>
-                <button class="answer" onClick=${() => leave(draft)}>${turn.send(held.length)}</button>
+                <button class="answer" onClick=${() => (sentHere ? changeSent() : leave(draft))}>
+                  ${turn.send(held.length)}
+                </button>
                 ${sentHere ? html`<button class="small-button" onClick=${() => onDraft(unsentWords(draft, sentHere.answers, now))}>${turn.keepAnswer}</button>` : null}
               </p>`
             : null
@@ -478,8 +491,6 @@ export function Detail({
   const fits = replaced ? answersOf(carried(draft, detail.questionId, detail.decisions, now)).length : 0
   const link = asksNow || evidence.beside ? evidenceLabel(item, detail, evidence.beside) : null
   const later = !evidence.beside && (evidence.open || !asksNow)
-  // choices ticked and not taken yet would be left out
-  const picking = openIndex !== null && isSeveral(asks[openIndex]) && pickedAt(openIndex).length > 0
   const sendNow =
     canAnswer && !picking && !failed && !replaced && several && held.length > 0 && openIndex !== null && reopened < 0
       ? html`<button class="act" onClick=${() => leave(draft)}>
@@ -513,6 +524,15 @@ export function Detail({
     const ask = asks[index]!
     const question = textAt(index)
     const reply = picksText(ask, pickedAt(index), wordsAt(index))
+    // on a card already answered, any answer given sends all of it: said before the press
+    const goesAlong =
+      !sentHere || !several || reply === sentReply(index)
+        ? null
+        : reply
+          ? turn.leavesWithNext
+          : sentReply(index)
+            ? turn.earlierStays
+            : null
     const last = !!sentHere || asks.every((_, at) => at === index || heldAt(at) !== undefined)
     return html`<div role="group" aria-label=${`${question} ${turn.pickSeveral}`}>
         <p class="muted small pick-hint">${turn.pickSeveral}</p>
@@ -548,6 +568,7 @@ export function Detail({
         >
           ${last ? turn.sendPicks : turn.nextQuestion}
         </button>
+        ${goesAlong ? html`<span class="muted small" role="status">${goesAlong}</span>` : null}
       </div>`
   }
   const openBlock = (index: number) => {
@@ -607,11 +628,14 @@ export function Detail({
               <button
                 class="small-button"
                 onClick=${() => {
-                  // the answer stays as it was, whatever was ticked meanwhile
-                  const picked = isSeveral(ask) && {
-                    picked: { ...draft.picked, [textAt(index)]: picksOf(ask, before).picked }
+                  // the answer stays as it was, whatever was ticked or written meanwhile
+                  const { picked, words } = picksOf(ask, before)
+                  const asItWas = isSeveral(ask) && {
+                    picked: { ...draft.picked, [textAt(index)]: picked },
+                    // words that came from another question are not of this answer
+                    ...(draft.moved === textAt(index) ? {} : { typed: { ...draft.typed, [textAt(index)]: words } })
                   }
-                  const back = save({ reopened: null, ...picked })
+                  const back = save({ reopened: null, ...asItWas })
                   if (complete) leave(back)
                   else setFocusNext('open')
                 }}

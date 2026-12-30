@@ -445,7 +445,7 @@ a:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; border-ra
 .events { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 11.5px; }
 .events li { display: grid; grid-template-columns: 46px minmax(0, 1fr); gap: 6px; }
 .note { margin: 0; font-size: 11px; }
-.note.error { color: var(--destructive); }
+.note.error { color: var(--danger-ink); }
 .skeleton.small { height: 34px; margin: 0; }
 .rows > li { position: relative; }
 li.triage { border-radius: 8px; }
