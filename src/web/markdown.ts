@@ -22,9 +22,12 @@ function keepMarksAttached(text: string): string {
   return text.replace(/ (?=[?!:;»])/g, '\u00a0').replace(/« /g, '«\u00a0')
 }
 
+const WEB = /^https?:\/\//i
+
 /** Characters that are not drawn, or that turn the ones after them around. */
-const UNSEEN = /[\p{Cc}\p{Cf}]/u
-const TURNED = /[\u202a-\u202e\u2066-\u2069]/
+const UNSEEN = /[\p{Cc}\p{Cf}]/gu
+/** The same in a link's words, which may hold a tab, a line's end and what joins two emoji into one. */
+const UNSEEN_IN_WORDS = /(?![\t\r\n]|\u200d\p{Extended_Pictographic})[\p{Cc}\p{Cf}]/gu
 
 /**
  * The site an http or https address opens, or null for one the panel must not open: of another scheme, or whose site
@@ -33,7 +36,7 @@ const TURNED = /[\u202a-\u202e\u2066-\u2069]/
  */
 function siteOf(address: string): string | null {
   const written = /^https?:\/\/([^/?#]*)/i.exec(address)?.[1]
-  if (!written || UNSEEN.test(address) || !URL.canParse(address)) return null
+  if (!written || address.search(UNSEEN) >= 0 || !URL.canParse(address)) return null
   const { hostname } = new URL(address)
   return written.replace(/:\d*$/, '').toLowerCase() === hostname ? hostname : null
 }
@@ -41,9 +44,12 @@ function siteOf(address: string): string | null {
 /** Text that is an address without its scheme. Few endings, as a file's name can end as a site's does (`README.md`). */
 const BARE_SITE = /^(?:www\.[^\s/?#]+|[a-z\d.-]+\.(?:com|org|net|io|dev|gov|edu))(?=[/?#:]|$)/i
 
-/** Whether a link's text names a site other than the one it opens; a part of the site it names is the same site. */
-function namesAnother(label: string, site: string): boolean {
-  if (TURNED.test(label)) return true
+/**
+ * Whether a link's text holds a character that is not drawn, or names a site other than the one it opens; a part of
+ * the site it names is the same site.
+ */
+function misleads(label: string, site: string): boolean {
+  if (label.search(UNSEEN_IN_WORDS) >= 0) return true
   const bare = BARE_SITE.exec(label.trim())?.[0]
   const named = [...(label.match(BARE_URL) ?? []).map(siteOf), ...(bare && !/\s/.test(label.trim()) ? [bare] : [])]
   return named.some((name) => {
@@ -52,11 +58,24 @@ function namesAnother(label: string, site: string): boolean {
   })
 }
 
+/** A web link the panel does not open: its words, then its address to read or copy, with nothing hidden in either. */
+function refused(label: string, address: string): string {
+  const words = label.replace(UNSEEN_IN_WORDS, '')
+  const target = address.replace(UNSEEN, encodeURIComponent)
+  return words === target ? target : `${keepMarksAttached(words)} (${target})`
+}
+
 /** A bare URL ends before a space or a quote; `endOf` leaves out what belongs to the sentence around it. */
 const BARE_URL = /https?:\/\/[^\s<>"'`]+/gi
 const CLOSING = '.,;:!?'
 
-/** Where a bare URL ends: before a bracket it does not both open and close, then before the marks closing its sentence. */
+/** A footnote's mark, as `[1]`. */
+const FOOTNOTE = /\[\d{1,3}\]$/
+
+/**
+ * Where a bare URL ends: before a bracket it does not both open and close, then before the marks closing its sentence
+ * and the footnotes after it. In a query, `[1]` is the address's own.
+ */
 function endOf(url: string): number {
   const open: number[] = []
   let end = 0
@@ -68,8 +87,13 @@ function endOf(url: string): number {
     }
   }
   end = open[0] ?? end
-  while (CLOSING.includes(url[end - 1]!)) end--
-  return end
+  const query = url.indexOf('?')
+  for (;;) {
+    while (CLOSING.includes(url[end - 1]!)) end--
+    const note = query >= 0 && query < end ? null : FOOTNOTE.exec(url.slice(Math.max(0, end - 5), end))
+    if (!note) return end
+    end -= note[0].length
+  }
 }
 
 /** Plain text, its bare http and https URLs made links and nothing else read as Markdown. */
@@ -103,11 +127,8 @@ export function parseInline(text: string): Inline[] {
       const label = plainText(match[6]!)
       const href = match[7]!.trim()
       const site = siteOf(href)
-      parts.push(
-        site && !namesAnother(label, site)
-          ? { kind: 'link', text: keepMarksAttached(label), href }
-          : { kind: 'text', text: keepMarksAttached(label) }
-      )
+      if (site && !misleads(label, site)) parts.push({ kind: 'link', text: keepMarksAttached(label), href })
+      else parts.push({ kind: 'text', text: WEB.test(href) ? refused(label, href) : keepMarksAttached(label) })
     }
     at = match.index! + token.length
   }

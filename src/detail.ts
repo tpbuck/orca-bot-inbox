@@ -33,8 +33,11 @@ export type RawShow = {
 
 const str = (value: unknown): string | null => (typeof value === 'string' && value.trim() ? value.trim() : null)
 
-/** A Markdown link, its text and its target, which may hold brackets it closes, as `/Garden_(place)`. */
-export const LINK = /\[([^\]]+)\]\(((?:\([^()]*\)|[^)])+)\)/
+/**
+ * A Markdown link, its text and its target, which may hold brackets it closes, as `/Garden_(place)`, then one it does
+ * not. A second one ends the search, so that a text of thousands of `[a](` is not read to its end for each.
+ */
+export const LINK = /\[([^\]]+)\]\((?!\))((?:[^()]|\([^()]*\))*(?:\([^()]*)?)\)/
 
 /** Markdown links keep their text only, in one-line places such as the history. */
 export function plainText(markdown: string): string {

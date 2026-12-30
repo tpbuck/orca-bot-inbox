@@ -298,7 +298,11 @@ test('an address whose site does not read as the one it opens stays plain text',
   ]) {
     assert.deepEqual(linkUrls(`See ${address} now`), [{ kind: 'text', text: `See ${address} now` }], address)
     assert.deepEqual(parseInline(`**${address}**`), [{ kind: 'strong', text: address }], address)
-    assert.deepEqual(parseInline(`[the page](${address})`), [{ kind: 'text', text: 'the page' }], address)
+    assert.deepEqual(
+      parseInline(`[the page](${address})`),
+      [{ kind: 'text', text: `the page (${address.replace(/[\u00ad\u202e]/g, encodeURIComponent)})` }],
+      address
+    )
   }
   for (const address of ['HTTPS://Example.com:8443/a@b?c=@d', 'http://localhost:3000', 'http://192.168.1.1/a'])
     assert.deepEqual(linkUrls(address), [link(address)], address)
@@ -330,7 +334,10 @@ test('a link whose words name another site stays plain text', () => {
     'example.com',
     'www.example.com/pull/1',
     'other.example.example.com',
-    'moc.elpmaxe\u202e'
+    'docs.other.example.com',
+    'moc.elpmaxe\u202e',
+    'exam\u200bple.com',
+    'the\u00ad page'
   ])
     assert.deepEqual(
       parseInline(`[${label}](https://other.example/a)`).filter((part) => part.kind === 'link'),
@@ -342,9 +349,44 @@ test('a link whose words name another site stays plain text', () => {
     ['www.example.com', 'https://example.com/a'],
     ['Example.com', 'https://docs.example.com/a'],
     ['README.md', 'https://other.example/a'],
+    ['the\tpage', 'https://other.example/a'],
+    ['the\npage', 'https://other.example/a'],
+    ['\u{1f469}\u200d\u{1f4bb} notes', 'https://other.example/a'], // one emoji, made of two joined
     ['example.com plugin notes', 'https://other.example/a']
   ] as const)
     assert.deepEqual(parseInline(`[${label}](${href})`), [link(label, href)], label)
+})
+
+test('a refused link keeps its address after its words, with nothing hidden in either', () => {
+  for (const [source, text] of [
+    ['[docs.example.com](https://example.com/docs)', 'docs.example.com (https://example.com/docs)'],
+    ['[https://example.com@other.example](https://example.com@other.example)', 'https://example.com@other.example'],
+    ['[the page](https://example.com/\u202egnp.a)', 'the page (https://example.com/%E2%80%AEgnp.a)'],
+    ['[moc.elpmaxe\u202e](https://other.example/a)', 'moc.elpmaxe (https://other.example/a)'],
+    [
+      '[\u{1f469}\u200d\u{1f4bb} exam\u00adple](https://other.example/a)',
+      '\u{1f469}\u200d\u{1f4bb} example (https://other.example/a)'
+    ]
+  ] as const) {
+    assert.deepEqual(parseInline(source), [{ kind: 'text', text }], source)
+    assert.deepEqual(parseInline(`**${source}**`), [{ kind: 'strong', text }], source)
+  }
+  // what is no web address keeps its words only, as before
+  assert.deepEqual(parseInline('[notes](file:///tmp/x)'), [{ kind: 'text', text: 'notes' }])
+})
+
+test('a footnote mark after an address stays out of it, and brackets of its own stay in', () => {
+  for (const [address, mark] of [
+    ['https://example.com/page', '[1]'],
+    ['https://example.com', '[1]'],
+    ['https://example.com/page', '[1][12].'],
+    ['https://example.com/page', '.[3]'],
+    ['https://example.com/page', '[1]?'],
+    ['https://example.com/a_(b)', '[2]']
+  ] as const)
+    assert.deepEqual(linkUrls(address + mark), [link(address), { kind: 'text', text: mark }], address + mark)
+  for (const address of ['https://example.com/a?bed[1]', 'https://example.com/[id]', 'https://example.com/a[1]/b'])
+    assert.deepEqual(linkUrls(address), [link(address)], address)
 })
 
 test('a link on a line that continues a list item is a link', () => {
@@ -358,10 +400,12 @@ test('a link on a line that continues a list item is a link', () => {
 })
 
 test('long runs of brackets do not hold up the panel', () => {
-  const started = performance.now()
-  for (const run of ['(', ')', '()', '[', '[a](', '(a)']) {
-    parseInline(`https://example.com/${run.repeat(5_000)}`)
-    parseInline(`[a](https://example.com/${run.repeat(5_000)}`)
-  }
-  assert.ok(performance.now() - started < 1000)
+  for (const run of ['(', ')', '()', '[a](', '(a)', '[1]', '[a](b(c'])
+    for (const before of ['https://example.com/', '[a](https://example.com/']) {
+      const text = before + run.repeat(Math.ceil(65_536 / run.length))
+      const started = performance.now()
+      parseInline(text)
+      const took = performance.now() - started
+      assert.ok(took < 300, `${before}${run}: ${Math.round(took)} ms`)
+    }
 })

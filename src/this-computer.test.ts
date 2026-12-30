@@ -103,7 +103,10 @@ test('so are its chats and its panel', async () => {
   assert.deepEqual(panelsOpened(), ['plugin open example.bot-inbox --panel bot-inbox --environment local --json'])
 })
 
-/** The arguments of each call that runs an `orca` command in `source`, as written. */
+/**
+ * The arguments of each call that runs an `orca` command in `source`, as written. It knows a command by the names
+ * `cli`, `runner` and `orcaCli`: one started under another name, which no test runs either, is not caught.
+ */
 function commandsIn(source: string): string[] {
   const found: string[] = []
   for (const call of source.matchAll(/(?<!function )\b(?:cli|runner|orcaCli)(?=[<(])/g)) {
