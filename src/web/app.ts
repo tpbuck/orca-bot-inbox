@@ -31,6 +31,7 @@ import {
   roomOf,
   withClosed,
   withEvidence,
+  withOpened,
   type ListKind,
   type Place
 } from './layout'
@@ -58,6 +59,7 @@ import {
   pileOrder,
   readyOn,
   restOf,
+  stillYours,
   threadView,
   turnsOf,
   type PileKind,
@@ -127,6 +129,7 @@ export function Row({
   snoozedHere,
   quality,
   fresh,
+  isNew,
   quick,
   answers,
   selected,
@@ -167,6 +170,8 @@ export function Row({
   /** What the item's pull requests do to the code health counts. */
   quality: PrQuality[]
   fresh: boolean
+  /** The same of any item of its thread. */
+  isNew: (item: BotItem) => boolean
   quick: QuickState | undefined
   answers: Answer[] | undefined
   selected: boolean
@@ -214,7 +219,8 @@ export function Row({
                       {
                         leaving: quick === 'pending',
                         draft,
-                        ready: (one) => one === item && readyPrs(item, quality).length > 0
+                        ready: (one) => one === item && readyPrs(item, quality).length > 0,
+                        fresh: isNew
                       },
                       now
                     )
@@ -402,6 +408,7 @@ function rowOf(
     snoozedHere=${board.snoozedHere.includes(itemKey(item))}
     quality=${board.quality[itemKey(item)] ?? []}
     fresh=${actions.fresh(item)}
+    isNew=${actions.fresh}
     quick=${actions.quick(item)}
     answers=${actions.answers(item)}
     selected=${actions.selected === itemKey(item)}
@@ -664,17 +671,19 @@ export function App() {
 
   const pinned = (board?.threads.length ?? 0) > 0
   const threads = live ? live.threads.map((thread) => threadView(thread, live, answering)) : []
-  // the thread open by itself stays the same one while it waits on the person
-  const lastMain = useRef<ItemKey | null>(null)
+  const { yours, bots } = turnsOf(threads)
   const open = cardsOpen(
-    place,
+    { ...place, reading: stillYours(yours, place.reading) },
     threads.map((view) => ({ state: view.state, keys: view.entries.map(itemKey) })),
     // with threads pinned, an item in none of them opens in the list, beside whatever is open here
     new Set(pinned ? board!.threads.flatMap((thread) => thread.items.map(itemKey)) : board?.items.map(itemKey)),
     pinned ? room : 'narrow',
-    placeRead ? openByItself(mayOpen(place.closed, turnsOf(threads).yours), lastMain.current) : null
+    placeRead ? openByItself(mayOpen(place.closed, yours)) : null
   )
-  lastMain.current = open.main
+  // the thread open by itself stays the same one while it waits on the person, also once the panel was closed
+  useEffect(() => {
+    if (board && placeRead && pinned && room !== 'narrow' && place.reading !== open.main) moveTo({ reading: open.main })
+  }, [board, placeRead, pinned, room, place.reading, open.main])
   const rest = board && pinned ? restOf(board).items : []
   /** The item open in the list of what is not pinned. */
   const listItem = place.list ? (rest.find((item) => itemKey(item) === place.item) ?? null) : null
@@ -729,20 +738,19 @@ export function App() {
     )
   }
   const threadOf = (key: ItemKey) => threads.find((one) => one.entries.some((each) => itemKey(each) === key))
-  /** The cards closed by hand once the item's is closed or opened by hand. */
-  const closedWith = (all: Place['closed'], key: ItemKey, closed: boolean) => {
-    const view = threadOf(key)
-    return view ? withClosed(all, threads, view, closed) : all
-  }
   /** Folds the card if it is open: one folded by hand stays so, one that is done with gives way to the next. */
   const fold = (key: ItemKey, byHand = false) =>
-    setPlace((now) => ({
-      ...now,
-      chosen: now.chosen === key ? null : now.chosen,
-      aside: now.aside === key ? null : now.aside,
-      item: now.item === key ? null : now.item,
-      closed: byHand ? closedWith(now.closed, key, true) : now.closed
-    }))
+    setPlace((now) => {
+      const next = {
+        ...now,
+        chosen: now.chosen === key ? null : now.chosen,
+        // where one card shows at a time, the one it hid stays away once it is closed
+        aside: now.aside === key || (byHand && room === 'narrow') ? null : now.aside,
+        item: now.item === key ? null : now.item
+      }
+      const view = byHand ? threadOf(key) : undefined
+      return view && isYourTurn(view) ? withClosed(next, threads, view) : next
+    })
   const [details, setDetails] = useState<Record<ItemKey, DetailState>>({})
   const [openNote, setOpenNote] = useState<{ key: ItemKey; text: string } | null>(null)
 
@@ -960,7 +968,7 @@ export function App() {
     else
       setPlace((now) => ({
         ...now,
-        closed: closedWith(now.closed, key, false),
+        closed: view ? withOpened(now.closed, threads, view) : now.closed,
         ...(room !== 'narrow' && view && !isYourTurn(view)
           ? { aside: key }
           : { chosen: key, ...(room === 'narrow' ? { aside: null } : {}) })
@@ -1538,7 +1546,6 @@ export function App() {
     open=${statusOpen}
     onToggle=${() => setStatusOpen(!statusOpen)}
   />`
-  const { yours, bots } = turnsOf(threads)
   const openAt = yours.findIndex((view) => view.entries.some((one) => itemKey(one) === open.main))
   const snoozedShown = view.snoozed.filter((item) => snoozedOpen || itemKey(item) === openInView)
   // the list: everything, or with threads pinned what is in none of them
@@ -1749,13 +1756,15 @@ export function App() {
                     </h2>
                     ${yours.length ? null : html`<p class="turn-none">${t().turn.none}</p>`}
                     <ul class="threads">
-                      ${yours.slice(0, openAt + 1).map(cardOf)}
                       ${
-                        openAt >= 0 && openAt < yours.length - 1
-                          ? html`<li class="turn-next" key="next">${t().turn.next}</li>`
-                          : null
+                        // one list, so that a card stays the same element, with the keyboard, as it opens
+                        yours.flatMap((view, at) => [
+                          cardOf(view),
+                          ...(at === openAt && at < yours.length - 1
+                            ? [html`<li class="turn-next" key="next">${t().turn.next}</li>`]
+                            : [])
+                        ])
                       }
-                      ${yours.slice(openAt + 1).map(cardOf)}
                     </ul>
                   </section>
                   <div class="side">

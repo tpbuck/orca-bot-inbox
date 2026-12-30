@@ -43,7 +43,13 @@ export type LinePart = { text: string; tone: 'need' | 'go' | null }
 /** Where a thread stands, in the few words its line has room for. */
 export function lineParts(
   view: ThreadView,
-  held: { leaving: boolean; draft: Draft | undefined; ready: (item: BotItem) => boolean },
+  held: {
+    leaving: boolean
+    draft: Draft | undefined
+    ready: (item: BotItem) => boolean
+    /** It asks something not read here yet. */
+    fresh: (item: BotItem) => boolean
+  },
   now: number
 ): LinePart[] {
   const strings = t().turn
@@ -55,17 +61,22 @@ export function lineParts(
     return [plain((canceled ? t().focus.allClosed : t().focus.allDone)(view.entries.length, clock(view.closedAt, now)))]
   }
   const { draft } = held
+  // a question that only asks for its merge is not counted beside it
+  const asks = view.entries.filter((one) => one.state === 'you' && !held.ready(one.item!))
+  const count = (list: ThreadEntry[]) => list.reduce((sum, one) => sum + 1 + one.item!.moreQuestions, 0)
+  const questions = count(asks)
+  const unread = count(asks.filter((one) => held.fresh(one.item!)))
   if (view.state === 'you' && begun(draft)) {
     const { answered, of } = progressOf(draft)
     if (draft.question !== null)
-      return [need(!answered ? strings.begun : answered < of ? strings.answered(answered, of) : strings.notSent)]
+      return [
+        need(!answered ? strings.begun : answered < of ? strings.answered(answered, of) : strings.notSent),
+        ...(unread ? [need(strings.newQuestions(unread, unread))] : [])
+      ]
   }
-  // a question that only asks for its merge is not counted beside it
-  const asks = view.entries.filter((one) => one.state === 'you' && !held.ready(one.item!))
-  const questions = asks.reduce((sum, one) => sum + 1 + one.item!.moreQuestions, 0)
   const fresh = view.strays.reduce((sum, one) => sum + one.items.length, 0)
   const parts = [
-    questions ? need(strings.questions(questions)) : null,
+    questions ? need(unread ? strings.newQuestions(unread, questions) : strings.questions(questions)) : null,
     view.ready ? { text: strings.ready, tone: 'go' as const } : null,
     fresh ? need(strings.newItems(fresh)) : null,
     view.entries.some((one) => one.state === 'stalled') ? need(t().stall.group) : null
@@ -362,7 +373,7 @@ export function ThreadCard({
               view=${view}
               item=${null}
               room=${null}
-              parts=${lineParts(view, { leaving: false, draft: undefined, ready: () => false }, now)}
+              parts=${lineParts(view, { leaving: false, draft: undefined, ready: () => false, fresh: () => false }, now)}
               colors=${colors}
             />
             ${

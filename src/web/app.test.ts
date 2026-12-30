@@ -3101,3 +3101,164 @@ for (const width of [380, 1585, 2880])
       )
     )
   )
+
+/** Every thread's card open now, by the item it shows. */
+const openCards = (root: MountedNode) =>
+  root
+    .all('.thread button.item')
+    .filter((one) => one.attributes['aria-expanded'] === 'true')
+    .map((one) => Number(one.attributes['data-key']!.split('#')[1]))
+const lineWith = (root: MountedNode, number: number) =>
+  root.all('.thread button.item').find((one) => one.attributes['data-key'] === `${BOT}#${number}`)?.text ?? ''
+const none = () => ({ pictures: [] })
+const asksNew = (number: number) => ask(number, { questionId: `q${number}b`, question: `And ${number}?` })
+
+for (const width of [1390, 1585, 2880]) {
+  test(
+    `a thread of the bots opened and closed is not a card closed for good, at ${width} px`,
+    inEnglish(async () => {
+      const merge = toMerge(3, { status: 'in_progress', question: null, questionId: null, quickReply: null })
+      for (const next of [merge.item, asksNew(3)])
+        await panel(
+          [ask(1), ask(3, working)],
+          [pin(1), pin(3)],
+          async (on) => {
+            const { root, change } = on
+            assert.deepEqual(openCards(root), [1])
+            await pressItem(on, 3)
+            assert.deepEqual(openCards(root), [1, 3])
+            await pressItem(on, 3)
+            assert.deepEqual(openCards(root), [1])
+            await change([ask(1), next])
+            assert.deepEqual(openCards(root), [1], 'the card being read stays')
+            await on.reopen()
+            assert.deepEqual(openCards(root), [1], 'also once the panel was closed')
+          },
+          next === merge.item ? merge.quality : {},
+          {},
+          { width, details: none }
+        )
+    })
+  )
+
+  test(
+    `a closed card whose bot asks something new says so on its row, and opens neither over another nor as that closes, at ${width} px`,
+    inEnglish(() =>
+      panel(
+        [ask(1), ask(2)],
+        [pin(1), pin(2)],
+        async (on) => {
+          const { root, change } = on
+          await pressItem(on, 2)
+          await pressItem(on, 2)
+          assert.deepEqual(openCards(root), [])
+          await pressItem(on, 1)
+          assert.match(lineWith(root, 2), /1 question/)
+          await change([ask(1), asksNew(2)])
+          assert.deepEqual(openCards(root), [1])
+          assert.match(lineWith(root, 2), /New question/)
+          for (const again of [1, 2]) {
+            await pressItem(on, 1)
+            assert.deepEqual(openCards(root), [], `closed, time ${again}`)
+            await on.press('Refresh')
+            await on.reopen()
+            assert.deepEqual(openCards(root), [], 'nor later')
+            assert.match(lineWith(root, 2), /New question/)
+            await pressItem(on, 1)
+          }
+          await pressItem(on, 2)
+          await pressItem(on, 2)
+          assert.match(lineWith(root, 2), /1 question/, 'once read it is not new')
+        },
+        {},
+        {},
+        { width, details: none }
+      )
+    )
+  )
+
+  test(
+    `a bot's card open beside takes no place when it asks, nor when the card being read is closed, at ${width} px`,
+    inEnglish(() =>
+      panel(
+        [ask(1), ask(3, working)],
+        [pin(1), pin(3)],
+        async (on) => {
+          const { root, change } = on
+          await pressItem(on, 3)
+          await change([ask(1), asksNew(3)])
+          assert.deepEqual(openCards(root), [1])
+          assert.match(lineWith(root, 3), /New question/)
+          await pressItem(on, 1)
+          assert.deepEqual(openCards(root), [])
+          await change([ask(1), ask(3, working)])
+          assert.deepEqual(openCards(root), [], 'nor once it is the turn of the bot again')
+        },
+        {},
+        {},
+        { width, details: none }
+      )
+    )
+  )
+
+  test(
+    `closing a card on a panel made narrow opens none that was beside it, at ${width} px before`,
+    inEnglish(() =>
+      panel(
+        [ask(1), ask(3, working)],
+        [pin(1), pin(3)],
+        async (on) => {
+          const { root, widen } = on
+          await pressItem(on, 1)
+          await pressItem(on, 1)
+          await pressItem(on, 3)
+          assert.deepEqual(openCards(root), [1, 3])
+          await widen(380)
+          assert.deepEqual(openCards(root), [1])
+          await pressItem(on, 1)
+          assert.deepEqual(openCards(root), [])
+          await widen(width)
+          assert.deepEqual(openCards(root), [])
+        },
+        {},
+        {},
+        { width, details: none }
+      )
+    )
+  )
+}
+
+test(
+  'a bot asking in the only card open leaves it open',
+  inEnglish(() =>
+    panel(
+      [ask(3, working)],
+      [pin(3)],
+      async (on) => {
+        await pressItem(on, 3)
+        await on.change([asksNew(3)])
+        assert.deepEqual(openCards(on.root), [3])
+      },
+      {},
+      {},
+      { width: 1585, details: none }
+    )
+  )
+)
+
+test(
+  'a row stays the same one as its card opens, so the keyboard stays on it',
+  inEnglish(() =>
+    panel([ask(1), ask(2), ask(3, working)], [pin(1), pin(2), pin(3)], async (on) => {
+      const row = (number: number) =>
+        on.root.all('button.item').find((one) => one.attributes['data-key'] === `${BOT}#${number}`)!
+      for (const number of [1, 2, 3]) {
+        const before = row(number)
+        await pressItem(on, number)
+        assert.ok(row(number) === before, `item ${number} opened`)
+        await pressItem(on, number)
+        assert.ok(row(number) === before, `item ${number} closed`)
+      }
+    })
+  )
+)

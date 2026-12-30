@@ -446,6 +446,9 @@ const en = {
     close: 'Close',
     fold: 'Fold',
     questions: (count: number) => `${count} ${plural(count, 'question', 'questions')}`,
+    /** `fresh` of the `of` asked were not read yet. */
+    newQuestions: (fresh: number, of: number) =>
+      fresh < of ? `${of} questions, ${fresh} new` : plural(of, 'New question', `${of} new questions`),
     answered: (count: number, of: number) => `${count} of ${of} answered`,
     begun: 'Answer begun',
     notSent: 'Answered, not sent',
@@ -1071,6 +1074,10 @@ const fr: Strings = {
     close: 'Fermer',
     fold: 'Replier',
     questions: (count) => `${count} ${plural(count, 'question', 'questions')}`,
+    newQuestions: (fresh, of) =>
+      fresh < of
+        ? `${of} questions, dont ${fresh} ${plural(fresh, 'nouvelle', 'nouvelles')}`
+        : plural(of, 'Nouvelle question', `${of} nouvelles questions`),
     answered: (count, of) => `${count} sur ${of} ${plural(count, 'répondue', 'répondues')}`,
     begun: 'Réponse commencée',
     notSent: 'Répondu, pas envoyé',
@@ -1667,6 +1674,7 @@ const ko: Strings = {
     close: '닫기',
     fold: '접기',
     questions: (count) => `질문 ${count}개`,
+    newQuestions: (fresh, of) => (fresh < of ? `질문 ${of}개, 새 질문 ${fresh}개` : `새 질문 ${of}개`),
     answered: (count, of) => `${of}개 중 ${count}개 답변함`,
     begun: '답변 작성 중',
     notSent: '답변함, 보내지 않음',
