@@ -206,7 +206,8 @@ export function parseBrief(markdown: string, ask?: { question: string; replies: 
       continue
     }
     current = start.section
-    if (current === 'evidence') evidenceLevel = headingLevel(line)
+    // bare words, or bold with text after it, stand as high as a line in bold: plain lines under them are theirs
+    if (current === 'evidence') evidenceLevel = Math.min(headingLevel(line), 7)
     seen.add(current)
     if (start.rest) parts[current].push(start.rest)
   }

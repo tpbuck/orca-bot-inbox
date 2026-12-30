@@ -261,3 +261,17 @@ test('the question said again is dropped only when it adds nothing', () => {
   assert.equal(said('Do you want me to merge the planner PR now?'), 'W.')
   assert.match(said('Should we merge the planner PR today, even though it deletes all old rows?'), /deletes/)
 })
+
+test('the evidence stays the evidence, whether its heading is bare words or has text after it on its line', () => {
+  for (const [heading, first] of [
+    ['Evidence and links', ''],
+    ['**Evidence and links** the log', 'the log\n'],
+    ['**Evidence and links:** the log', 'the log\n']
+  ] as const) {
+    const brief = parseBrief(
+      `Your decision\nGo?\n\nRisk\nLow\n\nThe situation\nDry beds.\n\n${heading}\n- A log.\n\nIt has two pages.\n\n**Next steps**\nPlant.`
+    )!
+    assert.equal(brief.evidence, `${first}- A log.\n\nIt has two pages.`, heading)
+    assert.equal(brief.situation, 'Dry beds.\n\n**Next steps**\nPlant.', heading)
+  }
+})
