@@ -506,16 +506,18 @@ const en = {
     allItems: (count: number) => `All ${count} ${plural(count, 'item', 'items')}`,
     allNotPinned: 'All items not pinned',
     piles: {
-      overdue: (count: number) => `${count} overdue`,
-      today: (count: number) => `${count} due today`,
       ready: (count: number) => `${count} ready to merge`,
+      lastHour: (count: number) => `${count} in the last hour`,
+      earlier: (count: number) => `${count} earlier today`,
+      quiet: (count: number) => `${count} quiet for 5+ days`,
       questions: (count: number) => `${count} ${plural(count, 'question', 'questions')}`,
       others: (count: number) => `${count} other ${plural(count, 'question', 'questions')}`
     },
     lists: {
-      overdue: 'Overdue',
-      today: 'Due today',
-      both: 'Overdue or due today',
+      recent: 'Recent',
+      lastHour: 'In the last hour',
+      earlier: 'Earlier today',
+      quiet: 'Quiet for 5+ days',
       questions: 'Questions',
       others: 'Other questions'
     }
@@ -1124,16 +1126,18 @@ const fr: Strings = {
     allItems: (count) => (count === 1 ? 'Voir la carte' : `Les ${count} cartes`),
     allNotPinned: 'Toutes les cartes non épinglées',
     piles: {
-      overdue: (count) => `${count} en retard`,
-      today: (count) => `${count} pour aujourd'hui`,
       ready: (count) => `${count} à fusionner`,
+      lastHour: (count) => `${count} dans la dernière heure`,
+      earlier: (count) => `${count} plus tôt aujourd'hui`,
+      quiet: (count) => `${count} sans activité depuis 5+ jours`,
       questions: (count) => `${count} ${plural(count, 'question', 'questions')}`,
       others: (count) => `${count} ${plural(count, 'autre question', 'autres questions')}`
     },
     lists: {
-      overdue: 'En retard',
-      today: "Pour aujourd'hui",
-      both: "En retard ou pour aujourd'hui",
+      recent: 'Récentes',
+      lastHour: 'Dans la dernière heure',
+      earlier: "Plus tôt aujourd'hui",
+      quiet: 'Sans activité depuis 5+ jours',
       questions: 'Questions',
       others: 'Autres questions'
     }
@@ -1702,16 +1706,18 @@ const ko: Strings = {
     allItems: (count) => `전체 ${count}개`,
     allNotPinned: '고정하지 않은 전체 항목',
     piles: {
-      overdue: (count) => `기한 지남 ${count}개`,
-      today: (count) => `오늘 마감 ${count}개`,
       ready: (count) => `병합 가능 ${count}개`,
+      lastHour: (count) => `최근 1시간 ${count}개`,
+      earlier: (count) => `오늘 앞서 ${count}개`,
+      quiet: (count) => `5일 이상 활동 없음 ${count}개`,
       questions: (count) => `질문 ${count}개`,
       others: (count) => `다른 질문 ${count}개`
     },
     lists: {
-      overdue: '기한 지남',
-      today: '오늘 마감',
-      both: '기한이 지났거나 오늘 마감',
+      recent: '최근',
+      lastHour: '최근 1시간',
+      earlier: '오늘 앞서',
+      quiet: '5일 이상 활동 없음',
       questions: '질문',
       others: '다른 질문'
     }

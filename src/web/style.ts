@@ -574,14 +574,12 @@ kbd { font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px;
 .np-head b { font-weight: 600; color: var(--fg); }
 .np-all { flex: none; display: inline-flex; align-items: center; gap: 4px; min-height: 24px; margin: -4px 0 -4px auto; padding: 0; border: 0; border-radius: 3px; background: none; color: var(--muted-fg); font-size: 12px; white-space: nowrap; cursor: pointer; }
 .np-all:hover, .np-all[aria-expanded="true"] { color: var(--fg); }
-.piles { display: flex; flex-wrap: wrap; gap: 8px; }
-.pile { display: inline-flex; align-items: center; gap: 7px; min-height: 32px; padding: 4px 10px 4px 12px; border: 1px solid var(--input); border-radius: 8px; background: none; color: var(--fg); font-size: 13px; white-space: nowrap; cursor: pointer; }
+.piles { display: flex; flex-wrap: wrap; gap: 6px; }
+.pile { display: inline-flex; align-items: center; gap: 5px; min-height: 32px; padding: 4px 6px 4px 8px; border: 1px solid var(--input); border-radius: 8px; background: none; color: var(--fg); font-size: 12.5px; white-space: nowrap; cursor: pointer; }
 .pile:hover { background: var(--hover); }
 .pile b { font-weight: 600; }
 .pile .icon { color: var(--sent-ink); }
 .pile .chevron .icon { color: var(--muted-fg); }
-.pile.due, .pile.due .chevron .icon { color: var(--waiting-ink); }
-.pile.all-late .chevron .icon { color: var(--danger-ink); }
 .pile[aria-expanded="true"] { background: var(--muted); border-color: var(--muted-fg); }
 .np-list { min-width: 0; border: 1px solid var(--input); border-radius: 10px; }
 .np-list:focus { outline: none; }
@@ -595,13 +593,14 @@ kbd { font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px;
 /* a row of a pile: its bot, its title, when; the bots in one column where there is room */
 .pile-rows { list-style: none; margin: 0; padding: 0; }
 .pile-rows > li { position: relative; }
+.pile-rows > .part { padding: 8px 8px 2px; font-size: 11px; font-weight: 600; color: var(--muted-fg); }
+.pile-rows > .part:first-child { padding-top: 2px; }
 .pile-rows .item { display: grid; grid-template-columns: 7px minmax(0, 1fr) auto 12px; gap: 1px 9px; align-items: baseline; padding: 7px 8px; }
 .pile-rows .unread { align-self: start; margin-top: 6px; }
 .pile-rows .name { grid-column: 2; justify-self: start; max-width: 150px; font-size: 11px; line-height: 18px; }
 .pile-rows .when { grid-area: 1 / 3; justify-self: end; font-size: 12px; color: var(--muted-fg); white-space: nowrap; }
 .pile-rows .row-arrow { grid-area: 1 / 4; align-self: start; display: inline-flex; align-items: center; justify-content: center; height: 18px; color: var(--muted-fg); transition: transform .12s; }
-.pile-rows .when.late, .pile .late { color: var(--danger-ink); }
-.pile-rows .when.need, .pile-rows .under.need { color: var(--waiting-ink); }
+.pile-rows .under.need { color: var(--waiting-ink); }
 .pile-rows .item .title { grid-column: 2 / 5; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 13px; font-weight: 400; line-height: 1.4; }
 .pile-rows .under { grid-column: 2 / 5; min-width: 0; font-size: 12px; color: var(--muted-fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pile-rows .under.need { white-space: normal; }
@@ -631,7 +630,8 @@ kbd { font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px;
   .rest { grid-area: 2 / 1; }
   .side { grid-area: 1 / 2 / 3 / 3; min-width: 0; }
   .pile-rows { display: grid; grid-template-columns: 12px auto minmax(0, 1fr) auto 12px; column-gap: 9px; }
-  .pile-rows > li, .pile-rows .item { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; }
+  .pile-rows > .part { grid-column: 1 / -1; }
+  .pile-rows > li:not(.part), .pile-rows .item { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; }
   .pile-rows .item .title, .pile-rows .under { grid-column: 3; }
   .pile-rows .when { grid-column: 4; }
   .pile-rows .row-arrow { grid-column: 5; }
@@ -651,8 +651,7 @@ kbd { font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px;
   .pile-rows .row-arrow { grid-column: 6; }
 }
 @media (max-width: 999px) {
-  .piles { gap: 6px; }
-  .pile { flex: 1 1 auto; justify-content: center; gap: 5px; padding: 4px 9px; font-size: 12.5px; }
+  .pile { flex: 1 1 auto; justify-content: center; padding: 4px 9px; }
   .pile .chevron { display: none; }
   .thread .line-name { flex-basis: 76px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .thread.open .line-name { white-space: normal; }

@@ -120,7 +120,8 @@ function botChips(board: Board): BotChip[] {
     .sort((a, b) => b.needsYou - a.needsYou || a.name.localeCompare(b.name, language()))
 }
 
-const waitsOnYou = (items: readonly BotItem[], board: Board) => items.filter((item) => needsYouNow(item, board)).length
+export const waitsOnYou = (items: readonly BotItem[], board: Board) =>
+  items.filter((item) => needsYouNow(item, board)).length
 
 /** The groups in the menu, in the sidebar's order: those whose members hold an open item. */
 function groupChips(board: Board): GroupChip[] {

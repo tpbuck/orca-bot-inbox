@@ -24,7 +24,7 @@ import {
 } from './drafts'
 import { EvidencePane, opensByItself } from './evidence-view'
 import { NO_PLACE, cardsOpen, placeFrom, roomOf, withEvidence, type ListKind, type Place } from './layout'
-import { ListPane, NotPinned, PileLine, listName } from './piles-view'
+import { ListPane, NotPinned, PileLine, listName, recentHeading } from './piles-view'
 import { RowMeta, StallLine, type NudgeState } from './meta-view'
 import { StatusLine, StatusPanel } from './status-view'
 import { closeConfirms, nextMerge, requestMerge, type MergeEntry, type MergeStep } from './merge-view'
@@ -45,6 +45,7 @@ import {
   PILES,
   countOf,
   pilesOf,
+  pileOrder,
   readyOn,
   restOf,
   threadView,
@@ -71,6 +72,7 @@ import { topicOf, type Hue } from '../topic'
 import {
   askOf,
   buildView,
+  waitsOnYou,
   isSnoozed,
   moreAsks,
   moreAsksLabel,
@@ -82,6 +84,8 @@ import {
 } from './view'
 
 const REFRESH_EVERY_MS = 3 * 60_000
+/** How often the counts and ages follow the clock while nothing is read. */
+const CLOCK_EVERY_MS = 30_000
 const SEEN_KEY = 'seen'
 const SHOW_ALL_KEY = 'showAll'
 const TAB_KEY = 'tab'
@@ -210,8 +214,7 @@ export function Row({
           : pile
             ? html`<${PileLine}
                 item=${item}
-                due=${pile === 'due'}
-                ready=${readyPrs(item, quality).length > 0}
+                ready=${pile !== 'ready' && readyPrs(item, quality).length > 0}
                 fresh=${fresh}
                 expanded=${expanded}
                 quick=${quick}
@@ -547,6 +550,14 @@ const toggle = (list: SectionKey[], key: SectionKey) =>
 
 export function App() {
   const [board, setBoard] = useState<Board | null>(null)
+  // time goes by between two reads, and a saved board may be days old: what counts by age or snooze goes by the clock
+  const now = Date.now()
+  const live = board && { ...board, loadedAt: now }
+  const [, tick] = useState(0)
+  useEffect(() => {
+    const timer = setInterval(() => tick((count) => count + 1), CLOCK_EVERY_MS)
+    return () => clearInterval(timer)
+  }, [])
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
   const [scope, setScope] = useState<Scope>(EVERY_BOT)
@@ -645,7 +656,7 @@ export function App() {
   const setDraft = (item: BotItem, draft: Draft | null) => changeDraft(item, () => draft)
 
   const pinned = (board?.threads.length ?? 0) > 0
-  const threads = board ? board.threads.map((thread) => threadView(thread, board, answering)) : []
+  const threads = live ? live.threads.map((thread) => threadView(thread, live, answering)) : []
   // the thread open by itself stays the same one while it waits on the person
   const lastMain = useRef<ItemKey | null>(null)
   const open = cardsOpen(
@@ -662,37 +673,43 @@ export function App() {
   const listItem = place.list ? (rest.find((item) => itemKey(item) === place.item) ?? null) : null
   const openKeys = [open.main, open.aside, listItem && itemKey(listItem)].filter((key) => key !== null)
   const isOpen = (item: BotItem) => openKeys.includes(itemKey(item))
-  const piles = board && pinned ? pilesOf(board) : null
+  const piles = board && pinned ? pilesOf(board, now) : null
   const listOf = (item: BotItem): ListKind =>
     PILES.find((kind) => piles?.[kind].some((one) => itemKey(one) === itemKey(item))) ?? 'all'
-  /** What the open pile showed last. */
-  const lastShown = useRef<{ list: ListKind | null; keys: ItemKey[] }>({ list: null, keys: [] })
-  // the item open in a pile stays in it once answered or merged, until it folds; one whose pull request GitHub
-  // works out again stays until that is known
+  /** What the open pile showed last, with the time each row was placed by. */
+  const lastShown = useRef<{ list: ListKind | null; at: Map<ItemKey, number> }>({ list: null, at: new Map() })
+  const openedIn = (kind: PileKind) => (lastShown.current.list === kind ? lastShown.current.at : null)
+  /** The time that places a row: one no longer of the open pile keeps its place, whatever moved it. */
+  const placedAt = (kind: PileKind, item: BotItem): number =>
+    (piles?.[kind].includes(item) ? null : openedIn(kind)?.get(itemKey(item))) ?? item.activityAt
+  // the item open in a pile stays in it once answered or merged, until it folds; a row whose item went to another
+  // pile stays until the list closes; one whose pull request GitHub works out again, until that is known
   const staysIn = (kind: PileKind, item: BotItem) =>
     item === listItem ||
-    (lastShown.current.list === kind &&
-      lastShown.current.keys.includes(itemKey(item)) &&
-      !isSnoozed(item, board!.loadedAt) &&
-      undecided(item, board!.quality[itemKey(item)]))
-  const inPile = PILES.flatMap((kind) => {
-    if (kind !== place.list || !piles) return []
-    return rest
-      .filter((item) => !piles[kind].includes(item) && staysIn(kind, item))
-      .reduce((all, held) => {
-        const at = all.findIndex((one) => one.activityAt < held.activityAt)
-        return at < 0 ? [...all, held] : [...all.slice(0, at), held, ...all.slice(at)]
-      }, piles[kind])
-  })
+    (openedIn(kind)?.has(itemKey(item)) &&
+      (needsYouNow(item, live!) || (!isSnoozed(item, now) && undecided(item, board!.quality[itemKey(item)]))))
+  const inPile = PILES.flatMap((kind) =>
+    kind !== place.list || !piles
+      ? []
+      : rest
+          .filter((item) => piles[kind].includes(item) || staysIn(kind, item))
+          .sort((a, b) => pileOrder(kind, placedAt(kind, a), placedAt(kind, b)))
+  )
   /** The open list: a pile with nothing left in it has none, as it has no button. */
   const list: ListKind | null = !piles ? null : place.list === 'all' || inPile.length ? place.list : null
-  // a pile emptied while it was open does not open by itself with the next item
+  // a pile emptied while it was open does not open by itself with the next item, nor the recent one if time
+  // emptied it while the panel was closed
   const lastList = useRef<ListKind | null>(null)
+  const recentOver = place.list === 'recent' && piles !== null && !board?.reading?.length
   useEffect(() => {
-    if (list === null && place.list !== null && lastList.current === place.list) moveTo({ list: null, item: null })
+    if (list === null && place.list !== null && (recentOver || lastList.current === place.list))
+      moveTo({ list: null, item: null })
     lastList.current = list
-  }, [list, place.list])
-  useEffect(() => void (lastShown.current = { list, keys: inPile.map(itemKey) }))
+  }, [list, place.list, recentOver])
+  useEffect(() => {
+    const at = new Map(list && list !== 'all' ? inPile.map((item) => [itemKey(item), placedAt(list, item)]) : [])
+    lastShown.current = { list, at }
+  })
   /** Opens a list with the keyboard on its first item, or closes it with the keyboard back on its button. */
   function showList(next: ListKind | null): void {
     const back = list
@@ -755,9 +772,9 @@ export function App() {
 
   // unread: a card whose current question was never opened, answered or set aside here
   const [seen, setSeen] = useState<Seen | null>(null)
-  const readyRefs = (item: BotItem) => (board ? readyOn(item, board).map(prRef) : [])
+  const readyRefs = (item: BotItem) => (live ? readyOn(item, live).map(prRef) : [])
   const isFresh = (item: BotItem) =>
-    seen !== null && board !== null && needsYouNow(item, board) && isFreshAsk(seen, item, readyRefs(item))
+    seen !== null && live !== null && needsYouNow(item, live) && isFreshAsk(seen, item, readyRefs(item))
   function markSeen(item: BotItem): void {
     setSeen((all) => {
       const next = all && markRead(all, item, readyRefs(item))
@@ -1337,7 +1354,6 @@ export function App() {
   }
 
   const notice = readNotice(board)
-  const now = board.loadedAt
   // beside the question is where its evidence goes, once threads are pinned and there is room; else it is in its card
   const docks = pinned && room !== 'narrow' && tab === 'inbox'
   const evidenceKey = (item: BotItem) => `${itemKey(item)}:${item.questionId ?? ''}`
@@ -1403,7 +1419,7 @@ export function App() {
       view=${view}
       now=${now}
       colors=${board.colors}
-      row=${item ? rowOf(item, board, false, actions, view) : null}
+      row=${item ? rowOf(item, live!, false, actions, view) : null}
       open=${item !== null && isOpen(item)}
       editing=${editing?.thread === view.id}
       edit=${item ? null : editForm(view)}
@@ -1585,17 +1601,24 @@ export function App() {
         list === 'all'
           ? allItems
           : html`<ul class="pile-rows" aria-label=${listName(list, piles!)}>
-              ${inPile.map((item) => rowOf(item, board, false, actions, null, list))}
+              ${inPile.flatMap((item, at) => {
+                const heading = (one: BotItem | undefined) =>
+                  one && list === 'recent' ? recentHeading(placedAt(list, one), now) : null
+                const row = rowOf(item, live!, false, actions, null, list)
+                const says = heading(item)
+                return says === heading(inPile[at - 1]) ? [row] : [html`<li key=${says} class="part">${says}</li>`, row]
+              })}
             </ul>`
       }
     </${ListPane}>`
+  const needsYou = waitsOnYou(board.items, live!)
   const mainDetail = docked && details[itemKey(docked)]
   return html`<main class=${docks ? `wide ${room}` : ''}>
     <div class="header">
       <${ViewSwitch}
         tab=${tab}
-        inbox=${whole.needsYou}
-        pinned=${piles && whole.needsYou - countOf(piles)}
+        inbox=${needsYou}
+        pinned=${piles && needsYou - countOf(piles)}
         requests=${requests?.open.length ?? 0}
         onPick=${switchTab}
       />

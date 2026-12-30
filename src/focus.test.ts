@@ -5,6 +5,8 @@ import {
   MAX_THREADS,
   missingItems,
   needsYouNow,
+  PILES,
+  countOf,
   pilesOf,
   restOf,
   threadsFrom,
@@ -360,47 +362,92 @@ test('no open item is ever missing from both Focus and the folded list', () => {
   })
 })
 
-test('each item not pinned that waits on you counts once: overdue, due today, ready to merge, then other questions', () => {
-  const today = new Date(new Date(NOW).toDateString()).getTime()
-  const due = (days: number) => ({ deadline: { label: 'Due', at: today + days * DAY, overdue: days < 0 } })
+const MINUTE = 60_000
+/** Thirty minutes past a local midnight. */
+const JUST_AFTER_MIDNIGHT = new Date(new Date(NOW).toDateString()).getTime() + 30 * MINUTE
+/** The pile of an item that last moved then: a part of the recent one says which. */
+const pileAt = (activityAt: number, now: number, fields: Partial<BotItem> = {}) => {
+  const one = garden(2, { activityAt, ...fields })
+  const piles = pilesOf(board([garden(1), one], pinned(garden(1)), fields.prs ? readyFor(one) : {}), now)
+  const found = PILES.filter((kind) => piles[kind].length)
+  assert.ok(found.length <= 1 && countOf(piles) === found.length, 'in one pile at most')
+  if (found[0] === 'recent') return piles.lastHour ? 'last hour' : 'earlier today'
+  return found[0] ?? null
+}
+
+test('an item is in the pile of its age: the last hour, earlier today, quiet for 5 days, or the other questions', () => {
+  const midday = new Date(new Date(NOW).toDateString()).getTime() + 12 * 60 * MINUTE
+  const ages: [number, string][] = [
+    [0, 'last hour'],
+    [59, 'last hour'],
+    [60, 'last hour'],
+    [61, 'earlier today'],
+    [12 * 60, 'earlier today'],
+    [12 * 60 + 1, 'questions'],
+    [5 * 24 * 60 - 1, 'questions'],
+    [5 * 24 * 60, 'quiet'],
+    [90 * 24 * 60, 'quiet']
+  ]
+  for (const [minutes, pile] of ages) assert.equal(pileAt(midday - minutes * MINUTE, midday), pile, `${minutes} min`)
+  // a computer whose clock is ahead
+  assert.equal(pileAt(midday + MINUTE, midday), 'last hour')
+})
+
+test('just after midnight the last hour reaches into yesterday, and earlier today does not', () => {
+  assert.equal(pileAt(JUST_AFTER_MIDNIGHT - 59 * MINUTE, JUST_AFTER_MIDNIGHT), 'last hour')
+  assert.equal(pileAt(JUST_AFTER_MIDNIGHT - 61 * MINUTE, JUST_AFTER_MIDNIGHT), 'questions')
+})
+
+test('ready to merge comes before any age, and a guessed date moves nothing', () => {
+  const withPr = { ...working, prs: linked() }
+  for (const age of [MINUTE, 2 * DAY, 6 * DAY]) assert.equal(pileAt(NOW - age, NOW, withPr), 'ready')
+  const deadline = { label: 'Overdue', at: NOW - 3 * DAY, overdue: true }
+  assert.equal(pileAt(NOW - 2 * DAY, NOW, { deadline }), 'questions')
+  assert.equal(pileAt(NOW - 6 * DAY, NOW, working), null)
+  for (const age of [MINUTE, 2 * DAY, 6 * DAY])
+    assert.equal(pileAt(NOW - age, NOW, { snoozedUntil: NOW + DAY }), null, 'set aside')
+})
+
+test('each item not pinned that waits on you is counted once, the latest first but the quiet ones oldest first', () => {
   const withPr = { prs: linked() }
   const items = [
     garden(1),
-    garden(2, due(0)),
-    garden(3, due(-1)),
-    garden(4, due(-5)),
-    // due and ready: it counts as due
-    garden(5, { ...working, ...withPr, ...due(-2) }),
-    garden(6, { ...working, ...withPr }),
+    garden(2, { activityAt: NOW - 6 * DAY }),
+    garden(3, { activityAt: NOW - 9 * DAY }),
+    garden(4, { activityAt: NOW - 2 * MINUTE }),
+    garden(5, { activityAt: NOW - MINUTE }),
+    garden(6, { activityAt: NOW - 3 * DAY }),
+    garden(7, { activityAt: NOW - 2 * DAY }),
+    garden(8, { ...withPr, activityAt: NOW - 8 * DAY }),
     // a question on a ready one is still one item
-    garden(7, { ...withPr, activityAt: NOW - 1 }),
-    garden(8, { activityAt: NOW - DAY }),
-    garden(9, { activityAt: NOW - 1 }),
-    garden(10, due(2)),
-    // due, but its bot has the move
-    garden(11, { ...working, ...due(-3) }),
-    garden(12, { ...due(-3), snoozedUntil: NOW + DAY }),
-    garden(13, { ...working, ...withPr, snoozedUntil: NOW + DAY })
+    garden(9, { ...working, ...withPr, activityAt: NOW }),
+    garden(10, { ...working, activityAt: NOW }),
+    garden(11, { activityAt: NOW, snoozedUntil: NOW + DAY })
   ]
-  const ready = readyFor(...[5, 6, 7, 13].map((number) => items[number - 1]!))
-  const all = board(items, pinned(items[0]!), ready)
-  const piles = pilesOf(all)
-  const numbers = (list: BotItem[]) => list.map((one) => one.number)
-  assert.deepEqual(numbers(piles.due), [4, 5, 3, 2])
-  assert.deepEqual([piles.overdue, piles.today], [3, 1])
-  assert.deepEqual(numbers(piles.ready).sort(), [6, 7])
-  assert.ok(numbers(piles.questions).indexOf(9) < numbers(piles.questions).indexOf(8), 'the latest first')
-  assert.deepEqual(numbers(piles.questions).sort(), [10, 8, 9])
-  const counted = restOf(all).items.filter((one) => needsYouNow(one, all))
-  assert.equal(piles.due.length + piles.ready.length + piles.questions.length, counted.length)
-  assert.ok(needsYouNow(items[0]!, all) && !needsYouNow(items[10]!, all) && !needsYouNow(items[12]!, all))
+  const all = board(items, pinned(items[0]!), readyFor(items[7]!, items[8]!))
+  const piles = pilesOf(all, NOW)
+  const numbers = PILES.map((kind) => [kind, ...piles[kind].map((one) => one.number)])
+  assert.deepEqual(numbers, [
+    ['ready', 9, 8],
+    ['recent', 5, 4],
+    ['quiet', 3, 2],
+    ['questions', 7, 6]
+  ])
+  assert.deepEqual([piles.lastHour, piles.earlier], [2, 0])
+  assert.equal(countOf(piles), restOf(all).items.filter((one) => needsYouNow(one, all)).length)
 })
 
-test('a copy read before midnight still counts as overdue once its day is over', () => {
-  const at = new Date(new Date(NOW).toDateString()).getTime() - DAY
-  const old = garden(2, { deadline: { label: 'Due today', at, overdue: false } })
-  const piles = pilesOf(board([garden(1), old], pinned(garden(1))))
-  assert.deepEqual([piles.overdue, piles.today], [1, 0])
+test('a board read long ago is counted by the time it is now, snoozes included', () => {
+  const asks = garden(2, { activityAt: NOW - MINUTE })
+  const snoozed = garden(3, { activityAt: NOW - MINUTE, snoozedUntil: NOW + DAY })
+  const old = board([garden(1), asks, snoozed], pinned(garden(1)))
+  assert.deepEqual(
+    pilesOf(old, NOW).recent.map((one) => one.number),
+    [2]
+  )
+  const later = pilesOf(old, NOW + 6 * DAY)
+  assert.deepEqual(later.quiet.map((one) => one.number).sort(), [2, 3])
+  assert.equal(countOf(later), 2)
 })
 
 test('threads read back from storage keep only well-formed ones', () => {

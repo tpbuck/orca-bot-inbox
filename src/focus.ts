@@ -350,34 +350,41 @@ export function restOf(board: Board): Board {
 export const needsYouNow = (item: BotItem, board: Pick<Board, 'quality' | 'loadedAt'>): boolean =>
   !isSnoozed(item, board.loadedAt) && (asksForYou(item) || readyOn(item, board).length > 0)
 
-/** What an item not pinned waits on the person for, the first that fits. */
-export type PileKind = 'due' | 'ready' | 'questions'
-export const PILES: readonly PileKind[] = ['due', 'ready', 'questions']
+/** Where an item not pinned that waits on the person is counted: the first that fits, by the times recorded alone. */
+export type PileKind = 'ready' | 'recent' | 'quiet' | 'questions'
+export const PILES: readonly PileKind[] = ['ready', 'recent', 'quiet', 'questions']
 
-/** The items not pinned that wait on the person, each in one pile only; `due` holds the overdue ones, then today's. */
-export type Piles = Record<PileKind, BotItem[]> & { overdue: number; today: number }
+/** Each in one pile only; the recent ones are those of the last hour and those earlier today. */
+export type Piles = Record<PileKind, BotItem[]> & { lastHour: number; earlier: number }
 
 /** How many items the piles hold together. */
 export const countOf = (piles: Piles) => PILES.reduce((sum, kind) => sum + piles[kind].length, 0)
 
-/** Its date is before today, by the clock given. */
-export const isOverdue = ({ deadline }: BotItem, now: number) =>
-  deadline?.at != null && deadline.at < new Date(new Date(now).toDateString()).getTime()
+const HOUR = 3_600_000
+const QUIET_AFTER = 5 * 24 * HOUR
 
-export function pilesOf(board: Board): Piles {
-  const today = new Date(new Date(board.loadedAt).toDateString()).getTime()
-  const dayOf = ({ deadline }: BotItem) =>
-    deadline?.at == null ? null : new Date(new Date(deadline.at).toDateString()).getTime()
-  const piles: Piles = { due: [], ready: [], questions: [], overdue: 0, today: 0 }
-  for (const item of restOf(board).items) {
-    if (!needsYouNow(item, board)) continue
-    const day = dayOf(item)
-    if (day !== null && day <= today) {
-      piles.due.push(item)
-      piles[isOverdue(item, board.loadedAt) ? 'overdue' : 'today']++
-    } else piles[readyOn(item, board).length ? 'ready' : 'questions'].push(item)
+/** The part of what is recent that time falls in: the last hour first, even from before midnight. */
+export function recentPart(at: number, now: number): 'lastHour' | 'earlier' | null {
+  if (now - at <= HOUR) return 'lastHour'
+  return at >= new Date(new Date(now).toDateString()).getTime() ? 'earlier' : null
+}
+
+/** The order of a pile's list: the latest first, but what is quiet the longest first. */
+export const pileOrder = (kind: PileKind, a: number, b: number) => (kind === 'quiet' ? a - b : b - a)
+
+/** The piles at that time, whenever the board was read. */
+export function pilesOf(board: Board, now: number): Piles {
+  const live = { ...board, loadedAt: now }
+  const piles: Piles = { ready: [], recent: [], quiet: [], questions: [], lastHour: 0, earlier: 0 }
+  for (const item of restOf(live).items) {
+    if (!needsYouNow(item, live)) continue
+    const part = recentPart(item.activityAt, now)
+    if (readyOn(item, live).length) piles.ready.push(item)
+    else if (part) {
+      piles.recent.push(item)
+      piles[part]++
+    } else piles[now - item.activityAt >= QUIET_AFTER ? 'quiet' : 'questions'].push(item)
   }
-  piles.due.sort((a, b) => a.deadline!.at! - b.deadline!.at!)
-  for (const kind of ['ready', 'questions'] as const) piles[kind].sort((a, b) => b.activityAt - a.activityAt)
+  for (const kind of PILES) piles[kind].sort((a, b) => pileOrder(kind, a.activityAt, b.activityAt))
   return piles
 }

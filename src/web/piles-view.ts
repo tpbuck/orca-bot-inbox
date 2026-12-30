@@ -1,7 +1,7 @@
 // What is not pinned: one line that counts what waits on the person, a button for each pile of it, and the
 // list a button opens. Stateless: the panel keeps which list is open.
 import { html } from '../vendor/preact.mjs'
-import { PILES, countOf, isOverdue, type PileKind, type Piles } from '../focus'
+import { PILES, countOf, recentPart, type PileKind, type Piles } from '../focus'
 import { asksForYou, whenLabel } from '../items'
 import { t } from '../i18n'
 import type { BotItem } from '../protocol'
@@ -12,17 +12,20 @@ import type { ListKind } from './layout'
 import { NamePill } from './meta-view'
 import { moreAsksLabel } from './view'
 
-/** What a pile's button says, what is overdue apart in red; the questions are the other ones only beside another pile. */
-function pileLabel(kind: PileKind, piles: Piles) {
+/** Whether the questions stand beside another pile: they are the other ones then. */
+const amongOthers = (piles: Piles) => countOf(piles) > piles.questions.length
+
+/** What a pile's button says; a part of the recent ones with nothing in it is left out. */
+function pileLabel(kind: PileKind, piles: Piles): string {
   const strings = t().turn.piles
-  if (kind === 'ready') return counted(strings.ready(piles.ready.length))
-  if (kind === 'questions')
-    return counted(
-      (piles.due.length || piles.ready.length ? strings.others : strings.questions)(piles.questions.length)
-    )
-  const late = piles.overdue ? html`<span class="late">${counted(strings.overdue(piles.overdue))}</span>` : null
-  const today = piles.today ? counted(strings.today(piles.today)) : null
-  return html`${late}${late && today ? ', ' : null}${today}`
+  if (kind === 'questions') return (amongOthers(piles) ? strings.others : strings.questions)(piles.questions.length)
+  if (kind !== 'recent') return strings[kind](piles[kind].length)
+  return [
+    piles.lastHour ? strings.lastHour(piles.lastHour) : null,
+    piles.earlier ? strings.earlier(piles.earlier) : null
+  ]
+    .filter(Boolean)
+    .join(', ')
 }
 
 /** What the open list is called. */
@@ -30,13 +33,19 @@ export function listName(kind: ListKind, piles: Piles): string {
   const { lists, ready, allNotPinned } = t().turn
   if (kind === 'all') return allNotPinned
   if (kind === 'ready') return ready
-  if (kind === 'questions') return piles.due.length || piles.ready.length ? lists.others : lists.questions
-  return piles.overdue && piles.today ? lists.both : piles.overdue ? lists.overdue : lists.today
+  if (kind === 'questions') return amongOthers(piles) ? lists.others : lists.questions
+  return lists[kind]
 }
 
-/** The words with their numbers in bold. */
+/** The small heading a row of the recent list stands under; one kept there past midnight is not of today. */
+export function recentHeading(at: number, now: number): string {
+  const part = recentPart(at, now)
+  return part ? t().turn.lists[part] : t().days.earlier
+}
+
+/** The words with their counts in bold; "5+ days" and "1시간" (1 hour) are lengths of time, not counts. */
 const counted = (text: string) =>
-  text.split(/(\d+)/).map((part, at) => (at % 2 ? html`<b class="tabular">${part}</b>` : part))
+  text.split(/(\d+)(?!\d|\+|일|시간)/).map((part, at) => (at % 2 ? html`<b class="tabular">${part}</b>` : part))
 
 const LIST_ID = 'not-pinned-list'
 
@@ -82,13 +91,9 @@ export function NotPinned({
         ? html`<div class="piles">
             ${PILES.filter((kind) => piles[kind].length).map(
               (kind) =>
-                html`<button
-                  key=${kind}
-                  class=${`pile ${kind}${kind === 'due' && !piles.today ? ' all-late' : ''}`}
-                  ...${state(kind)}
-                >
+                html`<button key=${kind} class="pile" ...${state(kind)}>
                   ${kind === 'ready' ? html`<${Icon} name="prMerged" size=${14} />` : null}
-                  <span>${pileLabel(kind, piles)}</span>${sign(kind)}
+                  <span>${counted(pileLabel(kind, piles))}</span>${sign(kind)}
                 </button>`
             )}
           </div>`
@@ -121,10 +126,9 @@ export function ListPane({
   </section>`
 }
 
-/** One item in a pile's list: its bot, its title and when it last moved, or when it is due; its question under it. */
+/** One item in a pile's list: its bot, its title and when it last moved; its question under it. */
 export function PileLine({
   item,
-  due,
   ready,
   fresh,
   expanded,
@@ -134,8 +138,7 @@ export function PileLine({
   colors
 }: {
   item: BotItem
-  /** In the list of what is due: its date stands in the place of its last activity. */
-  due: boolean
+  /** It has a pull request to merge, which the list it is in does not say. */
   ready: boolean
   fresh: boolean
   expanded: boolean
@@ -152,20 +155,14 @@ export function PileLine({
       ? { tone: 'need', text: quick.error }
       : asksForYou(item)
         ? { tone: '', text: asks.join(' · ') }
-        : due && ready
+        : ready
           ? { tone: 'go', text: t().turn.ready }
           : null
   return html`<span class=${fresh ? 'unread on' : 'unread'} title=${fresh ? strings.newSince : undefined}
       >${fresh ? html`<span class="visually-hidden">${strings.newPrefix}</span>` : null}</span
     ><${NamePill} name=${item.bot} label=${room ? strings.inGroup(item.bot, room) : item.bot} colors=${colors} />
     <span class="title">${item.title}</span>
-    ${
-      expanded
-        ? null
-        : html`<span class=${`when tabular${due ? (isOverdue(item, now) ? ' late' : ' need') : ''}`}
-            >${due ? item.deadline?.label : whenLabel(item.activityAt, now)}</span
-          >`
-    }
+    ${expanded ? null : html`<span class="when tabular">${whenLabel(item.activityAt, now)}</span>`}
     <span class=${`row-arrow chevron${expanded ? ' up' : ''}`}><${Icon} name="chevron" size=${12} /></span>
     ${under?.text && !expanded ? html`<span class=${`under ${under.tone}`}>${under.text}</span>` : null}`
 }
