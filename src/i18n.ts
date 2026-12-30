@@ -47,9 +47,6 @@ export function setLanguage(next: Language): void {
   current = next
 }
 
-/** A day a relative word names, whatever language the bot wrote it in. */
-export type RelativeDay = 'today' | 'tonight' | 'tomorrow' | 0 | 1 | 2 | 3 | 4 | 5 | 6
-
 const plural = (count: number, one: string, many: string) => (count === 1 ? one : many)
 
 const enDate = (at: number, options: Intl.DateTimeFormatOptions) => new Date(at).toLocaleDateString('en-US', options)
@@ -71,14 +68,6 @@ const en = {
   shortDate: enShortDate,
   dayLabel: (at: number) => enDate(at, { weekday: 'short', month: 'short', day: 'numeric' }),
   time: (at: number) => new Date(at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }),
-
-  deadlineOn: (_token: string, at: number) => enShortDate(at),
-  overdueSince: (_token: string, at: number) => `Overdue since ${enShortDate(at)}`,
-  dueToday: 'Today',
-  relativeDay: (day: RelativeDay) =>
-    typeof day === 'number'
-      ? ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][day]!
-      : { today: 'Today', tonight: 'Tonight', tomorrow: 'Tomorrow' }[day],
 
   needYou: (count: number) => plural(count, '1 item needs you', `${count} items need you`),
   acrossBots: (count: number) => ` across ${count} bots`,
@@ -428,7 +417,6 @@ const en = {
     goBack: 'The items of the thread you replace go back to the list.',
     others: (count: number) => (count ? `${count} other ${plural(count, 'item', 'items')}` : 'No other items'),
     fresh: (count: number) => `${count} new`,
-    dueToday: 'Due today',
     pinned: (title: string) => `${title} pinned`,
     added: (title: string, name: string) => `${title} added to ${name}`,
     backInList: (title: string) => `${title} is back in the list`,
@@ -500,7 +488,6 @@ const en = {
     evidenceFor: (bot: string) => `for ${bot}'s question`,
     pictures: (count: number) => `${count} ${plural(count, 'picture', 'pictures')}`,
     pullRequests: (count: number) => `${count} pull ${plural(count, 'request', 'requests')}`,
-    risk: 'risk',
     links: 'evidence',
     history: 'history',
     toReplies: 'Back to the replies',
@@ -646,6 +633,7 @@ const en = {
     answerLeaves: (reply: string) => `"${reply}" leaves in a few seconds`,
     sendingNow: 'Sending',
     sentShort: (bot: string) => `Sent to ${bot}`,
+    withPictures: (count: number) => `${count} ${plural(count, 'picture', 'pictures')} with the question`,
     replyTip: (reply: string, bot: string) => `Reply "${reply}" to ${bot}`,
     replyLabel: (reply: string, bot: string) => `Reply ${reply} to ${bot}`,
     snoozeTomorrowKey: 'Snooze until tomorrow, 9 AM (R)',
@@ -687,14 +675,7 @@ export type Strings = typeof en
 
 const frDate = (at: number, options: Intl.DateTimeFormatOptions) => new Date(at).toLocaleDateString('fr-FR', options)
 
-const FRENCH_MONTH =
-  /janvier|février|fevrier|mars|avril|mai|juin|juillet|août|aout|septembre|octobre|novembre|décembre|decembre/iu
-
 const frShortDate = (at: number) => frDate(at, { day: '2-digit', month: '2-digit' })
-/** A date the bot wrote in French is shown as written; one written in English as a French day. */
-const frToken = (token: string, at: number) =>
-  /\p{L}/u.test(token) && !FRENCH_MONTH.test(token) ? frShortDate(at) : token
-
 const fr: Strings = {
   locale: 'fr-FR',
   status: {
@@ -711,14 +692,6 @@ const fr: Strings = {
   shortDate: frShortDate,
   dayLabel: (at) => frDate(at, { weekday: 'short', day: '2-digit', month: '2-digit' }),
   time: (at) => new Date(at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }),
-
-  deadlineOn: (token, at) => `Le ${frToken(token, at)}`,
-  overdueSince: (token, at) => `Dépassée le ${frToken(token, at)}`,
-  dueToday: "Aujourd'hui",
-  relativeDay: (day) =>
-    typeof day === 'number'
-      ? ['Dimanche', 'Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi'][day]!
-      : { today: "Aujourd'hui", tonight: 'Ce soir', tomorrow: 'Demain' }[day],
 
   needYou: (count) => plural(count, "1 carte t'attend", `${count} cartes t'attendent`),
   acrossBots: (count) => ` chez ${count} bots`,
@@ -1056,7 +1029,6 @@ const fr: Strings = {
     goBack: 'Les cartes du fil remplacé retournent dans la liste.',
     others: (count) => (count ? `${count} ${plural(count, 'autre carte', 'autres cartes')}` : 'Aucune autre carte'),
     fresh: (count) => `${count} ${plural(count, 'nouvelle', 'nouvelles')}`,
-    dueToday: "Pour aujourd'hui",
     pinned: (title) => `${title} : épinglée`,
     added: (title, name) => `${title} : ajoutée à ${name}`,
     backInList: (title) => `${title} : de retour dans la liste`,
@@ -1129,7 +1101,6 @@ const fr: Strings = {
     evidenceFor: (bot) => `pour la question de ${bot}`,
     pictures: (count) => `${count} ${plural(count, 'image', 'images')}`,
     pullRequests: (count) => `${count} ${plural(count, 'pull request', 'pull requests')}`,
-    risk: 'risque',
     links: 'éléments',
     history: 'historique',
     toReplies: 'Revenir aux réponses',
@@ -1269,6 +1240,7 @@ const fr: Strings = {
     answerLeaves: (reply) => `« ${reply} » part dans quelques secondes`,
     sendingNow: 'Envoi en cours',
     sentShort: (bot) => `Envoyée à ${bot}`,
+    withPictures: (count) => `${count} ${plural(count, 'image', 'images')} avec la question`,
     replyTip: (reply, bot) => `Répondre « ${reply} » à ${bot}`,
     replyLabel: (reply, bot) => `Répondre ${reply} à ${bot}`,
     snoozeTomorrowKey: 'Reporter à demain, 9 h (R)',
@@ -1326,14 +1298,6 @@ const ko: Strings = {
   shortDate: koShortDate,
   dayLabel: koDay,
   time: (at) => new Date(at).toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' }),
-
-  deadlineOn: (_token, at) => koShortDate(at),
-  overdueSince: (_token, at) => `${koShortDate(at)} 기한 지남`,
-  dueToday: '오늘',
-  relativeDay: (day) =>
-    typeof day === 'number'
-      ? ['일요일', '월요일', '화요일', '수요일', '목요일', '금요일', '토요일'][day]!
-      : { today: '오늘', tonight: '오늘 밤', tomorrow: '내일' }[day],
 
   needYou: (count) => `확인할 항목 ${count}개`,
   acrossBots: (count) => ` · 봇 ${count}개`,
@@ -1656,7 +1620,6 @@ const ko: Strings = {
     goBack: '바뀐 스레드의 항목은 목록으로 돌아갑니다.',
     others: (count) => (count ? `다른 항목 ${count}개` : '다른 항목 없음'),
     fresh: (count) => `새 항목 ${count}개`,
-    dueToday: '오늘 마감',
     pinned: (title) => `${title} 고정됨`,
     added: (title, name) => `${title} 항목을 ${name}에 추가함`,
     backInList: (title) => `${title} 항목이 목록으로 돌아감`,
@@ -1720,7 +1683,6 @@ const ko: Strings = {
     evidenceFor: (bot) => `${bot}의 질문`,
     pictures: (count) => `그림 ${count}개`,
     pullRequests: (count) => `풀 리퀘스트 ${count}개`,
-    risk: '위험',
     links: '근거',
     history: '기록',
     toReplies: '답변으로 돌아가기',
@@ -1855,6 +1817,7 @@ const ko: Strings = {
     answerLeaves: (reply) => `「${reply}」 답변이 몇 초 뒤 전송됩니다.`,
     sendingNow: '전송 중',
     sentShort: (bot) => `${bot}에게 전송됨`,
+    withPictures: (count) => `질문에 그림 ${count}개`,
     replyTip: (reply, bot) => `${bot}에게 「${reply}」 답장하기`,
     replyLabel: (reply, bot) => `${bot}에게 「${reply}」 답장하기`,
     snoozeTomorrowKey: '내일 오전 9시까지 미루기 (R)',

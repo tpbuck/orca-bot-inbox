@@ -9,7 +9,7 @@ import { clock } from '../stall'
 import type { Hue } from '../topic'
 import { t } from '../i18n'
 import { Icon } from './icon'
-import { ItemNumber, NamePill } from './meta-view'
+import { ItemNumber, NamePill, PictureMark } from './meta-view'
 import { StageStrip, type ItemRef } from './requests-view'
 import { begun, progressOf, type Draft } from './drafts'
 import { mergedLine } from './view'
@@ -140,13 +140,14 @@ export function ThreadLine({
   colors: Colors
 }) {
   const { bot, number } = item ?? view.entries[0]!
+  const pictures = view.entries.reduce((sum, one) => sum + (one.state === 'you' ? one.item!.pictures : 0), 0)
   return html`<${ItemNumber} number=${number} /><${NamePill}
       name=${bot}
       label=${room ? t().panel.inGroup(bot, room) : bot}
       colors=${colors}
     />
     <span class="line-name">${view.name}</span>
-    ${parts ? html`<${Parts} parts=${parts} />` : null}`
+    ${parts ? html`<${PictureMark} count=${pictures} /><${Parts} parts=${parts} />` : null}`
 }
 
 /** What stands under the head of an open thread: the item's own title when the thread is called otherwise, and its progress. */

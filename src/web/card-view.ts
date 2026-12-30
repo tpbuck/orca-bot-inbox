@@ -60,8 +60,6 @@ export type EvidenceHere = {
   beside: boolean
   /** That part is open now. */
   open: boolean
-  /** What is read before deciding stands in the card: not when the part beside it shows it, or was closed. */
-  why: boolean
   onToggle: () => void
 }
 
@@ -485,11 +483,12 @@ export function Detail({
           ${t().merge.iMerged}
         </button>`
       : null
-  // what the brief says of questions not on the card yet is said with the rest of it, marked as about those
+  // always here, whatever stands beside: the card keeps its height. What the brief says of questions not on the card
+  // yet is said with the rest of it, marked as about those
   const reasons = html`${brief && !replaced ? html`<${BriefWhy} brief=${brief} />` : null}
-  ${evidence.why ? html`<${Why} detail=${detail} newer=${replaced} />` : null}`
+    <${Why} detail=${detail} newer=${replaced} />`
   const fits = replaced ? answersOf(carried(draft, detail.questionId, detail.decisions, now)).length : 0
-  const link = asksNow || evidence.beside ? evidenceLabel(item, detail, evidence.beside) : null
+  const link = asksNow || evidence.beside ? evidenceLabel(item, detail) : null
   const later = !evidence.beside && (evidence.open || !asksNow)
   const sendNow =
     canAnswer && !picking && !failed && !replaced && several && held.length > 0 && openIndex !== null && reopened < 0

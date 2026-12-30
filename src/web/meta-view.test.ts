@@ -60,11 +60,7 @@ test('a pill for a name left out of the setting avoids the chosen colours', () =
   assert.ok(!withClass('hue-blue')(bot!) && !withClass('hue-green')(bot!))
 })
 
-test('the deadline stays last, and a snoozed row says until when in place of its stage', () => {
-  const due = meta({
-    item: item({ number: 1, bot: 'Seed Keeper', deadline: { label: 'avant le 20/11', at: null, overdue: true } })
-  })
-  assert.deepEqual(parts(due).at(-1), ['due', 'avant le 20/11'])
+test('a snoozed row says until when in place of its stage', () => {
   const snoozed = meta({ item: item({ number: 2, bot: 'Seed Keeper', snoozedUntil: NOW + DAY }) })
   assert.equal(parts(snoozed)[1]![0], 'stage')
   assert.ok(findAll([snoozed], withClass('snoozed')).length === 1)

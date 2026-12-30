@@ -108,10 +108,11 @@ test('a row gives the bot once, the title, and when it moved, with its question 
     const text = (more = {}) => textOf(draw(PileLine({ ...props, ...more }))).replace(/\s+/g, ' ')
     assert.equal(text().match(/Weeder/g)!.length, 1)
     assert.match(text(), /Paths.*Gravel\? · \+1 more question/)
-    // its age, whatever date its words were read as
-    const dated = { ...one, deadline: { label: 'Overdue since Nov 20', at: NOW - 5 * DAY, overdue: true } }
-    assert.match(text({ item: dated }), /1d/)
-    assert.ok(!text({ item: dated }).includes('Overdue'))
+    assert.match(text(), /1d/)
+    // a picture on the question is said beside it, until the card shows it
+    assert.match(text({ item: { ...one, pictures: 2 } }), /2 pictures with the question.*Gravel/)
+    assert.ok(!text({ item: { ...one, pictures: 2 }, expanded: true }).includes('pictures with'))
+    assert.ok(!text().includes('with the question'))
     // held in another list than its own, one with no question left says what it waits for
     assert.match(text({ item: { ...one, question: null, status: 'waiting' }, ready: true }), /Ready to merge/)
     assert.match(text({ quick: { error: 'NAS is away' } }), /NAS is away/)

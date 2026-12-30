@@ -147,3 +147,12 @@ test('what says an answer was sent reads at 4.5:1 or more, on the darkest tint i
     }
   }
 })
+
+test('the part a card stands in is as wide whatever is beside it, so nothing on it wraps anew when a list opens', () => {
+  const columns = STYLES.split('\n').filter((line) => /\.turns\b.*grid-template-columns/.test(line))
+  // one rule for two parts, one for three: none for a panel that has something open beside
+  assert.deepEqual(
+    columns.map((line) => /^\s*([^{]+?) \{/.exec(line)![1]),
+    ['.turns', '.wide .turns']
+  )
+})

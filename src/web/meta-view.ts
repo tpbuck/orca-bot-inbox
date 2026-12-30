@@ -1,5 +1,5 @@
-// A row's meta line: its bot as a coloured name, where the work stands, its topic as a coloured name
-// when it is not the bot's own, and its deadline. Names are plain tints; stages keep bolder badges.
+// A row's meta line: its bot as a coloured name, where the work stands, and its topic as a coloured name
+// when it is not the bot's own. Names are plain tints; stages keep bolder badges.
 import { html } from '../vendor/preact.mjs'
 import type { BotItem, LinkedPr, PrQuality, Stalled, YourAnswer as Answered } from '../protocol'
 import { factoryMarker, factoryPrs } from '../factory'
@@ -8,6 +8,7 @@ import { nameHue, sameName, type Hue } from '../topic'
 import { isSnoozed } from '../items'
 import { clock, nudgedLabel, stallLabel } from '../stall'
 import { t } from '../i18n'
+import { Icon } from './icon'
 import { LinkedText } from './markdown-view'
 import { plainText } from '../detail'
 
@@ -43,6 +44,16 @@ export const ItemNumber = ({ number }: { number: number }) =>
     ><span class="visually-hidden">${t().panel.itemWord} </span>${number}</span
   >`
 
+/** On a folded row whose question came with pictures: they are seen before it is answered, once the card is open. */
+export const PictureMark = ({ count }: { count: number }) =>
+  count
+    ? html`<span class="has-pictures" title=${t().panel.withPictures(count)}
+        ><${Icon} name="picture" size=${13} /><span class="visually-hidden"
+          >${t().panel.withPictures(count)}
+        </span></span
+      >`
+    : null
+
 export function RowMeta({
   item,
   topic,
@@ -76,12 +87,6 @@ export function RowMeta({
     ${showStatus && stage.kind !== 'waiting' ? html`<span class="status">${strings.status[item.status]}</span>` : null}
     ${marker ? html`<span class="factory-marker" title=${marker.title}>${marker.label}</span>` : null}
     ${sameName(topic, item.bot) ? null : html`<${NamePill} name=${topic} colors=${colors} />`}
-    ${
-      item.deadline
-        ? html`<span aria-hidden="true">·</span
-            ><span class=${item.deadline.overdue ? 'due overdue' : 'due'}>${item.deadline.label}</span>`
-        : null
-    }
   </span>`
 }
 

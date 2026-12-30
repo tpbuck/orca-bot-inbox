@@ -400,11 +400,10 @@ test('just after midnight the last hour reaches into yesterday, and earlier toda
   assert.equal(pileAt(JUST_AFTER_MIDNIGHT - 61 * MINUTE, JUST_AFTER_MIDNIGHT), 'questions')
 })
 
-test('ready to merge comes before any age, and a guessed date moves nothing', () => {
+test('ready to merge comes before any age', () => {
   const withPr = { ...working, prs: linked() }
   for (const age of [MINUTE, 2 * DAY, 6 * DAY]) assert.equal(pileAt(NOW - age, NOW, withPr), 'ready')
-  const deadline = { label: 'Overdue', at: NOW - 3 * DAY, overdue: true }
-  assert.equal(pileAt(NOW - 2 * DAY, NOW, { deadline }), 'questions')
+  assert.equal(pileAt(NOW - 2 * DAY, NOW), 'questions')
   assert.equal(pileAt(NOW - 6 * DAY, NOW, working), null)
   for (const age of [MINUTE, 2 * DAY, 6 * DAY])
     assert.equal(pileAt(NOW - age, NOW, { snoozedUntil: NOW + DAY }), null, 'set aside')

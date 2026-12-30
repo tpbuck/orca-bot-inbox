@@ -6,7 +6,7 @@ import type { BotItem, ClosedItem, MachineWatchdog } from '../protocol.ts'
 import type { BotCopy } from './bot-reads.ts'
 
 /** Raised with every change to what a copy or an item holds: copies of another shape are not read. */
-const FORMAT = 3
+const FORMAT = 4
 const INDEX_KEY = 'board'
 /** Below the 256 KiB Orca takes. */
 const MAX_BYTES = 250 * 1024
@@ -56,6 +56,7 @@ const PARTS: Record<keyof BotItem, Check> = {
   title: isText,
   question: orNull(isText),
   moreQuestions: isNumber,
+  pictures: isNumber,
   waitsOn: orNull(isText),
   questionId: orNull(isText),
   questionHash: orNull(isText),
@@ -68,7 +69,6 @@ const PARTS: Record<keyof BotItem, Check> = {
   progress: isObject,
   chatId: orNull(isText),
   groupId: orNull(isText),
-  deadline: orNull(isObject),
   prs: listOf(isObject),
   merged: listOf(isText),
   snoozedUntil: orNull(isNumber),

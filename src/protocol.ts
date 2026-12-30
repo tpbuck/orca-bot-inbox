@@ -17,6 +17,8 @@ export type BotItem = {
   question: string | null
   /** How many more questions it asks after that one. */
   moreQuestions: number
+  /** How many pictures the bot attached to its question; one it posts in a comment of its own is not in Orca's list. */
+  pictures: number
   /** What the item waits on, when it waits. */
   waitsOn: string | null
   /** The event of the question the bot asks now: an answer is tied to it, a new question is not. */
@@ -40,8 +42,6 @@ export type BotItem = {
   chatId: string | null
   /** The bot group whose room the item was raised in, by id; null for one of the bot's own chats. */
   groupId: string | null
-  /** The first deadline the title, question or waits-on note names, or null. */
-  deadline: Deadline | null
   /** The pull requests the bot linked to the item, as Orca last checked them. */
   prs: LinkedPr[]
   /** The pull requests merged from this panel while the bot asked what it asks now, as `owner/repo#12`. */
@@ -165,15 +165,6 @@ export type PrProgress = {
   checks: 'success' | 'failure' | 'pending' | 'neutral' | null
   /** A reviewer asked for changes. */
   changesRequested: boolean
-}
-
-export type Deadline = {
-  /** As the row shows it, in the panel's language: `Dec 1`, `Friday`, or `Le 27/11`, `Vendredi`. */
-  label: string
-  /** The day it names, or null for a word such as "échéance" that names none. */
-  at: number | null
-  /** Announced as a deadline ("avant le 20/11") and already past. */
-  overdue: boolean
 }
 
 /**

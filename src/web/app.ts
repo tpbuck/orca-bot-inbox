@@ -2,7 +2,7 @@
 // evidence of the open question beside them where there is room, then the items grouped by status. What is
 // open, picked and typed is kept in the plugin's store: Orca closes this page whenever its sidebar is collapsed.
 import { html, useEffect, useLayoutEffect, useMemo, useRef, useState } from '../vendor/preact.mjs'
-import { asksForYou, findItem, hasYourAnswer, itemKey, whenLabel, type ItemKey } from '../items'
+import { asksForYou, findItem, hasYourAnswer, itemKey, picturesToSee, whenLabel, type ItemKey } from '../items'
 import { t } from '../i18n'
 import type { Board, BotItem, FocusRequest, PrQuality, ThreadChange } from '../protocol'
 import { plainText } from '../detail'
@@ -10,7 +10,6 @@ import { detailsAfterBoardRead, detailsReading, type DetailState } from './detai
 import { afterAnswer } from './answering'
 import { Detail, type EvidenceHere, type MergeActions, type QuickState } from './card-view'
 import {
-  asksOn,
   carried,
   draftsFrom,
   lastWins,
@@ -36,7 +35,7 @@ import {
   type Place
 } from './layout'
 import { ListPane, NotPinned, PileLine, listName, recentHeading } from './piles-view'
-import { ItemNumber, RowMeta, StallLine, type NudgeState } from './meta-view'
+import { ItemNumber, PictureMark, RowMeta, StallLine, type NudgeState } from './meta-view'
 import { StatusLine, StatusPanel } from './status-view'
 import { closeConfirms, nextMerge, requestMerge, type MergeEntry, type MergeStep } from './merge-view'
 import { prRef, readyPrs, undecided, type MergeablePr } from '../merge'
@@ -194,6 +193,8 @@ export function Row({
   const triage = !thread && !pile && !expanded && item.status === 'needs_you' && !isSnoozed(item, now)
   const ask = askOf(item, now)
   const strings = t().panel
+  /** What a press answers, with the pictures not seen from the row. */
+  const withPictures = (reply: string) => (item.pictures ? `${reply}, ${strings.withPictures(item.pictures)}` : reply)
   return html`<li
     id=${`item-${itemKey(item)}`}
     class=${[expanded ? 'expanded' : triage ? 'triage' : '', selected ? 'selected' : ''].join(' ').trim()}
@@ -247,7 +248,7 @@ export function Row({
                 ${
                   expanded || !ask
                     ? null
-                    : html`<span class="ask clamp3">${ask}</span>${
+                    : html`<span class="ask clamp3"><${PictureMark} count=${picturesToSee(item)} />${ask}</span>${
                           moreAsks(item) ? html`<span class="more-asks">${moreAsksLabel(moreAsks(item))}</span>` : null
                         }`
                 }
@@ -301,14 +302,20 @@ export function Row({
                                 >!</span
                               >`
                             : item.quickReply
-                              ? html`<button
-                                  class="icon-button small send"
-                                  onClick=${onQuick}
-                                  data-tip=${strings.replyTip(item.quickReply.label, item.bot)}
-                                  aria-label=${strings.replyLabel(item.quickReply.label, item.bot)}
-                                >
-                                  <${Icon} name="check" size=${14} />
-                                </button>`
+                              ? html`${
+                                    item.pictures
+                                      ? html`<span class="has-pictures" aria-hidden="true"
+                                          ><${Icon} name="picture" size=${14}
+                                        /></span>`
+                                      : null
+                                  }<button
+                                    class="icon-button small send"
+                                    onClick=${onQuick}
+                                    data-tip=${withPictures(strings.replyTip(item.quickReply.label, item.bot))}
+                                    aria-label=${withPictures(strings.replyLabel(item.quickReply.label, item.bot))}
+                                  >
+                                    <${Icon} name="check" size=${14} />
+                                  </button>`
                               : null
                         }
                         <button
@@ -1384,7 +1391,7 @@ export function App() {
   /** Whether a card's evidence opens by itself, and whether it is open. */
   const evidenceOf = (item: BotItem, beside: boolean) => {
     const state = details[itemKey(item)]
-    const byItself = (beside || room !== 'narrow') && (state?.status !== 'ready' || opensByItself(state.detail))
+    const byItself = (beside || room !== 'narrow') && (state?.status !== 'ready' || opensByItself(item, state.detail))
     return { byItself, open: place.evidence[evidenceKey(item)] ?? byItself }
   }
   const showEvidence = (item: BotItem, shown: boolean, beside: boolean) =>
@@ -1409,7 +1416,6 @@ export function App() {
     return {
       beside,
       open: shown,
-      why: !beside || givesWay,
       onToggle: () => {
         if (beside && givesWay) moveTo({ list: null, ...(room === 'two' ? { aside: null } : {}) })
         showEvidence(item, !shown, beside)
@@ -1748,7 +1754,7 @@ export function App() {
           }
           ${
             pinned
-              ? html`<div class=${`turns${docked || open.aside || list ? ' beside' : ''}`}>
+              ? html`<div class="turns">
                   <section class="yours" aria-label=${t().turn.yours}>
                     <h2 class=${`turn-head${yours.length ? ' need' : ''}`}>
                       <span>${t().turn.yours}</span>
@@ -1795,7 +1801,6 @@ export function App() {
                             key=${`${evidenceKey(docked)} ${foldsOpen?.key === itemKey(docked) ? foldsOpen.seq : 0}`}
                             item=${docked}
                             detail=${mainDetail?.status === 'ready' ? mainDetail.detail : null}
-                            newer=${mainDetail?.status === 'ready' && asksOn(drafts[itemKey(docked)], mainDetail.detail).replaced}
                             quality=${board.quality[itemKey(docked)] ?? []}
                             folds=${foldsOpen?.key === itemKey(docked) ? foldsOpen.open : []}
                             split=${room === 'three'}

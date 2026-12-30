@@ -1107,7 +1107,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     orca.log(`read failed: ${reason}`)
     void orca.host.call('statusBar.update', { id: STATUS_ITEM, ...failedLine(reason) }).catch(() => undefined)
   }
-  // the Language setting picks the strings the worker writes (deadlines, status bar, notifications,
+  // the Language setting picks the strings the worker writes (status bar, notifications,
   // answers to bots), Bot areas the topics the panel files items under, and Bot colors the colours
   // of their names: all are read before the first read, and the bots are read again when one changes
   const applySettings = async () => {

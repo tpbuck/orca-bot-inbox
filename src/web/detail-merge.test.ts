@@ -81,7 +81,7 @@ function card(
       onUndo: () => asked.push('undo'),
       draft: undefined,
       onDraft: () => undefined,
-      evidence: { beside: false, open: false, why: true, onToggle: () => undefined },
+      evidence: { beside: false, open: false, onToggle: () => undefined },
       onSnooze: () => undefined,
       onOpenChat: () => undefined,
       colors: {},

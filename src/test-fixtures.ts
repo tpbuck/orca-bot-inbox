@@ -31,7 +31,7 @@ export function item(fields: Partial<BotItem> & Pick<BotItem, 'number'>): BotIte
     activityAt: fields.createdAt ?? NOW - DAY,
     scope: null,
     progress: { prs: [], workerRunning: false, pageLinked: false, wakesAt: [] },
-    deadline: null,
+    pictures: 0,
     chatId: null,
     groupId: null,
     prs: [],
