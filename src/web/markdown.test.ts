@@ -229,3 +229,139 @@ test('a pipe with no separator line of as many columns under it stays plain text
   ])
   assert.deepEqual(parseMarkdown('```\n| a | b |\n|---|---|\n```'), [{ kind: 'code', text: '| a | b |\n|---|---|' }])
 })
+
+const link = (text: string, href = text) => ({ kind: 'link', text, href })
+
+test('a bold or italic link is a link, and the words around it keep their weight', () => {
+  assert.deepEqual(parseInline('**[PR 34](https://example.com/pull/34)**'), [
+    link('PR 34', 'https://example.com/pull/34')
+  ])
+  assert.deepEqual(parseInline('[**PR 34**](https://example.com/pull/34)'), [
+    link('PR 34', 'https://example.com/pull/34')
+  ])
+  assert.deepEqual(parseInline('**https://example.com/a**, *https://example.com/b*'), [
+    link('https://example.com/a'),
+    { kind: 'text', text: ', ' },
+    link('https://example.com/b')
+  ])
+  assert.deepEqual(parseInline('**Merge [PR 34](https://example.com/pull/34) first ?**'), [
+    { kind: 'strong', text: 'Merge ' },
+    link('PR 34', 'https://example.com/pull/34'),
+    { kind: 'strong', text: ' first\u00a0?' }
+  ])
+  assert.deepEqual(parseInline('**[notes](file:///tmp/x)**'), [{ kind: 'strong', text: 'notes' }])
+})
+
+test('an address keeps the brackets it opens, and leaves out those of the sentence', () => {
+  const garden = 'https://example.com/wiki/Garden_(place)'
+  assert.deepEqual(linkUrls(garden), [link(garden)])
+  assert.deepEqual(parseInline(`[the page](${garden}), then`), [
+    link('the page', garden),
+    { kind: 'text', text: ', then' }
+  ])
+  assert.deepEqual(parseInline(`(see ${garden}).`), [
+    { kind: 'text', text: '(see ' },
+    link(garden),
+    { kind: 'text', text: ').' }
+  ])
+  assert.deepEqual(linkUrls('https://example.com/a?bed[1]=x!'), [
+    link('https://example.com/a?bed[1]=x'),
+    { kind: 'text', text: '!' }
+  ])
+  assert.deepEqual(linkUrls('https://example.com/a)b and https://example.com/a(b c)'), [
+    link('https://example.com/a'),
+    { kind: 'text', text: ')b and ' },
+    link('https://example.com/a'),
+    { kind: 'text', text: '(b c)' }
+  ])
+  assert.deepEqual(parseInline('[a](https://example.com/a(b) c'), [
+    link('a', 'https://example.com/a(b'),
+    { kind: 'text', text: ' c' }
+  ])
+})
+
+test('an address whose site does not read as the one it opens stays plain text', () => {
+  for (const address of [
+    'https://example.com@other.example/pull/1',
+    'https://name:word@other.example',
+    'https://@other.example',
+    'https://example.com\\@other.example',
+    'https://ex\u0430mple.com/a', // a Cyrillic letter
+    'https://\uff45xample.com', // a full-width letter
+    'https://example\u3002com',
+    'https://%65xample.com',
+    'https://3232235777/a', // an IP address as one number
+    'https://exam\u00adple.com', // a soft hyphen, which is not drawn
+    'https://example.com/\u202egnp.a', // what follows reads backwards
+    'https://example.com:99999',
+    'https://'
+  ]) {
+    assert.deepEqual(linkUrls(`See ${address} now`), [{ kind: 'text', text: `See ${address} now` }], address)
+    assert.deepEqual(parseInline(`**${address}**`), [{ kind: 'strong', text: address }], address)
+    assert.deepEqual(parseInline(`[the page](${address})`), [{ kind: 'text', text: 'the page' }], address)
+  }
+  for (const address of ['HTTPS://Example.com:8443/a@b?c=@d', 'http://localhost:3000', 'http://192.168.1.1/a'])
+    assert.deepEqual(linkUrls(address), [link(address)], address)
+})
+
+test('only http and https open, whatever the case or the marks around', () => {
+  for (const target of [
+    'javascript:alert(1)',
+    'JavaScript:alert(1)',
+    'data:text/html,x',
+    'file:///tmp/x',
+    'ftp://example.com/a',
+    '//example.com/a',
+    'orca://pair?x',
+    'java\tscript:alert(1)'
+  ])
+    assert.deepEqual(
+      parseInline(`**[a](${target})**`).filter((part) => part.kind === 'link'),
+      [],
+      target
+    )
+})
+
+test('a link whose words name another site stays plain text', () => {
+  for (const label of [
+    'https://example.com/pull/1',
+    '**https://example.com**',
+    'see https://example.com/pull/1 first',
+    'example.com',
+    'www.example.com/pull/1',
+    'other.example.example.com',
+    'moc.elpmaxe\u202e'
+  ])
+    assert.deepEqual(
+      parseInline(`[${label}](https://other.example/a)`).filter((part) => part.kind === 'link'),
+      [],
+      label
+    )
+  for (const [label, href] of [
+    ['https://example.com/pull/1', 'https://example.com/pull/1/files'],
+    ['www.example.com', 'https://example.com/a'],
+    ['Example.com', 'https://docs.example.com/a'],
+    ['README.md', 'https://other.example/a'],
+    ['example.com plugin notes', 'https://other.example/a']
+  ] as const)
+    assert.deepEqual(parseInline(`[${label}](${href})`), [link(label, href)], label)
+})
+
+test('a link on a line that continues a list item is a link', () => {
+  assert.deepEqual(parseMarkdown('- one\n  see https://example.com/a'), [
+    {
+      kind: 'list',
+      ordered: false,
+      items: [[{ kind: 'text', text: 'one' }, { kind: 'text', text: ' see ' }, link('https://example.com/a')]]
+    }
+  ])
+})
+
+test('long runs of brackets do not hold up the panel', () => {
+  const started = performance.now()
+  for (const run of ['(', ')', '()', '[', '[a](', '(a)']) {
+    parseInline(`https://example.com/${run.repeat(5_000)}`)
+    parseInline(`[a](https://example.com/${run.repeat(5_000)}`)
+  }
+  assert.ok(performance.now() - started < 1000)
+})
