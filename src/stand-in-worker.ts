@@ -4,6 +4,7 @@ import { mockHost, mountWorker, type MockHostOptions, type TestWorker } from 'or
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
+import type { Board } from './protocol'
 import { carryPost, carryStored, panelSide } from './orca-bridge'
 
 const realEnv = Object.fromEntries(
@@ -27,8 +28,9 @@ const answer = (name: string, result: unknown) =>
 export const refuse = 'echo "not reached in tests" >&2; exit 1'
 
 /** The bots `orca bot list` names, each on this computer or on the paired server given. */
-export const listBots = (bots: { name: string; server?: string }[]) =>
+export const listBots = (bots: { name: string; server?: string }[], unreachable: string[] = []) =>
   answer('bots', {
+    unreachable: unreachable.map((name) => ({ name })),
     bots: bots.map(({ name, server }) => ({
       id: name,
       name,
@@ -41,6 +43,18 @@ export const listItems = (bot: string, items: unknown[] | null) =>
 /** One item as `orca bot item show` gives it, on this computer or on the paired server given. */
 export const showsItem = (number: number, item: unknown, server = 'here') =>
   answer(`show-${server}-${number}`, { item, events: [] })
+/** What the stand-in `orca` runs first for every command: a pause, say. */
+export const answersAs = (body: string) => writeFileSync(join(home, 'first.sh'), body)
+/** A paired server that answers no command, null for none; `paired: false` when this computer no longer knows it. */
+export function serverAway(name: string | null, { paired = true }: { paired?: boolean } = {}): void {
+  writeFileSync(join(home, 'away'), name ?? '')
+  answer('environments', { environments: paired ? [{ id: 'nas-id', name: 'NAS' }] : [] })
+}
+/** The items the worker asked for, one command line each. */
+export const itemCalls = (): string[] => {
+  const log = join(home, 'items.log')
+  return existsSync(log) ? readFileSync(log, 'utf8').split('\n').filter(Boolean) : []
+}
 /** The mail the worker sent, one command line each. */
 export const sentMail = (): string[] => {
   const log = join(home, 'sent.log')
@@ -57,13 +71,18 @@ export const LOGS_GH = `echo "$*" >> "${home}/gh.log"`
 export const viewsPr = (view: object) => writeFileSync(join(home, 'pr.json'), JSON.stringify(view))
 export const VIEWS_PR = `cat "${home}/pr.json"`
 
-/** Starts the worker on what the stand-ins list now; `gh` is the body of its shell script. */
+/** Starts the worker on what the stand-ins list now; `gh` and `ssh` are the bodies of their shell scripts. */
 export async function startWorker({
   gh = refuse,
+  ssh = refuse,
   ...host
-}: { gh?: string } & Pick<MockHostOptions, 'settings' | 'storage' | 'results'> = {}): Promise<TestWorker> {
+}: { gh?: string; ssh?: string } & Pick<
+  MockHostOptions,
+  'settings' | 'storage' | 'results'
+> = {}): Promise<TestWorker> {
   answer('none', { items: [], nextCursor: null })
-  script('ssh', refuse)
+  if (!existsSync(join(home, 'environments.json'))) answer('environments', { environments: [] })
+  script('ssh', ssh)
   script('gh', gh)
   process.env.ORCA_CLI_COMMAND = script(
     'orca',
@@ -74,7 +93,11 @@ for word; do
   [ "$before" = --bot ] && bot=$word
   before=$word
 done
+case "$*" in *done,canceled*) ;; 'bot item list'*) echo "$*" >> items.log ;; esac
+[ -f first.sh ] && . ./first.sh
+[ "$on" != here ] && [ "$on" = "$(cat away 2>/dev/null)" ] && { echo "Orca server $on is not answering" >&2; exit 1; }
 case "$*" in
+'environment list'*) exec cat environments.json ;;
 'bot list'*) exec cat bots.json ;;
 *done,canceled*) exec cat none.json ;;
 'bot item list'*) exec cat "$bot.json" ;;
@@ -98,11 +121,21 @@ esac`
   return Object.assign(worker, { request: request as TestWorker['request'] })
 }
 
+/** The board once every bot was tried: after a restart the one saved before comes first. */
+export async function readThrough(worker: TestWorker): Promise<Board> {
+  let board: Board = await worker.request('board.load')
+  while (board.reading?.length) {
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    board = await worker.request('board.latest')
+  }
+  return board
+}
+
 /** Stops the worker, puts this machine's own settings back, and fails on what it posted or stored that Orca would not take. */
 export async function stopWorker(worker: TestWorker | undefined): Promise<void> {
   await worker?.deactivate()
   rmSync(join(home, 'sent.log'), { force: true })
-  rmSync(join(home, 'gh.log'), { force: true })
+  for (const file of ['gh.log', 'items.log', 'first.sh', 'away']) rmSync(join(home, file), { force: true })
   globalThis.setInterval = realSetInterval
   for (const [name, value] of Object.entries(realEnv)) {
     if (value === undefined) delete process.env[name]

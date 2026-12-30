@@ -1,5 +1,5 @@
 // Pure logic shared by the worker (reading the CLI's JSON) and the panel (grouping and sorting).
-import type { BotItem, ClosedItem, Deadline, ItemStatus, LinkedPr } from './protocol'
+import type { Board, BotItem, ClosedItem, Deadline, ItemStatus, LinkedPr } from './protocol'
 import { language, t, type RelativeDay } from './i18n.ts'
 import { parseBrief } from './brief.ts'
 import { progressOf } from './stage.ts'
@@ -263,6 +263,8 @@ export function toBotItem(bot: string, raw: RawItem, now = Date.now()): BotItem 
   const prose = text(raw.question?.text)
   return {
     bot,
+    // the worker sets it: the row does not say which computer it was read on
+    server: null,
     number: raw.number,
     status: status as ItemStatus,
     title,
@@ -401,3 +403,21 @@ export function choices(values: readonly (string | null)[]): string[] {
     a.localeCompare(b, language())
   )
 }
+
+type Reads = Pick<Board, 'failures' | 'reading'>
+/** The bots that may hold more than the board shows: nothing is taken for closed on its word. */
+export const unreadBots = (board: Reads): Set<string> =>
+  new Set([...board.failures.map((failure) => failure.bot), ...(board.reading ?? [])])
+
+/** Until when what the board shows of a bot holds: `now`, or for items kept from an earlier read the time of that read. */
+export function asOf(board: Pick<Board, 'unreached' | 'reading' | 'loadedAt'>, now: number): (bot: string) => number {
+  const old = new Map([
+    ...(board.reading ?? []).map((bot) => [bot, board.loadedAt] as const),
+    ...board.unreached.flatMap(({ bots, at }) => bots.map((bot) => [bot, at ?? board.loadedAt] as const))
+  ])
+  return (bot) => old.get(bot) ?? now
+}
+
+/** The board shows the bot's items as an earlier read left them. */
+export const isOld = (board: Pick<Board, 'unreached' | 'reading'>, bot: string): boolean =>
+  !!board.reading?.includes(bot) || board.unreached.some(({ bots }) => bots.includes(bot))

@@ -3,7 +3,7 @@
 // is typed, by item, and nothing in it is ever sent by itself. Pure but for `lastWins`, tested in Node.
 import type { Board, BotItem, ItemDetail } from '../protocol'
 import { plainText } from '../detail'
-import { hasYourAnswer, isItemKey, itemKey, type ItemKey } from '../items'
+import { hasYourAnswer, isItemKey, itemKey, unreadBots, type ItemKey } from '../items'
 
 type Asks = ItemDetail['decisions']
 export type Answer = { question: string; reply: string }
@@ -138,9 +138,9 @@ export function unsentWords(draft: Draft | undefined, sent: Answer[], now: numbe
 }
 
 /** The drafts less those of items closed or answered since; the same object when none goes. */
-export function stillWanted(drafts: Drafts, board: Pick<Board, 'items' | 'failures'>): Drafts {
+export function stillWanted(drafts: Drafts, board: Pick<Board, 'items' | 'failures' | 'reading'>): Drafts {
   const items = new Map(board.items.map((item): [ItemKey, BotItem] => [itemKey(item), item]))
-  const unread = board.failures.map((failure) => `${failure.bot}#`)
+  const unread = [...unreadBots(board)].map((bot) => `${bot}#`)
   const all = Object.entries(drafts)
   const next = all.filter(([key, draft]) => {
     const item = items.get(key)

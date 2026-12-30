@@ -65,6 +65,8 @@ type World = {
   details?: (number: number, bot: string) => Partial<ItemDetail>
   /** Why an answer is refused; null when it is taken. */
   refuses?: () => string | null
+  /** The bots still being read. */
+  reading?: () => string[]
 }
 
 /** Mounts the panel on the items, with the threads those changes make, runs the check, and takes it down. */
@@ -74,7 +76,7 @@ async function panel(
   check: (panel: Panel) => Promise<void>,
   quality: Board['quality'] = {},
   merged: Record<string, unknown> = { merged: true, told: true, answered: false },
-  { width = 380, stored: before = [], details = () => ({}), refuses = () => null }: World = {}
+  { width = 380, stored: before = [], details = () => ({}), refuses = () => null, reading = () => [] }: World = {}
 ): Promise<void> {
   let items = start
   let threads: Board['threads'] = []
@@ -85,6 +87,7 @@ async function panel(
     loadedAt: Date.now(),
     failures: [],
     unreached: [],
+    reading: reading(),
     items,
     groups: [],
     avatars: {},
@@ -358,7 +361,7 @@ test(
       await press('Send this answer')
       await settle(4_000)
       assert.deepEqual(sent(asked), [
-        { number: 1, bot: BOT, answers: [{ question: 'Ask 1?', reply: 'Yes' }], asked: 'q1' }
+        { number: 1, bot: BOT, server: null, answers: [{ question: 'Ask 1?', reply: 'Yes' }], asked: 'q1' }
       ])
       await change([answered(1), ask(2)])
       assert.equal(lines(root, '.yours').length, 1)
@@ -418,7 +421,12 @@ test(
   'an item another surface asks for is found by its bot, in its card or in the unfolded rest',
   inEnglish(() =>
     panel(
-      [ask(1), ask(1, { bot: 'Lighthouse', uid: 'nas1', title: 'NAS item' }), ask(3), ask(4, { status: 'planned' })],
+      [
+        ask(1),
+        ask(1, { bot: 'Lighthouse', server: 'NAS', uid: 'nas1', title: 'NAS item' }),
+        ask(3),
+        ask(4, { status: 'planned' })
+      ],
       [pin(1), { do: 'add', thread: 't0-0', bot: 'Lighthouse', number: 1 }],
       async ({ root, fire, cards }) => {
         await fire('item.focus', { bot: 'Lighthouse', number: 1, unfold: false })
@@ -559,6 +567,7 @@ test(
         await settle(4_000)
         const names = new Set(asked.map((one) => one.name))
         assert.deepEqual([...names].sort(), [
+          'board.latest',
           'board.load',
           'chat.open',
           'item.answer',
@@ -734,7 +743,7 @@ test(
         assert.deepEqual(sent(), [])
         await press('Merge')
         assert.deepEqual(sent(), [
-          { number: 1, bot: BOT, repo: 'example/garden-app', pr: 42, head: 'ffff999', base: 'release' }
+          { number: 1, bot: BOT, server: null, repo: 'example/garden-app', pr: 42, head: 'ffff999', base: 'release' }
         ])
       },
       now
@@ -809,7 +818,7 @@ for (const width of [380, 560, 1390, 2880])
             { question: 'Snap to the grid?', reply: 'Yes' },
             { question: 'Wide paths?', reply: 'Only by the pond' }
           ]
-          assert.deepEqual(sent(asked), [{ number: 1, bot: BOT, answers, asked: 'q1' }])
+          assert.deepEqual(sent(asked), [{ number: 1, bot: BOT, server: null, answers, asked: 'q1' }])
         },
         {},
         {},
@@ -835,7 +844,7 @@ test(
       await press('Send this answer')
       await settle(4_000)
       assert.deepEqual(sent(asked), [
-        { number: 1, bot: BOT, answers: [{ question: 'Ask 1?', reply: 'No' }], asked: 'q1' }
+        { number: 1, bot: BOT, server: null, answers: [{ question: 'Ask 1?', reply: 'No' }], asked: 'q1' }
       ])
       await reopen()
       assert.ok(!/has not been sent/.test(root.text), 'once sent, nothing is left of it')
@@ -896,7 +905,7 @@ test(
           { question: 'Snap to the grid?', reply: 'Yes' },
           { question: 'Which colour?', reply: 'No' }
         ]
-        assert.deepEqual(sent(asked), [{ number: 1, bot: BOT, answers, asked: 'q1b' }])
+        assert.deepEqual(sent(asked), [{ number: 1, bot: BOT, server: null, answers, asked: 'q1b' }])
       },
       {},
       {},
@@ -953,7 +962,9 @@ for (const width of [380, 1390, 2880])
             { question: 'Snap to the grid?', reply: first },
             { question: 'Wide paths?', reply: second }
           ]
-          assert.deepEqual(sent(asked), [{ number: 1, bot: BOT, answers: answers('No', 'Yes'), asked: 'q1' }])
+          assert.deepEqual(sent(asked), [
+            { number: 1, bot: BOT, server: null, answers: answers('No', 'Yes'), asked: 'q1' }
+          ])
           const yourAnswer = { at: Date.now(), answers: answers('No', 'Yes'), noReply: false }
           await change([two({ status: 'waiting', answeredAt: Date.now(), yourAnswer })])
           await pressLine(on, 0)
@@ -1124,7 +1135,17 @@ test(
   'items with the same number on two computers keep their own answers and their own cards',
   inEnglish(() =>
     panel(
-      [ask(1), ask(1, { bot: 'Lighthouse', uid: 'nas1', title: 'NAS item', questionId: 'n1', question: 'NAS ask?' })],
+      [
+        ask(1),
+        ask(1, {
+          bot: 'Lighthouse',
+          server: 'NAS',
+          uid: 'nas1',
+          title: 'NAS item',
+          questionId: 'n1',
+          question: 'NAS ask?'
+        })
+      ],
       [pin(1), { do: 'pin', bot: 'Lighthouse', number: 1 }],
       async (on) => {
         const { root, asked, press, type, reopen, settle } = on
@@ -1139,7 +1160,13 @@ test(
         await press('Use this answer')
         await settle(4_000)
         assert.deepEqual(sent(asked), [
-          { number: 1, bot: 'Lighthouse', answers: [{ question: 'NAS ask?', reply: 'for the NAS' }], asked: 'n1' }
+          {
+            number: 1,
+            bot: 'Lighthouse',
+            server: 'NAS',
+            answers: [{ question: 'NAS ask?', reply: 'for the NAS' }],
+            asked: 'n1'
+          }
         ])
         await pressLine(on, 0)
         assert.equal(root.all('.own')[0]!.attributes.value, 'for the first')
@@ -1903,5 +1930,31 @@ test(
           {},
           { width, details: () => ({ files: { names: ['plan.md'], on } }) }
         )
+  })
+)
+
+test(
+  'on a first start, what waited already starts read once every bot is, however late one answers',
+  inEnglish(() => {
+    let late = ['Lighthouse']
+    const nas = ask(1, { bot: 'Lighthouse', server: 'NAS', uid: 'nas1', title: 'NAS item' })
+    return panel(
+      [ask(1)],
+      [],
+      async ({ root, change }) => {
+        const unread = () => root.all('.unread').filter((one) => one.attributes.class!.includes('on')).length
+        assert.match(root.text, /Saved at .*, reading the bots/)
+        late = []
+        await change([ask(1), nas])
+        assert.match(root.text, /NAS item/)
+        assert.ok(!/reading the bots/.test(root.text))
+        assert.equal(unread(), 0)
+        await change([ask(1), nas, ask(2)])
+        assert.equal(unread(), 1, 'what comes after is unread')
+      },
+      {},
+      undefined,
+      { reading: () => late }
+    )
   })
 )

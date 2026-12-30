@@ -215,6 +215,8 @@ const en = {
     notTold: (bot: string, reason: string) => `${bot} was not told: ${reason}`,
     failed: (pr: string) => `${pr} not merged:`,
     noMethod: 'This repository allows no merge method',
+    notMergedAway: (server: string | null, reason: string) =>
+      `Nothing was merged: the item can't be read again on ${server ?? 'this computer'} (${reason})`,
     notLinked: 'This pull request is no longer linked to the item',
     /** Why a merge pressed for one commit and base is not made: the pull request is another one by now. */
     changed: {
@@ -358,6 +360,12 @@ const en = {
   answerTooLong: (limit: number) =>
     `Your answer is longer than ${limit.toLocaleString('en')} characters: shorten it. Nothing was sent`,
   noLongerNeedsYou: 'This item no longer needs your answer',
+  notAnswering: 'not answering',
+  /** The bot's name, or null when the request named none. */
+  computerUnknown: (bot: string | null) =>
+    `It is not known which computer ${bot ?? 'this item'} is on: nothing was sent. Refresh and try again`,
+  notSentTo: (bot: string | null, server: string | null, reason: string) =>
+    `Nothing was sent${bot ? ` to ${bot}` : ''}: ${server ?? 'this computer'} can't be reached (${reason}). Try again once it answers`,
   asksSomethingElse: (bot: string) => `${bot} asks something else now: nothing was sent`,
   toMerge: (count: number) => `${count} to merge`,
   alreadyAnswered: (bot: string) => `You already answered; ${bot} has not read it yet`,
@@ -632,8 +640,10 @@ const en = {
     carryOn: 'The bots carry on; their next request lands here.',
     partial: 'Some bots could not be read',
     failure: (bot: string, reason: string) => `${bot}: ${reason}`,
-    unreached: (computer: string, reason: string) =>
-      `Couldn't reach ${computer}: ${reason}. Showing what was read before; trying again at the next refresh.`,
+    away: (who: string, since: string | null) => `${who} not answering${since ? `, showing ${since}` : ''}`,
+    someAway: (count: number, computer: string, since: string | null) =>
+      `${count} bots on ${computer} not answering${since ? `, showing ${since}` : ''}`,
+    saved: (time: string) => `Saved at ${time}, reading the bots…`,
     thisComputer: 'this computer',
     refreshFailed: 'Last refresh failed',
     noneFiltered: 'No items for this filter',
@@ -823,6 +833,8 @@ const fr: Strings = {
     notTold: (bot, reason) => `${bot} n'a pas été prévenu : ${reason}`,
     failed: (pr) => `${pr} non fusionnée :`,
     noMethod: "Ce dépôt n'autorise aucune méthode de fusion",
+    notMergedAway: (server, reason) =>
+      `Rien n'a été fusionné : la carte ne peut pas être relue sur ${server ?? 'cet ordinateur'} (${reason})`,
     notLinked: "Cette PR n'est plus liée à la carte",
     changed: {
       since: (pr) => `${pr} a changé depuis que tu l'as regardée.`,
@@ -959,6 +971,11 @@ const fr: Strings = {
   answerTooLong: (limit) =>
     `Ta réponse dépasse ${limit.toLocaleString('fr')} caractères : raccourcis-la. Rien n'a été envoyé`,
   noLongerNeedsYou: "La carte n'attend plus ta réponse",
+  notAnswering: 'ne répond pas',
+  computerUnknown: (bot) =>
+    `On ne sait pas sur quel ordinateur se trouve ${bot ?? 'cette carte'} : rien n'a été envoyé. Rafraîchis et réessaie`,
+  notSentTo: (bot, server, reason) =>
+    `Rien n'a été envoyé${bot ? ` à ${bot}` : ''} : ${server ?? 'cet ordinateur'} est injoignable (${reason}). Réessaie quand il répondra`,
   asksSomethingElse: (bot) => `${bot} demande autre chose maintenant : rien n'a été envoyé`,
   toMerge: (count) => `${count} à fusionner`,
   alreadyAnswered: (bot) => `Tu as déjà répondu ; ${bot} ne l'a pas encore lu`,
@@ -1221,8 +1238,10 @@ const fr: Strings = {
     carryOn: 'Les bots continuent ; leur prochaine demande arrive ici.',
     partial: 'Lecture incomplète',
     failure: (bot, reason) => `${bot} : ${reason}`,
-    unreached: (computer, reason) =>
-      `Impossible de joindre ${computer} : ${reason}. Affichage de la dernière lecture ; nouvel essai au prochain rafraîchissement.`,
+    away: (who, since) => `${who} ne répond pas${since ? `, affichage de ${since}` : ''}`,
+    someAway: (count, computer, since) =>
+      `${count} bots sur ${computer} ne répondent pas${since ? `, affichage de ${since}` : ''}`,
+    saved: (time) => `Enregistré à ${time}, lecture des bots…`,
     thisComputer: 'cet ordinateur',
     refreshFailed: 'Dernier rafraîchissement en échec',
     noneFiltered: 'Aucune carte pour ce filtre',
@@ -1396,6 +1415,8 @@ const ko: Strings = {
     notTold: (bot, reason) => `${bot}에게 알리지 못했습니다: ${reason}`,
     failed: (pr) => `${pr} 병합 안 됨:`,
     noMethod: '이 저장소는 허용하는 병합 방법이 없습니다',
+    notMergedAway: (server, reason) =>
+      `병합하지 않았습니다. ${server ?? '이 컴퓨터'}에서 항목을 다시 읽을 수 없습니다 (${reason}).`,
     notLinked: '이 풀 리퀘스트는 더 이상 항목에 연결되어 있지 않습니다',
     changed: {
       since: (pr) => `확인한 뒤에 ${pr}이(가) 바뀌었습니다.`,
@@ -1527,6 +1548,11 @@ const ko: Strings = {
   pickAnAnswer: '답변을 선택하거나 입력하세요.',
   answerTooLong: (limit) => `답변이 ${limit.toLocaleString('ko')}자를 넘습니다. 줄여 주세요. 전송되지 않았습니다.`,
   noLongerNeedsYou: '이 항목에는 더 이상 답변이 필요하지 않습니다.',
+  notAnswering: '응답 없음',
+  computerUnknown: (bot) =>
+    `${bot ?? '이 항목'}이(가) 어느 컴퓨터에 있는지 알 수 없어 아무것도 보내지 않았습니다. 새로 고친 뒤 다시 시도하세요.`,
+  notSentTo: (bot, server, reason) =>
+    `${server ?? '이 컴퓨터'}에 연결할 수 없어${bot ? ` ${bot}에게` : ''} 아무것도 보내지 않았습니다 (${reason}). 응답하면 다시 시도하세요.`,
   asksSomethingElse: (bot) => `${bot}에서 이제 다른 질문을 합니다. 아무것도 보내지 않았습니다.`,
   toMerge: (count) => `병합할 항목 ${count}개`,
   alreadyAnswered: (bot) => `이미 답변을 보냈습니다. 아직 ${bot}에서 읽지 않았습니다.`,
@@ -1779,8 +1805,10 @@ const ko: Strings = {
     carryOn: '봇이 다음 요청을 보내면 여기에 표시됩니다.',
     partial: '일부 봇을 읽지 못했습니다.',
     failure: (bot, reason) => `${bot} · ${reason}`,
-    unreached: (computer, reason) =>
-      `${computer}에 연결하지 못했습니다 · ${reason}. 이전에 읽은 항목을 표시하며, 다음 갱신 때 다시 시도합니다.`,
+    away: (who, since) => `${who} 응답 없음${since ? ` · ${since} 기준 표시` : ''}`,
+    someAway: (count, computer, since) =>
+      `${computer}의 봇 ${count}개 응답 없음${since ? ` · ${since} 기준 표시` : ''}`,
+    saved: (time) => `${time}에 저장됨 · 봇을 읽는 중…`,
     thisComputer: '이 컴퓨터',
     refreshFailed: '최근 갱신 실패',
     noneFiltered: '필터에 맞는 항목이 없습니다',

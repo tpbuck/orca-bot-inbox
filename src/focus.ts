@@ -1,7 +1,7 @@
 // Focus: up to three pinned threads, each the items of one piece of work. The worker keeps them by these
 // rules and stores them; the panel works out from the board what each card shows.
 import type { Board, BotItem, Thread, ThreadChange, ThreadItem } from './protocol'
-import { asksForYou, hasYourAnswer, isSnoozed, itemKey, type ItemKey } from './items.ts'
+import { asksForYou, hasYourAnswer, isSnoozed, itemKey, unreadBots, type ItemKey } from './items.ts'
 import { readyPrs } from './merge.ts'
 
 export const MAX_THREADS = 3
@@ -117,9 +117,12 @@ export function withItems(threads: Thread[], items: readonly BotItem[], now: num
 }
 
 /** The threads' items the board does not list and that are not known closed, less those of a bot that could not be read. */
-export function missingItems(threads: readonly Thread[], board: Pick<Board, 'items' | 'failures'>): ThreadItem[] {
+export function missingItems(
+  threads: readonly Thread[],
+  board: Pick<Board, 'items' | 'failures' | 'reading'>
+): ThreadItem[] {
   const open = new Set(board.items.map(itemKey))
-  const unread = new Set(board.failures.map((failure) => failure.bot))
+  const unread = unreadBots(board)
   return threads
     .flatMap((thread) => thread.items)
     .filter((one) => !one.closed && !open.has(itemKey(one)) && !unread.has(one.bot))

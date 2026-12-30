@@ -153,9 +153,12 @@ export function envelopeError(stdout: string): string | null {
 export class CommandError extends Error {
   /** The code the command exited with; null when it never ran or was stopped at its time limit. */
   readonly exitCode: number | null
-  constructor(message: string, exitCode: number | null = null) {
+  /** It was stopped at its time limit. */
+  readonly timedOut: boolean
+  constructor(message: string, exitCode: number | null = null, timedOut = false) {
     super(message)
     this.exitCode = exitCode
+    this.timedOut = timedOut
   }
 }
 
@@ -193,7 +196,9 @@ export function runForBytes(command: string, args: string[], input?: string, tim
                   stderr.toString('utf8'),
                   envelopeError(stdout.toString('utf8')) ?? `exited with code ${code}`
                 )
-        reject(new CommandError(shortLine(cause), typeof code === 'number' && !error.killed ? code : null))
+        reject(
+          new CommandError(shortLine(cause), typeof code === 'number' && !error.killed ? code : null, error.killed)
+        )
       }
     )
     if (input !== undefined) child.stdin?.end(input)

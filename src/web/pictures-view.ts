@@ -2,7 +2,7 @@
 // large view a press opens over the panel. A picture that can't be read is one line saying why. Names come
 // from bots and are only ever drawn as text; a picture is only ever an <img>, which runs no script.
 import { html, useEffect, useRef, useState } from '../vendor/preact.mjs'
-import type { BotItem } from '../protocol'
+import type { BotItem, ItemAt } from '../protocol'
 import type { Picture, PicturePart } from '../pictures'
 import { t } from '../i18n'
 
@@ -19,14 +19,14 @@ const srcOf = (state: PictureState | undefined) => (typeof state === 'object' ? 
 
 /** Reads one picture, part after part; whatever goes wrong is a state of it, never an error of the card. */
 export async function loadPicture(
-  request: (input: { number: number; bot: string; id: string; part: number }) => Promise<PicturePart>,
-  item: Pick<BotItem, 'number' | 'bot'>,
+  request: (input: ItemAt & { id: string; part: number }) => Promise<PicturePart>,
+  item: Pick<BotItem, 'number' | 'bot' | 'server'>,
   id: string
 ): Promise<PictureState> {
   try {
     let data = ''
     for (let part = 0; ; part++) {
-      const answer = await request({ number: item.number, bot: item.bot, id, part })
+      const answer = await request({ number: item.number, bot: item.bot, server: item.server, id, part })
       if (answer.state === 'unshown') return answer.reason
       if (answer.state !== 'read') return answer.state
       data += answer.data
@@ -203,7 +203,7 @@ export function QuestionPictures({
   pictures,
   layout = 'one'
 }: {
-  item: Pick<BotItem, 'number' | 'bot'>
+  item: Pick<BotItem, 'number' | 'bot' | 'server'>
   pictures: readonly Picture[]
   layout?: PictureLayout
 }) {

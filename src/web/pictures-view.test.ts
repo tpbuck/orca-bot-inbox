@@ -148,18 +148,18 @@ test('a picture is asked for part by part, and joined', async () => {
       asked.push(input)
       return { state: 'read', type: 'image/png', data: ['AAAA', 'BBBB'][input.part]!, parts: 2 }
     },
-    { number: 7, bot: 'Seed Keeper' },
+    { number: 7, bot: 'Seed Keeper', server: 'NAS' },
     'e1-0'
   )
   assert.deepEqual(state, { src: 'data:image/png;base64,AAAABBBB' })
   assert.deepEqual(asked, [
-    { number: 7, bot: 'Seed Keeper', id: 'e1-0', part: 0 },
-    { number: 7, bot: 'Seed Keeper', id: 'e1-0', part: 1 }
+    { number: 7, bot: 'Seed Keeper', server: 'NAS', id: 'e1-0', part: 0 },
+    { number: 7, bot: 'Seed Keeper', server: 'NAS', id: 'e1-0', part: 1 }
   ])
 })
 
 test('a refusal, or a request that fails, is a state of the picture and never an error', async () => {
-  const item = { number: 7, bot: 'Seed Keeper' }
+  const item = { number: 7, bot: 'Seed Keeper', server: 'NAS' }
   assert.equal(await loadPicture(async () => ({ state: 'waiting' }), item, 'e1-0'), 'waiting')
   assert.equal(await loadPicture(async () => ({ state: 'unshown', reason: 'size' }), item, 'e1-0'), 'size')
   const failing = async () => {

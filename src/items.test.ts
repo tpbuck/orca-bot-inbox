@@ -71,6 +71,7 @@ test('a CLI row keeps what the item shows and drops closed items', () => {
     createdAt: NOW - 3 * DAY,
     activityAt: NOW - 3 * DAY,
     scope: null,
+    server: null,
     progress: { prs: [], workerRunning: false, pageLinked: false, wakesAt: [] },
     chatId: 'chat-9',
     groupId: null,
