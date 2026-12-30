@@ -1587,3 +1587,34 @@ test(
     )
   })
 )
+
+test(
+  'words typed while an answer is changed, or before a reply was picked over them, move to the new question',
+  inEnglish(async () => {
+    for (const changing of [true, false]) {
+      let decisions = TWO
+      await panel(
+        [ask(1)],
+        [pin(1)],
+        async ({ root, press, type, change, reopen }) => {
+          if (!changing) await type('Only by the pond')
+          await press('Yes')
+          if (changing) {
+            await press(`Change the answer to: ${TWO[0]!.question}`)
+            await type('Only by the pond')
+          }
+          decisions = [{ question: 'And the gate?', replies: REPLIES }]
+          await change([ask(1, { questionId: 'q9' })])
+          assert.match(words(root, '.replaced')[0]!, /What you wrote moves/)
+          await press('Show the new questions')
+          assert.equal(wrote(root), 'Only by the pond')
+          await reopen()
+          assert.equal(wrote(root), 'Only by the pond')
+        },
+        {},
+        {},
+        { width: 1390, details: () => ({ decisions }) }
+      )
+    }
+  })
+)

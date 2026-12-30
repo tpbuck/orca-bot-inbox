@@ -95,8 +95,8 @@ const offers = (asks: Asks, question: string, reply: string) =>
 export function looseWords(draft: Draft, asks: Asks): string[] {
   const still = new Set(asks.map(asked))
   const own = Object.entries(draft.held).filter(([text, reply]) => !offers(draft.asks, text, reply))
-  const typed = Object.entries(draft.typed).filter(([text]) => !(text in draft.held))
-  const loose = [...own, ...typed].filter(([text, words]) => !still.has(text) && words.trim())
+  // also those a reply was picked over, or typed to change it: only the person drops what they wrote
+  const loose = [...own, ...Object.entries(draft.typed)].filter(([text, words]) => !still.has(text) && words.trim())
   return [...new Set(loose.map(([, words]) => words.trim()))]
 }
 
