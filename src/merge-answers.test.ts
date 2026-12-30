@@ -53,6 +53,7 @@ const row = (
 /** `gh` as it answers for pull requests ready to merge; `merge` is what `gh pr merge` does. */
 const gh = (merge = 'exit 0') => `case "$1 $2" in
 'pr view') echo '{"baseRefName":"main","headRefOid":"a1b2c3d","isDraft":false,"mergeable":"MERGEABLE","reviewDecision":"","state":"OPEN","statusCheckRollup":[]}' ;;
+'run list') echo '[]' ;;
 'repo view') echo '{"squashMergeAllowed":true}' ;;
 'pr merge') ${merge} ;;
 *) exit 1 ;;

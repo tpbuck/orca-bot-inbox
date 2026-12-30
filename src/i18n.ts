@@ -232,6 +232,7 @@ const en = {
       conflict: 'Not ready to merge: it conflicts with its base',
       unknown: 'Not ready to merge: GitHub has not yet worked out whether it can merge',
       checks: 'Not ready to merge: its checks have not all passed',
+      running: 'Not ready to merge: its checks are still running',
       changes: 'Not ready to merge: a review asks for changes',
       unread: 'Not ready to merge: its checks or merge state could not be read'
     } as Record<NotReady | 'closed', string>
@@ -488,7 +489,7 @@ const en = {
     toReplies: 'Back to the replies',
     enlarge: 'Press it to enlarge',
     checksPassed: (base: string) => `Checks passed, no conflict with ${base}`,
-    noChecks: (base: string) => `No checks on this repository, no conflict with ${base}`,
+    noChecks: (base: string) => `No checks on this pull request, no conflict with ${base}`,
     notPinned: 'Not pinned:',
     others: (count: number) => `${count} ${plural(count, 'other', 'others')}`,
     nothingElse: 'nothing',
@@ -838,6 +839,7 @@ const fr: Strings = {
       conflict: 'Pas prête à fusionner : elle est en conflit avec sa base',
       unknown: "Pas prête à fusionner : GitHub n'a pas encore vu si elle peut fusionner",
       checks: "Pas prête à fusionner : ses vérifications n'ont pas toutes réussi",
+      running: 'Pas prête à fusionner : ses vérifications sont encore en cours',
       changes: 'Pas prête à fusionner : une revue demande des changements',
       unread: "Pas prête à fusionner : ses vérifications ou son état de fusion n'ont pas pu être lus"
     }
@@ -1084,7 +1086,7 @@ const fr: Strings = {
     toReplies: 'Revenir aux réponses',
     enlarge: "Appuie dessus pour l'agrandir",
     checksPassed: (base) => `Contrôles réussis, pas de conflit avec ${base}`,
-    noChecks: (base) => `Aucun contrôle sur ce dépôt, pas de conflit avec ${base}`,
+    noChecks: (base) => `Aucun contrôle sur cette PR, pas de conflit avec ${base}`,
     notPinned: 'Non épinglées :',
     others: (count) => `${count} ${plural(count, 'autre', 'autres')}`,
     nothingElse: 'rien',
@@ -1410,6 +1412,7 @@ const ko: Strings = {
       conflict: '병합할 준비가 안 됨: 기준 브랜치와 충돌합니다',
       unknown: '병합할 준비가 안 됨: GitHub가 아직 병합 가능 여부를 확인하지 않았습니다',
       checks: '병합할 준비가 안 됨: 검사가 모두 통과하지 않았습니다',
+      running: '병합할 준비가 안 됨: 검사가 아직 실행 중입니다',
       changes: '병합할 준비가 안 됨: 리뷰에서 변경을 요청했습니다',
       unread: '병합할 준비가 안 됨: 검사나 병합 상태를 읽지 못했습니다'
     }
@@ -1643,7 +1646,7 @@ const ko: Strings = {
     toReplies: '답변으로 돌아가기',
     enlarge: '누르면 커집니다',
     checksPassed: (base) => `검사 통과, ${base}와 충돌 없음`,
-    noChecks: (base) => `이 저장소에는 검사가 없음, ${base}와 충돌 없음`,
+    noChecks: (base) => `이 풀 리퀘스트에는 검사가 없음, ${base}와 충돌 없음`,
     notPinned: '고정 안 함:',
     others: (count) => `그 외 ${count}개`,
     nothingElse: '없음',

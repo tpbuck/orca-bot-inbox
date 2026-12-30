@@ -219,8 +219,9 @@ test('a pull request with no button says why in its place, wherever its item sta
     assert.equal(said({ ...ready(42), merge: unknown, checking: true }), `${ref}Checking whether this can be merged…`)
     assert.match(said({ ...ready(42), merge: unknown }), /GitHub has not yet worked out/)
     assert.match(said({ repo, number, state: 'failed', reason: 'HTTP 502' }), /could not be read/)
-    assert.match(said({ ...ready(42), checks: [{ name: 'test', state: 'running' }] }), /checks have not all passed/)
-    assert.equal(said(ready(42)), 'No checks on this repository, no conflict with main')
+    assert.match(said({ ...ready(42), checks: [{ name: 'test', state: 'running' }] }), /its checks are still running/)
+    assert.match(said({ repo, number, state: 'running', checks: [], merge }), /its checks are still running/)
+    assert.equal(said(ready(42)), 'No checks on this pull request, no conflict with main')
     assert.equal(
       said({ ...ready(42), checks: [{ name: 'test', state: 'pass' }] }),
       'Checks passed, no conflict with main'

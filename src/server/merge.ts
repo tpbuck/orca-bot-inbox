@@ -5,7 +5,7 @@ import { t } from '../i18n.ts'
 import { changedSince, notReady } from '../merge.ts'
 import type { SeenPr } from '../protocol.ts'
 import type { PrRef } from '../quality.ts'
-import { checksOf, mergeFactsOf, viewPr } from './quality.ts'
+import { checksOf, mergeFactsOf, runsOf, viewPr } from './quality.ts'
 
 type Gh = (args: string[]) => Promise<string>
 
@@ -31,9 +31,11 @@ export async function mergePr(
   if (!pr.head || !pr.base) return { merged: false, changed: true, reason: strings.changed.unseen }
   try {
     // asked first, so that nothing stands between the read of the pull request and its merge
-    const allowed = JSON.parse(
-      await gh(['repo', 'view', pr.repo, '--json', METHODS.map(([field]) => field).join(',')])
-    ) as Record<string, unknown>
+    const [repo, [run]] = await Promise.all([
+      gh(['repo', 'view', pr.repo, '--json', METHODS.map(([field]) => field).join(',')]),
+      runsOf(gh, pr.repo, pr.head)
+    ])
+    const allowed = JSON.parse(repo) as Record<string, unknown>
     const view = await viewPr(gh, pr)
     if (view.state !== 'OPEN') return { merged: false, reason: strings.notReady.closed }
     const checks = checksOf(view.statusCheckRollup)
@@ -43,7 +45,7 @@ export async function mergePr(
     const why = notReady({
       repo: pr.repo,
       number: pr.number,
-      state: view.isDraft === true ? 'draft' : 'none',
+      state: view.isDraft === true ? 'draft' : run && run.status !== 'completed' ? 'running' : 'none',
       ...(checks ? { checks } : {}),
       ...(merge ? { merge } : {})
     })

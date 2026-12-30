@@ -23,13 +23,17 @@ const view = (fields: Record<string, unknown> = {}) => ({
 const ALL_ALLOWED = { squashMergeAllowed: true, mergeCommitAllowed: true, rebaseMergeAllowed: true }
 
 /** A `gh` that answers as GitHub would, logging each call; `merge` is what `gh pr merge` prints or fails with. */
-function fakeGh(answers: { view?: unknown; repo?: unknown; merge?: string | Error } = {}) {
+function fakeGh(answers: { view?: unknown; repo?: unknown; runs?: unknown[] | Error; merge?: string | Error } = {}) {
   const calls: string[][] = []
   const gh = async (args: string[]) => {
     calls.push(args)
     const [group, command] = args
     if (group === 'pr' && command === 'view') return JSON.stringify(answers.view ?? view())
     if (group === 'repo' && command === 'view') return JSON.stringify(answers.repo ?? ALL_ALLOWED)
+    if (group === 'run' && command === 'list') {
+      if (answers.runs instanceof Error) throw answers.runs
+      return JSON.stringify(answers.runs ?? [])
+    }
     if (group === 'pr' && command === 'merge') {
       if (answers.merge instanceof Error) throw answers.merge
       return answers.merge ?? ''
@@ -44,6 +48,18 @@ test('a ready pull request is read again, then squashed into its base: the one r
   assert.deepEqual(await mergePr(gh, PR), { merged: true, base: 'main' })
   assert.deepEqual(calls, [
     ['repo', 'view', 'example/garden-app', '--json', 'squashMergeAllowed,mergeCommitAllowed,rebaseMergeAllowed'],
+    [
+      'run',
+      'list',
+      '-R',
+      'example/garden-app',
+      '--workflow',
+      'factory-quality',
+      '--commit',
+      HEAD,
+      '--json',
+      'databaseId,conclusion,status'
+    ],
     [
       'pr',
       'view',
@@ -128,6 +144,19 @@ test('a pull request with another last commit or base than the one seen is not m
     assert.deepEqual(await mergePr(gh, PR), { merged: false, changed: true, reason }, JSON.stringify(fields))
     assert.ok(!calls.some((args) => args[1] === 'merge'), JSON.stringify(fields))
   }
+})
+
+test('while the quality workflow of that commit runs, nothing is merged, also when no check is listed yet', async () => {
+  const none = view({ statusCheckRollup: [] })
+  for (const status of ['queued', 'in_progress']) {
+    const { gh, calls } = fakeGh({ view: none, runs: [{ databaseId: 1, conclusion: '', status }] })
+    assert.deepEqual(await mergePr(gh, PR), { merged: false, reason: t().merge.notReady.running }, status)
+    assert.ok(!calls.some((args) => args[1] === 'merge'), status)
+  }
+  // done, or in a repo with no such workflow, it holds nothing
+  const done = [{ databaseId: 1, conclusion: 'success', status: 'completed' }]
+  for (const runs of [done, new Error('could not find any workflows named factory-quality')])
+    assert.equal((await mergePr(fakeGh({ view: none, runs }).gh, PR)).merged, true)
 })
 
 test('a confirm that does not say which commit and base were seen merges nothing', async () => {

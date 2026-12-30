@@ -78,7 +78,18 @@ test('each pull request not ready to merge is left out, with why', () => {
     ['in conflict with its base', ready(42, { merge: { ...base, mergeable: 'CONFLICTING' } }), 'conflict'],
     ['not yet weighed by GitHub', ready(42, { merge: { ...base, mergeable: 'UNKNOWN' } }), 'unknown'],
     ['with a failed check', ready(42, { checks: [...passed, { name: 'lint', state: 'fail' }] }), 'checks'],
-    ['with a check still running', ready(42, { checks: [...passed, { name: 'lint', state: 'running' }] }), 'checks'],
+    ['with a check still running', ready(42, { checks: [...passed, { name: 'lint', state: 'running' }] }), 'running'],
+    [
+      'with a failed check and one still running',
+      ready(42, {
+        checks: [
+          { name: 'lint', state: 'running' },
+          { name: 'test', state: 'fail' }
+        ]
+      }),
+      'checks'
+    ],
+    ['whose quality workflow runs, with no check listed yet', ready(42, { state: 'running', checks: [] }), 'running'],
     ['with a cancelled check', ready(42, { checks: [{ name: 'lint', state: 'cancelled' }] }), 'checks'],
     ['whose review asks for changes', ready(42, { merge: { ...base, changesRequested: true } }), 'changes'],
     ['whose checks were not read', ready(42, { checks: undefined }), 'unread'],

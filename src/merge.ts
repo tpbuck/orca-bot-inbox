@@ -1,5 +1,5 @@
 // Which of an item's pull requests the card offers to merge: open, not a draft, no conflict with its
-// base, every check passed or skipped, and no review asking for changes. The worker asks GitHub again
+// base, every check passed or skipped, no quality run under way, and no review asking for changes. The worker asks GitHub again
 // by the same rule before it merges, so a button drawn from an older read never merges what is not ready.
 import { t } from './i18n.ts'
 import type { BotItem, LinkedPr, PrQuality, SeenPr } from './protocol'
@@ -9,7 +9,7 @@ import { prKey, type PrRef } from './quality.ts'
  * Why a pull request is not ready to merge: `checking` while it is read or GitHub still works it out, `unread`
  * when what the rule needs could not be read.
  */
-export type NotReady = 'checking' | 'draft' | 'conflict' | 'unknown' | 'checks' | 'changes' | 'unread'
+export type NotReady = 'checking' | 'draft' | 'conflict' | 'unknown' | 'checks' | 'running' | 'changes' | 'unread'
 
 /** Why the pull request's last read is not ready to merge, or null when it is. */
 export function notReady(quality: PrQuality): NotReady | null {
@@ -18,7 +18,10 @@ export function notReady(quality: PrQuality): NotReady | null {
   if (!quality.checks || !quality.merge?.head) return 'unread'
   if (quality.merge.mergeable === 'CONFLICTING') return 'conflict'
   if (quality.merge.mergeable !== 'MERGEABLE') return 'unknown'
-  if (quality.checks.some((check) => check.state !== 'pass' && check.state !== 'skipped')) return 'checks'
+  const open = quality.checks.filter((check) => check.state !== 'pass' && check.state !== 'skipped')
+  if (open.some((check) => check.state !== 'running')) return 'checks'
+  // a quality run just started may not be listed among the checks yet
+  if (open.length || quality.state === 'running') return 'running'
   if (quality.merge.changesRequested) return 'changes'
   return null
 }
@@ -36,7 +39,7 @@ export function changedSince(seen: SeenPr, now: SeenPr): string | null {
 /** A pull request the card offers to merge, with the commit and base it stands at: the ones its confirm sends. */
 export type MergeablePr = Pick<LinkedPr, 'repo' | 'number' | 'url' | 'title'> &
   SeenPr & {
-    /** Checks ran on it, and passed; false when its repo runs none. */
+    /** Checks ran on it, and passed; false when it lists none. */
     passed: boolean
   }
 

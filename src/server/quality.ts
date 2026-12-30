@@ -41,7 +41,7 @@ export function qualityMetricsOf(parsed: unknown): QualityMetric[] {
 type Run = { databaseId?: unknown; conclusion?: unknown; status?: unknown }
 
 /** The factory-quality runs of the head, newest first; none when the repo has no such workflow. */
-async function runsOf(gh: Gh, repo: string, head: string): Promise<Run[]> {
+export async function runsOf(gh: Gh, repo: string, head: string): Promise<Run[]> {
   const fields = 'databaseId,conclusion,status'
   try {
     return JSON.parse(
