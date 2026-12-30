@@ -156,3 +156,12 @@ test('the part a card stands in is as wide whatever is beside it, so nothing on 
     ['.turns', '.wide .turns']
   )
 })
+
+test('a row keeps room at the end of its title for the buttons it shows on hover, the picture mark too', () => {
+  const room = (row: string) =>
+    Number(new RegExp(`^${row.replace(/[.()]/g, '\\$&')} \\{ min-width: (\\d+)px`, 'm').exec(STYLES)?.[1])
+  const gap = 8
+  // two buttons and what is between them; the mark is 14 px wide with a gap of 2
+  assert.ok(room('li.triage .age') + gap >= 26 * 2 + 2)
+  assert.ok(room('li.triage:has(.quickbar > .has-pictures) .age') + gap >= 26 * 2 + 14 + 2 * 2)
+})

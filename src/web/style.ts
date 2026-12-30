@@ -456,6 +456,8 @@ li.triage { border-radius: 8px; }
 /* hover actions sit over the end of the row, as in Gmail or Linear: the row never changes height */
 /* hover actions take the trailing column's place, never the title's: the title always stops before it (Primer's trailing actions) */
 .item .age { margin-right: var(--acts, 0px); }
+li.triage .age { min-width: 54px; text-align: right; }
+li.triage:has(.quickbar > .has-pictures) .age { min-width: 62px; }
 /* snoozed items stay out of the list, behind one line under it */
 .snoozed { display: flex; flex-direction: column; border-top: 1px solid var(--border); padding-top: 6px; }
 .snoozed-head { display: flex; align-items: center; gap: 6px; align-self: flex-start; padding: 4px 6px; border: 0; border-radius: 6px; background: transparent; color: var(--muted-fg); font-size: 11.5px; cursor: pointer; }
