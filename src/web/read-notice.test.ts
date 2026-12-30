@@ -54,12 +54,15 @@ test('when only some of its bots do not answer, they share the one line of their
   })
 })
 
-test('a saved board says when it was saved while its bots are read', () =>
-  inLanguage('en', () =>
-    assert.deepEqual(lines(read({ reading: ['Lighthouse'], loadedAt: at(16, 40) })), [
-      'Saved at 4:40 PM, reading the bots…'
+test('while bots are read, the board says how old the oldest items still to be read are, or that none were saved', () =>
+  inLanguage('en', () => {
+    const readAt = { Lighthouse: at(16, 40), Weeder: at(9, 0, 22), Pruner: at(8, 0, 21) }
+    assert.deepEqual(lines(read({ reading: ['Lighthouse'], readAt })), ['Saved at 4:40 PM, reading the bots…'])
+    assert.deepEqual(lines(read({ reading: ['Lighthouse', 'Weeder'], readAt })), [
+      'Saved at Sun, Nov 22 9:00 AM, reading the bots…'
     ])
-  ))
+    assert.deepEqual(lines(read({ reading: ['Lighthouse'] })), ['Reading the items…'])
+  }))
 
 test('a bot read in part keeps its own line, with why, under the heading', async () => {
   const failures = [...failuresOf(nas()), { bot: 'Gardener', reason: 'cut at 500 items' }]

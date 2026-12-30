@@ -81,3 +81,32 @@ test('nothing saved, or saved in another shape, is no board', async () => {
   await kept.set('board', { format: 0, at: NOW, bots: [copy('Weeder')] })
   assert.equal(await savedBoard(kept).load(), null)
 })
+
+test('a saved list with a damaged part is no board: an item, a closed item, or a part of one', async () => {
+  const closed = {
+    bot: 'Weeder',
+    number: 3,
+    title: 'Beds',
+    status: 'done' as const,
+    activityAt: NOW,
+    closedAt: NOW,
+    uid: 'u3',
+    request: null,
+    partOf: null
+  }
+  const whole = { ...board([copy('Weeder')]), closed: [closed] }
+  for (const [part, value] of [
+    [/^board-[0-9a-f]{16}$/, [null]],
+    [/^board-[0-9a-f]{16}$/, [{ ...item({ number: 1 }), progress: null }]],
+    [/^board-closed$/, [{ ...closed, uid: null }]]
+  ] as const) {
+    const kept = store()
+    await savedBoard(kept).save(whole)
+    assert.deepEqual(await savedBoard(kept).load(), whole)
+    await kept.set(
+      [...kept.held.keys()].find((key) => part.test(key))!,
+      value
+    )
+    assert.equal(await savedBoard(kept).load(), null)
+  }
+})

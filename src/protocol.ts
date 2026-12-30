@@ -344,13 +344,17 @@ export type Board = {
   /** Bots whose items could not be read, or not all of them, with why. */
   failures: { bot: string; reason: string }[]
   /**
-   * The computers with bots whose last read failed, each once: its paired server's name (null for this
+   * The computers with bots that can't be read, a second try having failed too, each once: its paired server's name (null for this
    * computer), those bots, whether they are all it has, when the oldest of their items were read (null
    * when never), and the first bot's reason. The board keeps their items as last read, and `failures` names them too.
    */
   unreached: { server: string | null; bots: string[]; whole: boolean; at: number | null; reason: string }[]
   /** Bots no read of which has ended since the worker started: their items are those saved before. */
   reading?: string[]
+  /** When each bot's items were read, by bot name: what happened since may be missing. One never read is left out. */
+  readAt?: Record<string, number>
+  /** Bots the round of reads under way, or the last one, has not read well: their items are those of a round before. */
+  due?: string[]
   /** When the bots were read; while `reading` names some, when the board was saved. */
   loadedAt: number
   /** The bot groups on this computer, in the sidebar's order. */

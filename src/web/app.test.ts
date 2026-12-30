@@ -1943,11 +1943,11 @@ test(
       [],
       async ({ root, change }) => {
         const unread = () => root.all('.unread').filter((one) => one.attributes.class!.includes('on')).length
-        assert.match(root.text, /Saved at .*, reading the bots/)
+        assert.match(root.text, /Reading the items/)
         late = []
         await change([ask(1), nas])
         assert.match(root.text, /NAS item/)
-        assert.ok(!/reading the bots/.test(root.text))
+        assert.ok(!/Reading the items/.test(root.text))
         assert.equal(unread(), 0)
         await change([ask(1), nas, ask(2)])
         assert.equal(unread(), 1, 'what comes after is unread')

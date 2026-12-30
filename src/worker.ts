@@ -39,21 +39,9 @@ import { changeThreads, withItems } from './focus.ts'
 import { botReads, cli, loadClosed, onServer, type Environment, type Runner } from './server/bot-reads.ts'
 import { savedBoard } from './server/saved-board.ts'
 
-/**
- * What a read of a bot may take on a paired server, where all of them take about a second: past it the
- * server is taken for silent. Mail keeps the longer time: one that left late must not be sent again.
- */
-const SERVER_READ_TIMEOUT_MS = 8_000
-
 // where the CLI is does not change while Orca runs: looked up once, on the first call
 let orcaPath: string | undefined
-const orcaCli: Runner = (args) =>
-  run(
-    (orcaPath ??= orcaCommand()),
-    args,
-    undefined,
-    args[0] === 'bot' && args.includes('--environment') ? SERVER_READ_TIMEOUT_MS : undefined
-  )
+const orcaCli: Runner = (args, timeoutMs) => run((orcaPath ??= orcaCommand()), args, undefined, timeoutMs)
 
 /**
  * A read made at most once per `everyMs`: asks in between get the last result, two asks at once
@@ -607,7 +595,7 @@ export async function mergeAndTell(
 /**
  * Nudges the bot of each answer with no reply for `AUTO_NUDGE_AFTER`, with the message the Nudge
  * button sends, once per answer: any nudge sent since the answer left, by hand or not, holds it. An
- * item kept from an earlier read is left alone: its bot may have replied since.
+ * item the round of reads under way has not read is left alone: its bot may have replied since.
  * Returns the records of the nudges sent; one that fails to leave is logged and tried on a later read.
  */
 export async function autoNudge(
@@ -620,7 +608,7 @@ export async function autoNudge(
 ): Promise<Nudges> {
   const due = board.items.filter((item) => {
     const answer = item.yourAnswer
-    if (isOld(board, item.bot)) return false
+    if (isOld(board, item.bot, now) || board.due?.includes(item.bot)) return false
     if (item.stalled?.kind !== 'no_reply' || !answer || now - answer.at < AUTO_NUDGE_AFTER) return false
     const last = nudges[itemKey(item)]
     return !last || last.at < answer.at
@@ -772,8 +760,6 @@ export default function activate(orca: OrcaWorkerApi): void {
   let readAt = -Infinity
   let shown = ''
   let known: Map<ItemKey, string> | null = null
-  // two panels, the timer, or a timed-out request retried, share the read already running
-  let inFlight: Promise<Board> | null = null
   // the items of bots whose first read just came in: they were there before, and are no news
   const notNews: BotItem[] = []
   // as the last read found them: where a group's room opens is never sent to the panel
@@ -978,7 +964,16 @@ export default function activate(orca: OrcaWorkerApi): void {
     }
   })
 
-  function read(): Promise<Board> {
+  /** The board saved for the next start, one save at a time. */
+  function save(): void {
+    saving = saving
+      .then(() => saved.save({ at: Date.now(), copies: reads.copies(), closed, watchdogs }))
+      .catch((error: unknown) => orca.log(`board not saved: ${reasonOf(error)}`))
+  }
+  let saving: Promise<void> = Promise.resolve()
+
+  /** Reads the bots, each computer sharing the round it is in: two panels, or a request retried, start one. */
+  async function read(): Promise<Board> {
     // hourly, a failed project within minutes, never waited on: the line says reading until the first read lands
     function refreshCodeHealth(): void {
       const reading = codeHealthRead
@@ -1013,35 +1008,40 @@ export default function activate(orca: OrcaWorkerApi): void {
         })
     }
 
-    async function readBots(): Promise<Board> {
-      await reads.read()
-      readAt = Date.now()
-      latestRead = reads.board()
-      refreshClosed()
-      const board = await publish()
-      void saved
-        .save({ at: readAt, copies: reads.copies(), closed, watchdogs })
-        .catch((error: unknown) => orca.log(`board not saved: ${reasonOf(error)}`))
-      return board
-    }
-
     refreshWatchdogs()
     refreshCodeHealth()
-    inFlight ??= readBots().finally(() => {
-      inFlight = null
-    })
-    return inFlight
+    try {
+      await reads.read()
+    } finally {
+      // a slow server goes on by itself: each bot read there shows at once, and is saved in the end
+      void reads.rest().then(save, log)
+    }
+    readAt = Date.now()
+    latestRead = reads.board()
+    refreshClosed()
+    const board = await publish()
+    save()
+    return board
   }
 
   /** Shows the board saved before the worker last stopped, until the bots are read. */
   async function restore(): Promise<void> {
     const before = await saved.load()
     if (!before?.copies.length) return
-    closed = before.closed
-    watchdogs = before.watchdogs
-    await reads.restore(before.copies, before.at)
-    latestRead = reads.board()
-    await publish()
+    try {
+      closed = before.closed
+      watchdogs = before.watchdogs
+      await reads.restore(before.copies, before.at)
+      latestRead = reads.board()
+      await publish()
+    } catch (error) {
+      // what can't be shown is dropped whole, as if nothing was saved
+      closed = []
+      watchdogs = []
+      latest = latestRead = null
+      await reads.restore([], null)
+      throw error
+    }
   }
 
   // which server an item or chat lives on comes with it, or from the last read: a worker started fresh reads first
@@ -1064,6 +1064,13 @@ export default function activate(orca: OrcaWorkerApi): void {
         (error: unknown) =>
           orca.log(`pull request quality not read: ${error instanceof Error ? error.message : String(error)}`)
       )
+  }
+
+  /** An item as its bot's computer gives it now, whatever the board holds; null once it is closed. */
+  async function itemNow({ number, bot, server }: Pick<BotItem, 'number' | 'bot' | 'server'>): Promise<BotItem | null> {
+    const { item } = await readShow(orcaCli, number, server)
+    const now = toBotItem(bot, withFilesNamed(item ?? {}) as Parameters<typeof toBotItem>[1])
+    return now && { ...now, server }
   }
 
   const log = (error: unknown) => {
@@ -1165,10 +1172,20 @@ export default function activate(orca: OrcaWorkerApi): void {
     return next
   })
   orca.panels.handle('item.nudge', async ({ number, bot }) => {
-    const item = latest?.items.find((row) => row.number === number && row.bot === bot)
-    if (item && isOld(latest!, bot)) return { sent: false, reason: t().notSentTo(bot, item.server, t().notAnswering) }
-    if (!item?.stalled) return { sent: false, reason: t().noLongerStalled }
     const at = Date.now()
+    let item = latest?.items.find((row) => row.number === number && row.bot === bot) ?? null
+    // items read a while ago are not enough to nudge on: this one is read again first
+    if (item && isOld(latest!, bot, at)) {
+      const { server } = item
+      try {
+        const now = await itemNow(item)
+        const alone = { ...latest!, items: now ? [now] : [], readAt: {} }
+        item = withStalls(withAnswers(alone, await answered(), at), await nudges(), at).items[0] ?? null
+      } catch (error) {
+        return { sent: false, reason: t().notSentTo(bot, server, reasonOf(error)) }
+      }
+    }
+    if (!item?.stalled) return { sent: false, reason: t().noLongerStalled }
     await nudgeItem(orcaCli, item, stallLabel(item.stalled, at), item.server)
     await orca.storage.set(NUDGES_KEY, recordOpen(await nudges(), latestRead, number, { at, bot }))
     if (latestRead) await publish()
@@ -1179,11 +1196,13 @@ export default function activate(orca: OrcaWorkerApi): void {
   async function mergeFrom({ number, bot, server, repo, pr, head, base }: MergeRequest) {
     const environment = await where({ bot, server, number })
     let item = latestRead?.items.find((row) => row.number === number && row.bot === bot) ?? null
-    // items kept from an earlier read are not enough to merge on: this one is read again first
+    // items read a while ago are not enough to merge on: this one is read again first. The question stays the
+    // one the card showed, so that a merge never answers one asked since
     if (item && isOld(latestRead!, bot)) {
+      const { questionId } = item
       try {
-        const { item: now } = await readShow(orcaCli, number, environment)
-        item = toBotItem(bot, withFilesNamed(now ?? {}) as Parameters<typeof toBotItem>[1])
+        const now = await itemNow({ number, bot, server: environment })
+        item = now && { ...now, questionId }
       } catch (error) {
         return { merged: false as const, reason: t().merge.notMergedAway(environment, reasonOf(error)) }
       }

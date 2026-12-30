@@ -2,10 +2,9 @@
 // bot's last good copy: a read that fails takes nothing away. A copy leaves only when a good read says
 // so, or when its bot is gone from a computer that answered.
 import { withFilesNamed } from '../files.ts'
-import { toBotItem, toClosedItem } from '../items.ts'
+import { OLD_AFTER_MS, toBotItem, toClosedItem } from '../items.ts'
 import { t } from '../i18n.ts'
 import type { Board, BotGroup, BotItem, ClosedItem } from '../protocol.ts'
-import { CommandError } from './exec.ts'
 import type { StoredGroup } from './groups.ts'
 
 /** Pages of 100, the CLI's maximum; a bot past this many open items is cut short. */
@@ -13,15 +12,24 @@ const PAGE = 100
 const MAX_PAGES = 5
 /** How many bots of one computer are read at once. */
 const PARALLEL = 3
-/** A read that fails is tried once more after this pause: a busy server often answers a moment later. */
+/**
+ * A read that fails is tried once more after this pause, and only then said: a busy computer often answers
+ * a moment later. A paired server gets longer, since a network drops for seconds and nothing waits for it.
+ */
 const RETRY_AFTER_MS = 2_000
+export const SERVER_RETRY_AFTER_MS = 5_000
+/** What a command may take on a paired server, where all of them take about a second. */
+const QUICK_MS = 8_000
+/** What one command may take on a server that did not answer within `QUICK_MS`: past it, the server is silent. */
+const SLOW_MS = 20_000
 
-export type Runner = (args: string[]) => Promise<string>
+/** Runs `orca` with these arguments, for `timeoutMs` at most when it is given. */
+export type Runner = (args: string[], timeoutMs?: number) => Promise<string>
 
 type Envelope<T> = { ok?: boolean; result?: T; error?: { message?: string } }
 
-export async function cli<T>(runner: Runner, args: string[]): Promise<T> {
-  const parsed = JSON.parse(await runner([...args, '--json'])) as Envelope<T>
+export async function cli<T>(runner: Runner, args: string[], timeoutMs?: number): Promise<T> {
+  const parsed = JSON.parse(await runner([...args, '--json'], timeoutMs)) as Envelope<T>
   if (parsed.ok === false || parsed.result === undefined) throw new Error(parsed.error?.message ?? 'no result')
   return parsed.result
 }
@@ -38,6 +46,12 @@ export const onServer = (args: string[], environment: Environment): string[] =>
 
 /** A bot, the server it lives on, and that server's name as people know it. */
 export type BotRef = { id: string; name: string; environment: Environment; server: string | null }
+
+/** The list an answer is about: without it the read failed, which is not the same as an empty list. */
+function listIn<T>(list: T[] | undefined): T[] {
+  if (!Array.isArray(list)) throw new Error('no list in the answer')
+  return list
+}
 
 const text = (value: unknown): string | null => (typeof value === 'string' && value ? value : null)
 
@@ -57,7 +71,7 @@ export async function listBots(
     unreachable?: { name?: unknown }[]
   }>(runner, onServer(['bot', 'list'], environment))
   return {
-    bots: (bots ?? []).flatMap((bot) => {
+    bots: listIn(bots).flatMap((bot) => {
       const name = text(bot.name)
       const on = text(bot.server?.on)
       return name ? [{ id: text(bot.id) ?? name, name, environment: on, server: text(bot.server?.name) ?? on }] : []
@@ -107,7 +121,7 @@ async function listedItems<T>(
   runner: Runner,
   { name: bot, environment }: Pick<BotRef, 'name' | 'environment'>,
   keep: (bot: string, raw: Parameters<typeof toClosedItem>[1]) => T | null,
-  { pages = MAX_PAGES, status }: { pages?: number; status?: string } = {}
+  { pages = MAX_PAGES, status, timeoutMs }: { pages?: number; status?: string; timeoutMs?: number } = {}
 ): Promise<{ items: T[]; cut: boolean }> {
   const items: T[] = []
   let cursor: string | null = null
@@ -115,8 +129,12 @@ async function listedItems<T>(
     const args = ['bot', 'item', 'list', '--bot', bot, '--limit', String(PAGE)]
     if (status) args.push('--status', status)
     if (cursor) args.push('--cursor', cursor)
-    const result = await cli<{ items?: unknown[]; nextCursor?: unknown }>(runner, onServer(args, environment))
-    for (const raw of result.items ?? []) {
+    const result = await cli<{ items?: unknown[]; nextCursor?: unknown }>(
+      runner,
+      onServer(args, environment),
+      timeoutMs
+    )
+    for (const raw of listIn(result.items)) {
       const item = keep(bot, withFilesNamed(raw) as Parameters<typeof toClosedItem>[1])
       if (item) items.push(item)
     }
@@ -126,11 +144,16 @@ async function listedItems<T>(
   return { items, cut: cursor !== null }
 }
 
-const openItems = (runner: Runner, bot: BotRef) =>
-  listedItems(runner, bot, (name, raw) => {
-    const item = toBotItem(name, raw)
-    return item && { ...item, server: bot.environment }
-  })
+const openItems = (runner: Runner, bot: BotRef, timeoutMs?: number) =>
+  listedItems(
+    runner,
+    bot,
+    (name, raw) => {
+      const item = toBotItem(name, raw)
+      return item && { ...item, server: bot.environment }
+    },
+    { timeoutMs }
+  )
 
 /** The bots by the computer they live on. */
 function byComputer<T extends BotRef>(bots: readonly T[]): Map<Environment, T[]> {
@@ -153,7 +176,7 @@ const CLOSED_PAGES = 2
 
 /**
  * The bots' recently closed items that are requests or part of one, read on the server each bot
- * lives on. A bot that is `old` (its open items could not be read) or can't be read now keeps the
+ * lives on. A bot that is `old` (its open items were not read lately) or can't be read now keeps the
  * closed items `last` held for it, and a server that fails is not asked for its other bots.
  */
 export async function loadClosed(
@@ -189,45 +212,56 @@ export type BotCopy = BotRef & {
   items: BotItem[]
   /** Only the first of its items were read. */
   cut: boolean
-  /** When it was last read well; null when it never was. */
+  /** When its last good read began: what happened since may be missing. Null when it never was read. */
   at: number | null
 }
 
 type Kept = BotCopy & {
-  /** Why its last read failed; null when it went well, or none was made. */
+  /** Why it can't be read, once a second try failed too; null while it can, or no read of it was made. */
   error: string | null
   /** No read of it ended since the worker started. */
   pending: boolean
   /** Its items since the worker started are known, so one that appears now is news. */
   known: boolean
+  /** The round of reads that last began has not read it well: its items are those of a round before. */
+  due: boolean
+  /** A round of reads has taken it in. */
+  taken: boolean
   triedAt: number
 }
 
+/** A round of reads of one computer. `prompt` ends with it, or as soon as it has to wait on a slow server. */
+type Round = { whole: Promise<void>; prompt: Promise<void> }
+
 const reasonOf = (error: unknown) => (error instanceof Error ? error.message : String(error))
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 export type BotReads = ReturnType<typeof botReads>
 
 /**
- * The reads of every bot, with the last good copy of each.
+ * The reads of every bot, with the last good copy of each. Each computer has its own rounds, one at a time,
+ * so that none waits for another.
  *
  * `onRead` hears a bot's items just before they are kept (none for a bot that is gone), and what it
  * returns runs just after; `first` when what the bot had before is not known, so none of it is news.
- * `onChange` is called as each bot's read ends, well or not.
+ * `onChange` is called as each bot's read ends, and when a computer is found not to answer.
  */
 export function botReads(
   runner: Runner,
   {
     avatars = async () => ({}),
     groups = async () => [],
-    retryAfterMs = RETRY_AFTER_MS,
+    retryAfterMs,
     onRead = async () => () => undefined,
-    onChange = () => undefined
+    onChange = () => undefined,
+    now = () => Date.now()
   }: {
     avatars?: (names: string[]) => Promise<Board['avatars']>
     groups?: () => Promise<StoredGroup[]>
     retryAfterMs?: number
     onRead?: (bot: BotRef, items: BotItem[], first: boolean) => Promise<() => void>
     onChange?: () => void
+    now?: () => number
   } = {}
 ) {
   let copies: Kept[] = []
@@ -236,22 +270,29 @@ export function botReads(
   let stored: StoredGroup[] = []
   // the computers whose bots were listed since the worker started: a bot they add later is a new one
   const listedOnce = new Set<Environment>()
-  // the computers that answered nothing at their last read: one bot is tried before the others
+  // the computers that answered nothing at their last round: the next one starts with a single bot
   const silent = new Set<Environment>()
+  // what a command may take on a server found slower than `QUICK_MS` allows, by how long it last took
+  const limits = new Map<Environment, number>()
   // servers that do not answer and of which no bot is known
-  let strangers: string[] = []
+  const strangers = new Set<string>()
+  const rounds = new Map<Environment, Round>()
+  // the servers asked for their own list of bots
+  const asking = new Map<string, Promise<void>>()
+  let listing: Promise<void> | null = null
 
   const isKept = (bot: Kept) => copies.includes(bot)
+  const botsOf = (environment: Environment) => copies.filter((bot) => bot.environment === environment)
+  const limitOf = (environment: Environment) =>
+    environment === null ? undefined : (limits.get(environment) ?? QUICK_MS)
+  /** Until a computer is tried again: a try that ran for longer than the pause was one already. */
+  const beforeRetry = (environment: Environment, triedFor: number) =>
+    pause(Math.max(0, (retryAfterMs ?? (environment === null ? RETRY_AFTER_MS : SERVER_RETRY_AFTER_MS)) - triedFor))
 
-  function failed(bot: Kept, reason: string): void {
-    bot.error = reason
-    bot.pending = false
-  }
-
-  async function keep(bot: Kept, { items, cut }: Pick<BotCopy, 'items' | 'cut'>): Promise<void> {
+  async function keep(bot: Kept, { items, cut }: Pick<BotCopy, 'items' | 'cut'>, at: number): Promise<void> {
     const kept = await onRead(bot, items, !bot.known)
     if (!isKept(bot)) return
-    Object.assign(bot, { items, cut, at: Date.now(), error: null, pending: false, known: true })
+    Object.assign(bot, { items, cut, at, error: null, pending: false, known: true, due: false })
     kept()
     onChange()
   }
@@ -267,99 +308,192 @@ export function botReads(
     )
   }
 
-  /** A read that ran out of time is not made again at once: the computer is busy or gone. */
-  const readTwice = (bot: BotRef) =>
-    openItems(runner, bot).catch(async (error: unknown) => {
-      if (error instanceof CommandError && error.timedOut) throw error
-      await new Promise((resolve) => setTimeout(resolve, retryAfterMs))
-      return openItems(runner, bot)
-    })
-
   /**
-   * Reads bots of one computer. Once a read fails and nothing there answered since it began, the bots left
-   * are not asked for: each would wait as long. A computer that was silent the time before is tried with a single bot, the longest untried.
+   * Reads bots of one computer, each once, and gives those that failed with why, and the longest a read took.
+   * Unless the computer is known to answer, the bots left are not asked for once a read fails and nothing
+   * there answered since it began: each would wait as long.
    */
-  async function readComputer(environment: Environment, bots: readonly Kept[]): Promise<void> {
-    if (!bots.length) return
+  async function readEach(bots: readonly Kept[], timeoutMs: number | undefined, answering = false) {
+    const failures = new Map<Kept, string>()
     let answers = 0
+    let longest = 0
     let lost: string | null = null
-    const readOne = async (bot: Kept) => {
-      if (lost !== null) return failed(bot, lost)
-      bot.triedAt = Date.now()
+    await inTurn(bots, async (bot) => {
+      if (!isKept(bot)) return
+      if (lost !== null) return void failures.set(bot, lost)
       const before = answers
-      const read = await readTwice(bot).catch((error: unknown) => {
-        const reason = reasonOf(error)
-        if (answers === before) lost = reason
-        failed(bot, reason)
-        onChange()
+      const began = now()
+      bot.triedAt = began
+      const read = await openItems(runner, bot, timeoutMs).catch((error: unknown) => {
+        failures.set(bot, reasonOf(error))
+        if (!answering && answers === before) lost = reasonOf(error)
         return null
       })
       if (!read) return
       answers++
-      await keep(bot, read)
-    }
-    // those that failed last time come last, so that they do not hold up the ones that read well
-    const turn = (bot: Kept) => (bot.error === null ? 0 : bot.triedAt)
-    const queue = [...bots].sort((a, b) => turn(a) - turn(b))
-    if (silent.has(environment)) await readOne(queue.shift()!)
-    await inTurn(queue, readOne)
-    if (answers) silent.delete(environment)
-    else silent.add(environment)
+      longest = Math.max(longest, now() - began)
+      await keep(bot, read, began)
+    })
+    return { failures, answers, longest }
+  }
+
+  function failed(failures: Iterable<readonly [Kept, string]>): void {
+    for (const [bot, error] of failures) Object.assign(bot, { error, pending: false, taken: true })
     onChange()
   }
 
-  /** Takes a computer's list of its bots: new ones join, and those it no longer has leave. */
-  function take(environment: Environment, refs: readonly BotRef[]): { kept: Kept[]; gone: Kept[] } {
-    const before = copies.filter((bot) => bot.environment === environment)
+  /**
+   * Reads bots of one computer, and once more those that failed. A computer that answered nothing is asked
+   * for a single bot first, the longest untried, with all the time a command may take, and for the others
+   * once it answers. `slow` is called before what may take long on a server.
+   */
+  async function readTwice(environment: Environment, bots: readonly Kept[], slow: () => void): Promise<void> {
+    const fits = (longest: number) => Math.min(SLOW_MS, Math.max(QUICK_MS, 2 * longest))
+    const paired = environment !== null
+    let left = [...bots]
+    let answers = 0
+    let longest = 0
+    if (!silent.has(environment)) {
+      if (paired && limits.has(environment)) slow()
+      const began = now()
+      const first = await readEach(left, limitOf(environment))
+      ;({ answers, longest } = first)
+      left = [...first.failures.keys()]
+      if (left.length) {
+        if (paired) slow()
+        await beforeRetry(environment, now() - began)
+      }
+    } else if (paired) slow()
+    left = left.filter(isKept).sort((a, b) => a.triedAt - b.triedAt)
+    if (left.length) {
+      const answering = answers > 0
+      if (!answering) {
+        const [alone, ...others] = left
+        const tried = await readEach([alone!], paired ? SLOW_MS : undefined)
+        const reason = tried.failures.get(alone!)
+        if (reason !== undefined) {
+          silent.add(environment)
+          return failed(botsOf(environment).map((bot) => [bot, reason] as const))
+        }
+        longest = tried.longest
+        left = others
+        // it answers: nothing says that it does not while the others are read
+        for (const bot of others) bot.error = null
+        onChange()
+      }
+      const again = await readEach(left, paired ? (answering ? SLOW_MS : fits(longest)) : undefined, answering)
+      longest = Math.max(longest, again.longest)
+      failed(again.failures)
+    }
+    silent.delete(environment)
+    if (fits(longest) > QUICK_MS) limits.set(environment, fits(longest))
+    else limits.delete(environment)
+  }
+
+  /** The round of reads a computer is in, or a new one, of the bots `which` picks; bots that join meanwhile are read too. */
+  function round(environment: Environment, which: (bot: Kept) => boolean = () => true): Round {
+    const running = rounds.get(environment)
+    if (running) return running
+    const read = new Set<Kept>()
+    const left = () => botsOf(environment).filter((bot) => !read.has(bot) && (which(bot) || !bot.taken))
+    let slow = () => {}
+    const slowed = new Promise<void>((resolve) => (slow = resolve))
+    const whole = (async () => {
+      // the round is known as running before it begins
+      await null
+      try {
+        for (let bots = left(); bots.length; bots = silent.has(environment) ? [] : left()) {
+          for (const bot of bots) {
+            read.add(bot)
+            Object.assign(bot, { due: true, taken: true })
+          }
+          await readTwice(environment, bots, slow)
+        }
+      } finally {
+        rounds.delete(environment)
+      }
+    })()
+    const begun = { whole, prompt: Promise.race([whole, slowed]) }
+    rounds.set(environment, begun)
+    return begun
+  }
+
+  /** Takes a computer's list of its bots: new ones join and are read, and those it no longer has leave. */
+  async function take(environment: Environment, refs: readonly BotRef[]): Promise<void> {
+    const before = botsOf(environment)
     const kept = refs.map((ref) => {
       const bot = before.find((one) => one.name === ref.name)
       if (bot) return Object.assign(bot, ref)
-      const known = listedOnce.has(environment)
-      return { ...ref, items: [], cut: false, at: null, error: null, pending: true, known, triedAt: 0 }
+      const state = { error: null, pending: true, known: listedOnce.has(environment), due: true, taken: false }
+      return { ...ref, items: [], cut: false, at: null, ...state, triedAt: 0 }
     })
     const gone = before.filter((bot) => !kept.includes(bot))
     listedOnce.add(environment)
     // those that leave stay until what closed with them is known
     copies = [...copies.filter((bot) => bot.environment !== environment), ...kept, ...gone]
-    return { kept, gone }
+    await Promise.all([drop(gone), kept.some((bot) => !bot.taken) && round(environment, () => false).prompt])
   }
 
-  const readListed = async (environment: Environment, refs: readonly BotRef[], begun: readonly Kept[] = []) => {
-    const { kept, gone } = take(environment, refs)
-    await Promise.all([
-      drop(gone),
-      readComputer(
-        environment,
-        kept.filter((bot) => !begun.includes(bot))
-      )
-    ])
+  /** Asks a server for its own bots, once what is being read there ended. One not answering is not asked. */
+  function askForBots(environment: string, name: string): void {
+    if (asking.has(environment)) return
+    const asked = (async () => {
+      await rounds.get(environment)?.whole
+      if (silent.has(environment)) return
+      const own = await listBots(runner, environment).catch(() => null)
+      if (own) {
+        strangers.delete(name)
+        // the server's own list names the bots of the servers it is itself paired with, too
+        const here = own.bots.filter((bot) => bot.environment === null)
+        await take(
+          environment,
+          here.map((bot) => ({ ...bot, environment, server: name }))
+        )
+      } else if (!botsOf(environment).length) strangers.add(name)
+      onChange()
+    })()
+    asking.set(
+      environment,
+      asked.catch(() => undefined).finally(() => asking.delete(environment))
+    )
   }
 
   /**
-   * A known server with no bot in the list. Orca leaves a server's bots out when it does not answer, and
-   * can leave them out with nothing said when it could not look its servers up: only a server that says so
-   * itself, or that is no longer paired, has lost its bots.
+   * A known server with no bot in the list. Orca leaves a server's bots out when it does not answer within
+   * seconds, and can leave them out with nothing said when it could not look its servers up: only a server
+   * that says so itself, or that is no longer paired, has lost its bots.
    */
-  async function readUnlisted(environment: string, bots: readonly Kept[], unreachable: boolean): Promise<void> {
+  async function unlisted(environment: string, bots: readonly Kept[], unreachable: boolean): Promise<void> {
     const name = bots[0]!.server
-    let reason = t().notAnswering
     if (!unreachable) {
       const paired = await pairedServers(runner)
       if (paired && !paired.includes(environment) && !(name && paired.includes(name))) return drop(bots)
-      const own = await listBots(runner, environment).catch((error: unknown) => {
-        reason = reasonOf(error)
-        return null
-      })
-      if (own)
-        return readListed(
-          environment,
-          // the server's own list names the bots of the servers it is itself paired with, too
-          own.bots.filter((bot) => bot.environment === null).map((bot) => ({ ...bot, environment, server: name }))
-        )
     }
-    silent.add(environment)
-    for (const bot of bots) failed(bot, reason)
-    onChange()
+    askForBots(environment, name ?? environment)
+  }
+
+  /** Reads which bots there are, on this computer and on those paired with it, and takes in what changed. */
+  async function readList(): Promise<void> {
+    const began = now()
+    const { bots, unreachable } = await listBots(runner).catch(async () => {
+      await beforeRetry(null, now() - began)
+      return listBots(runner)
+    })
+    const listed = byComputer(bots)
+    const known = byComputer(copies)
+    const taken = [take(null, listed.get(null) ?? [])]
+    for (const [environment, refs] of listed) if (environment !== null) taken.push(take(environment, refs))
+    for (const [environment, all] of known) {
+      if (environment === null || listed.has(environment)) continue
+      // a server can come to be named another way: its bots are then listed there
+      const moved = all.filter((bot) => bots.some((one) => one.id === bot.id))
+      const away = all.filter((bot) => !moved.includes(bot))
+      taken.push(drop(moved))
+      if (away.length) taken.push(unlisted(environment, away, unreachable.includes(away[0]!.server ?? environment)))
+    }
+    for (const name of strangers) if (!unreachable.includes(name)) strangers.delete(name)
+    for (const name of unreachable) if (!copies.some((bot) => bot.server === name)) askForBots(name, name)
+    await Promise.all(taken)
   }
 
   async function dress(): Promise<void> {
@@ -367,33 +501,26 @@ export function botReads(
     ;[stored, pictures] = await Promise.all([groups().catch(() => []), avatars(names).catch(() => ({}))])
   }
 
-  /** Reads every bot. Fails when this computer's Orca does not list them; every copy then stays. */
+  /**
+   * Reads every bot, except where a server is slow to answer: that goes on by itself (`rest`). Each computer
+   * begins a round unless it is in one. Fails when this computer's Orca does not list the bots; the known
+   * ones are read all the same.
+   */
   async function read(): Promise<void> {
-    // a silent server holds up the list for seconds: the bots known here do not wait for it
-    const here = copies.filter((bot) => bot.environment === null)
-    const begun = readComputer(null, here)
-    const { bots, unreachable } = await listBots(runner).catch(async (error: unknown) => {
-      await begun
-      throw error
-    })
-    const listed = byComputer(bots)
-    const known = byComputer(copies)
-    strangers = unreachable.filter((name) => !copies.some((bot) => bot.server === name))
-    const reads = [begun, readListed(null, listed.get(null) ?? [], here)]
-    for (const [environment, refs] of listed) if (environment !== null) reads.push(readListed(environment, refs))
-    for (const [environment, all] of known) {
-      if (environment === null || listed.has(environment)) continue
-      // a server can come to be named another way: its bots are then listed there
-      const moved = all.filter((bot) => bots.some((one) => one.id === bot.id))
-      const away = all.filter((bot) => !moved.includes(bot))
-      reads.push(drop(moved))
-      if (away.length) reads.push(readUnlisted(environment, away, unreachable.includes(away[0]!.server ?? environment)))
-    }
-    reads.push(dress().then(onChange))
-    await Promise.all(reads)
+    const known = [...byComputer(copies).keys()].map((environment) => round(environment).prompt)
+    listing ??= readList().finally(() => (listing = null))
+    const listed = listing.then(
+      () => null,
+      (error: unknown) => ({ error })
+    )
+    await Promise.all(known)
+    const failure = await listed
+    await dress()
+    onChange()
+    if (failure) throw failure.error
   }
 
-  /** The computers with bots whose last read failed, each once. */
+  /** The computers with bots that can't be read, each once. */
   function unreached(): Board['unreached'] {
     const computers = [...byComputer(copies)].flatMap(([environment, bots]) => {
       const lost = bots.filter((bot) => bot.error !== null)
@@ -409,15 +536,34 @@ export function botReads(
         }
       ]
     })
-    const unknown = strangers.map((server) => ({ server, bots: [], whole: true, at: null, reason: t().notAnswering }))
+    const unknown = [...strangers].map((server) => ({
+      server,
+      bots: [],
+      whole: true,
+      at: null,
+      reason: t().notAnswering
+    }))
     return [...computers, ...unknown]
+  }
+
+  /** When each bot was read; of two with one name, on two computers, the older time holds for both. */
+  function readAt(): Record<string, number> {
+    const times: Record<string, number> = {}
+    for (const { name, at } of copies) if (at !== null) times[name] = Math.min(at, times[name] ?? at)
+    return times
   }
 
   return {
     read,
-    /** Starts from the copies saved the last time, before any read. */
-    async restore(saved: readonly BotCopy[], at: number): Promise<void> {
-      copies = saved.map((copy) => ({ ...copy, error: null, pending: true, known: false, triedAt: 0 }))
+    /** Ends once no computer is being read or asked for its bots. */
+    async rest(): Promise<void> {
+      while (rounds.size || asking.size)
+        await Promise.all([...[...rounds.values()].map((one) => one.whole), ...asking.values()])
+    },
+    /** Starts from the copies saved the last time, before any read; from none when `at` is null. */
+    async restore(saved: readonly BotCopy[], at: number | null): Promise<void> {
+      const state = { error: null, pending: true, known: false, due: true, taken: false, triedAt: 0 }
+      copies = saved.map((copy) => ({ ...copy, ...state }))
       savedAt = at
       await dress()
     },
@@ -433,8 +579,12 @@ export function botReads(
         cut,
         at
       })),
-    /** Every bot, `old` when its last read failed. */
-    bots: () => copies.map((bot) => ({ ...(bot as BotRef), old: bot.error !== null || bot.pending })),
+    /** Every bot, `old` when its items were not read lately. */
+    bots: () =>
+      copies.map((bot) => ({
+        ...(bot as BotRef),
+        old: bot.error !== null || bot.pending || bot.at === null || now() - bot.at > OLD_AFTER_MS
+      })),
     /** The board of the copies as they are now. */
     board(): Board {
       const reading = copies.filter((bot) => bot.pending).map((bot) => bot.name)
@@ -451,7 +601,9 @@ export function botReads(
         }),
         unreached: unreached(),
         reading,
-        loadedAt: (reading.length ? savedAt : null) ?? Date.now(),
+        readAt: readAt(),
+        due: copies.filter((bot) => bot.due).map((bot) => bot.name),
+        loadedAt: (reading.length ? savedAt : null) ?? now(),
         groups: shown,
         avatars: pictures,
         snoozedHere: [],

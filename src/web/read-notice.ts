@@ -10,7 +10,7 @@ export type ReadNotice = { heading: string | null; lines: { text: string; why: s
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
 
 export function readNotice(
-  board: Pick<Board, 'failures' | 'unreached' | 'reading' | 'loadedAt'>,
+  board: Pick<Board, 'failures' | 'unreached' | 'reading' | 'readAt'>,
   now = Date.now()
 ): ReadNotice | null {
   const strings = t().panel
@@ -25,8 +25,12 @@ export function readNotice(
         : strings.someAway(bots.length, computer, since)
     return { text: capital(text), why: reason }
   })
+  // of the bots still to be read, the oldest items: a first read has none to date
+  const saved = (board.reading ?? []).flatMap((bot) => board.readAt?.[bot] ?? [])
   const lines = [
-    ...(board.reading?.length ? [{ text: strings.saved(clock(board.loadedAt, now)), why: null }] : []),
+    ...(board.reading?.length
+      ? [{ text: saved.length ? strings.saved(clock(Math.min(...saved), now)) : strings.reading, why: null }]
+      : []),
     ...away,
     ...single.map((failure) => ({ text: strings.failure(failure.bot, failure.reason), why: null }))
   ]

@@ -19,6 +19,7 @@ async function loadBoard(
 ): Promise<Board> {
   const reads = botReads(runner, { avatars, groups, retryAfterMs })
   await reads.read()
+  await reads.rest()
   return reads.board()
 }
 const loadClosed = async (runner: Runner, last?: readonly ClosedItem[]) =>
@@ -1315,6 +1316,7 @@ test('a bot that cannot be read keeps the items of its last good read, whether i
   const reads = botReads(runner, { retryAfterMs: 0 })
   const numbers = async () => {
     await reads.read()
+    await reads.rest()
     return reads.board().items.map((item) => item.number)
   }
   assert.deepEqual(await numbers(), [11, 21, 31])
@@ -1323,11 +1325,11 @@ test('a bot that cannot be read keeps the items of its last good read, whether i
   lost = ['Lighthouse', 'Tidewatch']
   assert.deepEqual(await numbers(), [13, 21, 32])
   lost = []
-  assert.deepEqual((await numbers()).at(-1), 35)
+  assert.deepEqual((await numbers()).at(-1), 34)
   assert.deepEqual(reads.board().unreached, [])
 })
 
-test('a server that ran out of time once is not waited for again in the same read', async () => {
+test('a server that answered nothing is asked once more, by one other bot, then by one each read', async () => {
   const asked: string[] = []
   const names = Array.from({ length: 10 }, (_, at) => `Bot ${at}`)
   const runner = async (args: string[]) => {
@@ -1338,12 +1340,15 @@ test('a server that ran out of time once is not waited for again in the same rea
   }
   const reads = botReads(runner, { retryAfterMs: 0 })
   await reads.read()
-  assert.deepEqual(asked, ['Bot 0', 'Bot 1', 'Bot 2'])
+  await reads.rest()
+  assert.deepEqual(asked, ['Bot 0', 'Bot 1', 'Bot 2', 'Bot 3'])
   assert.equal(reads.board().unreached[0]!.bots.length, 10)
   // then one at a time, another each read, until it answers
   await reads.read()
+  await reads.rest()
   await reads.read()
-  assert.deepEqual(asked.slice(3), ['Bot 3', 'Bot 4'])
+  await reads.rest()
+  assert.deepEqual(asked.slice(4), ['Bot 4', 'Bot 5'])
 })
 
 test('a slow read is made at most once in its time, two asks at once share it, and a failed one is tried again', async () => {

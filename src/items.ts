@@ -409,15 +409,17 @@ type Reads = Pick<Board, 'failures' | 'reading'>
 export const unreadBots = (board: Reads): Set<string> =>
   new Set([...board.failures.map((failure) => failure.bot), ...(board.reading ?? [])])
 
-/** Until when what the board shows of a bot holds: `now`, or for items kept from an earlier read the time of that read. */
-export function asOf(board: Pick<Board, 'unreached' | 'reading' | 'loadedAt'>, now: number): (bot: string) => number {
-  const old = new Map([
-    ...(board.reading ?? []).map((bot) => [bot, board.loadedAt] as const),
-    ...board.unreached.flatMap(({ bots, at }) => bots.map((bot) => [bot, at ?? board.loadedAt] as const))
-  ])
-  return (bot) => old.get(bot) ?? now
-}
+/** A bot is read every 45 seconds: items read longer ago than this are from before a sleep, or from a computer that is away. */
+export const OLD_AFTER_MS = 2 * 60_000
 
-/** The board shows the bot's items as an earlier read left them. */
-export const isOld = (board: Pick<Board, 'unreached' | 'reading'>, bot: string): boolean =>
-  !!board.reading?.includes(bot) || board.unreached.some(({ bots }) => bots.includes(bot))
+/** Until when what the board shows of a bot holds: the time its items were read, or `now` when the board does not say. */
+export const asOf =
+  (board: Pick<Board, 'readAt'>, now: number) =>
+  (bot: string): number =>
+    board.readAt?.[bot] ?? now
+
+/** The board shows the bot's items as they were a while ago: nothing is sent on their word alone. */
+export const isOld = (board: Pick<Board, 'unreached' | 'reading' | 'readAt'>, bot: string, now = Date.now()): boolean =>
+  !!board.reading?.includes(bot) ||
+  board.unreached.some(({ bots }) => bots.includes(bot)) ||
+  now - asOf(board, now)(bot) > OLD_AFTER_MS

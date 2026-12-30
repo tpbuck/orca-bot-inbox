@@ -2,7 +2,7 @@
 // Orca takes 256 KiB for one value: each bot's items have a value of their own, beside one that names the
 // bots and says when each was read. The store is one file written whole, so only what changed is stored.
 import { createHash } from 'node:crypto'
-import type { ClosedItem, MachineWatchdog } from '../protocol.ts'
+import type { BotItem, ClosedItem, MachineWatchdog } from '../protocol.ts'
 import type { BotCopy } from './bot-reads.ts'
 
 /** Raised with every change to what a copy or an item holds: copies of another shape are not read. */
@@ -34,6 +34,56 @@ const keyOf = ({ environment, name }: Pick<BotCopy, 'environment' | 'name'>) =>
     .digest('hex')
     .slice(0, 16)}`
 
+type Check = (value: unknown) => boolean
+const isText: Check = (value) => typeof value === 'string'
+const isNumber: Check = (value) => typeof value === 'number'
+const isObject: Check = (value) => typeof value === 'object' && value !== null && !Array.isArray(value)
+const orNull =
+  (check: Check): Check =>
+  (value) =>
+    value === null || check(value)
+const listOf =
+  (check: Check): Check =>
+  (value) =>
+    Array.isArray(value) && value.every(check)
+
+/** What each part of an item must be to be shown: a part added to `BotItem` is named here too. */
+const PARTS: Record<keyof BotItem, Check> = {
+  bot: isText,
+  server: orNull(isText),
+  number: isNumber,
+  status: isText,
+  title: isText,
+  question: orNull(isText),
+  moreQuestions: isNumber,
+  waitsOn: orNull(isText),
+  questionId: orNull(isText),
+  quickReply: orNull(isObject),
+  answeredAt: orNull(isNumber),
+  yourAnswer: orNull(isObject),
+  createdAt: isNumber,
+  activityAt: isNumber,
+  scope: orNull(isText),
+  progress: isObject,
+  chatId: orNull(isText),
+  groupId: orNull(isText),
+  deadline: orNull(isObject),
+  prs: listOf(isObject),
+  merged: listOf(isText),
+  snoozedUntil: orNull(isNumber),
+  stalled: orNull(isObject),
+  uid: orNull(isText),
+  request: orNull(isObject),
+  partOf: orNull(isObject)
+}
+const hasParts = (value: unknown, parts: readonly (keyof BotItem)[]) =>
+  isObject(value) && parts.every((part) => PARTS[part]((value as Record<string, unknown>)[part]))
+const isItem: Check = (value) => hasParts(value, Object.keys(PARTS) as (keyof BotItem)[])
+const isClosedItem: Check = (value) =>
+  hasParts(value, ['bot', 'number', 'title', 'status', 'activityAt', 'request', 'partOf']) &&
+  isText((value as ClosedItem).uid) &&
+  isNumber((value as ClosedItem).closedAt)
+
 const bytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value))
 
 /** The items that fit in one value: those that wait on the person first, then the latest. */
@@ -59,7 +109,7 @@ export function savedBoard(store: Store, now: () => number = Date.now) {
   }
 
   return {
-    /** What was saved, or null when nothing was, or by a version that kept something else. */
+    /** What was saved, or null when nothing was, when a version that kept something else did, or when a part of it is damaged. */
     async load(): Promise<Saved | null> {
       const index = (await store.get(INDEX_KEY)) as Partial<Index> | null
       if (index?.format !== FORMAT || !Array.isArray(index.bots) || typeof index.at !== 'number') return null
@@ -74,10 +124,12 @@ export function savedBoard(store: Store, now: () => number = Date.now) {
           return items ? [{ ...bot, items }] : []
         })
       )
+      const closed = (await read(CLOSED_KEY)) ?? []
+      if (!copies.flat().every(({ items }) => items.every(isItem)) || !closed.every(isClosedItem)) return null
       return {
         at: index.at,
         copies: copies.flat(),
-        closed: (await read(CLOSED_KEY)) ?? [],
+        closed,
         watchdogs: index.watchdogs ?? []
       }
     },

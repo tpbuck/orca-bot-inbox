@@ -1,5 +1,6 @@
 // A paired server that is slow, silent or gone, through the whole worker on a stand-in `orca` CLI
 // (src/stand-in-worker.ts): what stays on the board, what is said of it, and what is never done on its word.
+import type { JsonValue } from 'orca'
 import { afterEach, assert, test, type TestWorker } from 'orca/testing'
 import type { Board } from './protocol'
 import {
@@ -74,6 +75,16 @@ async function until(check: (board: Board) => boolean, what: string): Promise<Bo
   }
   throw new Error(`never: ${what}`)
 }
+/** A later read, until what can't be read is said: a second try comes a moment after the first. */
+const readUntilLost = async (): Promise<Board> => {
+  await readAgain()
+  return until((board) => board.unreached.length > 0, 'the line')
+}
+/** A later read, until every bot was read. */
+const readUntilFresh = async (): Promise<Board> => {
+  await readAgain()
+  return until((board) => !board.due?.length, 'every bot read')
+}
 const notifications = () => worker!.host.callsOf('notifications.show')
 
 test('bots of a server that fail while others answer keep their items, said in one line with the time', async () => {
@@ -82,7 +93,7 @@ test('bots of a server that fail while others answer keep their items, said in o
   assert.deepEqual(listed(await readAgain()), ALL)
   const readAt = (await latest()).loadedAt
   for (const bot of ['Weeder', 'Pruner']) listItems(bot, null)
-  const board = await readAgain()
+  const board = await readUntilLost()
   assert.deepEqual(listed(board), ALL)
   assert.equal(board.unreached.length, 1)
   const [away] = board.unreached
@@ -90,7 +101,7 @@ test('bots of a server that fail while others answer keep their items, said in o
   assert.ok(Math.abs(away!.at! - readAt) < 5_000)
   // back again, nothing is said, and nothing is news
   allAnswer()
-  const back = await readAgain()
+  const back = await readUntilFresh()
   assert.deepEqual([listed(back), back.unreached, back.failures], [ALL, [], []])
   assert.deepEqual(notifications(), [])
 })
@@ -101,19 +112,20 @@ test('when no bot of the server answers, all its items stay, and it is not asked
   await readAgain()
   for (const bot of FAR) listItems(bot, null)
   const asked = itemCalls().length
-  const board = await readAgain()
+  const board = await readUntilLost()
   assert.deepEqual(listed(board), ALL)
   assert.deepEqual([board.unreached[0]!.whole, board.unreached[0]!.bots.length], [true, FAR.length])
-  // three at once and once more each, not five: then it is given up on until the next read
+  // three at once, then another alone, not each of the five: it is given up on until the next read
   const tried = new Set(
     itemCalls()
       .slice(asked)
       .filter((call) => call.includes('--environment NAS'))
   )
-  assert.equal(tried.size, 3)
+  assert.equal(tried.size, 4)
   // the next read asks it once before it asks for more
   const before = itemCalls().length
   await readAgain()
+  await new Promise((done) => setTimeout(done, 200))
   assert.equal(
     new Set(
       itemCalls()
@@ -131,14 +143,29 @@ for (const said of [true, false])
     await readAgain()
     listBots([{ name: HERE }], said ? ['NAS'] : [])
     serverAway('NAS')
-    const board = await readAgain()
+    const board = await readUntilLost()
     assert.deepEqual(listed(board), ALL)
     assert.deepEqual([board.unreached[0]!.server, board.unreached[0]!.whole], ['NAS', true])
     assert.equal(board.servers!.Weeder, 'NAS')
     allAnswer()
-    const back = await readAgain()
+    const back = await readUntilFresh()
     assert.deepEqual([listed(back), back.unreached], [ALL, []])
     assert.deepEqual(notifications(), [])
+  })
+
+for (const said of [true, false])
+  test(`a server that answers is read though the bot list left it out, ${said ? 'named unreachable' : 'with nothing said of it'}`, async () => {
+    allAnswer()
+    await start()
+    await readAgain()
+    listBots([{ name: HERE }], said ? ['NAS'] : [])
+    serverAway(null, { paired: true })
+    listItems('Weeder', [row(11, 'Weeder'), row(21, 'Weeder')])
+    const board = await readUntilFresh()
+    assert.deepEqual(listed(board), [...ALL, 'Weeder 21'].sort())
+    // its own list of bots, asked for after that, takes nothing away
+    await new Promise((done) => setTimeout(done, 300))
+    assert.deepEqual([listed(await latest()), (await latest()).unreached], [[...ALL, 'Weeder 21'].sort(), []])
   })
 
 test('a bot gone from a server that answered leaves with its items; so does a server no longer paired', async () => {
@@ -161,11 +188,11 @@ test('an item closed while the server was away leaves once it answers', async ()
   await start()
   await readAgain()
   for (const bot of FAR) listItems(bot, null)
-  assert.deepEqual(listed(await readAgain()), ALL)
+  assert.deepEqual(listed(await readUntilLost()), ALL)
   allAnswer()
   listItems('Weeder', [])
   assert.deepEqual(
-    listed(await readAgain()),
+    listed(await readUntilFresh()),
     ALL.filter((title) => !title.startsWith('Weeder'))
   )
 })
@@ -224,7 +251,7 @@ test('nothing is sent on the word of an old copy: no answer, no nudge, no merge,
   listBots([{ name: HERE }], ['NAS'])
   serverAway('NAS')
   ahead += 2 * 3_600_000
-  const board = await readAgain()
+  const board = await readUntilLost()
   const item = board.items.find((one) => one.number === 11)!
   assert.equal(item.server, 'NAS')
   const answer = await worker!.request('item.answer', {
@@ -258,11 +285,11 @@ test('what a server asks once it is back is news once; what waited there before 
   await start()
   await readAgain()
   for (const bot of FAR) listItems(bot, null)
-  await readAgain()
+  await readUntilLost()
   allAnswer()
   listItems('Weeder', [row(11, 'Weeder'), row(21, 'Weeder')])
-  await readAgain()
-  await readAgain()
+  await readUntilFresh()
+  await readUntilFresh()
   assert.deepEqual(
     notifications().map((note) => (note as { body: string }).body),
     ['21 Weeder 21']
@@ -298,7 +325,7 @@ test('an item left unanswered is not nudged, nor called stuck, for the time its 
   for (const bot of FAR) listItems(bot, null)
   serverAway('NAS')
   ahead += 5 * 3_600_000
-  const item = (await readAgain()).items.find((one) => one.number === 11)!
+  const item = (await readUntilLost()).items.find((one) => one.number === 11)!
   assert.deepEqual([item.stalled, item.yourAnswer!.noReply], [null, false])
   assert.equal(sentMail().length, 1, 'the answer alone')
 })
@@ -313,9 +340,141 @@ test('a merge on an old copy goes by what its server says of the item once it an
   await start()
   await readAgain()
   for (const bot of FAR) listItems(bot, null)
-  await readAgain()
+  await readUntilLost()
   const pr = { repo: 'example/garden-app', pr: 42, head: 'a1', base: 'main' }
   const merge = await worker!.request('pr.merge', { number: 11, bot: 'Weeder', server: 'NAS', ...pr })
   assert.ok(!merge.merged)
   assert.match(merge.reason, /no longer linked/)
+})
+
+const REPLY = [{ question: 'Plant it?', reply: 'Yes' }]
+const nudges = () => sentMail().filter((mail) => /nudged/.test(mail))
+const HOUR = 3_600_000
+/** The item once its bot has gone on with it, an hour after the start. */
+const repliedTo = (number: number, bot: string) =>
+  row(number, bot, { status: 'in_progress', question: null, lastActivityAt: START + HOUR })
+
+for (const { bot, number, server } of [
+  { bot: 'Weeder', number: 11, server: 'NAS' },
+  { bot: HERE, number: 1, server: null }
+])
+  for (const [how, body] of [
+    ['answers at once', ''],
+    ['answers 0.8 s after this computer', 'case "$*" in *"--environment NAS"*) sleep 0.8 ;; esac'],
+    ['answers, but the bot list fails', 'case "$*" in "bot list"*) echo "Orca is busy" >&2; exit 1 ;; esac'],
+    ['answers, and the first bot of this computer is slow', 'case "$*" in *"--bot Garden Builder"*) sleep 0.5 ;; esac']
+  ] as const)
+    test(`after two hours asleep, ${bot} is not nudged for an answer it replied to: its computer ${how}`, async () => {
+      allAnswer()
+      await start()
+      await readAgain()
+      assert.deepEqual(await worker!.request('item.answer', { number, bot, server, answers: REPLY }), { sent: true })
+      listItems(bot, [repliedTo(number, bot)])
+      answersAs(body)
+      ahead += 2 * HOUR
+      await readAgain().catch(() => undefined)
+      await until((board) => board.items.some((item) => item.bot === bot && item.status === 'in_progress'), 'the reply')
+      await new Promise((done) => setTimeout(done, 300))
+      assert.deepEqual(nudges(), [])
+    })
+
+test('after two hours asleep, a bot that has not replied is nudged once', async () => {
+  allAnswer()
+  await start()
+  await readAgain()
+  await worker!.request('item.answer', { number: 11, bot: 'Weeder', server: 'NAS', answers: REPLY })
+  ahead += 2 * HOUR
+  await readAgain()
+  await until(() => nudges().length > 0, 'the nudge')
+  await readAgain()
+  await new Promise((done) => setTimeout(done, 300))
+  assert.equal(nudges().length, 1, nudges().join(' || '))
+})
+
+test('when the bot list fails and the server is silent too, its line gives the time its items were read', async () => {
+  allAnswer()
+  await start()
+  await readAgain()
+  const readAt = Date.now()
+  answersAs('case "$*" in "bot list"*) echo "Orca is busy" >&2; exit 1 ;; esac')
+  serverAway('NAS')
+  ahead += 2 * HOUR
+  await readAgain().catch(() => undefined)
+  const board = await until((now) => now.unreached.length > 0, 'the line')
+  assert.deepEqual([board.unreached[0]!.server, board.unreached[0]!.whole], ['NAS', true])
+  assert.ok(Math.abs(board.unreached[0]!.at! - readAt) < 5_000)
+  assert.deepEqual(listed(board), ALL)
+})
+
+test('a nudge by hand on items read hours ago goes by what the item is now', async () => {
+  allAnswer()
+  await start()
+  await readAgain()
+  const input = { number: 11, bot: 'Weeder', server: 'NAS' }
+  await worker!.request('item.answer', { ...input, answers: REPLY })
+  ahead += HOUR
+  await readAgain()
+  await until((board) => board.items.some((item) => item.number === 11 && item.stalled !== null), 'the stall')
+  const before = nudges().length
+  // asleep, then a press before anything is read again
+  ahead += 2 * HOUR
+  showsItem(11, { ...repliedTo(11, 'Weeder'), lastActivityAt: Date.now() - 60_000 }, 'NAS')
+  const nudge = await worker!.request('item.nudge', input)
+  assert.equal(nudge.sent, false)
+  assert.match(nudge.reason!, /no longer/i)
+  assert.equal(nudges().length, before)
+})
+
+test('a merge on an old copy never answers a question asked since', async () => {
+  allAnswer()
+  const link = {
+    kind: 'pr',
+    ref: 'example/garden-app#42',
+    pr: { url: 'https://github.com/example/garden-app/pull/42', state: 'open', title: 'Beds' }
+  }
+  const asks = (id: string, question: string) =>
+    row(11, 'Weeder', {
+      links: [link],
+      question: { eventId: id, decisions: [{ question, replies: [{ label: 'Merged' }, { label: 'Not yet' }] }] }
+    })
+  listItems('Weeder', [asks('seen', 'Is it right?')])
+  await start({
+    gh: `case "$1 $2" in 'pr view') echo '{"baseRefName":"main","headRefOid":"a1","isDraft":false,"mergeable":"MERGEABLE","state":"OPEN","statusCheckRollup":[]}' ;; 'repo view') echo '{"squashMergeAllowed":true}' ;; 'run list') echo '[]' ;; 'pr merge') exit 0 ;; *) exit 1 ;; esac`
+  })
+  await readAgain()
+  for (const bot of FAR) listItems(bot, null)
+  await readUntilLost()
+  showsItem(11, asks('unseen', 'Did you merge #42?'), 'NAS')
+  const pr = { repo: 'example/garden-app', pr: 42, head: 'a1', base: 'main' }
+  const merge = await worker!.request('pr.merge', { number: 11, bot: 'Weeder', server: 'NAS', ...pr })
+  assert.deepEqual(merge, { merged: true, told: true, answered: false })
+})
+
+for (const [what, spoil] of [
+  ['holds an empty entry', (items: unknown[]) => [...items, null]],
+  ['holds an item with a part missing', ([item]: unknown[]) => [{ ...(item as object), prs: undefined }]]
+] as const)
+  test(`a saved list that ${what} is dropped: the board loads as if none was saved`, async () => {
+    allAnswer()
+    await start()
+    await readAgain()
+    await new Promise((done) => setTimeout(done, 100))
+    const storage = JSON.parse(JSON.stringify(worker!.host.data().storage)) as Record<string, JsonValue>
+    const key = Object.keys(storage).find((one) => JSON.stringify(storage[one]).includes('Lighthouse 14'))!
+    storage[key] = JSON.parse(JSON.stringify(spoil(storage[key] as unknown[]))) as JsonValue
+    await stopWorker(worker)
+    await start({ storage })
+    assert.deepEqual(listed(await worker!.request('board.load')), ALL)
+  })
+
+test('an answer without its list is a failed read, and takes nothing away', async () => {
+  allAnswer()
+  await start()
+  await readAgain()
+  answersAs(`case "$*" in *"--bot Weeder"*) echo '{"ok":true,"result":{}}'; exit 0 ;; esac`)
+  assert.deepEqual(listed(await readAgain()), ALL)
+  assert.deepEqual((await until((board) => board.unreached.length > 0, 'the line')).unreached[0]!.bots, ['Weeder'])
+  answersAs(`case "$*" in "bot list"*) echo '{"ok":true,"result":{}}'; exit 0 ;; esac`)
+  await readAgain().catch(() => undefined)
+  assert.deepEqual(listed(await latest()), ALL)
 })
