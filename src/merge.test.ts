@@ -192,80 +192,86 @@ test('a merge answers one question that offers one such reply, with no pull requ
   assert.ok(about('May #42 go live?', 'Yes, merge it'))
 })
 
-test('a merge answers no question that may be about another pull request, in any wording', () => {
-  const answered = (question: string, reply = 'I merged it', numbers = [42]) =>
-    mergeAnswer(
-      [{ question, replies: [reply, 'Not yet'] }],
-      numbers.map((number) => ({ repo: 'example/garden-app', number, state: 'merged' as const }))
-    )
+/** What the merge of these numbers answers to the question, on an item that links only them. */
+const answered = (question: string, reply = 'I merged it', numbers = [42]) =>
+  mergeAnswer(
+    [{ question, replies: [reply, 'Not yet'] }],
+    numbers.map((number) => ({ repo: 'example/garden-app', number, state: 'merged' as const }))
+  )
+
+test('a merge answers no question that points at another pull request', () => {
   for (const question of [
+    // another number beside what a pull request is called
     'Merge PR 43?',
     'Did you merge pull request 43?',
     'Did you merge pull request no. 43?',
-    'Did you merge 43?',
     'Is PR-43 in?',
+    'Did you merge GH-43?',
+    'Merge the seed list update (pull request 43) into main?',
+    'As-tu fusionné la PR 43 ?',
+    'PR 43을 병합했나요?',
+    'Did you merge 43?',
+    // after a "#", or in a link
+    'Is #43 in?',
+    'Merge the bed map (#43)?',
+    'Did you merge garden-app#43?',
+    'Is https://github.com/example/garden-app/pull/43 in?',
+    // beside the one merged
     'Are PRs 42 and 43 in?',
     'Are #42 and 43 in?',
-    'Did you merge the docs PR?',
-    'Did you merge the other pull request?',
-    'Did you merge the docs one?',
-    'Is the pull request for the docs in?',
-    'Is the docs branch in?',
-    'Is #42 in, and the docs PR?',
-    'Are the pull requests in?',
-    'Did you merge seed-api #42?',
-    'Did you merge seed-api#42?',
-    'Did you merge seed-api#7?',
-    'Is github.com/example/seed-api/pull/7 in?',
-    'Is github.com/example/seed-api/pull/42 in?',
-    'Did you merge (seed-api#42)?',
-    'Is docs/#42 in?',
-    'Did you merge PR 42 of seed-api?',
-    'Did you merge example/seed-api PR 42?',
-    'Is item #42 done?',
-    'As-tu fusionné la PR 43 ?',
-    'As-tu fusionné la pull request des docs ?',
+    'Merge PRs 42, 43 and 44 into main?',
+    'Merge PR #42 (libfoo 1.8.1), then #43?',
+    // in another repository, also under the same number
     'Did you merge seed-api 43?',
     'Did you merge seed-api 42?',
-    'Did you merge GH-43?',
-    'Did you merge the docs change?',
-    'Did you merge the docs?',
-    'Is the watering table in?',
-    'May the bed map go live?',
-    'Is PR #42 (the bed map) in?',
-    'Are the 3 small fixes ready to merge?',
-    'Are the changes for the docs in?',
-    'Did you merge the second part?',
-    'Did you merge both?',
-    'As-tu fusionné les changements des docs ?',
-    '문서 변경을 병합했나요?',
-    '문서 PR을 병합했나요?',
-    'PR 43을 병합했나요?'
+    'Did you merge seed-api #42?',
+    'Did you merge seed-api#42?',
+    'Did you merge example/seed-api PR 42?',
+    'Did you merge PR 42 of seed-api?',
+    'Is github.com/example/seed-api/pull/42 in?',
+    'Merge PR 42 (the same fix as seed-api 7)?'
   ])
     assert.equal(answered(question), null, question)
   assert.equal(answered('Merge PR 43?', 'Merge it'), null)
-  assert.equal(answered('Merge the docs PR?', 'Merge it'), null)
-  // named as the one merged, or no pull request named at all
+})
+
+test('a merge answers a question that names the one merged, or none by number, however it describes it', () => {
   for (const question of [
+    // described, not numbered
     'Are the small fixes ready to merge?',
-    'Are the changes in?',
-    'May it go live now?',
-    'Is it ready to go out?',
-    'Did you merge GH-42?',
-    'Did you merge 42?',
-    'The pull request is ready. Did you merge it?',
-    'Is this one in?',
+    'May the bed map go live?',
+    'Did you merge the docs change?',
+    'Did you merge the docs PR?',
+    'Is the pull request for the docs in?',
+    'Merge the page-width browser test on pull requests into main?',
+    'Merge the change that makes sowing runs go one at a time, before your other merges?',
+    '문서 PR을 병합했나요?',
+    // numbers that count, date or version something
+    'Are the 3 small fixes ready?',
+    'Merge 3 small fixes?',
+    'Merge the fix that adds the 94 large beds to the list?',
+    'Merge the libfoo 1.3.1 upgrade?',
+    'Merge the seed-parser 1.3.1 upgrade?',
+    'Merge the seed-parser 3 upgrade?',
+    'Merge the review rule (2 days, 75%) before January 2?',
+    // the one merged by its number, whatever else is said
     'Did you merge PR 42?',
-    'Did you merge pull request 42?',
-    'Did you merge garden-app #42?',
+    'Did you merge 42?',
+    'Did you merge GH-42?',
+    'Is PR#42 in?',
+    'Did you merge garden-app 42?',
     'Did you merge garden-app#42?',
+    'Did you merge example/garden-app PR 42?',
     'Is github.com/example/garden-app/pull/42 in?',
-    'Did you merge PR#42?',
+    'Merge the libfoo 1.3.1 upgrade (pull request 42) into main?',
+    'Should I merge PR #42 (libfoo 1.8.1) into main?',
+    'Merge the date-test fix (pull request 42) into main now?',
+    'Merge PR 42 and 3 small fixes?',
+    'Is PR #42 (the bed map, 12 beds) in?',
     'As-tu fusionné la PR 42 ?',
-    'PR 42를 병합했나요?',
-    '이 PR을 병합했나요?'
+    'PR 42를 병합했나요?'
   ])
     assert.ok(answered(question), question)
-  assert.ok(answered('Merge PR 42?', 'Merge it'))
+  assert.ok(answered('Merge the libfoo 1.3.1 upgrade (pull request 42) into main?', 'Yes, merge it'))
   assert.ok(answered('Are PRs 42 and 43 in?', 'I merged both', [42, 43]))
 })
