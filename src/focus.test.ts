@@ -4,7 +4,8 @@ import {
   changeThreads,
   MAX_THREADS,
   missingItems,
-  restLine,
+  needsYouNow,
+  pilesOf,
   restOf,
   threadsFrom,
   threadView,
@@ -356,30 +357,50 @@ test('no open item is ever missing from both Focus and the folded list', () => {
     const inFocus = threads.flatMap((one) => threadView(one, all).entries.flatMap((entry) => entry.item ?? []))
     const shown = [...inFocus, ...restOf(all).items].map(itemKey).sort()
     assert.deepEqual(shown, items.map(itemKey).sort(), `after ${step.do}`)
-    assert.equal(restLine(all, () => false).count, items.length - inFocus.length)
   })
 })
 
-test('the line of what is not pinned counts every item left, and names what is ready, overdue and due today', () => {
+test('each item not pinned that waits on you counts once: overdue, due today, ready to merge, then other questions', () => {
   const today = new Date(new Date(NOW).toDateString()).getTime()
-  const late = (number: number, days: number) =>
-    garden(number, { deadline: { label: `Overdue ${days}`, at: today - days * DAY, overdue: true } })
+  const due = (days: number) => ({ deadline: { label: 'Due', at: today + days * DAY, overdue: days < 0 } })
+  const withPr = { prs: linked() }
   const items = [
     garden(1),
-    garden(2, { deadline: { label: 'Today', at: today, overdue: false } }),
-    late(3, 1),
-    late(4, 5),
-    garden(5, { ...working, prs: linked(), deadline: { label: 'Friday', at: today + 2 * DAY, overdue: false } }),
-    { ...late(6, 2), snoozedUntil: NOW + DAY }
+    garden(2, due(0)),
+    garden(3, due(-1)),
+    garden(4, due(-5)),
+    // due and ready: it counts as due
+    garden(5, { ...working, ...withPr, ...due(-2) }),
+    garden(6, { ...working, ...withPr }),
+    // a question on a ready one is still one item
+    garden(7, { ...withPr, activityAt: NOW - 1 }),
+    garden(8, { activityAt: NOW - DAY }),
+    garden(9, { activityAt: NOW - 1 }),
+    garden(10, due(2)),
+    // due, but its bot has the move
+    garden(11, { ...working, ...due(-3) }),
+    garden(12, { ...due(-3), snoozedUntil: NOW + DAY }),
+    garden(13, { ...working, ...withPr, snoozedUntil: NOW + DAY })
   ]
-  const all = board(items, pinned(items[0]!), readyFor(items[4]!))
-  const line = restLine(all, (one) => one.number === 3 || one.number === 6)
-  const numbered = (list: BotItem[]) => list.map((one) => one.number)
-  assert.deepEqual(
-    { ...line, ready: numbered(line.ready), overdue: numbered(line.overdue), today: numbered(line.today) },
-    { count: 5, needsYou: 3, others: 1, snoozed: 1, fresh: 1, ready: [5], overdue: [4, 3], today: [2] }
-  )
-  assert.equal(line.needsYou + line.others + line.snoozed, line.count, 'nothing is left out of the counts')
+  const ready = readyFor(...[5, 6, 7, 13].map((number) => items[number - 1]!))
+  const all = board(items, pinned(items[0]!), ready)
+  const piles = pilesOf(all)
+  const numbers = (list: BotItem[]) => list.map((one) => one.number)
+  assert.deepEqual(numbers(piles.due), [4, 5, 3, 2])
+  assert.deepEqual([piles.overdue, piles.today], [3, 1])
+  assert.deepEqual(numbers(piles.ready).sort(), [6, 7])
+  assert.ok(numbers(piles.questions).indexOf(9) < numbers(piles.questions).indexOf(8), 'the latest first')
+  assert.deepEqual(numbers(piles.questions).sort(), [10, 8, 9])
+  const counted = restOf(all).items.filter((one) => needsYouNow(one, all))
+  assert.equal(piles.due.length + piles.ready.length + piles.questions.length, counted.length)
+  assert.ok(needsYouNow(items[0]!, all) && !needsYouNow(items[10]!, all) && !needsYouNow(items[12]!, all))
+})
+
+test('a copy read before midnight still counts as overdue once its day is over', () => {
+  const at = new Date(new Date(NOW).toDateString()).getTime() - DAY
+  const old = garden(2, { deadline: { label: 'Due today', at, overdue: false } })
+  const piles = pilesOf(board([garden(1), old], pinned(garden(1))))
+  assert.deepEqual([piles.overdue, piles.today], [1, 0])
 })
 
 test('threads read back from storage keep only well-formed ones', () => {

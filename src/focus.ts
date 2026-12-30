@@ -346,37 +346,31 @@ export function restOf(board: Board): Board {
   return { ...board, items: board.items.filter((item) => !taken.has(itemKey(item))) }
 }
 
-/** The line of what is not pinned: how many items are in no thread, whatever their status, and which can't wait. */
-export type RestLine = {
-  count: number
-  needsYou: number
-  /** Neither for you nor set aside: with the other two, all of them. */
-  others: number
-  snoozed: number
-  /** How many the person has not seen since the list was last open. */
-  fresh: number
-  /** With a pull request to merge; one set aside is only counted, here and below. */
-  ready: BotItem[]
-  /** The longest first. */
-  overdue: BotItem[]
-  today: BotItem[]
-}
+/** The item waits on the person: it asks for an answer or has a pull request to merge, and is not set aside. */
+export const needsYouNow = (item: BotItem, board: Pick<Board, 'quality' | 'loadedAt'>): boolean =>
+  !isSnoozed(item, board.loadedAt) && (asksForYou(item) || readyOn(item, board).length > 0)
 
-export function restLine(board: Board, isNew: (item: BotItem) => boolean): RestLine {
-  const now = board.loadedAt
-  const { items } = restOf(board)
-  const awake = items.filter((item) => !isSnoozed(item, now))
-  const today = new Date(now).toDateString()
-  const dated = awake.filter(({ deadline }) => deadline?.at != null).sort((a, b) => a.deadline!.at! - b.deadline!.at!)
-  const needsYou = awake.filter(asksForYou).length
-  return {
-    count: items.length,
-    needsYou,
-    others: awake.length - needsYou,
-    snoozed: items.length - awake.length,
-    fresh: awake.filter(isNew).length,
-    ready: awake.filter((item) => readyOn(item, board).length),
-    overdue: dated.filter(({ deadline }) => deadline!.overdue),
-    today: dated.filter(({ deadline }) => !deadline!.overdue && new Date(deadline!.at!).toDateString() === today)
+/** What an item not pinned waits on the person for, the first that fits. */
+export type PileKind = 'due' | 'ready' | 'questions'
+export const PILES: readonly PileKind[] = ['due', 'ready', 'questions']
+
+/** The items not pinned that wait on the person, each in one pile only; `due` holds the overdue ones, then today's. */
+export type Piles = Record<PileKind, BotItem[]> & { overdue: number; today: number }
+
+export function pilesOf(board: Board): Piles {
+  const today = new Date(new Date(board.loadedAt).toDateString()).getTime()
+  const dayOf = ({ deadline }: BotItem) =>
+    deadline?.at == null ? null : new Date(new Date(deadline.at).toDateString()).getTime()
+  const piles: Piles = { due: [], ready: [], questions: [], overdue: 0, today: 0 }
+  for (const item of restOf(board).items) {
+    if (!needsYouNow(item, board)) continue
+    const day = dayOf(item)
+    if (day !== null && day <= today) {
+      piles.due.push(item)
+      piles[day < today ? 'overdue' : 'today']++
+    } else piles[readyOn(item, board).length ? 'ready' : 'questions'].push(item)
   }
+  piles.due.sort((a, b) => a.deadline!.at! - b.deadline!.at!)
+  for (const kind of ['ready', 'questions'] as const) piles[kind].sort((a, b) => b.activityAt - a.activityAt)
+  return piles
 }

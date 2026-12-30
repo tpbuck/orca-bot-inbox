@@ -31,11 +31,11 @@ import { codeHealthReposOf, type CodeRepo } from './codehealth.ts'
 import { qualityReader } from './server/quality.ts'
 import { prKey, qualityByItem, qualityPrs, withPrsRead, type PrRef } from './quality.ts'
 import { mergePr } from './server/merge.ts'
-import { mergeAnswer, prRef, readyPrs, type Settled } from './merge.ts'
+import { mergeAnswer, prRef, type Settled } from './merge.ts'
 import { questionPictures, type AttachedPicture, type PicturePart } from './pictures.ts'
 import { pictureReader } from './server/pictures.ts'
 import { closedSince, threadStore } from './server/threads.ts'
-import { changeThreads, withItems } from './focus.ts'
+import { changeThreads, needsYouNow, readyOn, withItems } from './focus.ts'
 import { botReads, cli, loadClosed, onServer, type Environment, type Runner } from './server/bot-reads.ts'
 import { savedBoard } from './server/saved-board.ts'
 
@@ -625,22 +625,17 @@ export async function autoNudge(
   return sent
 }
 
-/** What waits on you now: the items that ask for you, less those set aside. */
+/** What a notification may name: the items that ask for you, less those set aside. */
 export function waitingOnYou(board: Board, now: number): BotItem[] {
   return board.items.filter((item) => item.status === 'needs_you' && !isSnoozed(item, now))
-}
-
-/** How many pull requests the panel offers to merge, each once, less those of items set aside. */
-export function toMerge(board: Pick<Board, 'items' | 'quality'>, now: number): number {
-  const awake = board.items.filter((item) => !isSnoozed(item, now))
-  return new Set(awake.flatMap((item) => readyPrs(item, board.quality[itemKey(item)]).map(prKey))).size
 }
 
 /** The status bar item: counts you can read at a glance, coloured only when something waits. */
 export function attentionLine(
   waiting: readonly BotItem[],
   unread: readonly string[] = [],
-  merges = 0
+  /** How many of them have a pull request to merge. */
+  ready = 0
 ): {
   text: string
   tone: 'neutral' | 'warning'
@@ -649,11 +644,10 @@ export function attentionLine(
   const bots = new Set(waiting.map((item) => item.bot)).size
   // a bot that could not be read may hold more: the count says it is a floor
   const partial = unread.length ? '+' : ''
-  const ready = merges ? `, ${t().toMerge(merges)}` : ''
-  const more = `${ready}${unread.length ? `\n${t().unreadable(unread)}` : ''}`
+  const more = `${ready ? `, ${t().toMerge(ready)}` : ''}${unread.length ? `\n${t().unreadable(unread)}` : ''}`
   return {
-    text: `Bots ${waiting.length}${partial}${ready}`,
-    tone: waiting.length || merges ? 'warning' : 'neutral',
+    text: `Bots ${waiting.length}${partial}`,
+    tone: waiting.length ? 'warning' : 'neutral',
     tooltip: waiting.length
       ? t().tooltipWaiting(t().needYou(waiting.length), bots > 1 ? t().acrossBots(bots) : '', more)
       : t().tooltipNothing(more)
@@ -875,10 +869,13 @@ export default function activate(orca: OrcaWorkerApi): void {
     }
     latest = board
     const waiting = waitingOnYou(board, now)
+    // the Inbox counts by the same rule, so the two agree
+    const yours = board.items.filter((item) => needsYouNow(item, board))
+    const ready = yours.filter((item) => readyOn(item, board).length).length
     const unread = [...unreadBots(board)]
     const failed = board.failures.map((failure) => failure.bot)
     await orca.host
-      .call('statusBar.update', { id: STATUS_ITEM, ...attentionLine(waiting, failed, toMerge(board, now)) })
+      .call('statusBar.update', { id: STATUS_ITEM, ...attentionLine(yours, failed, ready) })
       .catch(() => undefined)
     const note = notificationOf(arrivals(known, waiting))
     known = nextKnown(known, waiting, unread)

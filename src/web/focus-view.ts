@@ -1,15 +1,7 @@
 // Focus: the pinned threads by whose turn it is, each a line that opens into its card, then the line the
 // rest folds into. Stateless: the panel keeps what is open and typed.
 import { html } from '../vendor/preact.mjs'
-import {
-  MAX_NAME,
-  MAX_THREADS,
-  isYourTurn,
-  type RestLine,
-  type ThreadEntry,
-  type ThreadView,
-  type TurnState
-} from '../focus'
+import { MAX_NAME, MAX_THREADS, isYourTurn, type ThreadEntry, type ThreadView, type TurnState } from '../focus'
 import { asksForYou, itemKey } from '../items'
 import type { BotItem } from '../protocol'
 import { stageStep } from '../request-lines'
@@ -417,11 +409,12 @@ export function BotsLine({ views, onShow }: { views: readonly ThreadView[]; onSh
 /** What a press on a row's plus or pin still has to ask: the thread to add to, or the one to replace. */
 export type Choosing = 'add' | 'pin'
 
-/** On every row outside the threads: a plus to add it to one, once there is one, and a pin to start one from it. */
+/** For an item outside the threads: a plus to add it to one, once there is one, and a pin to start one from it. */
 export function RowActs({
   title,
   threads,
   choosing,
+  named = false,
   onAdd,
   onPin
 }: {
@@ -429,24 +422,25 @@ export function RowActs({
   /** How many threads are pinned. */
   threads: number
   choosing: Choosing | null
+  /** In words, at the end of the item's card; else as icons on its row. */
+  named?: boolean
   onAdd: () => void
   onPin: () => void
 }) {
   const strings = t().focus
   const act = (kind: Choosing, asks: boolean, tip: string, label: string, onPress: () => void) =>
     html`<button
-      class=${`row-act${choosing === kind ? ' on' : ''}`}
-      title=${tip}
-      aria-label=${label}
+      class=${`${named ? 'act' : 'row-act'}${choosing === kind ? ' on' : ''}`}
+      title=${named ? undefined : tip}
+      aria-label=${named ? undefined : label}
       aria-expanded=${asks ? choosing === kind : undefined}
       onClick=${onPress}
     >
-      <${Icon} name=${kind === 'add' ? 'plus' : 'pin'} size=${kind === 'add' ? 14 : 13} />
+      <${Icon} name=${kind === 'add' ? 'plus' : 'pin'} size=${kind === 'add' ? 14 : 13} />${named ? tip : null}
     </button>`
-  return html`<span class="row-acts">
-    ${threads ? act('add', threads > 1, strings.add, strings.addItem(title), onAdd) : null}
-    ${act('pin', threads >= MAX_THREADS, strings.pin, strings.pinItem(title), onPin)}
-  </span>`
+  const acts = html`${threads ? act('add', threads > 1, strings.add, strings.addItem(title), onAdd) : null}
+  ${act('pin', threads >= MAX_THREADS, strings.pin, strings.pinItem(title), onPin)}`
+  return named ? acts : html`<span class="row-acts">${acts}</span>`
 }
 
 /** The threads by number, to add an item to one or to pin it in the place of one: a press or its digit picks. */
@@ -491,78 +485,5 @@ export function ThreadChooser({
     )}
     ${kind === 'pin' ? html`<p class="muted small">${strings.goBack}</p>` : null}
     <button class="link" onClick=${onCancel}>${strings.cancel}</button>
-  </div>`
-}
-
-/** The items named for each reason not to wait, before the list for the rest. */
-const NAMED = 2
-
-/** The line the items in no thread fold into: how many, how many are new, and what can't wait, by name where there is room. */
-export function RestSummary({
-  line,
-  open,
-  named,
-  onToggle,
-  onOpen
-}: {
-  line: RestLine
-  open: boolean
-  /** Room to name what can't wait; else it is counted. */
-  named: boolean
-  onToggle: () => void
-  onOpen: (item: BotItem) => void
-}) {
-  const strings = t().turn
-  const words = [
-    line.needsYou ? t().focus.needYou(line.needsYou) : null,
-    line.others ? strings.others(line.others) : null,
-    line.snoozed ? t().panel.snoozedCount(line.snoozed) : null
-  ].filter(Boolean)
-  const groups = [
-    { kind: 'ready' as const, tone: 'go', label: strings.ready, items: line.ready },
-    { kind: 'overdue' as const, tone: 'need', label: strings.overdue, items: line.overdue },
-    { kind: 'today' as const, tone: '', label: strings.dueToday, items: line.today }
-  ].filter((group) => group.items.length)
-  const mark = (tone: string) => (tone === 'go' ? html`<${Icon} name="prMerged" size=${13} />` : null)
-  return html`<div class="rest-line">
-    <p>
-      ${strings.notPinned}${' '}<button class="rest-main" aria-expanded=${open} onClick=${onToggle}>
-        ${words.join(', ') || strings.nothingElse}</button
-      >${line.fresh && !open ? html`<span class="rest-new">${t().focus.fresh(line.fresh)}</span>` : null}
-    </p>
-    ${
-      groups.length && !open
-        ? html`<div class="rest-dues">
-            ${groups.map(({ kind, tone, label, items }) =>
-              named
-                ? html`<span class="rest-group" key=${kind}
-                    ><span class=${tone}>${mark(tone)}${label}:</span> ${items
-                      .slice(0, NAMED)
-                      .map(
-                        (item) =>
-                          html`<span key=${itemKey(item)}
-                            ><button class="rest-due" onClick=${() => onOpen(item)}>${item.title}</button
-                            ><span>, ${item.bot}</span></span
-                          >`
-                      )}
-                    ${
-                      items.length > NAMED
-                        ? html`<button class="rest-due" onClick=${onToggle}>
-                            ${strings.more(items.length - NAMED)}
-                          </button>`
-                        : null
-                    }</span
-                  >`
-                : html`<button
-                    class=${`rest-due ${tone}`}
-                    key=${kind}
-                    onClick=${() => (items.length === 1 ? onOpen(items[0]!) : onToggle())}
-                  >
-                    ${mark(tone)}${strings.counted[kind](items.length)}
-                  </button>`
-            )}
-          </div>`
-        : null
-    }
   </div>`
 }

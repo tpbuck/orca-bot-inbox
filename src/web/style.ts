@@ -568,16 +568,47 @@ kbd { font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px;
 .bots-line { display: flex; align-items: center; gap: 10px; min-height: 22px; margin: 0 0 8px; font-size: 12px; color: var(--muted-fg); }
 .bots-line .link { margin-left: auto; padding: 0; font-size: 12px; }
 .rest { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-.rest-line { padding-top: 12px; border-top: 1px solid var(--border); font-size: 12px; color: var(--muted-fg); }
-.rest-line p { margin: 0; }
-.rest-main, .rest-due { padding: 0; border: 0; border-radius: 3px; background: none; color: var(--fg); font-size: 12px; text-align: left; text-decoration: underline; text-decoration-color: var(--muted-fg); text-underline-offset: 3px; overflow-wrap: anywhere; cursor: pointer; }
-.rest-due.go, .rest-due.need { color: var(--waiting-ink); }
-.rest-due.go { color: var(--sent-ink); }
-.rest-new { margin-left: 10px; color: var(--fresh); }
-.rest-dues { display: flex; flex-wrap: wrap; gap: 4px 22px; margin-top: 6px; }
-.rest-group { min-width: 0; overflow-wrap: anywhere; }
-.rest-group > .go { vertical-align: bottom; }
-.rest-main:focus-visible, .rest-due:focus-visible, .row-act:focus-visible, .chooser-thread:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+/* what is not pinned: a line that counts it, a button for each pile of it, and the list one opens */
+.np-head { display: flex; align-items: baseline; gap: 4px 12px; padding-top: 14px; border-top: 1px solid var(--border); font-size: 12px; color: var(--muted-fg); }
+.np-head p { margin: 0; }
+.np-head b { font-weight: 600; color: var(--fg); }
+.np-all { flex: none; display: inline-flex; align-items: center; gap: 4px; min-height: 24px; margin: -4px 0 -4px auto; padding: 0; border: 0; border-radius: 3px; background: none; color: var(--muted-fg); font-size: 12px; white-space: nowrap; cursor: pointer; }
+.np-all:hover, .np-all[aria-expanded="true"] { color: var(--fg); }
+.piles { display: flex; flex-wrap: wrap; gap: 8px; }
+.pile { display: inline-flex; align-items: center; gap: 7px; min-height: 32px; padding: 4px 10px 4px 12px; border: 1px solid var(--input); border-radius: 8px; background: none; color: var(--fg); font-size: 13px; white-space: nowrap; cursor: pointer; }
+.pile:hover { background: var(--hover); }
+.pile b { font-weight: 600; }
+.pile .icon { color: var(--sent-ink); }
+.pile .chevron .icon { color: var(--muted-fg); }
+.pile.due, .pile.due .chevron .icon { color: var(--waiting-ink); }
+.pile[aria-expanded="true"] { background: var(--muted); border-color: var(--muted-fg); }
+.np-list { min-width: 0; border: 1px solid var(--input); border-radius: 10px; }
+.np-list:focus { outline: none; }
+.np-list > .ev-head { border-radius: 10px 10px 0 0; }
+.np-list > .ev-head b { font-size: 13px; }
+.np-list > .ev-head .muted { font-size: 12px; }
+.np-list.under { margin-top: 10px; }
+.np-list.under > .ev-head { position: static; }
+.np-list.beside { position: sticky; top: 12px; max-height: calc(100vh - 92px); overflow-y: auto; scrollbar-width: thin; }
+.np-body { display: flex; flex-direction: column; gap: 12px; padding: 8px 8px 10px; }
+/* a row of a pile: its bot, its title, when; the bots in one column where there is room */
+.pile-rows { list-style: none; margin: 0; padding: 0; }
+.pile-rows > li { position: relative; }
+.pile-rows .item { display: grid; grid-template-columns: 7px minmax(0, 1fr) auto; gap: 1px 9px; align-items: baseline; padding: 7px 8px; }
+.pile-rows .unread { align-self: start; margin-top: 6px; }
+.pile-rows .name { grid-column: 2; justify-self: start; max-width: 150px; font-size: 11px; line-height: 18px; }
+.pile-rows .when { grid-area: 1 / 3; justify-self: end; font-size: 12px; color: var(--muted-fg); white-space: nowrap; }
+.pile-rows .when.need, .pile-rows .under.need { color: var(--waiting-ink); }
+.pile-rows .item .title { grid-column: 2 / 4; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 13px; font-weight: 400; line-height: 1.4; }
+.pile-rows .under { grid-column: 2 / 4; min-width: 0; font-size: 12px; color: var(--muted-fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pile-rows .under.need { white-space: normal; }
+.pile-rows li.expanded { background: none; }
+.pile-rows li.expanded .title { display: block; font-weight: 600; }
+.pile-rows .detail { max-width: none; padding: 4px 8px 12px 24px; }
+.pile-rows li > .small-button { margin: 0 8px 6px 24px; }
+.pile-rows .stallbar { margin: 0 8px 8px 24px; padding: 0; }
+.pile-rows .chooser { flex: 1 0 100%; margin: 0; }
+.np-all:focus-visible, .pile:focus-visible, .row-act:focus-visible, .chooser-thread:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .row-act:hover, .chooser-thread:hover { background: var(--hover); color: var(--fg); }
 /* the evidence beside its question, with a scroll of its own */
 .evidence { position: sticky; top: 12px; max-height: calc(100vh - 92px); overflow-y: auto; scrollbar-width: thin; border: 1px solid var(--input); border-radius: 10px; font-size: 12px; }
@@ -596,19 +627,34 @@ kbd { font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px;
   .yours { grid-area: 1 / 1; min-width: 0; }
   .rest { grid-area: 2 / 1; }
   .side { grid-area: 1 / 2 / 3 / 3; min-width: 0; }
+  .pile-rows { display: grid; grid-template-columns: 12px auto minmax(0, 1fr) auto; column-gap: 9px; }
+  .pile-rows > li, .pile-rows .item { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; }
+  .pile-rows .item .title, .pile-rows .under { grid-column: 3; }
+  .pile-rows .when { grid-column: 4; }
+  .pile-rows .detail, .pile-rows .stallbar { grid-column: 3 / -1; margin: 0; padding: 4px 8px 12px 0; }
+  .pile-rows li > .small-button { grid-column: 3; justify-self: start; margin: 0 0 6px; }
   .wide.two .turns.beside { grid-template-columns: min(720px, 54%) minmax(0, 1fr); column-gap: 32px; }
 }
 @media (min-width: 2300px) {
   .wide .turns { grid-template-columns: 720px 1040px 420px; column-gap: 32px; }
   .wide .side { display: contents; }
   .wide .bots { grid-area: 1 / 3 / 3 / 4; }
-  .wide .evidence { grid-area: 1 / 2 / 3 / 3; align-self: start; margin-top: 30px; }
+  .wide .evidence, .wide .np-list { grid-area: 1 / 2 / 3 / 3; align-self: start; margin-top: 30px; }
+  /* the question on the line of its item: every title starts and ends at the same place */
+  .pile-rows { grid-template-columns: 12px auto fit-content(480px) minmax(0, 1fr) auto; column-gap: 12px; }
+  .pile-rows .under { grid-area: 1 / 4; }
+  .pile-rows .when { grid-column: 5; }
 }
 @media (max-width: 999px) {
+  .piles { gap: 6px; }
+  .pile { flex: 1 1 auto; justify-content: center; gap: 5px; padding: 4px 9px; font-size: 12.5px; }
+  .pile .chevron { display: none; }
   .thread .line-name { flex-basis: 76px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .thread.open .line-name { white-space: normal; }
 }
 @media (max-width: 460px) {
+  .pile { padding: 4px 7px; font-size: 12px; }
+  .pile .icon { display: none; }
   .thread.open { padding: 10px 10px; }
   .thread.open .item { flex-wrap: wrap; }
   .thread.open .name { max-width: 100%; }

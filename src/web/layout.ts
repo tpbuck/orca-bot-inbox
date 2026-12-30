@@ -1,11 +1,14 @@
 // What the panel's width gives room for, and which cards are open in it. Orca closes the panel's page
 // when its sidebar is collapsed, so the place the person was at is kept in the plugin's store. Pure, tested in Node.
 import type { ItemKey } from '../items'
-import { isYourTurn, type ThreadView } from '../focus'
+import { PILES, isYourTurn, type PileKind, type ThreadView } from '../focus'
 
 /** Narrow: a glance, one part. Two: the question and one thing beside it. Three: its evidence and the bots' threads. */
 export type Room = 'narrow' | 'two' | 'three'
 export const roomOf = (width: number): Room => (width < 1_000 ? 'narrow' : width < 2_300 ? 'two' : 'three')
+
+/** A list of what is not pinned: the items of one button, or all of them. */
+export type ListKind = PileKind | 'all'
 
 export type Place = {
   /** The card opened: null once folded, undefined while the person chose none. */
@@ -14,12 +17,21 @@ export type Place = {
   aside: ItemKey | null
   /** By item and question, evidence closed or opened against what it does by itself. */
   evidence: Record<string, boolean>
-  /** The list of what is not pinned is unfolded. */
-  restOpen: boolean
+  /** The list of what is not pinned that is open. */
+  list: ListKind | null
+  /** The item open in that list, whatever is open in the threads. */
+  item: ItemKey | null
   /** The thread being edited, with the name typed so far. */
   editing: { thread: string; name: string } | null
 }
-export const NO_PLACE: Place = { chosen: undefined, aside: null, evidence: {}, restOpen: false, editing: null }
+export const NO_PLACE: Place = {
+  chosen: undefined,
+  aside: null,
+  evidence: {},
+  list: null,
+  item: null,
+  editing: null
+}
 
 /** How many questions' evidence is remembered. */
 const EVIDENCE_KEPT = 60
@@ -65,7 +77,8 @@ export function placeFrom(stored: unknown): Place {
     chosen: textOr(one.chosen, undefined),
     aside: textOr(one.aside, null),
     evidence: Object.fromEntries(evidence.filter(([, open]) => typeof open === 'boolean')),
-    restOpen: one.restOpen === true,
+    list: ([...PILES, 'all'] as const).find((kind) => kind === one.list) ?? null,
+    item: textOr(one.item, null),
     editing:
       typeof editing?.thread === 'string' && typeof editing.name === 'string'
         ? { thread: editing.thread, name: editing.name }
