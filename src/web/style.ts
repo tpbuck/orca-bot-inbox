@@ -264,6 +264,11 @@ li.expanded .item .title { font-size: 13px; font-weight: 600; }
 .reply:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
 .reply.recommended:focus-visible { outline-color: var(--on-fill); outline-offset: -4px; }
 .own:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+.muted.pick-hint { margin: 0 0 6px; }
+.reply.picked { background: var(--muted); font-weight: 600; }
+.reply input { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--fill-success); cursor: pointer; }
+.reply:has(input:focus-visible) { outline: 2px solid var(--ring); outline-offset: -2px; }
+.reply input:focus-visible { outline: none; }
 .other .reply { cursor: text; }
 .other .reply:focus-within { box-shadow: inset 0 0 0 2px var(--ring); border-radius: 0 0 8px 8px; }
 .other .small-button { margin-right: 8px; }
@@ -318,6 +323,7 @@ textarea.own.inline { flex: 1; min-width: 0; min-height: 20px; padding: 0; borde
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 2px; }
 .answer { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; border: 0; border-radius: 6px; background: var(--orca-primary, #ededed); color: var(--orca-primary-foreground, #171717); font-size: 12px; font-weight: 600; cursor: pointer; }
 .answer:hover { opacity: .9; }
+.answer:disabled { background: none; box-shadow: inset 0 0 0 1px var(--input); color: var(--muted-fg); opacity: 1; cursor: default; }
 .quiet { display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 8px; border: 0; border-radius: 6px; background: none; color: var(--muted-fg); font-size: 11.5px; cursor: pointer; }
 .quiet:hover { background: var(--hover); color: var(--fg); }
 .quiet.static { cursor: default; }
@@ -439,7 +445,7 @@ a:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; border-ra
 .events { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 11.5px; }
 .events li { display: grid; grid-template-columns: 46px minmax(0, 1fr); gap: 6px; }
 .note { margin: 0; font-size: 11px; }
-.note.error { color: var(--destructive); }
+.note.error { color: var(--danger-ink); }
 .skeleton.small { height: 34px; margin: 0; }
 .rows > li { position: relative; }
 li.triage { border-radius: 8px; }

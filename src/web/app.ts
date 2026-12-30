@@ -35,7 +35,7 @@ import { Icon } from './icon'
 import { followBoard } from './live-updates'
 import { readNotice } from './read-notice'
 import { isFresh as isFreshAsk, markSeen as markRead, seenFrom, type Seen } from './seen'
-import { keyRows } from './keys'
+import { isTypedIn, keyRows } from './keys'
 import {
   MAX_THREADS,
   isYourTurn,
@@ -1271,8 +1271,7 @@ export function App() {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement
-      if (event.metaKey || event.ctrlKey || event.altKey || target.closest('input, textarea, select, [role="menu"]'))
-        return
+      if (event.metaKey || event.ctrlKey || event.altKey || isTypedIn(target)) return
       const rows = [...document.querySelectorAll<HTMLButtonElement>('button.item[data-key]')]
       const { own, from, onRow } = keyRows(target)
       const at = from ? rows.indexOf(from) : -1

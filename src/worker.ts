@@ -535,7 +535,8 @@ async function answerOfMerge(
   onRead(typeof now?.question?.eventId === 'string' ? now.question.eventId : null)
   if (now?.status !== 'needs_you' || now.question?.eventId !== item.questionId) return null
   const answer = mergeAnswer(
-    (now.question.decisions ?? []).map(({ question, replies }) => ({
+    (now.question.decisions ?? []).map(({ question, replies, multi }) => ({
+      several: multi === true,
       question: clean(plainText(String(question ?? ''))),
       replies: (replies ?? []).map((reply) => clean(plainText(String(reply.label ?? ''))))
     })),

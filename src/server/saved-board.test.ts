@@ -80,6 +80,10 @@ test('nothing saved, or saved in another shape, is no board', async () => {
   assert.equal(await savedBoard(kept).load(), null)
   await kept.set('board', { format: 0, at: NOW, bots: [copy('Weeder')] })
   assert.equal(await savedBoard(kept).load(), null)
+  // format 2 offered a one-press reply to questions that take several
+  await savedBoard(kept).save(board([copy('Weeder')]))
+  await kept.set('board', { ...((await kept.get('board')) as object), format: 2 })
+  assert.equal(await savedBoard(kept).load(), null)
 })
 
 test('a saved list with a damaged part is no board: an item, a closed item, or a part of one', async () => {

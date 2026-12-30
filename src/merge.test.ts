@@ -172,6 +172,8 @@ test('a merge answers one question that offers one such reply, with no pull requ
   assert.equal(mergeAnswer([live, live], [pr('merged')]), null)
   assert.equal(mergeAnswer([], [pr('merged')]), null)
   assert.equal(mergeAnswer([ask('Yes', 'No')], [pr('merged')]), null)
+  // one of several answers is not the whole answer
+  assert.equal(mergeAnswer([{ ...live, several: true }], [pr('merged')]), null)
   // two ways to say it: which one is the person's to say
   assert.equal(mergeAnswer([ask('I merged it', 'I just merged it')], [pr('merged')]), null)
   // "both" is not said of one, nor of one merged and one closed

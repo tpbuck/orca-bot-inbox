@@ -16,6 +16,8 @@ export type Draft = {
   asks: Asks
   held: Record<string, string>
   typed: Record<string, string>
+  /** The choices ticked so far of the questions that take several. */
+  picked?: Record<string, string[]>
   /** The answered question open again to change it. */
   reopened: string | null
   /** The questions whose reply was changed. */
@@ -44,7 +46,37 @@ export const asked = (ask: Asks[number]) => plainText(ask.question)
 
 /** Something was picked or written: only then is the draft kept, and its questions with it. */
 export const begun = (draft: Draft | undefined): draft is Draft =>
+  !!draft && (Object.values(draft.picked ?? {}).some((labels) => labels.length > 0) || said(draft))
+
+/** An answer held or words written, which outlast the question: choices only ticked go with it. */
+const said = (draft: Draft | undefined): draft is Draft =>
   !!draft && (Object.keys(draft.held).length > 0 || Object.values(draft.typed).some((words) => words.trim()))
+
+/** Whether the question takes several of the replies it offers. */
+export const isSeveral = (ask: Asks[number] | undefined): boolean => !!ask?.several && ask.replies.length > 0
+
+const labelsOf = (ask: Asks[number]) => ask.replies.map((one) => plainText(one.label))
+
+/** The answer of several picks, as Orca writes one: the labels in the bot's order, then the words added. */
+export const picksText = (ask: Asks[number], picked: readonly string[], words: string): string =>
+  [...labelsOf(ask).filter((label) => picked.includes(label)), words.trim()].filter(Boolean).join(', ')
+
+/** The picks and the words an answer of several is made of: the longest label that fits, each after the last. */
+export function picksOf(ask: Asks[number], reply: string): { picked: string[]; words: string } {
+  const picked: string[] = []
+  let words = reply
+  let left = labelsOf(ask)
+  while (words) {
+    const label = left
+      .filter((one) => words === one || words.startsWith(`${one}, `))
+      .sort((a, b) => b.length - a.length)[0]
+    if (label === undefined) break
+    picked.push(label)
+    words = words.slice(label.length + 2)
+    left = left.slice(left.indexOf(label) + 1)
+  }
+  return { picked, words }
+}
 
 /** The replies held, in the order of the questions. */
 export const answersOf = (draft: Draft, asks: Asks = draft.asks): Answer[] =>
@@ -65,7 +97,7 @@ export function asksOn(
 ): { asks: Asks; question: string | null; replaced: boolean } {
   const replaced =
     now.decisions.length > 0 &&
-    begun(draft) &&
+    said(draft) &&
     draft.question !== null &&
     draft.question !== now.questionId &&
     draft.asks.length > 0
@@ -81,7 +113,7 @@ export function draftOn(
   now: number
 ): { draft: Draft; asks: Asks; replaced: boolean } {
   const { asks, question, replaced } = asksOn(draft, detail)
-  if (!draft || (!replaced && draft.question !== question && !begun(draft)))
+  if (!draft || (!replaced && draft.question !== question && !said(draft)))
     return { draft: startDraft(question, asks, now), asks, replaced }
   return {
     draft: replaced || draft.question === question ? draft : carried(draft, question, asks, now),
@@ -93,10 +125,16 @@ export function draftOn(
 const offers = (asks: Asks, question: string, reply: string) =>
   !!asks.find((ask) => asked(ask) === question)?.replies.some((one) => plainText(one.label) === reply)
 
+/** The answer held is one of several picks: its words are in `typed`, the rest is the bot's. */
+const ofSeveral = (draft: Draft, question: string) =>
+  !!draft.picked?.[question] || isSeveral(draft.asks.find((ask) => asked(ask) === question))
+
 /** What was written to questions the bot no longer asks: a reply picked goes with its question, words of one's own do not. */
 export function looseWords(draft: Draft, asks: Asks): string[] {
   const still = new Set(asks.map(asked))
-  const own = Object.entries(draft.held).filter(([text, reply]) => !offers(draft.asks, text, reply))
+  const own = Object.entries(draft.held).filter(
+    ([text, reply]) => !ofSeveral(draft, text) && !offers(draft.asks, text, reply)
+  )
   // also those a reply was picked over, or typed to change it: only the person drops what they wrote
   const loose = [...own, ...Object.entries(draft.typed)].filter(([text, words]) => !still.has(text) && words.trim())
   return [...new Set(loose.map(([, words]) => words.trim()))]
@@ -104,13 +142,14 @@ export function looseWords(draft: Draft, asks: Asks): string[] {
 
 /**
  * The draft on the bot's new questions. Kept: what was said to those it still asks, word for word, unless it
- * was a reply no longer offered. Words that lost their question go to the field of the next one open, unsent.
+ * was a reply no longer offered, or one of several picks. Words that lost their question go to the field of the next one open, unsent.
  */
 export function carried(draft: Draft, question: string | null, asks: Asks, now: number): Draft {
   const still = new Set(asks.map(asked))
   const held = Object.fromEntries(
     Object.entries(draft.held).filter(
-      ([text, reply]) => still.has(text) && (offers(asks, text, reply) || !offers(draft.asks, text, reply))
+      ([text, reply]) =>
+        still.has(text) && !ofSeveral(draft, text) && (offers(asks, text, reply) || !offers(draft.asks, text, reply))
     )
   )
   const typed = Object.fromEntries(Object.entries(draft.typed).filter(([text]) => still.has(text)))
@@ -168,6 +207,11 @@ export function within(drafts: Drafts): Drafts {
 const isText = (value: unknown): value is string => typeof value === 'string'
 const isTexts = (value: unknown) =>
   !!value && typeof value === 'object' && !Array.isArray(value) && Object.values(value).every(isText)
+const isLists = (value: unknown) =>
+  !!value &&
+  typeof value === 'object' &&
+  !Array.isArray(value) &&
+  Object.values(value).every((one) => Array.isArray(one) && one.every(isText))
 const isDraft = (value: unknown): value is Draft => {
   const one = value as Partial<Draft> | null
   return (
@@ -177,6 +221,7 @@ const isDraft = (value: unknown): value is Draft => {
     one.asks.every((ask) => isText(ask?.question) && Array.isArray(ask.replies)) &&
     isTexts(one.held) &&
     isTexts(one.typed) &&
+    (one.picked === undefined || isLists(one.picked)) &&
     (one.reopened === null || isText(one.reopened)) &&
     Array.isArray(one.changed) &&
     one.changed.every(isText) &&

@@ -2,6 +2,10 @@
 
 const ROW = 'button.item'
 
+/** Whether keys pressed there are for the field or the menu itself: a box to tick leaves them to the panel. */
+export const isTypedIn = (target: HTMLElement): boolean =>
+  !target.matches('[type="checkbox"]') && !!target.closest('input, textarea, select, [role="menu"]')
+
 /**
  * `own` is the row of the item the press is in, whose keys act on it: none in the other parts of a
  * thread's card, which may be about another item. `from` is the row J and K go on from, a thread's own

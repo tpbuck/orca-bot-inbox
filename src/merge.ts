@@ -140,16 +140,16 @@ export type Settled = 'merged' | 'closed' | 'open'
 
 /**
  * The reply a merge gives to what the item asks, or null when it can't be sure: the item asks one
- * question, one of its replies says the merge is made and nothing more, no pull request the item links
+ * question, which takes one answer, one of its replies says the merge is made and nothing more, no pull request the item links
  * is left to merge, and the question can't be about another one (`onlyAbout`). A reply that speaks of several needs several
  * merged, and one that asks to merge needs a question about a pull request.
  */
 export function mergeAnswer(
-  asks: readonly { question: string; replies: readonly string[] }[],
+  asks: readonly { question: string; replies: readonly string[]; several?: boolean }[],
   prs: readonly (PrRef & { state: Settled })[]
 ): { question: string; reply: string } | null {
   const [ask] = asks
-  if (!ask || asks.length > 1 || prs.some((pr) => pr.state === 'open')) return null
+  if (!ask || ask.several || asks.length > 1 || prs.some((pr) => pr.state === 'open')) return null
   const [reply, ...others] = ask.replies.filter(saysMerged)
   if (!reply || others.length) return null
   const merged = prs.filter((pr) => pr.state === 'merged')

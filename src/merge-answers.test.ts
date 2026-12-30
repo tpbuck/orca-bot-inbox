@@ -12,7 +12,7 @@ const START = Date.now()
 const SEEN = { head: 'a1b2c3d', base: 'main' }
 const LANGUAGE = { language: 'en' }
 
-type Ask = { question: string; replies: string[] }
+type Ask = { question: string; replies: string[]; multi?: true }
 const GO_LIVE: Ask = { question: 'May the bed map go live?', replies: ['Yes, I merged it', 'Not yet'] }
 
 const row = (
@@ -36,7 +36,8 @@ const row = (
   lastActivityAt: START - 60_000,
   question: {
     eventId: event,
-    decisions: asks.map(({ question, replies }) => ({
+    decisions: asks.map(({ question, replies, ...mark }) => ({
+      ...mark,
       question,
       replies: replies.map((label, at) => ({ label, recommended: at === 0 }))
     }))
@@ -146,6 +147,12 @@ test('a question whose replies do not say the merge is made stays open', async (
 test('a reply that says more than the merge stays the person’s to give', async () => {
   const replies = ['I merged and planted it, and it grows', 'I merged it, not planted yet', 'Not yet']
   await start(row({ asks: [{ question: 'Merge the bed map and plant it?', replies }] }))
+  await staysOpen(await merge())
+})
+
+test('a question that takes several answers stays open, as a merge is not all of them', async () => {
+  await start(row({ asks: [{ ...GO_LIVE, multi: true }] }))
+  assert.equal((await shown()).quickReply, null)
   await staysOpen(await merge())
 })
 

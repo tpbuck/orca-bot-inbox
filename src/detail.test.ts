@@ -224,3 +224,28 @@ test('a file attached to the question is named in its text and told of apart, wi
   assert.equal(told.explanation, 'The plan: plan.md')
   assert.deepEqual(told.files, { names: ['plan.md'], on: null })
 })
+
+test('a question that takes several answers keeps the mark Orca puts on it, the others have none', () => {
+  const replies = [
+    { label: 'Beans', recommended: false },
+    { label: 'Peas', recommended: false }
+  ]
+  const { decisions } = toItemDetail({
+    item: {
+      question: {
+        eventId: 'e1',
+        text: 'Which seeds?',
+        decisions: [
+          { question: 'Which seeds?', replies, multi: true },
+          { question: 'Which bed?', replies },
+          { question: 'Which path?', replies, multi: 'yes' }
+        ]
+      }
+    }
+  })
+  assert.deepEqual(decisions, [
+    { question: 'Which seeds?', replies, several: true },
+    { question: 'Which bed?', replies },
+    { question: 'Which path?', replies }
+  ])
+})

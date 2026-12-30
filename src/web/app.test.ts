@@ -2486,3 +2486,443 @@ test(
     )
   })
 )
+
+const SEEDS = {
+  question: 'Which seeds?',
+  replies: ['Beans', 'Peas', 'Kale', 'Leeks', 'Chard', 'Dill'].map((label) => ({
+    label,
+    recommended: label === 'Kale'
+  })),
+  several: true as const
+}
+/** Item 1 asks which seeds, several of them; no reply can be given from its row. */
+const seedsAsk = (fields: Partial<BotItem> = {}) => ask(1, { question: 'Which seeds?', quickReply: null, ...fields })
+const boxes = (root: MountedNode) => root.all('[type="checkbox"]')
+const ticked = (root: MountedNode) =>
+  boxes(root).flatMap((box) => (box.attributes.checked ? [box.closest('label')!.all('.label')[0]!.text] : []))
+const sendButton = (root: MountedNode) => root.all('.send-picks')[0]!
+const isOff = (one: MountedNode) => one.attributes.disabled === 'true'
+/** Ticks or clears the box of the choice, as a press on it, its label or the space bar does. */
+const tick = async ({ root, settle }: Panel, label: string) => {
+  const box = boxes(root).find((one) => one.closest('label')!.all('.label')[0]!.text === label)
+  assert.ok(box, `no box "${label}"`)
+  box.send('change')
+  await settle()
+}
+const openFirst = async (on: Panel) => {
+  if (!on.root.all('li.expanded').length) await pressLine(on, 0)
+}
+
+for (const width of [380, 1585, 2880])
+  test(
+    `a question that takes several answers sends nothing before Send, then every pick in order, at ${width} px`,
+    inEnglish(() =>
+      panel(
+        [seedsAsk()],
+        [pin(1)],
+        async (on) => {
+          const { root, asked, settle, type, change, press, key } = on
+          await openFirst(on)
+          assert.match(root.text, /You can pick several answers/)
+          assert.equal(boxes(root).length, 6, 'none is left to the chat')
+          assert.equal(root.all('button.reply').length, 0)
+          assert.equal(root.all('.reply.recommended').length, 0, 'a suggestion does not look picked')
+          assert.ok(isOff(sendButton(root)))
+          await tick(on, 'Kale')
+          await tick(on, 'Peas')
+          await tick(on, 'Beans')
+          await tick(on, 'Peas')
+          assert.deepEqual(ticked(root), ['Beans', 'Kale'])
+          assert.ok(!isOff(sendButton(root)))
+          await type('and radish')
+          await key('Enter', root.all('.own')[0]!)
+          await change([seedsAsk({ activityAt: Date.now() })])
+          await press('Refresh')
+          assert.deepEqual(ticked(root), ['Beans', 'Kale'], 'kept as the list is read again')
+          await settle(6_000)
+          assert.deepEqual(sent(asked), [])
+          sendButton(root).press()
+          await settle()
+          assert.match(root.text, /Beans, Kale, and radish/)
+          await press('Undo')
+          assert.deepEqual(ticked(root), ['Beans', 'Kale'], 'taken back, the picks are there to change')
+          assert.equal(root.all('.own')[0]!.attributes.value, 'and radish')
+          await settle(5_000)
+          assert.deepEqual(sent(asked), [])
+          sendButton(root).press()
+          await settle(4_500)
+          assert.deepEqual(sent(asked), [
+            {
+              number: 1,
+              bot: BOT,
+              server: null,
+              answers: [{ question: 'Which seeds?', reply: 'Beans, Kale, and radish' }],
+              asked: 'q1'
+            }
+          ])
+        },
+        {},
+        {},
+        { width, details: () => ({ decisions: [SEEDS] }) }
+      )
+    )
+  )
+
+test(
+  'picks survive the panel closing, and are gone once the bot asks something else, with Send off again',
+  inEnglish(() => {
+    let decisions: ItemDetail['decisions'] = [SEEDS]
+    return panel(
+      [seedsAsk()],
+      [pin(1)],
+      async (on) => {
+        const { root, asked, settle, reopen, change } = on
+        await openFirst(on)
+        await tick(on, 'Leeks')
+        await settle(1_000)
+        await reopen()
+        await openFirst(on)
+        assert.deepEqual(ticked(root), ['Leeks'])
+        decisions = [{ ...SEEDS, replies: SEEDS.replies.slice(2) }]
+        await change([seedsAsk({ questionId: 'q9' })])
+        await settle()
+        assert.equal(boxes(root).length, 4)
+        assert.deepEqual(ticked(root), [])
+        assert.ok(isOff(sendButton(root)))
+        await settle(5_000)
+        assert.deepEqual(sent(asked), [])
+      },
+      {},
+      {},
+      { details: () => ({ decisions }) }
+    )
+  })
+)
+
+test(
+  'a card with both kinds: one press answers the one, boxes and a button the other, and all leave together',
+  inEnglish(() => {
+    const bed = { question: 'Which bed?', replies: REPLIES }
+    return panel(
+      [seedsAsk()],
+      [pin(1)],
+      async (on) => {
+        const { root, asked, settle, press } = on
+        await openFirst(on)
+        assert.equal(sendButton(root).text.trim(), 'Next question')
+        await tick(on, 'Dill')
+        await tick(on, 'Beans')
+        await press('Next question')
+        assert.equal(boxes(root).length, 0)
+        assert.match(root.text, /Beans, Dill/)
+        await settle(5_000)
+        assert.deepEqual(sent(asked), [])
+        // opened again, it shows what was picked
+        await press('Change the answer to: Which seeds?')
+        assert.deepEqual(ticked(root), ['Beans', 'Dill'])
+        await tick(on, 'Dill')
+        await press('Keep my answer')
+        assert.match(root.text, /Beans, Dill/)
+        await press('Change the answer to: Which seeds?')
+        assert.deepEqual(ticked(root), ['Beans', 'Dill'], 'kept as it was')
+        await press('Keep my answer')
+        await press('Yes')
+        await settle(4_500)
+        assert.deepEqual((sent(asked)[0] as { answers: unknown }).answers, [
+          { question: 'Which seeds?', reply: 'Beans, Dill' },
+          { question: 'Which bed?', reply: 'Yes' }
+        ])
+      },
+      {},
+      {},
+      { details: () => ({ decisions: [SEEDS, bed] }) }
+    )
+  })
+)
+
+test(
+  'a number ticks or clears a choice, from the page or from a box, and never sends',
+  inEnglish(() =>
+    panel(
+      [seedsAsk()],
+      [pin(1)],
+      async (on) => {
+        const { root, asked, settle, key } = on
+        await openFirst(on)
+        const card = root.all('.ask-block.open')[0]!
+        await key('1', card)
+        await key('3', boxes(root)[0]!)
+        assert.deepEqual(ticked(root), ['Beans', 'Kale'], 'in the order of the bot, not the suggestion first')
+        await key('1', boxes(root)[2]!)
+        assert.deepEqual(ticked(root), ['Kale'])
+        await key('7', card)
+        assert.ok((document.activeElement as unknown as MountedNode) === root.all('.own')[0])
+        await settle(5_000)
+        assert.deepEqual(sent(asked), [])
+      },
+      {},
+      {},
+      { details: () => ({ decisions: [SEEDS] }) }
+    )
+  )
+)
+
+test(
+  'several answers already sent can be changed, and leave only once Send is pressed again',
+  inEnglish(() =>
+    panel(
+      [
+        seedsAsk({
+          status: 'waiting',
+          answeredAt: Date.now(),
+          yourAnswer: {
+            at: Date.now(),
+            answers: [{ question: 'Which seeds?', reply: 'Beans, Kale, and radish' }],
+            noReply: false
+          }
+        })
+      ],
+      [pin(1)],
+      async (on) => {
+        const { root, asked, settle } = on
+        await openFirst(on)
+        assert.deepEqual(ticked(root), ['Beans', 'Kale'])
+        assert.equal(root.all('.own')[0]!.attributes.value, 'and radish')
+        assert.ok(isOff(sendButton(root)), 'nothing was changed')
+        await tick(on, 'Beans')
+        await settle(5_000)
+        assert.deepEqual(sent(asked), [])
+        sendButton(root).press()
+        await settle(4_500)
+        assert.deepEqual((sent(asked)[0] as { answers: unknown }).answers, [
+          { question: 'Which seeds?', reply: 'Kale, and radish' }
+        ])
+      },
+      {},
+      {},
+      { details: () => ({ decisions: [SEEDS] }) }
+    )
+  )
+)
+
+const STALLS = {
+  question: 'Which stalls?',
+  replies: ['Seed swap', 'Honey', 'Tool repair'].map((label) => ({ label, recommended: false })),
+  several: true as const
+}
+const DAY_ASK = {
+  question: 'Which day?',
+  replies: ['Saturday', 'Sunday'].map((label) => ({ label, recommended: false }))
+}
+/** Both questions of item 1 answered, and the bot has not read it. */
+const stallsSent = () =>
+  seedsAsk({
+    question: 'Which stalls?',
+    status: 'waiting',
+    answeredAt: Date.now(),
+    yourAnswer: {
+      at: Date.now(),
+      answers: [
+        { question: 'Which stalls?', reply: 'Seed swap' },
+        { question: 'Which day?', reply: 'Saturday' }
+      ],
+      noReply: false
+    }
+  })
+const repliesSent = (asked: Panel['asked']) =>
+  sent(asked).map((one) => (one as { answers: { reply: string }[] }).answers.map((answer) => answer.reply))
+
+test(
+  'what was changed on a question of several leaves with an answer pressed on another one, and Undo brings it back',
+  inEnglish(() =>
+    panel(
+      [stallsSent()],
+      [pin(1)],
+      async (on) => {
+        const { root, asked, settle, press, type } = on
+        await openFirst(on)
+        assert.ok(!/Not sent yet/.test(root.text))
+        await tick(on, 'Honey')
+        await type('and the choir')
+        assert.match(root.text, /Not sent yet: it leaves with the next answer you give on this card/)
+        await press('Sunday')
+        assert.match(root.text, /Undo/)
+        await press('Undo')
+        assert.deepEqual(ticked(root), ['Seed swap', 'Honey'])
+        assert.equal(root.all('.own')[0]!.attributes.value, 'and the choir')
+        await press('Refresh')
+        assert.deepEqual(ticked(root), ['Seed swap', 'Honey'], 'kept as the list is read again')
+        assert.ok(!isOff(sendButton(root)))
+        await settle(5_000)
+        assert.deepEqual(sent(asked), [])
+        await press('Sunday')
+        await settle(4_500)
+        assert.deepEqual(repliesSent(asked), [['Seed swap, Honey, and the choir', 'Sunday']])
+      },
+      {},
+      {},
+      { details: () => ({ decisions: [STALLS, DAY_ASK] }) }
+    )
+  )
+)
+
+test(
+  'with nothing left ticked, the card says that the earlier answer stays',
+  inEnglish(() =>
+    panel(
+      [stallsSent()],
+      [pin(1)],
+      async (on) => {
+        const { root, asked, settle, press } = on
+        await openFirst(on)
+        await tick(on, 'Seed swap')
+        assert.ok(isOff(sendButton(root)))
+        assert.match(root.text, /Nothing is picked: your earlier answer stays/)
+        await press('Sunday')
+        await settle(4_500)
+        assert.deepEqual(repliesSent(asked), [['Seed swap', 'Sunday']])
+      },
+      {},
+      {},
+      { details: () => ({ decisions: [STALLS, DAY_ASK] }) }
+    )
+  )
+)
+
+test(
+  'two questions of several changed on a sent card leave together, by the Send of either',
+  inEnglish(() => {
+    const item = stallsSent()
+    item.yourAnswer!.answers = [{ question: 'Which stalls?', reply: 'Seed swap' }]
+    return panel(
+      [item],
+      [pin(1)],
+      async (on) => {
+        const { root, asked, settle } = on
+        await openFirst(on)
+        await tick(on, 'Honey')
+        await tick(on, 'Peas')
+        root.all('.send-picks')[0]!.press()
+        await settle(4_500)
+        assert.deepEqual(repliesSent(asked), [['Seed swap, Honey', 'Peas']])
+      },
+      {},
+      {},
+      { details: () => ({ decisions: [STALLS, SEEDS] }) }
+    )
+  })
+)
+
+test(
+  'a changed answer refused goes again with all that is on the card by then',
+  inEnglish(() => {
+    let reason: string | null = 'The bot is away.'
+    return panel(
+      [stallsSent()],
+      [pin(1)],
+      async (on) => {
+        const { root, asked, settle, press } = on
+        await openFirst(on)
+        await press('Sunday')
+        await settle(4_500)
+        assert.match(root.text, /The bot is away/)
+        await tick(on, 'Honey')
+        reason = null
+        await press('Send these 2 answers')
+        await settle(4_500)
+        assert.deepEqual(repliesSent(asked).at(-1), ['Seed swap, Honey', 'Sunday'])
+        await settle(1_000)
+      },
+      {},
+      {},
+      { details: () => ({ decisions: [STALLS, DAY_ASK] }), refuses: () => reason }
+    )
+  })
+)
+
+test(
+  'a changed answer refused is still the one that leaves with the Send of another question',
+  inEnglish(() => {
+    let reason: string | null = 'The bot is away.'
+    return panel(
+      [stallsSent()],
+      [pin(1)],
+      async (on) => {
+        const { root, asked, settle, press } = on
+        await openFirst(on)
+        await press('Sunday')
+        await settle(4_500)
+        await tick(on, 'Honey')
+        reason = null
+        sendButton(root).press()
+        await settle(4_500)
+        assert.deepEqual(repliesSent(asked).at(-1), ['Seed swap, Honey', 'Sunday'])
+      },
+      {},
+      {},
+      { details: () => ({ decisions: [STALLS, DAY_ASK] }), refuses: () => reason }
+    )
+  })
+)
+
+test(
+  'an early part refused is not sent again without what is ticked on the open question',
+  inEnglish(() => {
+    let reason: string | null = 'The bot is away.'
+    return panel(
+      [seedsAsk({ question: 'Which day?' })],
+      [pin(1)],
+      async (on) => {
+        const { root, asked, settle, press, button, type } = on
+        await openFirst(on)
+        await press('Sunday')
+        await press('Send this answer now')
+        await settle(4_500)
+        assert.match(root.text, /The bot is away/)
+        assert.ok(button('Send again'))
+        await tick(on, 'Honey')
+        assert.ok(!button('Send again'), 'what is ticked has its own Send')
+        assert.match(root.text, /The bot is away/)
+        await press('Change the answer to: Which day?')
+        await type('Any day in May')
+        assert.ok(!button('Send again'), 'nor while an answer is being changed')
+        await press('Keep my answer')
+        assert.deepEqual(ticked(root), ['Honey'])
+        reason = null
+        sendButton(root).press()
+        await settle(4_500)
+        assert.deepEqual(repliesSent(asked).at(-1), ['Sunday', 'Honey'])
+      },
+      {},
+      {},
+      { details: () => ({ decisions: [DAY_ASK, STALLS] }), refuses: () => reason }
+    )
+  })
+)
+
+test(
+  'Keep my answer puts back the words of an answer of several, as it does the ticks',
+  inEnglish(() =>
+    panel(
+      [seedsAsk({ question: 'Which stalls?' })],
+      [pin(1)],
+      async (on) => {
+        const { root, press, type } = on
+        await openFirst(on)
+        await tick(on, 'Honey')
+        await type('and the choir')
+        await press('Next question')
+        await press('Change the answer to: Which stalls?')
+        await tick(on, 'Seed swap')
+        await type('and the brass band')
+        await press('Keep my answer')
+        await press('Change the answer to: Which stalls?')
+        assert.deepEqual(ticked(root), ['Honey'])
+        assert.equal(root.all('.own')[0]!.attributes.value, 'and the choir')
+      },
+      {},
+      {},
+      { details: () => ({ decisions: [STALLS, DAY_ASK] }) }
+    )
+  )
+)

@@ -10,6 +10,8 @@ import {
   draftsFrom,
   lastWins,
   looseWords,
+  picksOf,
+  picksText,
   progressOf,
   startDraft,
   stillWanted,
@@ -188,4 +190,64 @@ test('writes go one at a time and the last one wins, even after one that failed'
   await new Promise((done) => setTimeout(done))
   save(4)
   assert.deepEqual(written, [1, 3, 4])
+})
+
+const seeds = (...labels: string[]): ItemDetail['decisions'][number] => ({
+  question: 'Seeds?',
+  replies: labels.map((label) => ({ label, recommended: false })),
+  several: true
+})
+const SEEDS = seeds('Beans', 'Peas', 'Peas, early', 'Kale')
+
+test('several picks are told as Orca tells them: in the order of the bot, then the words added', () => {
+  assert.equal(picksText(SEEDS, ['Kale', 'Beans'], ''), 'Beans, Kale')
+  assert.equal(picksText(SEEDS, ['Kale', 'Beans'], ' and chard '), 'Beans, Kale, and chard')
+  assert.equal(picksText(SEEDS, [], ' only chard '), 'only chard')
+  assert.equal(picksText(SEEDS, ['Leeks'], '  '), '', 'a choice not offered is none')
+})
+
+test('an answer sent is read back as its picks and the words added', () => {
+  for (const [picked, words] of [
+    [['Beans', 'Kale'], ''],
+    [['Beans', 'Peas, early'], 'and chard'],
+    [['Peas'], 'if it is dry'],
+    [[], 'only chard'],
+    [[], '']
+  ] as [string[], string][])
+    assert.deepEqual(picksOf(SEEDS, picksText(SEEDS, picked, words)), { picked, words })
+  assert.deepEqual(picksOf(SEEDS, 'Peas, early'), { picked: ['Peas, early'], words: '' }, 'the longest that fits')
+  assert.deepEqual(picksOf(SEEDS, 'Beansprouts'), { picked: [], words: 'Beansprouts' })
+})
+
+test('picks make a draft, are kept in the store, and go once the bot asks something else', () => {
+  const picking = draft({ asks: [SEEDS], picked: { 'Seeds?': ['Beans'] } })
+  assert.equal(begun(picking), true)
+  assert.equal(begun(draft({ asks: [SEEDS], picked: { 'Seeds?': [] } })), false)
+  assert.deepEqual(draftsFrom(JSON.parse(JSON.stringify(within({ 'B#1': picking })))), { 'B#1': picking })
+  assert.deepEqual(draftsFrom({ 'B#1': { ...picking, picked: { 'Seeds?': 'Beans' } } }), {})
+  // read again, the same question keeps them
+  assert.deepEqual(draftOn(picking, { questionId: 'q1', decisions: [SEEDS] }, NOW).draft, picking)
+  // asked anew, even in the same words, it starts with none
+  const now = { questionId: 'q2', decisions: [SEEDS] }
+  assert.deepEqual(draftOn(picking, now, NOW), {
+    draft: startDraft('q2', [SEEDS], NOW),
+    asks: [SEEDS],
+    replaced: false
+  })
+})
+
+test('an answer of several picks does not go on to other questions, nor its labels as words; words typed do', () => {
+  const bed = asks('Bed?')[0]!
+  const half = draft({
+    asks: [SEEDS, bed],
+    held: { 'Seeds?': 'Beans, Kale, and chard' },
+    picked: { 'Seeds?': ['Beans', 'Kale'] },
+    typed: { 'Seeds?': 'and chard' }
+  })
+  assert.equal(asksOn(half, { questionId: 'q2', decisions: asks('Tray?') }).replaced, true)
+  assert.deepEqual(looseWords(half, asks('Tray?')), ['and chard'])
+  const next = carried(half, 'q2', asks('Tray?'), NOW)
+  assert.deepEqual([next.held, next.typed, next.picked], [{}, { 'Tray?': 'and chard' }, undefined])
+  const again = carried(half, 'q2', [SEEDS, bed], NOW)
+  assert.deepEqual([again.held, again.typed, again.picked], [{}, { 'Seeds?': 'and chard' }, undefined])
 })
