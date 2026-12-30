@@ -634,7 +634,6 @@ kbd { font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px;
 .ev-pictures { min-width: 0; }
 .ev-pictures .brief-h { margin-bottom: 6px; }
 .ev-hint { font-weight: 400; }
-.evidence > .skeleton { margin: 14px; }
 @media (min-width: 1000px) {
   main.wide { width: 100%; max-width: 2276px; margin: 0 auto; padding: 12px 16px 20px; }
   /* the questions' part is as wide whatever stands beside it: nothing on a card moves when that opens or closes */

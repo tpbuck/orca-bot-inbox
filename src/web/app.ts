@@ -1796,11 +1796,11 @@ export function App() {
                             </section>`
                     }
                     ${
-                      docked
+                      docked && mainDetail?.status === 'ready'
                         ? html`<${EvidencePane}
                             key=${`${evidenceKey(docked)} ${foldsOpen?.key === itemKey(docked) ? foldsOpen.seq : 0}`}
                             item=${docked}
-                            detail=${mainDetail?.status === 'ready' ? mainDetail.detail : null}
+                            detail=${mainDetail.detail}
                             quality=${board.quality[itemKey(docked)] ?? []}
                             folds=${foldsOpen?.key === itemKey(docked) ? foldsOpen.open : []}
                             split=${room === 'three'}

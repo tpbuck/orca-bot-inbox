@@ -65,6 +65,8 @@ type World = {
   stored?: [string, unknown][]
   /** What `item.show` tells of an item beyond its one question. */
   details?: (number: number, bot: string) => Partial<ItemDetail>
+  /** Until when the reads of an item take. */
+  itemsRead?: Promise<void>
   /** Why an answer is refused; null when it is taken. */
   refuses?: () => string | null
   /** The bots still being read. */
@@ -86,6 +88,7 @@ async function panel(
     width = 380,
     stored: before = [],
     details = () => ({}),
+    itemsRead,
     refuses = () => null,
     reading = () => [],
     at,
@@ -102,6 +105,7 @@ async function panel(
     failures: [],
     unreached: [],
     reading: reading(),
+    readAt: Object.fromEntries([BOT, ...items.map((one) => one.bot)].map((bot) => [bot, readAt ?? Date.now()])),
     items,
     groups: [],
     avatars: {},
@@ -159,7 +163,10 @@ async function panel(
   }
   const host = mockHost({
     results: {
-      'plugin.request': ({ name, input }: { name: string; input: unknown }) => ({ output: answerTo(name, input) }),
+      'plugin.request': async ({ name, input }: { name: string; input: unknown }) => {
+        if (name === 'item.show') await itemsRead
+        return { output: answerTo(name, input) }
+      },
       'storage.get': ({ key }: { key: string }) => ({ value: stored.get(key) ?? null }),
       'storage.set': ({ key, value }: { key: string; value: unknown }) => (stored.set(key, value), { ok: true })
     }
@@ -1921,6 +1928,34 @@ test(
 )
 
 test(
+  'words begun for a bot that is missing when the panel opens stay in the store; those of an item gone from a bot that was read do not',
+  inEnglish(() => {
+    const begunOn = (question: string) => ({
+      question,
+      asks: [{ question: 'Path?', replies: REPLIES }],
+      held: {},
+      typed: { 'Path?': 'Wait for May' },
+      picked: { 'Path?': ['Yes'] },
+      reopened: null,
+      changed: [],
+      at: NOW
+    })
+    const away = begunOn('far')
+    return panel(
+      [ask(1)],
+      [pin(1)],
+      async ({ stored, settle }) => {
+        await settle(1_500)
+        assert.deepEqual(stored.get('drafts'), { 'Far Keeper#9': away })
+      },
+      {},
+      {},
+      { stored: [['drafts', { 'Far Keeper#9': away, [`${BOT}#8`]: begunOn('q8') }]] }
+    )
+  })
+)
+
+test(
   'keeping the answer already sent keeps the words typed for something else',
   inEnglish(() => {
     const draft = {
@@ -3360,6 +3395,30 @@ test(
       { width: 1585, details: () => ({ explanation: 'The gate squeaks.', pictures: [] }) }
     )
   )
+)
+
+test(
+  'nothing stands beside a card while it is read, then its evidence does if it has any',
+  inEnglish(async () => {
+    for (const pictures of [[], [{ id: 'p1', name: 'Bed map' }]]) {
+      let read = () => {}
+      const itemsRead = new Promise<void>((done) => (read = done))
+      await panel(
+        [ask(1)],
+        [pin(1)],
+        async ({ root, settle }) => {
+          assert.equal(root.all('.yours .detail .skeleton').length, 1, 'the card says it is being read')
+          assert.equal(root.all('.evidence').length, 0)
+          read()
+          await settle()
+          assert.equal(root.all('.evidence').length, pictures.length)
+        },
+        {},
+        {},
+        { width: 1585, itemsRead, details: () => ({ pictures }) }
+      )
+    }
+  })
 )
 
 test(

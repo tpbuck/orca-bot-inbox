@@ -5,7 +5,18 @@
 import { randomUUID } from 'node:crypto'
 import type { PluginRequests } from 'orca'
 import type { OrcaWorkerApi } from 'orca/worker'
-import { asOf, isItemKey, isOld, isSnoozed, itemKey, linkedPrs, toBotItem, unreadBots, type ItemKey } from './items.ts'
+import {
+  asOf,
+  isItemKey,
+  isOld,
+  isSnoozed,
+  itemKey,
+  linkedPrs,
+  toBotItem,
+  unreadBots,
+  wasRead,
+  type ItemKey
+} from './items.ts'
 import { withFilesNamed } from './files.ts'
 import { askedFrom, askedNow, endedByQuestions, snoozeEnd, type AskedAtSnooze } from './server/snoozes.ts'
 import { MAX_REPLY, plainText, toItemDetail, type RawShow } from './detail.ts'
@@ -368,8 +379,8 @@ export function answeredFrom(stored: unknown): Answered {
 }
 
 /**
- * A store of answers or nudges once one is added, by item key: a record stays while its item is
- * open, or while its bot could not be read, so the store never grows past the open items.
+ * A store of answers, merges or nudges once one is added, by item key: a record goes once its bot was read
+ * and its item is not open any more, so the store holds little more than the open items.
  */
 export function recordOpen<T extends { bot: string }>(
   stored: Record<ItemKey, T>,
@@ -378,8 +389,9 @@ export function recordOpen<T extends { bot: string }>(
   entry: T
 ): Record<ItemKey, T> {
   const open = new Set((read?.items ?? []).map(itemKey))
-  const unread = read ? unreadBots(read) : new Set<string>()
-  const kept = Object.fromEntries(Object.entries(stored).filter(([key, sent]) => open.has(key) || unread.has(sent.bot)))
+  const kept = Object.fromEntries(
+    Object.entries(stored).filter(([key, sent]) => open.has(key) || !read || !wasRead(read, sent.bot))
+  )
   return { ...kept, [itemKey({ bot: entry.bot, number })]: entry }
 }
 

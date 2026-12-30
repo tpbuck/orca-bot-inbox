@@ -209,29 +209,23 @@ export function EvidencePane({
   split,
   detail,
   ...props
-}: Omit<LaterProps, 'detail'> & {
-  /** Null while it is read. */
-  detail: ItemDetail | null
+}: LaterProps & {
   /** Room for the pictures beside the text, all of them at once. */
   split: boolean
   onClose: () => void
 }) {
   const strings = t().turn
   const { item } = props
-  const beside = split && !!detail?.pictures.length
-  const pictures = detail && html`<${Pictures} item=${item} detail=${detail} layout=${beside ? 'all' : 'one'} />`
+  const beside = split && detail.pictures.length > 0
+  const pictures = html`<${Pictures} item=${item} detail=${detail} layout=${beside ? 'all' : 'one'} />`
   return html`<section class="evidence" aria-label=${strings.evidence}>
     <div class="ev-head">
       <b>${strings.evidence}</b><span class="muted">${strings.evidenceFor(item.bot)}</span
       ><button class="link" onClick=${onClose}>${strings.close}</button>
     </div>
-    ${
-      detail
-        ? html`<div class=${`ev-body${beside ? ' split' : ''}`}>
-            <div class="ev-text">${beside ? null : pictures}<${Rest} ...${props} detail=${detail} /></div>
-            ${beside ? pictures : null}
-          </div>`
-        : html`<div class="skeleton small" role="status" aria-label=${t().panel.loadingItem}></div>`
-    }
+    <div class=${`ev-body${beside ? ' split' : ''}`}>
+      <div class="ev-text">${beside ? null : pictures}<${Rest} ...${props} detail=${detail} /></div>
+      ${beside ? pictures : null}
+    </div>
   </section>`
 }

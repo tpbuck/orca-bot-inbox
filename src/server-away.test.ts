@@ -478,3 +478,34 @@ test('an answer without its list is a failed read, and takes nothing away', asyn
   await readAgain().catch(() => undefined)
   assert.deepEqual(listed(await latest()), ALL)
 })
+
+test('what was sent to a bot is kept when its server is silent at the first start after an update', async () => {
+  allAnswer()
+  // the server's bots are left out of the list, and no copy of them is saved in a shape this version reads
+  listBots([{ name: HERE }], ['NAS'])
+  for (const bot of FAR) listItems(bot, null)
+  serverAway('NAS')
+  const sent = (bot: string, question: string) => ({
+    question,
+    at: START - 1000,
+    bot,
+    answers: [{ question: 'Plant it?', reply: 'Yes' }]
+  })
+  const answers = { 'Weeder#11': sent('Weeder', 'ask-Weeder-11'), [`${HERE}#5`]: sent(HERE, 'closed-since') }
+  const merges = { 'Weeder#11': { question: 'ask-Weeder-11', bot: 'Weeder', prs: ['example/garden-app#4'] } }
+  await start({
+    storage: { board: { format: 3, at: START, bots: [], watchdogs: [] }, answers, merges } as Record<string, JsonValue>
+  })
+  await readAgain()
+  const answered = await worker!.request('item.answer', {
+    number: 1,
+    bot: HERE,
+    asked: `ask-${HERE}-1`,
+    answers: [{ question: 'Plant it?', reply: 'Yes' }]
+  })
+  assert.deepEqual(answered, { sent: true })
+  const kept = worker!.host.data().storage as Record<string, Record<string, unknown>>
+  assert.deepEqual(kept.merges, merges)
+  // that of an item its bot was read without is let go
+  assert.deepEqual(Object.keys(kept.answers!).sort(), [`${HERE}#1`, 'Weeder#11'])
+})

@@ -3,7 +3,7 @@
 // is typed, by item, and nothing in it is ever sent by itself. Pure but for `lastWins`, tested in Node.
 import type { Board, BotItem, ItemDetail } from '../protocol'
 import { plainText } from '../detail'
-import { hasYourAnswer, isItemKey, itemKey, unreadBots, type ItemKey } from '../items'
+import { hasYourAnswer, isItemKey, itemKey, wasRead, type ItemKey } from '../items'
 
 type Asks = ItemDetail['decisions']
 export type Answer = { question: string; reply: string }
@@ -176,16 +176,15 @@ export function unsentWords(draft: Draft | undefined, sent: Answer[], now: numbe
   return typed.length ? { ...startDraft(null, [], now), typed: Object.fromEntries(typed) } : null
 }
 
-/** The drafts less those of items closed or answered since; the same object when none goes. */
-export function stillWanted(drafts: Drafts, board: Pick<Board, 'items' | 'failures' | 'reading'>): Drafts {
+/** The drafts less those of items answered since, or closed as far as their bot was read; the same object when none goes. */
+export function stillWanted(drafts: Drafts, board: Pick<Board, 'items' | 'failures' | 'reading' | 'readAt'>): Drafts {
   const items = new Map(board.items.map((item): [ItemKey, BotItem] => [itemKey(item), item]))
-  const unread = [...unreadBots(board)].map((bot) => `${bot}#`)
   const all = Object.entries(drafts)
   const next = all.filter(([key, draft]) => {
     const item = items.get(key)
     return item
       ? !hasYourAnswer(item) || (item.yourAnswer?.at ?? 0) < draft.at
-      : unread.some((bot) => key.startsWith(bot))
+      : !wasRead(board, key.slice(0, key.lastIndexOf('#')))
   })
   return next.length === all.length ? drafts : Object.fromEntries(next)
 }
