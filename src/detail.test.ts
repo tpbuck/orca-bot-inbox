@@ -107,7 +107,8 @@ test('more than five questions keep five and count the rest; a question with no 
     description: null,
     history: [],
     brief: null,
-    pictures: []
+    pictures: [],
+    files: { names: [], on: null }
   })
 })
 
@@ -208,4 +209,18 @@ test('questions in the same words are told apart, so that one answer is never se
     toItemDetail({ item: { question: { text: 'Go?', decisions } } }).decisions.map((one) => one.question),
     ['Go?', 'Go? (2)', 'Then?']
   )
+})
+
+test('a file attached to the question is named in its text and told of apart, with the computer it is on', () => {
+  const path = '/home/gardener/agent-session-attachments/11111111-2222-4333-8444-555555555555'
+  const said = (text: string) => ({ id: 'e1', kind: 'commented', at: 1, actor: { kind: 'bot' }, data: { text } })
+  const asking = toItemDetail(
+    { item: { question: { eventId: 'e1', text: `Plant it? See @${path}/plan.md` }, description: null }, events: [] },
+    'NAS'
+  )
+  assert.equal(asking.decisions[0]!.question, 'Plant it? See plan.md')
+  assert.deepEqual(asking.files, { names: ['plan.md'], on: 'NAS' })
+  const told = toItemDetail({ item: {}, events: [said(`The plan: @${path}/plan.md`)] })
+  assert.equal(told.explanation, 'The plan: plan.md')
+  assert.deepEqual(told.files, { names: ['plan.md'], on: null })
 })

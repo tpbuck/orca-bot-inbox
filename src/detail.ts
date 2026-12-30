@@ -4,6 +4,7 @@
 import type { ItemDetail } from './protocol'
 import { t } from './i18n.ts'
 import { parseBrief } from './brief.ts'
+import { filesIn, withFilesNamed } from './files.ts'
 import { questionPictures } from './pictures.ts'
 
 /** Lists in the detail view stop at five, as the owner's reading style asks. */
@@ -100,7 +101,9 @@ const toldApart = (decisions: ItemDetail['decisions']): ItemDetail['decisions'] 
     return same ? { ...decision, question: `${decision.question} (${same + 1})` } : decision
   })
 
-export function toItemDetail(raw: RawShow): ItemDetail {
+/** What the card shows of an item, from `orca bot item show --json`; `on` is the paired server it is on. */
+export function toItemDetail(given: RawShow, on: string | null = null): ItemDetail {
+  const raw = withFilesNamed(given)
   const item = raw.item ?? {}
   const asked = item.question ?? null
   const decisions = (asked?.decisions ?? []).flatMap((decision) => {
@@ -126,6 +129,8 @@ export function toItemDetail(raw: RawShow): ItemDetail {
     .sort((a, b) => (b.at as number) - (a.at as number))
   const latestComment = comments[0] ? str(comments[0].data?.text)! : null
   const explanation = loneQuestion ? null : (fromQuestion ?? latestComment)
+  // the comment shown, as the bot wrote it: its files are read off their paths
+  const shown = explanation === latestComment && comments[0] ? given.events![raw.events!.indexOf(comments[0])] : null
   const briefSource = askedText ? prose : explanation
 
   const history = events
@@ -173,6 +178,7 @@ export function toItemDetail(raw: RawShow): ItemDetail {
           }
         )
       : null,
-    pictures: questionPictures(raw).map(({ id, name }) => ({ id, name }))
+    pictures: questionPictures(raw).map(({ id, name }) => ({ id, name })),
+    files: { names: filesIn([given.item?.question?.text, given.item?.description, shown?.data?.text]), on }
   }
 }

@@ -93,7 +93,10 @@ function PullRequests({ prs }: { prs: LinkedPr[] }) {
  * wrote. Nothing here folds. `newer`: the bot asks something else than the card still shows.
  */
 export function Why({ detail, newer = false }: { detail: ItemDetail; newer?: boolean }) {
-  const { brief, explanation, decisions } = detail
+  const { brief, explanation, decisions, files } = detail
+  const elsewhere = files.names.map(
+    (name) => html`<p key=${name} class="muted small file-why">${t().panel.fileElsewhere(name, files.on)}</p>`
+  )
   const about = newer ? html`<p class="muted small">${t().turn.aboutNew}</p>` : null
   if (brief)
     return html`${about}
@@ -101,11 +104,13 @@ export function Why({ detail, newer = false }: { detail: ItemDetail; newer?: boo
         ${newer ? html`<${BriefWhy} brief=${brief} />` : null}
         <${BriefScope} brief=${brief} />
         <${BriefFirst} brief=${brief} />
+        ${elsewhere}
       </div>`
   return explanation
     ? html`${about}
-        <div class=${`explanation${decisions.length ? '' : ' news'}`}><${Markdown} source=${explanation} /></div>`
-    : null
+        <div class=${`explanation${decisions.length ? '' : ' news'}`}><${Markdown} source=${explanation} /></div>
+        ${elsewhere}`
+    : elsewhere
 }
 
 type LaterProps = {
@@ -180,7 +185,7 @@ export const Later = (props: LaterProps) =>
 
 /** Whether a question has what is read before deciding, or pictures: a wide panel then opens its evidence by itself. */
 export const opensByItself = (detail: ItemDetail) =>
-  detail.brief !== null || detail.explanation !== null || detail.pictures.length > 0
+  detail.brief !== null || detail.explanation !== null || detail.pictures.length > 0 || detail.files.names.length > 0
 
 /**
  * What the evidence holds, by name: "4 pictures, 1 pull request, risk and history"; null when there is

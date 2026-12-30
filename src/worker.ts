@@ -5,6 +5,7 @@
 import { randomUUID } from 'node:crypto'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { isItemKey, isSnoozed, itemKey, linkedPrs, toBotItem, toClosedItem, type ItemKey } from './items.ts'
+import { withFilesNamed } from './files.ts'
 import { MAX_REPLY, plainText, toItemDetail, type RawShow } from './detail.ts'
 import { resolveLanguage, setLanguage, t } from './i18n.ts'
 import type {
@@ -135,7 +136,7 @@ async function listedItems<T>(
     if (cursor) args.push('--cursor', cursor)
     const result = await cli<{ items?: unknown[]; nextCursor?: unknown }>(runner, onServer(args, environment))
     for (const raw of result.items ?? []) {
-      const item = keep(bot, raw as Parameters<typeof toClosedItem>[1])
+      const item = keep(bot, withFilesNamed(raw) as Parameters<typeof toClosedItem>[1])
       if (item) items.push(item)
     }
     cursor = typeof result.nextCursor === 'string' ? result.nextCursor : null
@@ -329,7 +330,7 @@ const readShow = (runner: Runner, number: number, environment: Environment): Pro
   cli(runner, onServer(['bot', 'item', 'show', String(number)], environment))
 
 export async function showItem(runner: Runner, number: number, environment: Environment = null): Promise<ItemDetail> {
-  return toItemDetail(await readShow(runner, number, environment))
+  return toItemDetail(await readShow(runner, number, environment), environment)
 }
 
 /**
@@ -347,7 +348,7 @@ export function itemPictures(runner: Runner, read: ReturnType<typeof pictureRead
   }
   return {
     show: async (number: number, environment: Environment): Promise<ItemDetail> =>
-      toItemDetail((await readItem(number, environment)).raw),
+      toItemDetail((await readItem(number, environment)).raw, environment),
     part: async (number: number, id: string, part: number, environment: Environment): Promise<PicturePart> => {
       // a worker started since the card opened has shown nothing yet: the item is read first
       const pictures = named.get(`${environment ?? ''} ${number}`) ?? (await readItem(number, environment)).pictures
@@ -717,7 +718,7 @@ async function answerOfMerge(
   onRead: (question: string | null) => void
 ): Promise<MergeAnswered | null> {
   if (item.questionId === null) return null
-  const { item: now } = await readShow(runner, item.number, environment)
+  const { item: now } = withFilesNamed(await readShow(runner, item.number, environment))
   onRead(typeof now?.question?.eventId === 'string' ? now.question.eventId : null)
   if (now?.status !== 'needs_you' || now.question?.eventId !== item.questionId) return null
   const answer = mergeAnswer(

@@ -589,6 +589,8 @@ const en = {
     },
     older: (count: number) => `Show ${count} older`,
     you: 'You',
+    fileElsewhere: (name: string, on: string | null) =>
+      `${name}: This file is on ${on ?? 'this computer'} and can't be opened here.`,
     youSaid: (time: string) => `You said at ${time}: `,
     sentAt: (time: string) => `Sent ${time}`,
     changeAnswer: 'Change your answer: pick another reply.',
@@ -1167,6 +1169,8 @@ const fr: Strings = {
     },
     older: (count) => `Voir les ${count} plus anciens`,
     you: 'Toi',
+    fileElsewhere: (name, on) =>
+      `${name} : ce fichier est sur ${on ?? 'cet ordinateur'} et ne peut pas être ouvert ici.`,
     youSaid: (time) => `Tu as dit à ${time} : `,
     sentAt: (time) => `Envoyée à ${time}`,
     changeAnswer: 'Pour changer ta réponse, choisis-en une autre.',
@@ -1715,6 +1719,7 @@ const ko: Strings = {
     },
     older: (count) => `이전 기록 ${count}개 보기`,
     you: '나',
+    fileElsewhere: (name, on) => `${name}: 이 파일은 ${on ?? '이 컴퓨터'}에 있어 여기서 열 수 없습니다.`,
     youSaid: (time) => `${time}에 내가 한 답변: `,
     sentAt: (time) => `${time} 전송됨`,
     changeAnswer: '답변을 바꾸려면 다른 답을 고르세요.',

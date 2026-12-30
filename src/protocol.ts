@@ -195,6 +195,8 @@ export type ItemDetail = {
   brief: Brief | null
   /** The pictures of the question asked now, without their content: each is read once its card is open. */
   pictures: Picture[]
+  /** The other files its text names, by name, and the paired server they are on; null for this computer. */
+  files: { names: string[]; on: string | null }
 }
 
 /** A computer whose factory watchdog writes a status file: this laptop, or the NAS (read over ssh). */

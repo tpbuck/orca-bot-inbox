@@ -131,6 +131,7 @@ async function panel(
         history: [],
         brief: null,
         pictures: [{ id: 'p1', name: 'Bed map' }],
+        files: { names: [], on: null },
         ...details(number, bot)
       }
     }
@@ -1803,5 +1804,30 @@ test(
       {},
       { stored: [['drafts', { [`${BOT}#1`]: draft }]] }
     )
+  })
+)
+
+test(
+  'a file that can’t be opened here is named on the card, with the computer it is on',
+  inEnglish(async () => {
+    for (const [on, computer] of [
+      ['NAS', 'NAS'],
+      [null, 'this computer']
+    ] as const)
+      for (const width of [380, 1390])
+        await panel(
+          [ask(1)],
+          [pin(1)],
+          async (panelOn) => {
+            if (!panelOn.cards()[0]!.all('li.expanded').length) await pressLine(panelOn, 0)
+            assert.match(
+              panelOn.root.text.replace(/\s+/g, ' '),
+              new RegExp(`plan\\.md: This file is on ${computer} and can't be opened here`)
+            )
+          },
+          {},
+          {},
+          { width, details: () => ({ files: { names: ['plan.md'], on } }) }
+        )
   })
 )
