@@ -112,9 +112,9 @@ const OpenItem = ({ item, onOpenItem }: { item: ItemRef & { title: string }; onO
 /** The bot of a thread, by name; the several of one with items of several. */
 const botsOf = (view: ThreadView) => [...new Set(view.entries.map((one) => one.bot))]
 
-const Parts = ({ parts }: { parts: LinePart[] }) =>
+const Parts = ({ parts, pictures }: { parts: LinePart[]; pictures: number }) =>
   html`<span class="line-state"
-    >${parts.map(
+    ><${PictureMark} count=${pictures} />${parts.map(
       (part) =>
         html`<span class=${part.tone ?? ''}
           >${part.tone === 'go' ? html`<${Icon} name="prMerged" size=${13} />` : null}${part.text}</span
@@ -147,7 +147,7 @@ export function ThreadLine({
       colors=${colors}
     />
     <span class="line-name">${view.name}</span>
-    ${parts ? html`<${PictureMark} count=${pictures} /><${Parts} parts=${parts} />` : null}`
+    ${parts ? html`<${Parts} parts=${parts} pictures=${pictures} />` : null}`
 }
 
 /** What stands under the head of an open thread: the item's own title when the thread is called otherwise, and its progress. */

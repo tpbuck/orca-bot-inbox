@@ -3372,7 +3372,7 @@ test(
       [pin(1), { do: 'add', thread: 't0-0', bot: BOT, number: 2 }],
       async (on) => {
         const { root } = on
-        assert.deepEqual(shown(root, '.thread'), ['3 pictures with the question'])
+        assert.deepEqual(shown(root, '.thread .line-state'), ['3 pictures with the question'], 'beside what it asks')
         await openList(on, '.np-all')
         assert.deepEqual(shown(root, '.np-list button.item'), ['1 picture with the question'])
         await pressItem(on, 1)

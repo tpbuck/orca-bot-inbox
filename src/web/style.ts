@@ -301,7 +301,8 @@ li.expanded .item .title { font-size: 13px; font-weight: 600; }
 .evidence-link { color: var(--fg); }
 .evidence-link .chevron { transition: transform .12s; }
 .evidence-link.on .chevron { transform: rotate(90deg); }
-.wide .evidence-link.on { padding: 0 6px; margin: 0 -6px; background: var(--muted); }
+.wide .evidence-link { padding: 0 6px; margin: 0 -6px; }
+.wide .evidence-link.on { background: var(--muted); }
 .chevron.up { transform: rotate(-90deg); }
 .pending { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0; font-size: 14px; }
 .own { width: 100%; height: 30px; padding: 0 9px; border: 1px solid var(--input); border-radius: 6px; background: transparent; color: var(--fg); font: inherit; font-size: 14px; }
