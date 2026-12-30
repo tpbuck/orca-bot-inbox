@@ -116,8 +116,8 @@ test("Orca's links give the pull requests, the worker's own included once, a run
   ])
   assert.deepEqual(progress, {
     prs: [
-      { state: 'open', checks: 'failure', changesRequested: true },
-      { state: 'draft', checks: 'neutral', changesRequested: false }
+      { link: { repo: 'acme/app', number: 12 }, state: 'open', checks: 'failure', changesRequested: true },
+      { link: { repo: 'acme/web', number: 7 }, state: 'draft', checks: 'neutral', changesRequested: false }
     ],
     workerRunning: true,
     pageLinked: true,

@@ -4,13 +4,17 @@
 import type { BotItem, LinkedPr, PrQuality } from './protocol'
 import { prKey, type PrRef } from './quality.ts'
 
-/** Why a pull request is not ready to merge; `unread` when the worker has not read what the rule needs. */
-export type NotReady = 'draft' | 'conflict' | 'unknown' | 'checks' | 'changes' | 'unread'
+/**
+ * Why a pull request is not ready to merge: `checking` while it is read or GitHub still works it out, `unread`
+ * when what the rule needs could not be read.
+ */
+export type NotReady = 'checking' | 'draft' | 'conflict' | 'unknown' | 'checks' | 'changes' | 'unread'
 
 /** Why the pull request's last read is not ready to merge, or null when it is. */
 export function notReady(quality: PrQuality): NotReady | null {
   if (quality.state === 'draft') return 'draft'
-  if (quality.state === 'reading' || !quality.checks || !quality.merge) return 'unread'
+  if (quality.state === 'reading' || quality.checking) return 'checking'
+  if (!quality.checks || !quality.merge) return 'unread'
   if (quality.merge.mergeable === 'CONFLICTING') return 'conflict'
   if (quality.merge.mergeable !== 'MERGEABLE') return 'unknown'
   if (quality.checks.some((check) => check.state !== 'pass' && check.state !== 'skipped')) return 'checks'
@@ -25,10 +29,13 @@ export type MergeablePr = Pick<LinkedPr, 'repo' | 'number' | 'url' | 'title'> & 
   passed: boolean
 }
 
+const isOver = (pr: LinkedPr) => pr.state === 'merged' || pr.state === 'closed'
+
 /** The item's linked pull requests ready to merge, in the item's order. */
 export function mergeablePrs(prs: readonly LinkedPr[], qualities: readonly PrQuality[]): MergeablePr[] {
   return prs.flatMap((pr) => {
-    if (pr.state !== 'open') return []
+    // GitHub's last word decides, not what Orca saw, which may be missing or old; but merged is merged
+    if (isOver(pr)) return []
     const quality = qualities.find((one) => prKey(one) === prKey(pr))
     if (!quality?.merge || notReady(quality) !== null) return []
     const { repo, number, url, title } = pr
@@ -36,15 +43,15 @@ export function mergeablePrs(prs: readonly LinkedPr[], qualities: readonly PrQua
   })
 }
 
-/** The item's open pull requests that can't be merged yet, with why: none whose state was not read. */
+/** The item's open pull requests with no merge to offer, with why. */
 export function waitingPrs(
   prs: readonly LinkedPr[],
   qualities: readonly PrQuality[]
-): { pr: LinkedPr; why: Exclude<NotReady, 'unread'> }[] {
+): { pr: LinkedPr; why: NotReady }[] {
   return prs.flatMap((pr) => {
     const quality = qualities.find((one) => prKey(one) === prKey(pr))
-    const why = quality && (pr.state === 'open' || pr.state === 'draft') ? notReady(quality) : null
-    return why && why !== 'unread' ? [{ pr, why }] : []
+    const why = quality && !isOver(pr) ? notReady(quality) : null
+    return why ? [{ pr, why }] : []
   })
 }
 

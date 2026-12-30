@@ -47,6 +47,13 @@ export const sentMail = (): string[] => {
   return existsSync(log) ? readFileSync(log, 'utf8').split('\u0000').filter(Boolean) : []
 }
 
+/** What the worker asked `gh`, one command line each, when the test's `gh` starts with `LOGS_GH`. */
+export const ghCalls = (): string[] => {
+  const log = join(home, 'gh.log')
+  return existsSync(log) ? readFileSync(log, 'utf8').split('\n').filter(Boolean) : []
+}
+export const LOGS_GH = `echo "$*" >> "${home}/gh.log"`
+
 /** Starts the worker on what the stand-ins list now; `gh` is the body of its shell script. */
 export async function startWorker({
   gh = refuse,
@@ -92,6 +99,7 @@ esac`
 export async function stopWorker(worker: TestWorker | undefined): Promise<void> {
   await worker?.deactivate()
   rmSync(join(home, 'sent.log'), { force: true })
+  rmSync(join(home, 'gh.log'), { force: true })
   globalThis.setInterval = realSetInterval
   for (const [name, value] of Object.entries(realEnv)) {
     if (value === undefined) delete process.env[name]

@@ -1,6 +1,6 @@
 import { assert, test } from 'orca/testing'
 import { parseBrief } from '../brief'
-import { item } from '../test-fixtures'
+import { inLanguage, item } from '../test-fixtures'
 import type { BotItem, ItemDetail, PrQuality } from '../protocol'
 import { Detail } from './card-view'
 import type { MergeEntry } from './merge-view'
@@ -45,7 +45,13 @@ Seeds dry out.
 
 /** The unfolded card of an item with ready pull requests: what it draws, and what each press asked for. */
 function card(
-  fields: { detail?: Partial<ItemDetail>; item?: Partial<BotItem>; prs?: number[]; merges?: MergeEntry[] },
+  fields: {
+    detail?: Partial<ItemDetail>
+    item?: Partial<BotItem>
+    prs?: number[]
+    merges?: MergeEntry[]
+    quality?: PrQuality[]
+  },
   check: (root: MountedNode, asked: string[]) => void
 ) {
   const asked: string[] = []
@@ -78,7 +84,7 @@ function card(
       onSnooze: () => undefined,
       onOpenChat: () => undefined,
       colors: {},
-      quality: prs.map(ready),
+      quality: fields.quality ?? prs.map(ready),
       merge: {
         entries: fields.merges ?? [],
         onStep: (one: { number: number }, step: string) => asked.push(`${step} #${one.number}`)
@@ -193,3 +199,28 @@ test('a merge that may not be the answer offers it in one press, unless a reply 
   // "Yes, merge" is among the replies
   card({ prs: [], item: merged }, (root) => assert.equal(root.all('.merged-reply').length, 0))
 })
+
+test('a pull request with no button says why in its place, wherever its item stands; checks that passed or never ran are told apart', () =>
+  inLanguage('en', () => {
+    const merge = ready(42).merge!
+    const said = (quality: PrQuality, status: BotItem['status'] = 'in_progress') => {
+      let text = ''
+      card({ quality: [quality], item: { status } }, (root) => {
+        text = [...root.all('.merge-facts .muted'), ...root.all('.not-ready li')].map((one) => one.text.trim()).join()
+      })
+      return text.replace(/\s+/g, ' ')
+    }
+    const ref = 'example/garden-app#42 · '
+    const { repo, number } = ready(42)
+    assert.equal(said({ repo, number, state: 'reading' }), `${ref}Checking whether this can be merged…`)
+    const unknown = { ...merge, mergeable: 'UNKNOWN' as const }
+    assert.equal(said({ ...ready(42), merge: unknown, checking: true }), `${ref}Checking whether this can be merged…`)
+    assert.match(said({ ...ready(42), merge: unknown }), /GitHub has not yet worked out/)
+    assert.match(said({ repo, number, state: 'failed', reason: 'HTTP 502' }), /could not be read/)
+    assert.match(said({ ...ready(42), checks: [{ name: 'test', state: 'running' }] }), /checks have not all passed/)
+    assert.equal(said(ready(42)), 'No checks on this repository, no conflict with main')
+    assert.equal(
+      said({ ...ready(42), checks: [{ name: 'test', state: 'pass' }] }),
+      'Checks passed, no conflict with main'
+    )
+  }))

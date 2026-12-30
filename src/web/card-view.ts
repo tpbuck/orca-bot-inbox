@@ -425,14 +425,10 @@ export function Detail({
       onConfirm=${(pr: MergeablePr) => merge.onStep(pr, 'confirm')}
       onCancel=${(pr: MergeablePr) => merge.onStep(pr, 'cancel')}
     />
-    ${
-      item.status === 'needs_you'
-        ? html`<${NotReadyLines}
-            prs=${item.prs.filter((pr) => !merge.entries.some((entry) => prRef(entry.pr) === prRef(pr)))}
-            quality=${quality}
-          />`
-        : null
-    }`
+    <${NotReadyLines}
+      prs=${item.prs.filter((pr) => !item.merged.includes(prRef(pr)) && !merge.entries.some((entry) => prRef(entry.pr) === prRef(pr)))}
+      quality=${quality}
+    />`
   // a merge that may not be all the question asks leaves it open: one press says so, unless a reply already does
   const openAsk = openIndex === null || replaced ? undefined : asks[openIndex]
   const mergedReply =

@@ -3,6 +3,7 @@ import { existsSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { PrQuality } from '../protocol'
 import { notReady } from '../merge'
+import type { PrRead } from '../quality'
 import { qualityReader, readPrQuality } from './quality'
 
 const PR = { repo: 'example/garden-app', number: 42 }
@@ -13,6 +14,13 @@ const QUALITY = {
   'duplication:lines': { base: 812, current: 800, worse: false },
   'smell:retired-rule': { base: 3, current: null, worse: false },
   'smell:new-rule': { base: null, current: 0, worse: false }
+}
+
+/** Reads a pull request that is still open. */
+async function readOpen(...asked: Parameters<typeof readPrQuality>): Promise<PrQuality> {
+  const read = await readPrQuality(...asked)
+  if (typeof read === 'string') throw new Error(`the pull request is ${read}`)
+  return read
 }
 
 type Answers = {
@@ -50,7 +58,7 @@ const completed = [{ databaseId: 9001, conclusion: 'failure', status: 'completed
 
 test('an open pull request reads the factory-quality run of its head, and its artifact, with gh', async () => {
   const { gh, calls } = fakeGh({ runs: completed })
-  const quality = await readPrQuality(gh, PR, new Map())
+  const quality = await readOpen(gh, PR, new Map())
   assert.deepEqual(quality, {
     ...PR,
     state: 'measured',
@@ -89,7 +97,7 @@ test('an open pull request reads the factory-quality run of its head, and its ar
 
 test('the artifact is read from a folder of its own, removed once read', async () => {
   const { gh, dirs } = fakeGh({ runs: completed })
-  await readPrQuality(gh, PR, new Map())
+  await readOpen(gh, PR, new Map())
   assert.equal(dirs.length, 1)
   assert.equal(existsSync(dirs[0]!), false)
 })
@@ -97,30 +105,30 @@ test('the artifact is read from a folder of its own, removed once read', async (
 test('a head already measured is not read again: only the pull request is, to see whether its head moved', async () => {
   const measured = new Map<string, PrQuality>()
   const first = fakeGh({ runs: completed })
-  const before = await readPrQuality(first.gh, PR, measured)
+  const before = await readOpen(first.gh, PR, measured)
   const again = fakeGh({ runs: completed })
-  assert.deepEqual(await readPrQuality(again.gh, PR, measured), before)
+  assert.deepEqual(await readOpen(again.gh, PR, measured), before)
   assert.deepEqual(
     again.calls.map((args) => args.slice(0, 2).join(' ')),
     ['pr view']
   )
   // a new push is a new head: its run is read
   const moved = fakeGh({ view: { headRefOid: 'e4f5a6b', isDraft: false, state: 'OPEN' }, runs: completed })
-  const after = await readPrQuality(moved.gh, PR, measured)
+  const after = await readOpen(moved.gh, PR, measured)
   assert.equal(after?.state === 'measured' && after.head, 'e4f5a6b')
   assert.equal(moved.calls.length, 3)
 })
 
 test('a draft runs no check, so it is not looked for', async () => {
   const { gh, calls } = fakeGh({ view: { headRefOid: HEAD, isDraft: true, state: 'OPEN' } })
-  assert.deepEqual(await readPrQuality(gh, PR, new Map()), { ...PR, state: 'draft' })
+  assert.deepEqual(await readOpen(gh, PR, new Map()), { ...PR, state: 'draft' })
   assert.equal(calls.length, 1)
 })
 
 test('a merged or closed pull request has no merge to weigh: nothing is read past it', async () => {
   for (const state of ['MERGED', 'CLOSED']) {
     const { gh, calls } = fakeGh({ view: { headRefOid: HEAD, isDraft: false, state } })
-    assert.equal(await readPrQuality(gh, PR, new Map()), null)
+    assert.equal(await readPrQuality(gh, PR, new Map()), state.toLowerCase())
     assert.equal(calls.length, 1)
   }
 })
@@ -129,7 +137,7 @@ test('a run still queued or under way is running, and is read again next time', 
   const measured = new Map<string, PrQuality>()
   for (const status of ['queued', 'in_progress', 'waiting']) {
     const { gh, calls } = fakeGh({ runs: [{ databaseId: 9001, conclusion: '', status }] })
-    assert.deepEqual(await readPrQuality(gh, PR, measured), { ...PR, state: 'running' })
+    assert.deepEqual(await readOpen(gh, PR, measured), { ...PR, state: 'running' })
     assert.equal(calls.length, 2)
   }
   assert.equal(measured.size, 0)
@@ -142,15 +150,15 @@ test('the newest run of the head speaks: a run started again replaces the one be
       { databaseId: 9001, conclusion: 'failure', status: 'completed' }
     ]
   })
-  assert.deepEqual(await readPrQuality(gh, PR, new Map()), { ...PR, state: 'running' })
+  assert.deepEqual(await readOpen(gh, PR, new Map()), { ...PR, state: 'running' })
 })
 
 test('no run, a cancelled or skipped run, or a run that left no artifact gives no result, never a clean one', async () => {
   const none = { ...PR, state: 'none' }
-  assert.deepEqual(await readPrQuality(fakeGh({ runs: [] }).gh, PR, new Map()), none)
+  assert.deepEqual(await readOpen(fakeGh({ runs: [] }).gh, PR, new Map()), none)
   for (const conclusion of ['cancelled', 'skipped']) {
     const { gh, calls } = fakeGh({ runs: [{ databaseId: 9001, conclusion, status: 'completed' }] })
-    assert.deepEqual(await readPrQuality(gh, PR, new Map()), none)
+    assert.deepEqual(await readOpen(gh, PR, new Map()), none)
     assert.equal(calls.length, 2)
   }
   // gh's own words when the run has no artifact by that name, or none at all
@@ -160,7 +168,7 @@ test('no run, a cancelled or skipped run, or a run that left no artifact gives n
   ]) {
     const measured = new Map<string, PrQuality>()
     const { gh } = fakeGh({ runs: completed, download: new Error(message) })
-    assert.deepEqual(await readPrQuality(gh, PR, measured), none)
+    assert.deepEqual(await readOpen(gh, PR, measured), none)
     // a run started again may still leave one
     assert.equal(measured.size, 0)
   }
@@ -169,16 +177,16 @@ test('no run, a cancelled or skipped run, or a run that left no artifact gives n
 test('a read that fails says why, and is not kept', async () => {
   const measured = new Map<string, PrQuality>()
   const { gh, dirs } = fakeGh({ runs: completed, download: new Error('HTTP 502: Bad Gateway') })
-  assert.deepEqual(await readPrQuality(gh, PR, measured), { ...PR, state: 'failed', reason: 'HTTP 502: Bad Gateway' })
+  assert.deepEqual(await readOpen(gh, PR, measured), { ...PR, state: 'failed', reason: 'HTTP 502: Bad Gateway' })
   assert.equal(existsSync(dirs[0]!), false)
   assert.equal(measured.size, 0)
   const unreadable = fakeGh({ runs: completed, download: 'not json' })
-  const quality = await readPrQuality(unreadable.gh, PR, measured)
+  const quality = await readOpen(unreadable.gh, PR, measured)
   assert.equal(quality?.state, 'failed')
   const viewFails = async () => {
     throw new Error('gh: Could not resolve to a PullRequest')
   }
-  assert.deepEqual(await readPrQuality(viewFails, PR, measured), {
+  assert.deepEqual(await readOpen(viewFails, PR, measured), {
     ...PR,
     state: 'failed',
     reason: 'gh: Could not resolve to a PullRequest'
@@ -194,7 +202,7 @@ test('counts of another shape are left out, and only a true worse is worse', asy
       note: 'text'
     })
   })
-  const quality = await readPrQuality(gh, PR, new Map())
+  const quality = await readOpen(gh, PR, new Map())
   assert.deepEqual(quality?.state === 'measured' && quality.metrics, [
     { key: 'design:errors', base: 1, current: 2, worse: false }
   ])
@@ -231,7 +239,7 @@ test('the same read of the pull request names each of its checks: passed, failed
     view: { headRefOid: HEAD, isDraft: false, state: 'OPEN', statusCheckRollup: rollup },
     runs: completed
   })
-  const quality = await readPrQuality(gh, PR, new Map())
+  const quality = await readOpen(gh, PR, new Map())
   assert.deepEqual(quality?.checks, [
     { name: 'lint', state: 'pass' },
     { name: 'e2e', state: 'fail' },
@@ -264,7 +272,7 @@ test('a check run again is named once, by its latest run', async () => {
     },
     runs: completed
   })
-  assert.deepEqual((await readPrQuality(gh, PR, new Map()))?.checks, [
+  assert.deepEqual((await readOpen(gh, PR, new Map()))?.checks, [
     { name: 'e2e', state: 'pass' },
     { name: 'lint', state: 'running' }
   ])
@@ -272,7 +280,7 @@ test('a check run again is named once, by its latest run', async () => {
 
 test('a head already measured still carries the checks of this read, and a draft its own', async () => {
   const measured = new Map<string, PrQuality>()
-  await readPrQuality(fakeGh({ runs: completed }).gh, PR, measured)
+  await readOpen(fakeGh({ runs: completed }).gh, PR, measured)
   const later = fakeGh({
     view: {
       headRefOid: HEAD,
@@ -282,7 +290,7 @@ test('a head already measured still carries the checks of this read, and a draft
     },
     runs: completed
   })
-  const again = await readPrQuality(later.gh, PR, measured)
+  const again = await readOpen(later.gh, PR, measured)
   assert.equal(again?.state, 'measured')
   assert.deepEqual(again?.checks, [{ name: 'e2e', state: 'fail' }])
   const draft = fakeGh({
@@ -293,13 +301,15 @@ test('a head already measured still carries the checks of this read, and a draft
       statusCheckRollup: [checkRun('lint', 'COMPLETED', 'SUCCESS')]
     }
   })
-  assert.deepEqual(await readPrQuality(draft.gh, PR, new Map()), {
+  assert.deepEqual(await readOpen(draft.gh, PR, new Map()), {
     ...PR,
     state: 'draft',
     checks: [{ name: 'lint', state: 'pass' }]
   })
 })
 
+/** The read of a pull request still open. */
+const open = (read: PrRead | undefined) => (typeof read === 'object' ? read : undefined)
 const one = { repo: 'example/garden-app', number: 1 }
 const two = { repo: 'example/garden-app', number: 2 }
 const asked = (calls: string[][]) => calls.map((args) => `${args.slice(0, 2).join(' ')} ${args[2]}`)
@@ -310,7 +320,7 @@ test('the reader reads a pull request when first asked, then an open one once it
   const reader = qualityReader(gh, 600_000, () => now)
   assert.equal(reader.lastRead(one), undefined)
   assert.equal(await reader.refresh([one]), true)
-  assert.equal(reader.lastRead(one)?.state, 'measured')
+  assert.equal(open(reader.lastRead(one))?.state, 'measured')
   // within the clock: nothing read, nothing changed
   now = 300_000
   calls.length = 0
@@ -326,7 +336,7 @@ test('the reader reads a pull request when first asked, then an open one once it
   assert.equal(await reader.refresh([one, two]), false)
   assert.deepEqual(asked(calls), ['pr view 1'])
   // the repo's case does not make it another pull request
-  assert.equal(reader.lastRead({ repo: 'Example/Garden-App', number: 2 })?.state, 'measured')
+  assert.equal(open(reader.lastRead({ repo: 'Example/Garden-App', number: 2 }))?.state, 'measured')
 })
 
 test('a pull request found merged or closed is remembered and never asked about again', async () => {
@@ -335,7 +345,7 @@ test('a pull request found merged or closed is remembered and never asked about 
     const { gh, calls } = fakeGh({ view: { headRefOid: HEAD, isDraft: false, state } })
     const reader = qualityReader(gh, 600_000, () => now)
     assert.equal(await reader.refresh([one]), true)
-    assert.equal(reader.lastRead(one), null)
+    assert.equal(reader.lastRead(one), state.toLowerCase())
     now += 3_600_000
     await reader.refresh([one])
     await reader.refresh([one], { unfolded: true })
@@ -358,7 +368,7 @@ test('an unfolded card reads its open pull requests at once, at most once a minu
   await reader.refresh([one], { unfolded: true })
   assert.equal(calls.length, 0)
   // a card's read keeps every other pull request's last read
-  assert.equal(reader.lastRead(two)?.state, 'measured')
+  assert.equal(open(reader.lastRead(two))?.state, 'measured')
 })
 
 test('a pull request no item links any more is forgotten', async () => {
@@ -389,7 +399,7 @@ test('a pull request whose read failed is read again within minutes, not on its 
   }
   const reader = qualityReader(gh, 600_000, () => now)
   await reader.refresh([one])
-  assert.equal(reader.lastRead(one)?.state, 'failed')
+  assert.equal(open(reader.lastRead(one))?.state, 'failed')
   down = false
   now = 120_000
   calls.length = 0
@@ -397,7 +407,7 @@ test('a pull request whose read failed is read again within minutes, not on its 
   assert.equal(calls.length, 0)
   now = 180_000
   assert.equal(await reader.refresh([one]), true)
-  assert.equal(reader.lastRead(one)?.state, 'measured')
+  assert.equal(open(reader.lastRead(one))?.state, 'measured')
 })
 
 const mergeView = (fields: Record<string, unknown> = {}) => ({
@@ -413,10 +423,10 @@ const mergeView = (fields: Record<string, unknown> = {}) => ({
 
 test('the same read of the pull request says what GitHub says of merging it', async () => {
   const { gh, calls } = fakeGh({ view: mergeView(), runs: completed })
-  const quality = await readPrQuality(gh, PR, new Map())
+  const quality = await readOpen(gh, PR, new Map())
   assert.deepEqual(quality?.merge, { base: 'main', head: HEAD, mergeable: 'MERGEABLE', changesRequested: false })
   assert.equal(calls.filter((args) => args[0] === 'pr').length, 1)
-  const asked = await readPrQuality(
+  const asked = await readOpen(
     fakeGh({ view: mergeView({ mergeable: 'CONFLICTING', reviewDecision: 'CHANGES_REQUESTED' }), runs: completed }).gh,
     PR,
     new Map()
@@ -426,13 +436,13 @@ test('the same read of the pull request says what GitHub says of merging it', as
 
 test('a mergeable state GitHub has not worked out, or one the panel does not know, is unknown', async () => {
   for (const mergeable of ['UNKNOWN', 'SOMETHING_NEW', undefined]) {
-    const quality = await readPrQuality(fakeGh({ view: mergeView({ mergeable }), runs: completed }).gh, PR, new Map())
+    const quality = await readOpen(fakeGh({ view: mergeView({ mergeable }), runs: completed }).gh, PR, new Map())
     assert.equal(quality?.merge?.mergeable, 'UNKNOWN', String(mergeable))
   }
 })
 
 test('a pull request read without its base says nothing of merging it', async () => {
-  const quality = await readPrQuality(
+  const quality = await readOpen(
     fakeGh({ view: mergeView({ baseRefName: undefined }), runs: completed }).gh,
     PR,
     new Map()
@@ -443,7 +453,7 @@ test('a pull request read without its base says nothing of merging it', async ()
 test('a repo with no factory-quality workflow has no quality measured, and its pull request can be ready to merge', async () => {
   // gh's own words when the repo has no workflow by that name
   const runs = new Error('could not find any workflows named factory-quality')
-  const quality = await readPrQuality(fakeGh({ view: mergeView({ statusCheckRollup: [] }), runs }).gh, PR, new Map())
+  const quality = await readOpen(fakeGh({ view: mergeView({ statusCheckRollup: [] }), runs }).gh, PR, new Map())
   assert.deepEqual(quality, {
     ...PR,
     state: 'none',
@@ -456,7 +466,7 @@ test('a repo with no factory-quality workflow has no quality measured, and its p
 test('a quality read that fails once the pull request was read keeps its checks and what GitHub says of merging it', async () => {
   const down = new Error('HTTP 502: Bad Gateway')
   for (const answers of [{ runs: down }, { runs: completed, download: down }]) {
-    const quality = await readPrQuality(fakeGh({ view: mergeView(), ...answers }).gh, PR, new Map())
+    const quality = await readOpen(fakeGh({ view: mergeView(), ...answers }).gh, PR, new Map())
     assert.deepEqual(quality, {
       ...PR,
       state: 'failed',
@@ -469,13 +479,13 @@ test('a quality read that fails once the pull request was read keeps its checks 
 })
 
 test('a draft and a head already measured still carry what GitHub says of merging now', async () => {
-  const draft = await readPrQuality(fakeGh({ view: mergeView({ isDraft: true }) }).gh, PR, new Map())
+  const draft = await readOpen(fakeGh({ view: mergeView({ isDraft: true }) }).gh, PR, new Map())
   assert.equal(draft?.state, 'draft')
   assert.equal(draft?.merge?.base, 'main')
   const measured = new Map<string, PrQuality>()
-  await readPrQuality(fakeGh({ view: mergeView({ mergeable: 'UNKNOWN' }), runs: completed }).gh, PR, measured)
+  await readOpen(fakeGh({ view: mergeView({ mergeable: 'UNKNOWN' }), runs: completed }).gh, PR, measured)
   const again = fakeGh({ view: mergeView({ reviewDecision: 'CHANGES_REQUESTED' }), runs: completed })
-  const later = await readPrQuality(again.gh, PR, measured)
+  const later = await readOpen(again.gh, PR, measured)
   assert.deepEqual(later?.merge, { base: 'main', head: HEAD, mergeable: 'MERGEABLE', changesRequested: true })
   assert.equal(again.calls.length, 1)
 })
@@ -489,11 +499,52 @@ test('a pull request read again on purpose, once merged from the card, is read o
   }
   const reader = qualityReader(gh, 600_000, () => 0)
   await reader.refresh([PR])
-  assert.equal(reader.lastRead(PR)?.state, 'none')
+  assert.equal(open(reader.lastRead(PR))?.state, 'none')
   view = { ...view, state: 'MERGED' }
   reader.readAgain({ repo: 'Example/Garden-App', number: 42 })
   calls.length = 0
   assert.equal(await reader.refresh([PR]), true)
-  assert.equal(reader.lastRead(PR), null)
+  assert.equal(reader.lastRead(PR), 'merged')
   assert.equal(calls.length, 1)
+})
+
+test('outside the code health repos only the pull request is read: one call, no run and no quality', async () => {
+  const { gh, calls } = fakeGh({ view: mergeView() })
+  assert.deepEqual(await readOpen(gh, { ...PR, mergeOnly: true }, new Map()), {
+    ...PR,
+    mergeOnly: true,
+    state: 'none',
+    checks: [{ name: 'test', state: 'pass' }],
+    merge: { base: 'main', head: HEAD, mergeable: 'MERGEABLE', changesRequested: false }
+  })
+  assert.equal(calls.length, 1)
+})
+
+test('a repo added to the code health repos has its pull requests read again at once', async () => {
+  const { gh, calls } = fakeGh({ view: mergeView(), runs: completed })
+  const reader = qualityReader(gh, 600_000, () => 0)
+  await reader.refresh([{ ...PR, mergeOnly: true }])
+  assert.equal(calls.length, 1)
+  await reader.refresh([PR])
+  assert.equal(open(reader.lastRead(PR))?.state, 'measured')
+})
+
+test('GitHub still working out a merge is asked again within seconds, a few times, and says it is checking', async () => {
+  const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+  for (const [settlesAt, asks] of [
+    [3, 3],
+    [99, 4]
+  ] as const) {
+    let calls = 0
+    let heard = 0
+    const gh = async () => JSON.stringify(mergeView({ mergeable: ++calls < settlesAt ? 'UNKNOWN' : 'MERGEABLE' }))
+    const reader = qualityReader(gh, 600_000, () => 0, { onRead: () => heard++, askAgainMs: [10, 10, 10] })
+    await reader.refresh([{ ...PR, mergeOnly: true }])
+    assert.equal(notReady(open(reader.lastRead(PR))!), 'checking')
+    // the timers of the reader never keep a process open, so this waits with one of its own
+    await pause(120)
+    assert.equal(calls, asks)
+    assert.equal(notReady(open(reader.lastRead(PR))!), settlesAt === 99 ? 'unknown' : null)
+    assert.equal(heard, 2, 'told when it starts and when it is over')
+  }
 })

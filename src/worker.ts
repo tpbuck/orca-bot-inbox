@@ -27,7 +27,7 @@ import { laptopWatchdog, nasWatchdog } from './server/watchdogs.ts'
 import { readCodeHealth } from './server/codehealth.ts'
 import { codeHealthReposOf, type CodeRepo } from './codehealth.ts'
 import { qualityReader } from './server/quality.ts'
-import { prKey, qualityByItem, qualityPrs, type PrRef } from './quality.ts'
+import { prKey, qualityByItem, qualityPrs, withPrsRead, type PrRef } from './quality.ts'
 import { mergePr } from './server/merge.ts'
 import { mergeAnswer, prRef, readyPrs, type Settled } from './merge.ts'
 import { questionPictures, type AttachedPicture, type PicturePart } from './pictures.ts'
@@ -930,6 +930,8 @@ const GH_TIMEOUT_MS = 20_000
  * at once: each ask is a GitHub call, and a merged or closed one is never asked about again.
  */
 const QUALITY_EVERY_MS = 10 * 60_000
+/** While many pull requests are read one after another, the panel is told of those read since this often. */
+const READS_SHOWN_EVERY_MS = 2_000
 /** A request's closed items change only when one closes: read every two minutes, not with every read. */
 const CLOSED_EVERY_MS = 2 * 60_000
 
@@ -962,7 +964,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     codeHealthRead = codeHealthReader(gh, repos)
   }
   // each linked pull request's quality, as last read: a card says it is reading until its first read
-  const quality = qualityReader(gh, QUALITY_EVERY_MS)
+  const quality = qualityReader(gh, QUALITY_EVERY_MS, Date.now, { onRead: () => publishSoon() })
   // the closed items tied to requests, as last read: the board shows them from the first read on
   let closed: ClosedItem[] = []
   const closedRead = cachedFor(CLOSED_EVERY_MS, () => loadClosed(orcaCli, closed))
@@ -1020,7 +1022,8 @@ export default function activate(orca: OrcaWorkerApi): void {
       )
     if (Object.entries(await merges()).some(isPast))
       await keep(MERGES_KEY, merges, (kept) => Object.fromEntries(Object.entries(kept).filter((one) => !isPast(one))))
-    const mergedBoard = withMerges(withSnoozes(raw, await snoozes(), now), await merges())
+    const items = raw.items.map((item) => withPrsRead(item, quality.lastRead))
+    const mergedBoard = withMerges(withSnoozes({ ...raw, items }, await snoozes(), now), await merges())
     const answeredBoard = withAnswers(mergedBoard, await answered(), now)
     const board = {
       ...withStalls(answeredBoard, await nudges(), now),
@@ -1049,6 +1052,20 @@ export default function activate(orca: OrcaWorkerApi): void {
     }
     void nudgeUnanswered(board)
     return board
+  }
+
+  let soon: ReturnType<typeof setTimeout> | undefined
+  let readsShownAt = 0
+  /** Sends the board again with what was read of the pull requests since: at once, then once in a while. */
+  function publishSoon(): void {
+    soon ??= setTimeout(
+      () => {
+        soon = undefined
+        readsShownAt = Date.now()
+        if (latestRead) void publish(latestRead).catch(log)
+      },
+      Math.min(READS_SHOWN_EVERY_MS, Math.max(0, readsShownAt + READS_SHOWN_EVERY_MS - Date.now()))
+    )
   }
 
   // one round at a time: two reads that land together must not nudge the same answer twice
@@ -1138,7 +1155,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   const where = async (key: Parameters<typeof environmentOf>[1]) =>
     environmentOf(latestRead ?? (await read().catch(() => null)), key)
 
-  // as the code health: never waited on, and the board is sent again once a pull request's changes
+  // as the code health: never waited on. A card open now is told at once, the list as its reads come in
   function refreshQuality(items: readonly BotItem[], unfolded = false): void {
     void quality
       .refresh(
@@ -1147,7 +1164,9 @@ export default function activate(orca: OrcaWorkerApi): void {
       )
       .then(
         (changed) => {
-          if (changed && latestRead) void publish(latestRead).catch(log)
+          if (!changed || !latestRead) return
+          if (unfolded) void publish(latestRead).catch(log)
+          else publishSoon()
         },
         (error: unknown) =>
           orca.log(`pull request quality not read: ${error instanceof Error ? error.message : String(error)}`)
@@ -1173,9 +1192,8 @@ export default function activate(orca: OrcaWorkerApi): void {
       )
     )
   }
-  void applySettings()
-    .then(() => read())
-    .catch(log)
+  const settingsRead = applySettings()
+  void settingsRead.then(() => read()).catch(log)
   orca.settings.onDidChange(() => {
     void applySettings()
       .then(() => read())
@@ -1193,7 +1211,9 @@ export default function activate(orca: OrcaWorkerApi): void {
     pictureReader({ ssh: (args) => runForBytes('ssh', args, undefined, PICTURE_TIMEOUT_MS) })
   )
   orca.commands.register('bot-inbox.open', () => openPanel(orcaCli))
-  orca.panels.handle('board.load', () => (latest && Date.now() - latest.loadedAt < FRESH_MS ? latest : read()))
+  orca.panels.handle('board.load', () =>
+    latest && Date.now() - latest.loadedAt < FRESH_MS ? latest : settingsRead.then(read)
+  )
   orca.panels.handle('board.latest', () => latest ?? read())
   async function answerFrom({
     number,
@@ -1265,7 +1285,10 @@ export default function activate(orca: OrcaWorkerApi): void {
       item,
       { repo, number: pr },
       await where({ bot, number }),
-      (other) => (mergedBefore.has(prRef(other)) ? 'merged' : quality.lastRead(other) === null ? 'closed' : 'open'),
+      (other) => {
+        const last = quality.lastRead(other)
+        return mergedBefore.has(prRef(other)) ? 'merged' : typeof last === 'string' ? last : 'open'
+      },
       async () => (await answered())[key] ?? null,
       (question) => (asksNow = question)
     )
@@ -1314,9 +1337,10 @@ export default function activate(orca: OrcaWorkerApi): void {
     return publish(latestRead!)
   })
   orca.panels.handle('item.show', async ({ number, bot }) => {
+    const environment = await where({ bot, number })
     // an unfolded card is where a merge is weighed: its pull requests are read now, not on the clock
     refreshQuality(latestRead?.items.filter((item) => item.number === number && (!bot || item.bot === bot)) ?? [], true)
-    return pictures.show(number, await where({ bot, number }))
+    return pictures.show(number, environment)
   })
   orca.panels.handle('item.picture', async ({ number, bot, id, part }) =>
     pictures.part(number, id, part, await where({ bot, number }))

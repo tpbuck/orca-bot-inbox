@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { MergeFacts, PrCheck, PrQuality, QualityMetric } from '../protocol.ts'
-import { prKey, type PrRef } from '../quality.ts'
+import { prKey, type PrRead, type PrRef, type PrToRead } from '../quality.ts'
 
 type Gh = (args: string[]) => Promise<string>
 
@@ -134,21 +134,22 @@ export function mergeFactsOf(view: PrView): MergeFacts | null {
 }
 
 /**
- * The quality of the pull request's head, or null once it is merged or closed. `measured` keeps each
- * head measured, by `headKey`: a head seen before costs only the read of the pull request.
+ * What GitHub says of the pull request, with the quality of its head unless it is read for its merge alone.
+ * `measured` keeps each head measured, by `headKey`: a head seen before costs only the read of the pull request.
  */
-export async function readPrQuality(gh: Gh, pr: PrRef, measured: Map<string, PrQuality>): Promise<PrQuality | null> {
-  const { repo, number } = pr
+export async function readPrQuality(gh: Gh, pr: PrToRead, measured: Map<string, PrQuality>): Promise<PrRead> {
+  const { repo, number, mergeOnly } = pr
   // what the pull request itself says, kept when only its quality fails to read
-  let fresh: Pick<PrQuality, 'checks' | 'merge'> = {}
+  let fresh: Pick<PrQuality, 'checks' | 'merge' | 'mergeOnly'> = mergeOnly ? { mergeOnly } : {}
   try {
     const view = await viewPr(gh, pr)
-    if (view.state !== 'OPEN') return null
+    if (view.state !== 'OPEN') return view.state === 'MERGED' ? 'merged' : 'closed'
     // the checks, reviews and conflicts move while the head stays: they come with every read, never from what was kept
     const found = checksOf(view.statusCheckRollup)
     const merge = mergeFactsOf(view)
-    fresh = { ...(found ? { checks: found } : {}), ...(merge ? { merge } : {}) }
+    fresh = { ...fresh, ...(found ? { checks: found } : {}), ...(merge ? { merge } : {}) }
     if (view.isDraft === true) return { repo, number, ...fresh, state: 'draft' }
+    if (mergeOnly) return { repo, number, ...fresh, state: 'none' }
     const head = typeof view.headRefOid === 'string' ? view.headRefOid : ''
     const known = measured.get(headKey(repo, head))
     if (known) return { ...known, ...fresh }
@@ -172,59 +173,102 @@ export async function readPrQuality(gh: Gh, pr: PrRef, measured: Map<string, PrQ
 const UNFOLDED_EVERY_MS = 60_000
 /** A read that failed, as one made before the network is back after a sleep, is made again within minutes. */
 const FAILED_EVERY_MS = 3 * 60_000
+/** GitHub works out whether a pull request can be merged once it is asked: it is asked again after each of these. */
+const ASK_AGAIN_MS = [2_000, 4_000, 8_000]
+
+const isUndecided = (read: PrRead | undefined) =>
+  typeof read === 'object' && read.state !== 'draft' && read.merge?.mergeable === 'UNKNOWN'
 
 /**
  * The last read of each pull request asked for. One never read is read at once; an open one again once
  * `everyMs` has passed, or once a minute while its card is unfolded, or within minutes when its read
- * failed; one found merged or closed is never asked about again. Heads stay measured while a pull
- * request still points at them.
+ * failed or GitHub had not worked out its merge; one found merged or closed is never asked about again.
+ * The list's are read one at a time, a card's at once beside them. `onRead` hears each read that changed.
  */
-export function qualityReader(gh: Gh, everyMs: number, now: () => number = Date.now) {
-  const results = new Map<string, PrQuality | null>()
+export function qualityReader(
+  gh: Gh,
+  everyMs: number,
+  now: () => number = Date.now,
+  { onRead = () => undefined, askAgainMs = ASK_AGAIN_MS }: { onRead?: () => void; askAgainMs?: readonly number[] } = {}
+) {
+  const results = new Map<string, PrRead>()
   const readAt = new Map<string, number>()
   const measured = new Map<string, PrQuality>()
-  // one refresh at a time: the next works out what is due once the one before has read it
+  const reading = new Map<string, Promise<boolean>>()
+  const askingAgain = new Map<string, ReturnType<typeof setTimeout>>()
+  // one pass over the list at a time: the next works out what is due once the one before has read it
   let queue: Promise<unknown> = Promise.resolve()
 
-  async function read(prs: readonly PrRef[], unfolded: boolean): Promise<boolean> {
+  /** Reads one pull request, once however many ask; true when what it says changed. */
+  function readOne(pr: PrToRead, asks = 0): Promise<boolean> {
+    const key = prKey(pr)
+    const under = reading.get(key)
+    if (under) return under
+    clearTimeout(askingAgain.get(key))
+    askingAgain.delete(key)
+    const read = readPrQuality(gh, pr, measured).then((found) => {
+      const again = isUndecided(found) && asks < askAgainMs.length
+      const kept: PrRead = again && typeof found === 'object' ? { ...found, checking: true } : found
+      const changed = JSON.stringify(kept) !== JSON.stringify(results.get(key))
+      results.set(key, kept)
+      readAt.set(key, now())
+      reading.delete(key)
+      if (again) {
+        const timer = setTimeout(() => void (results.has(key) && readOne(pr, asks + 1)), askAgainMs[asks])
+        timer.unref()
+        askingAgain.set(key, timer)
+      }
+      if (changed) onRead()
+      return changed
+    })
+    reading.set(key, read)
+    return read
+  }
+
+  function isDue(pr: PrToRead, unfolded: boolean): boolean {
+    const last = results.get(prKey(pr))
+    if (last === undefined) return true
+    if (typeof last === 'string') return false
+    // a repo added to the Code health repos setting, or taken out of it
+    if (last.mergeOnly !== pr.mergeOnly) return true
+    const wait = unfolded ? UNFOLDED_EVERY_MS : everyMs
+    const soon = last.state === 'failed' || isUndecided(last)
+    return now() - readAt.get(prKey(pr))! >= (soon ? Math.min(wait, FAILED_EVERY_MS) : wait)
+  }
+
+  async function readList(prs: readonly PrToRead[]): Promise<boolean> {
     const asked = new Map(prs.map((pr) => [prKey(pr), pr] as const))
     let changed = false
-    // a card's read is of its own pull requests: only the whole list's forgets those no item links
-    if (!unfolded)
-      for (const key of [...results.keys()])
-        if (!asked.has(key)) {
-          results.delete(key)
-          readAt.delete(key)
-          changed = true
-        }
-    const wait = unfolded ? UNFOLDED_EVERY_MS : everyMs
-    // one at a time: each is a few calls to GitHub, and a card waits on none of them
-    for (const [key, pr] of asked) {
-      const last = results.get(key)
-      const due = last?.state === 'failed' ? Math.min(wait, FAILED_EVERY_MS) : wait
-      if (last === null || (last !== undefined && now() - readAt.get(key)! < due)) continue
-      const found = await readPrQuality(gh, pr, measured)
-      readAt.set(key, now())
-      if (JSON.stringify(found) !== JSON.stringify(last)) changed = true
-      results.set(key, found)
-    }
+    for (const key of [...results.keys()])
+      if (!asked.has(key)) {
+        results.delete(key)
+        readAt.delete(key)
+        changed = true
+      }
+    // one at a time: each is a call to GitHub or a few, and no card waits on them
+    for (const pr of asked.values()) if (isDue(pr, false) && (await readOne(pr))) changed = true
+    // heads stay measured while a pull request still points at them
     const heads = new Set(
-      [...results.values()].flatMap((one) => (one?.state === 'measured' ? [headKey(one.repo, one.head)] : []))
+      [...results.values()].flatMap((one) =>
+        typeof one === 'object' && one.state === 'measured' ? [headKey(one.repo, one.head)] : []
+      )
     )
     for (const key of measured.keys()) if (!heads.has(key)) measured.delete(key)
     return changed
   }
 
   return {
-    /** The pull request's last read: null once merged or closed, undefined before its first read. */
+    /** The pull request's last read; undefined before its first. */
     lastRead: (pr: PrRef) => results.get(prKey(pr)),
     /** Reads the pull request on the next refresh, whatever its clock says: one just merged from the card. */
     readAgain(pr: PrRef): void {
       readAt.set(prKey(pr), -Infinity)
     },
-    /** Reads what is due, `unfolded` for a card open now; true when what the panel shows changed. */
-    refresh(prs: readonly PrRef[], { unfolded = false }: { unfolded?: boolean } = {}): Promise<boolean> {
-      const next = queue.then(() => read(prs, unfolded))
+    /** Reads what is due, `unfolded` for a card open now, ahead of the list; true when something changed. */
+    async refresh(prs: readonly PrToRead[], { unfolded = false }: { unfolded?: boolean } = {}): Promise<boolean> {
+      if (unfolded)
+        return (await Promise.all(prs.filter((pr) => isDue(pr, true)).map((pr) => readOne(pr)))).includes(true)
+      const next = queue.then(() => readList(prs))
       queue = next.catch(() => undefined)
       return next
     }

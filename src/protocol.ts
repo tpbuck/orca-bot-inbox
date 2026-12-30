@@ -154,6 +154,8 @@ export type Progress = {
 }
 
 export type PrProgress = {
+  /** Which pull request it is, when its link names one. */
+  link?: { repo: string; number: number }
   state: 'open' | 'draft' | 'merged' | 'closed'
   /** `neutral` when the pull request has no checks; null when Orca does not know yet. */
   checks: 'success' | 'failure' | 'pending' | 'neutral' | null
@@ -292,7 +294,16 @@ export type MergeFacts = {
  * `checks` names the head's checks and `merge` what GitHub says of merging it, from the same read;
  * both absent when the pull request could not be read.
  */
-export type PrQuality = { repo: string; number: number; checks?: PrCheck[]; merge?: MergeFacts } & (
+export type PrQuality = {
+  repo: string
+  number: number
+  checks?: PrCheck[]
+  merge?: MergeFacts
+  /** Its repo is not one of the Code health repos setting: read for its merge alone, with no quality to show. */
+  mergeOnly?: true
+  /** GitHub is still working out whether it can be merged, and is asked again within seconds. */
+  checking?: true
+} & (
   | { state: 'measured'; head: string; metrics: QualityMetric[] }
   /** A draft runs no check. */
   | { state: 'draft' }
@@ -338,8 +349,8 @@ export type Board = {
   /** Each project of the Code health repos setting, in its order, as last read (at most hourly). */
   codeHealth: CodeHealth[]
   /**
-   * By item key (bot and number), the quality of each open pull request the item links in a repo of the
-   * Code health repos setting; an item with none is left out.
+   * By item key (bot and number), what was read of each open pull request the item links: whether it can be
+   * merged and, in a repo of the Code health repos setting, its quality. An item with none is left out.
    */
   quality: Record<string, PrQuality[]>
   /** The threads pinned to Focus, in their order. */

@@ -34,12 +34,19 @@ type RawLink = {
   wakesAt?: unknown
 }
 
+/** The pull request a ref names, `owner/repo#12`. */
+function linkOf(ref: string): Pick<PrProgress, 'link'> {
+  const [, repo, number] = /^([\w.-]+\/[\w.-]+)#(\d+)$/.exec(ref) ?? []
+  return repo ? { link: { repo, number: Number(number) } } : {}
+}
+
 /** A pull request whose state Orca checked, keyed by its ref; one Orca has not checked yet is left out. */
 function checkedPr(pr: RawPr | undefined, ref: unknown): [string, PrProgress] | null {
   if (!pr || typeof pr.state !== 'string' || !PR_STATES.has(pr.state) || typeof ref !== 'string') return null
   return [
     ref,
     {
+      ...linkOf(ref),
       state: pr.state as PrProgress['state'],
       checks: typeof pr.checks === 'string' && CHECKS.has(pr.checks) ? (pr.checks as PrProgress['checks']) : null,
       changesRequested: pr.review === 'CHANGES_REQUESTED'

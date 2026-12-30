@@ -41,13 +41,16 @@ test('an open pull request, mergeable, its checks passed and no change asked, is
   ])
 })
 
-test('what is not ready says why, unless it was not read or is merged already', () => {
+test('what has no button says why, also while it is read, unless it is merged already', () => {
   const failed = ready(42, { checks: [{ name: 'links', state: 'fail' }] })
   assert.deepEqual(
     waitingPrs([linked(42), linked(43), linked(44)], [failed, ready(43), { ...ready(44), state: 'reading' }]).map(
       ({ pr, why }) => [pr.number, why]
     ),
-    [[42, 'checks']]
+    [
+      [42, 'checks'],
+      [44, 'checking']
+    ]
   )
   assert.deepEqual(waitingPrs([linked(42, { state: 'merged' })], [failed]), [])
 })
@@ -79,7 +82,12 @@ test('each pull request not ready to merge is left out, with why', () => {
     ['whose review asks for changes', ready(42, { merge: { ...base, changesRequested: true } }), 'changes'],
     ['whose checks were not read', ready(42, { checks: undefined }), 'unread'],
     ['not read for merging', ready(42, { merge: undefined }), 'unread'],
-    ['still being read', { repo: 'example/garden-app', number: 42, state: 'reading' }, 'unread'],
+    ['still being read', { repo: 'example/garden-app', number: 42, state: 'reading' }, 'checking'],
+    [
+      'GitHub is asked again about',
+      ready(42, { merge: { ...base, mergeable: 'UNKNOWN' }, checking: true }),
+      'checking'
+    ],
     [
       'that could not be read',
       { repo: 'example/garden-app', number: 42, state: 'failed', reason: 'HTTP 502' },
@@ -92,9 +100,11 @@ test('each pull request not ready to merge is left out, with why', () => {
   }
 })
 
-test('a pull request Orca saw merged, closed, as a draft or not at all is never offered, whatever its last read', () => {
-  for (const state of ['merged', 'closed', 'draft', null] as const)
-    assert.deepEqual(mergeablePrs([linked(42, { state })], [ready(42)]), [], String(state))
+test('GitHub’s last read decides, whatever Orca saw or did not; one Orca saw merged or closed is never offered', () => {
+  for (const state of ['open', 'draft', null] as const)
+    assert.equal(mergeablePrs([linked(42, { state })], [ready(42)]).length, 1, String(state))
+  for (const state of ['merged', 'closed'] as const)
+    assert.deepEqual(mergeablePrs([linked(42, { state })], [ready(42)]), [], state)
 })
 
 test('a linked pull request the worker did not read is not offered', () => {

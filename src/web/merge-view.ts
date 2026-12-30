@@ -128,9 +128,7 @@ export function MergeButtons({
                   <${Icon} name="prMerged" size=${14} />${strings.button(ref)}</button
                 ><span class="merge-facts"
                   >${pr.title ? html`<span class="merge-title">${pr.title}</span>` : null}<span class="muted"
-                    ><${Icon} name="check" size=${12} />${(pr.passed ? t().turn.checksPassed : t().turn.noConflict)(
-                      pr.base
-                    )}</span
+                    >${pr.passed ? html`<${Icon} name="check" size=${12} />` : null}${(pr.passed ? t().turn.checksPassed : t().turn.noChecks)(pr.base)}</span
                   ></span
                 >`
             : null
@@ -140,15 +138,17 @@ export function MergeButtons({
   </section>`
 }
 
-/** Why the item's other open pull requests can't be merged yet, a line each. */
+/** Why the item's other open pull requests have no button, a line each, in its place. */
 export function NotReadyLines({ prs, quality }: { prs: readonly LinkedPr[]; quality: readonly PrQuality[] }) {
   const waiting = waitingPrs(prs, quality)
   if (!waiting.length) return null
   return html`<ul class="not-ready">
     ${waiting.map(
       ({ pr, why }) =>
-        html`<li key=${prKey(pr)}>
-          <${Icon} name="blocked" size=${13} /><span>${prRef(pr)} · ${t().merge.notReady[why]}</span>
+        html`<li key=${prKey(pr)} aria-busy=${why === 'checking' ? 'true' : undefined}>
+          <${Icon} name=${why === 'checking' ? 'refresh' : 'blocked'} size=${13} /><span
+            >${prRef(pr)} · ${t().merge.notReady[why]}</span
+          >
         </li>`
     )}
   </ul>`
