@@ -20,7 +20,7 @@ type RawEvent = {
   actor?: { kind?: unknown } | null
   data?: Record<string, unknown> | null
 }
-type RawDecision = { question?: unknown; replies?: { label?: unknown; recommended?: unknown }[] }
+type RawDecision = { question?: unknown; replies?: { label?: unknown; recommended?: unknown }[]; multi?: unknown }
 export type RawShow = {
   item?: {
     status?: unknown
@@ -112,7 +112,7 @@ export function toItemDetail(given: RawShow, on: string | null = null): ItemDeta
     const replies = (decision.replies ?? []).flatMap((reply) =>
       str(reply.label) ? [{ label: str(reply.label)!, recommended: reply.recommended === true }] : []
     )
-    return [{ question, replies }]
+    return [{ question, replies, ...(decision.multi === true ? { several: true as const } : {}) }]
   })
   const askedText = str(asked?.text)
   const questions = decisions.map((decision) => decision.question)

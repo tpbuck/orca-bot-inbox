@@ -185,8 +185,11 @@ export type FocusRequest = { number: number; bot?: string; open?: ('detail' | 'h
 export type ItemDetail = {
   /** The event of the question these decisions are: what an answer to them is for. */
   questionId: string | null
-  /** What the bot asks, at most five, each with the replies it offers (the recommended one marked). */
-  decisions: { question: string; replies: { label: string; recommended: boolean }[] }[]
+  /**
+   * What the bot asks, at most five, each with the replies it offers (the recommended one marked); `several`
+   * when more than one of them may be the answer.
+   */
+  decisions: { question: string; replies: { label: string; recommended: boolean }[]; several?: true }[]
   /** Questions past the fifth, left to the chat. */
   moreDecisions: number
   /** The text that explains the ask: the question's own prose, else the bot's latest comment. Markdown. */

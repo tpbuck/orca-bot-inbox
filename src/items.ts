@@ -158,12 +158,12 @@ export function dateMention(now: number, ...texts: (string | null)[]): string | 
 
 /** A word that reads as a name: capitalised (`Kinkslap`, `CRM`) or a slug (`youinv-web`, `v2`). */
 
-type RawDecision = { question?: unknown; replies?: { label?: unknown; recommended?: unknown }[] }
+type RawDecision = { question?: unknown; replies?: { label?: unknown; recommended?: unknown }[]; multi?: unknown }
 
-/** One question with a recommended reply: the row can offer it; several questions need the detail. */
+/** One question with a recommended reply: the row can offer it; several questions, or answers, need the detail. */
 function quickReplyOf(raw: RawItem['question']): BotItem['quickReply'] {
   const decisions = Array.isArray(raw?.decisions) ? (raw!.decisions as RawDecision[]) : []
-  if (decisions.length !== 1) return null
+  if (decisions.length !== 1 || decisions[0]!.multi === true) return null
   const question = text(decisions[0]!.question)
   const recommended = (decisions[0]!.replies ?? []).find((reply) => reply?.recommended === true)
   const label = text(recommended?.label)

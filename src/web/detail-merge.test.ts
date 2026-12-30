@@ -227,3 +227,13 @@ test('a pull request with no button says why in its place, wherever its item sta
       'Checks passed, no conflict with main'
     )
   }))
+
+test('a merge is never offered as the answer to a question that takes several', () => {
+  const only = { question: 'Which are done?', replies: [{ label: 'The paths', recommended: false }] }
+  const made = { merged: ['example/garden-app#42'] }
+  card({ item: made, detail: { decisions: [only] } }, (root) => assert.equal(root.all('.merged-reply').length, 1))
+  card({ item: made, detail: { decisions: [{ ...only, several: true }] } }, (root) => {
+    assert.equal(root.all('.merged-reply').length, 0)
+    assert.equal(root.all('[type="checkbox"]').length, 1)
+  })
+})

@@ -304,6 +304,8 @@ test('a single question with a recommended reply is offered on the row, several 
   })
   assert.equal(toBotItem('Cofounder', raw([...one, ...one]), NOW)?.quickReply, null)
   assert.equal(toBotItem('Cofounder', raw([{ question: 'Q', replies: [{ label: 'A' }] }]), NOW)?.quickReply, null)
+  // one press would send one answer as if it were all of them
+  assert.equal(toBotItem('Cofounder', raw([{ ...one[0], multi: true }]), NOW)?.quickReply, null)
 })
 
 test('with several questions, the row keeps the first in full and counts the others; a deadline in any of them is found', () => {

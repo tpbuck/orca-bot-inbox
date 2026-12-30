@@ -16,7 +16,10 @@ import {
   begun,
   carried,
   draftOn,
+  isSeveral,
   looseWords,
+  picksOf,
+  picksText,
   startDraft,
   unsentWords,
   type Answer,
@@ -24,6 +27,7 @@ import {
 } from './drafts'
 import { evidenceLabel, Later, Why } from './evidence-view'
 import { Icon } from './icon'
+import { isTypedIn } from './keys'
 import { InlineOrTable, LinkedText } from './markdown-view'
 import { MergeButtons, NotReadyLines, type MergeEntry, type MergeStep } from './merge-view'
 import { NamePill, SentReplies, YouSaid } from './meta-view'
@@ -31,8 +35,13 @@ import { snoozeChoices } from './view'
 
 /** The replies a question lists before it points to the chat for the rest. */
 const MAX_REPLIES = 5
-/** The replies a question shows, the recommended first, as Orca orders them; the others keep the bot's order. */
-function shownReplies<Reply extends { recommended: boolean }>(replies: Reply[]): Reply[] {
+/**
+ * The replies a question shows, the recommended first, as Orca orders them; the others keep the bot's order. One
+ * that takes several answers shows them all in the bot's order, which is the order they are sent in.
+ */
+function shownReplies(ask: ItemDetail['decisions'][number]): ItemDetail['decisions'][number]['replies'] {
+  const { replies } = ask
+  if (isSeveral(ask)) return replies
   return [...replies.filter((reply) => reply.recommended), ...replies.filter((reply) => !reply.recommended)].slice(
     0,
     MAX_REPLIES
@@ -271,7 +280,9 @@ export function Detail({
       focusNext === 'undo'
         ? root?.querySelector<HTMLElement>('.pending button')
         : (root?.querySelector<HTMLElement>('.ask-block.open .reply.chosen') ??
-          root?.querySelector<HTMLElement>('.ask-block.open button.reply, .ask-block.open textarea'))
+          root?.querySelector<HTMLElement>(
+            '.ask-block.open button.reply, .ask-block.open .reply input, .ask-block.open textarea'
+          ))
     target?.focus()
     setFocusNext(null)
   })
@@ -297,6 +308,16 @@ export function Detail({
     // the last open question answered: the whole answer leaves, with a few seconds to take it back
     if (answersOf(after, asks).length === asks.length) leave(after)
     else setFocusNext('open')
+  }
+  // of a question that takes several answers: what is ticked and added so far, or what was sent and is not changed yet
+  const sentParts = (index: number) => picksOf(asks[index]!, sentReply(index) ?? '')
+  const pickedAt = (index: number) => draft.picked?.[textAt(index)] ?? sentParts(index).picked
+  const wordsAt = (index: number) =>
+    draft.typed[textAt(index)] ?? (isSeveral(asks[index]) ? sentParts(index).words : '')
+  function tick(index: number, label: string): void {
+    const picked = pickedAt(index)
+    const next = picked.includes(label) ? picked.filter((one) => one !== label) : [...picked, label]
+    save({ picked: { ...draft.picked, [textAt(index)]: next } })
   }
   function holdOwn(index: number): void {
     const words = draft.typed[textAt(index)]?.trim()
@@ -335,7 +356,7 @@ export function Detail({
       maxlength=${MAX_REPLY}
       aria-label=${label}
       placeholder=${placeholder}
-      value=${draft.typed[textAt(index)] ?? ''}
+      value=${wordsAt(index)}
       onInput=${(event: Event) => {
         const { value } = event.target as HTMLTextAreaElement
         const emptied = !value.trim() && draft.moved === textAt(index)
@@ -344,28 +365,30 @@ export function Detail({
       onKeyDown=${(event: KeyboardEvent) => {
         if (event.key !== 'Enter' || event.isComposing) return
         event.preventDefault()
-        holdOwn(index)
+        // several answers leave by their button alone
+        if (!isSeveral(asks[index])) holdOwn(index)
       }}
     ></textarea>`
   const useOwn = (index: number) =>
     draft.typed[textAt(index)]?.trim()
       ? html`<button class="small-button" onClick=${() => holdOwn(index)}>${turn.useThis}</button>`
       : null
-  // a digit answers the open question in view that has the keyboard, in the order its replies are listed; the
-  // next digit writes your own
-  const latestAsk = useRef({ asks, openIndex, hold })
-  latestAsk.current = { asks, openIndex, hold }
+  // a digit answers the open question in view that has the keyboard, in the order its replies are listed, or ticks
+  // one of several; the next digit writes your own
+  const pick = (index: number, label: string) => (isSeveral(asks[index]) ? tick : hold)(index, label)
+  const latestAsk = useRef({ asks, openIndex, pick })
+  latestAsk.current = { asks, openIndex, pick }
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      const { asks: listed, openIndex: at, hold: answer } = latestAsk.current
+      const { asks: listed, openIndex: at, pick: answer } = latestAsk.current
       const target = event.target as HTMLElement
       if (at === null || event.defaultPrevented || event.repeat) return
       if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || !/^[1-9]$/.test(event.key)) return
-      if (target.closest('input, textarea, select, [role="menu"]')) return
+      if (isTypedIn(target)) return
       const block = rootRef.current?.querySelector<HTMLElement>('.ask-block.open')
       if (!block || !hasKeys(block, target)) return
       const digit = Number(event.key)
-      const replies = shownReplies(listed[at]!.replies)
+      const replies = shownReplies(listed[at]!)
       // an answer is given to a question and a reply that can be read
       if (!replies.length || !inView(block.querySelector('.replies')?.children[digit - 1])) return
       if (digit <= replies.length) answer(at, plainText(replies[digit - 1]!.label))
@@ -419,7 +442,7 @@ export function Detail({
   // with a merge to make that a reply only reports, the button is the press to make: the replies stay plain
   const readyFirst =
     readyPrs(item, quality).length > 0 &&
-    asks.some((ask) => ask.replies.some((reply) => saysMerged(plainText(reply.label))))
+    asks.some((ask) => !isSeveral(ask) && ask.replies.some((reply) => saysMerged(plainText(reply.label))))
   const mergeButtons = html`<${MergeButtons}
       ready=${readyPrs({ ...item, merged: [] }, quality)}
       merges=${merge.entries}
@@ -433,10 +456,14 @@ export function Detail({
       prs=${item.prs.filter((pr) => !item.merged.includes(prRef(pr)) && !merge.entries.some((entry) => prRef(entry.pr) === prRef(pr)))}
       quality=${quality}
     />`
-  // a merge that may not be all the question asks leaves it open: one press says so, unless a reply already does
+  // a merge that may not be all the question asks leaves it open: one press says so, unless a reply already does, or
+  // the question takes several answers
   const openAsk = openIndex === null || replaced ? undefined : asks[openIndex]
   const mergedReply =
-    openAsk && item.merged.length && !openAsk.replies.some((reply) => saysMerged(plainText(reply.label)))
+    openAsk &&
+    !isSeveral(openAsk) &&
+    item.merged.length &&
+    !openAsk.replies.some((reply) => saysMerged(plainText(reply.label)))
       ? html`<button
           class="nudge merged-reply"
           title=${t().merge.iMergedTip(plainText(openAsk.question))}
@@ -451,8 +478,10 @@ export function Detail({
   const fits = replaced ? answersOf(carried(draft, detail.questionId, detail.decisions, now)).length : 0
   const link = asksNow || evidence.beside ? evidenceLabel(item, detail, evidence.beside) : null
   const later = !evidence.beside && (evidence.open || !asksNow)
+  // choices ticked and not taken yet would be left out
+  const picking = openIndex !== null && isSeveral(asks[openIndex]) && pickedAt(openIndex).length > 0
   const sendNow =
-    canAnswer && !failed && !replaced && several && held.length > 0 && openIndex !== null && reopened < 0
+    canAnswer && !picking && !failed && !replaced && several && held.length > 0 && openIndex !== null && reopened < 0
       ? html`<button class="act" onClick=${() => leave(draft)}>
           <${Icon} name="send" size=${13} />${turn.sendNow(held.length)}
         </button>`
@@ -479,11 +508,53 @@ export function Detail({
       }
     </div>`
   }
+  /** The choices of a question that takes several answers, what may be added, and the one button that takes them. */
+  const picksForm = (index: number) => {
+    const ask = asks[index]!
+    const question = textAt(index)
+    const reply = picksText(ask, pickedAt(index), wordsAt(index))
+    const last = !!sentHere || asks.every((_, at) => at === index || heldAt(at) !== undefined)
+    return html`<div role="group" aria-label=${`${question} ${turn.pickSeveral}`}>
+        <p class="muted small pick-hint">${turn.pickSeveral}</p>
+        <ol class="replies">
+          ${shownReplies(ask).map((option, at) => {
+            const label = plainText(option.label)
+            const picked = pickedAt(index).includes(label)
+            return html`<li key=${label}>
+              <label class=${`reply${picked ? ' picked' : ''}`}>
+                <input
+                  type="checkbox"
+                  checked=${picked}
+                  aria-keyshortcuts=${String(at + 1)}
+                  onChange=${() => tick(index, label)}
+                />
+                <span class="label">${label}</span>
+                ${
+                  option.recommended
+                    ? html`<span class="mark"><${Icon} name="star" size=${13} />${turn.recommended}</span>`
+                    : null
+                }
+              </label>
+            </li>`
+          })}
+          <li class="other"><label class="reply">${ownInput(index, turn.addWords, turn.addWords)}</label></li>
+        </ol>
+      </div>
+      <div class="actions">
+        <button
+          class="answer send-picks"
+          disabled=${!reply || replaced || reply === sentReply(index)}
+          onClick=${() => (sentHere ? changeSent : hold)(index, reply)}
+        >
+          ${last ? turn.sendPicks : turn.nextQuestion}
+        </button>
+      </div>`
+  }
   const openBlock = (index: number) => {
     const ask = asks[index]!
     const changing = reopened >= 0
     const before = heldAt(index)
-    const replies = shownReplies(ask.replies)
+    const replies = shownReplies(ask)
     return html`<div class="ask-block open" key=${textAt(index)}>
       <p class="q-at">
         ${changing ? turn.changing(index + 1, asks.length) : several ? turn.questionOf(index + 1, asks.length) : null}
@@ -491,37 +562,39 @@ export function Detail({
       <div class="q"><${InlineOrTable} source=${ask.question} /></div>
       ${reasons}
       ${
-        replies.length
-          ? html`<ol class=${`replies${readyFirst ? ' plain' : ''}`} aria-label=${textAt(index)}>
-                ${replies.map((option, at) => {
-                  const label = plainText(option.label)
-                  const chosen = before === label
-                  const filled = option.recommended && !changing && !readyFirst
-                  return html`<li>
-                    <button
-                      class=${`reply${chosen ? ' chosen' : ''}${filled ? ' recommended' : ''}`}
-                      aria-pressed=${chosen}
-                      aria-keyshortcuts=${String(at + 1)}
-                      onClick=${() => hold(index, label)}
-                    >
-                      <span class="label">${label}</span>
-                      ${
-                        option.recommended && !readyFirst
-                          ? html`<span class="mark"><${Icon} name="star" size=${13} />${turn.recommended}</span>`
-                          : null
-                      }
-                      ${chosen ? html`<span class="mark"><${Icon} name="check" size=${13} />${turn.yourAnswer}</span>` : null}
-                    </button>
-                  </li>`
-                })}
-                <li class="other">
-                  <label class="reply">${ownInput(index, strings.ownAnswer, turn.ownWords)}</label>${useOwn(index)}
-                </li>
-              </ol>
-              ${ask.replies.length > MAX_REPLIES ? html`<p class="muted small">${strings.moreReplies(ask.replies.length - MAX_REPLIES)}</p>` : null}`
-          : html`<div class="own-line">
-              ${ownInput(index, strings.yourAnswer, strings.write, 'own')}${useOwn(index)}
-            </div>`
+        isSeveral(ask)
+          ? picksForm(index)
+          : replies.length
+            ? html`<ol class=${`replies${readyFirst ? ' plain' : ''}`} aria-label=${textAt(index)}>
+                  ${replies.map((option, at) => {
+                    const label = plainText(option.label)
+                    const chosen = before === label
+                    const filled = option.recommended && !changing && !readyFirst
+                    return html`<li>
+                      <button
+                        class=${`reply${chosen ? ' chosen' : ''}${filled ? ' recommended' : ''}`}
+                        aria-pressed=${chosen}
+                        aria-keyshortcuts=${String(at + 1)}
+                        onClick=${() => hold(index, label)}
+                      >
+                        <span class="label">${label}</span>
+                        ${
+                          option.recommended && !readyFirst
+                            ? html`<span class="mark"><${Icon} name="star" size=${13} />${turn.recommended}</span>`
+                            : null
+                        }
+                        ${chosen ? html`<span class="mark"><${Icon} name="check" size=${13} />${turn.yourAnswer}</span>` : null}
+                      </button>
+                    </li>`
+                  })}
+                  <li class="other">
+                    <label class="reply">${ownInput(index, strings.ownAnswer, turn.ownWords)}</label>${useOwn(index)}
+                  </li>
+                </ol>
+                ${ask.replies.length > MAX_REPLIES ? html`<p class="muted small">${strings.moreReplies(ask.replies.length - MAX_REPLIES)}</p>` : null}`
+            : html`<div class="own-line">
+                ${ownInput(index, strings.yourAnswer, strings.write, 'own')}${useOwn(index)}
+              </div>`
       }
       ${
         draft.moved === textAt(index) && draft.typed[draft.moved]?.trim()
@@ -534,7 +607,11 @@ export function Detail({
               <button
                 class="small-button"
                 onClick=${() => {
-                  const back = save({ reopened: null })
+                  // the answer stays as it was, whatever was ticked meanwhile
+                  const picked = isSeveral(ask) && {
+                    picked: { ...draft.picked, [textAt(index)]: picksOf(ask, before).picked }
+                  }
+                  const back = save({ reopened: null, ...picked })
                   if (complete) leave(back)
                   else setFocusNext('open')
                 }}
@@ -561,13 +638,18 @@ export function Detail({
                 source=${ask.question}
               />
             </div>
-            <${SentReplies}
-              replies=${shownReplies(ask.replies)}
-              sent=${sentReply(index)}
-              at=${sentHere.at}
-              now=${now}
-              onPick=${(reply: string) => changeSent(index, reply)}
-            />
+            ${
+              isSeveral(ask)
+                ? html`${saidTo(index).length ? html`<${YouSaid} answer=${{ at: sentHere.at, answers: saidTo(index) }} now=${now} underQuestion />` : null}
+                  ${picksForm(index)}`
+                : html`<${SentReplies}
+                    replies=${shownReplies(ask)}
+                    sent=${sentReply(index)}
+                    at=${sentHere.at}
+                    now=${now}
+                    onPick=${(reply: string) => changeSent(index, reply)}
+                  />`
+            }
           </div>`
       )
     : asks.map((ask, index) => {
@@ -624,7 +706,7 @@ export function Detail({
           : null
       }
       ${asksNow ? questions : item.waitsOn ? html`<p class="q waits"><${LinkedText} text=${item.waitsOn} /></p>` : null}
-      ${sentHere && asksNow ? html`<p class="muted small">${strings.changeAnswer}</p>` : null}
+      ${sentHere && asks.some((ask) => !isSeveral(ask)) ? html`<p class="muted small">${strings.changeAnswer}</p>` : null}
       ${detail.moreDecisions ? html`<p class="muted small">${strings.moreQuestions(detail.moreDecisions)}</p>` : null}
       ${actions}
       ${
