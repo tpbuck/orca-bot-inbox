@@ -225,6 +225,20 @@ test('a merge answers no question that may be about another pull request, in any
     'Is item #42 done?',
     'As-tu fusionné la PR 43 ?',
     'As-tu fusionné la pull request des docs ?',
+    'Did you merge seed-api 43?',
+    'Did you merge seed-api 42?',
+    'Did you merge GH-43?',
+    'Did you merge the docs change?',
+    'Did you merge the docs?',
+    'Is the watering table in?',
+    'May the bed map go live?',
+    'Is PR #42 (the bed map) in?',
+    'Are the 3 small fixes ready to merge?',
+    'Are the changes for the docs in?',
+    'Did you merge the second part?',
+    'Did you merge both?',
+    'As-tu fusionné les changements des docs ?',
+    '문서 변경을 병합했나요?',
     '문서 PR을 병합했나요?',
     'PR 43을 병합했나요?'
   ])
@@ -234,8 +248,11 @@ test('a merge answers no question that may be about another pull request, in any
   // named as the one merged, or no pull request named at all
   for (const question of [
     'Are the small fixes ready to merge?',
-    'Are the 3 small fixes ready to merge?',
-    'May the bed map go live?',
+    'Are the changes in?',
+    'May it go live now?',
+    'Is it ready to go out?',
+    'Did you merge GH-42?',
+    'Did you merge 42?',
     'The pull request is ready. Did you merge it?',
     'Is this one in?',
     'Did you merge PR 42?',
@@ -244,8 +261,6 @@ test('a merge answers no question that may be about another pull request, in any
     'Did you merge garden-app#42?',
     'Is github.com/example/garden-app/pull/42 in?',
     'Did you merge PR#42?',
-    'Is PR #42 (the bed map) in?',
-    'The bed map (#42) is ready. Is it in?',
     'As-tu fusionné la PR 42 ?',
     'PR 42를 병합했나요?',
     '이 PR을 병합했나요?'

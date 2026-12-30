@@ -13,7 +13,7 @@ const SEEN = { head: 'a1b2c3d', base: 'main' }
 const LANGUAGE = { language: 'en' }
 
 type Ask = { question: string; replies: string[] }
-const GO_LIVE: Ask = { question: 'May the bed map go live?', replies: ['Yes, I merged it', 'Not yet'] }
+const GO_LIVE: Ask = { question: 'May it go live?', replies: ['Yes, I merged it', 'Not yet'] }
 
 const row = (
   {
@@ -85,12 +85,12 @@ test('a merge from the card answers the question that asked for it: it leaves Ne
   assert.deepEqual(result, { merged: true, told: true, answered: true })
   const item = await shown()
   assert.equal(item.status, 'waiting')
-  assert.deepEqual(item.yourAnswer?.answers, [{ question: 'May the bed map go live?', reply: 'Yes, I merged it' }])
+  assert.deepEqual(item.yourAnswer?.answers, [{ question: 'May it go live?', reply: 'Yes, I merged it' }])
   assert.deepEqual(item.merged, ['example/garden-app#42'])
   const mail = sentMail()
   assert.equal(mail.length, 1)
   assert.match(mail[0]!, /merged https:\/\/github\.com\/example\/garden-app\/pull\/42/)
-  assert.match(mail[0]!, /Question: May the bed map go live\?\nAnswer: Yes, I merged it/)
+  assert.match(mail[0]!, /Question: May it go live\?\nAnswer: Yes, I merged it/)
 })
 
 test('it stays answered over a refresh and a restart, until the bot asks something new', async () => {
@@ -154,10 +154,11 @@ test('with another pull request still to merge, or one nobody can tell of, the q
   await staysOpen(await merge())
 })
 
-test('a question about a pull request the item does not link stays open, however it is named', async () => {
-  await start(row({ asks: [{ question: 'Merge PR 43?', replies: ['Merge it', 'Not yet'] }] }))
-  await staysOpen(await merge())
-})
+for (const question of ['Merge PR 43?', 'Did you merge seed-api 43?', 'Did you merge GH-43?', 'Is the docs change in?'])
+  test(`a question that may be about something else stays open: ${question}`, async () => {
+    await start(row({ asks: [{ question, replies: ['I merged it', 'Not yet'] }] }))
+    await staysOpen(await merge())
+  })
 
 test('two pull requests, merged at the same moment: the second one answers, for both', async () => {
   await start(

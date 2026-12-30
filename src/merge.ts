@@ -86,53 +86,46 @@ const SAYS_SEVERAL = /\b(?:them|both|all|les)\b/i
 /** "Merge it" asks for a merge, of anything; "I merged it" says one was made. */
 const ASKS_TO_MERGE = /^(?:(?:yes|oui)[,.!]?\s+)?merge\b/i
 const SPEAKS_OF_A_PR = /#\d|\/pull\/\d|\bpull requests?\b|\bPRs?\b/i
-/** Where a question speaks of a pull request: `owner/repo#12`, an address, "PR 12", "the docs PR", "this one", "merge 12". */
-const MENTION =
-  /(?:\b(?:pull requests?|merge requests?|PRs?|MRs?|branch(?:e|es)?|ones?)\b|풀 리퀘스트|브랜치)(?:[\s-]*(?:#|no\.?|n°|number|numéro)?\s*(?<named>\d+))?|(?<repo>[^\s"“«(]*?)(?:#|\/pull\/)(?<number>\d+)|\b(?:merged?|fusionnée?s?|fusionner)\s+(?<bare>\d+)/gi
-/** More than one, as a mention says it. */
-const PLURAL = /^(?:pull requests|merge requests|PRs|MRs|branches|ones)/i
-/** Words before a mention that do not say which pull request it is; any other word may ("the docs PR"). */
-const TELLS_NOTHING = new Set(
-  `the this that these those your my our a an all both open linked is are was were did do does has have can may should
-  if in on of with and or merge merged merging approve review see for to le la les cette ces ta tes ma mes une de du
-  sur dans et ou si fusionner fusionné fusionnée 이 그 해당`.split(/\s+/)
+/** A pull request written with its repo or address: `owner/repo#12`, `…/pull/12`. */
+const REFERENCE = /(?<repo>[^\s"“«(]*?)(?:#|\/pull\/)(?<number>\d+)/g
+/** What a question calls a pull request, up to the number after it: "PR 12", "pull request no. 12", "GH-12", "this one". */
+const NOUN =
+  /(?:\b(?:pull requests?|merge requests?|PRs?|MRs?|GH|branch(?:e|es)?|ones?)\b|풀 리퀘스트|브랜치)(?:[\s-]*(?:#|no\.?|n°|number|numéro)?\s*(?=\d))?/gi
+/** Said of more than one. */
+const SEVERAL = /\b(?:pull requests|merge requests|PRs|MRs|branches|ones|both|all|them)\b/i
+/** The words of a question that only asks whether it is in: any other word may name something else, "the docs change". */
+const NAMES_NOTHING = new Set(
+  `the this that these those your my our a an all both it its them they you i we to in on of with and or if so
+  is are was were be been do does did done have has had can could may should shall will want
+  ready go goes going live out now yet still already please ok okay open linked
+  merge merged merging approve approved review reviewed see
+  small little fix fixes change changes update updates part parts work
+  le la les l un une de du des ce cet cette ces ta ton tes ma mon mes tu je il elle elles as-tu est-elle sont-elles
+  sur dans en ligne et ou si est sont prête prêt prêtes prêts à déjà maintenant
+  fusionner fusionné fusionnée fusionnés fusionnées petit petits petite petites correctif correctifs changement changements
+  이 그 해당 을 를 은 는 가 병합했나요 병합할까요 병합해도 될까요`.split(/\s+/)
 )
-/** Words after a mention that say which one it is: "the pull request for the docs". */
-const TELLS_WHICH =
-  /^\s*(?:["“«(]|(?:for|about|on|in|of|with|from|titled|called|named|that|which|des?|du|pour|sur|dans|qui)\s+\S)/i
-
-/** Words after a number that may say another repository's: "PR 12 of seed-api". */
-const TELLS_WHOSE = /^\s*(?:in|of|from|de|du|dans)\s+\S/i
 
 /**
- * Whether the question can only be about these pull requests: every one it speaks of is one of them, by
- * its number, or is not told apart from any other ("the pull request"). A question that speaks of none
- * is about them; one that describes a pull request ("the docs PR") may be about another.
+ * Whether the question can only be about these pull requests: it names them by number, or speaks of
+ * none in particular ("the pull request", "the small fixes"). Any other number, and any word that may
+ * name something, leaves it open: asked once more is better than answered for something else.
  */
 function onlyAbout(question: string, prs: readonly PrRef[]): boolean {
-  const same = (one: string, other: string) => one.toLowerCase() === other.toLowerCase()
-  const ends = (word: string, end: string) => word.toLowerCase().endsWith(end.toLowerCase())
-  let rest = question
-  const mentions = [...question.matchAll(MENTION)]
-  const known = mentions.every((mention) => {
-    const [text] = mention
-    const { repo, number, named, bare } = mention.groups!
-    rest = rest.replace(text, ' ')
-    const numbered = number ?? named ?? bare
-    const those = numbered === undefined ? prs : prs.filter((pr) => pr.number === Number(numbered))
-    const isRepo = (word: string) =>
-      those.some(({ repo: slug }) => same(slug, word) || same(slug.split('/')[1]!, word) || ends(word, `/${slug}`))
-    if (!those.length || (repo && !isRepo(repo))) return false
-    if (PLURAL.test(text) && prs.length < 2) return false
-    const before = /([^\s"“«(]+)\s*$/.exec(question.slice(0, mention.index))?.[1]
-    const apart = before === undefined || /[.,:;!?…)]$/.test(before) || TELLS_NOTHING.has(before.toLowerCase())
-    if (!apart && !isRepo(before)) return false
-    const after = question.slice(mention.index + text.length)
-    return !(numbered === undefined ? TELLS_WHICH : TELLS_WHOSE).test(after)
-  })
-  // "PRs 42 and 43": beside a pull request, a number of its own may be one more
-  const others = mentions.length ? [...rest.matchAll(/(?<![\w.])\d+/g)] : []
-  return known && others.every(([number]) => prs.some((pr) => pr.number === Number(number)))
+  if (prs.length < 2 && SEVERAL.test(question)) return false
+  // in Korean a particle is written against the number it follows
+  const named = question.replace(NOUN, ' ').replace(/(\d)(?=[가-힣])/g, '$1 ')
+  const isRepo = (word: string, { repo }: PrRef) => {
+    const [is, slug] = [word.toLowerCase(), repo.toLowerCase()]
+    return is === slug || is === slug.split('/')[1] || is.endsWith(`/${slug}`)
+  }
+  const isOneOf = (repo: string, number: string) =>
+    prs.some((pr) => pr.number === Number(number) && (!repo || isRepo(repo, pr)))
+  if (![...named.matchAll(REFERENCE)].every(({ groups }) => isOneOf(groups!.repo!, groups!.number!))) return false
+  const words = named.replace(REFERENCE, ' ').match(/[\p{L}\p{N}](?:[\p{L}\p{N}'’_./-]*[\p{L}\p{N}])?/gu) ?? []
+  return words.every(
+    (word) => NAMES_NOTHING.has(word.toLowerCase()) || isOneOf('', word) || prs.some((pr) => isRepo(word, pr))
+  )
 }
 
 export const saysMerged = (reply: string): boolean => SAYS_MERGED.test(reply.trim())
