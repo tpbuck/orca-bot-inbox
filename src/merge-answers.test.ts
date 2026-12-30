@@ -151,6 +151,11 @@ test('with another pull request still to merge, or one nobody can tell of, the q
   await staysOpen(await merge())
 })
 
+test('a question about a pull request the item does not link stays open, however it is named', async () => {
+  await start(row({ asks: [{ question: 'Merge PR 43?', replies: ['Merge it', 'Not yet'] }] }))
+  await staysOpen(await merge())
+})
+
 test('two pull requests, merged at the same moment: the second one answers, for both', async () => {
   await start(
     row({

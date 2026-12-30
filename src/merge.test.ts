@@ -168,3 +168,57 @@ test('a merge answers one question that offers one such reply, with no pull requ
   assert.ok(about('The pull request is ready. Merge it?', 'Merge it'))
   assert.ok(about('May #42 go live?', 'Yes, merge it'))
 })
+
+test('a merge answers no question that may be about another pull request, in any wording', () => {
+  const answered = (question: string, reply = 'I merged it', numbers = [42]) =>
+    mergeAnswer(
+      [{ question, replies: [reply, 'Not yet'] }],
+      numbers.map((number) => ({ repo: 'example/garden-app', number, state: 'merged' as const }))
+    )
+  for (const question of [
+    'Merge PR 43?',
+    'Did you merge pull request 43?',
+    'Did you merge pull request no. 43?',
+    'Did you merge 43?',
+    'Is PR-43 in?',
+    'Are PRs 42 and 43 in?',
+    'Are #42 and 43 in?',
+    'Did you merge the docs PR?',
+    'Did you merge the other pull request?',
+    'Did you merge the docs one?',
+    'Is the pull request for the docs in?',
+    'Is the docs branch in?',
+    'Is #42 in, and the docs PR?',
+    'Are the pull requests in?',
+    'Did you merge seed-api #42?',
+    'Did you merge PR 42 of seed-api?',
+    'Did you merge example/seed-api PR 42?',
+    'Is item #42 done?',
+    'As-tu fusionné la PR 43 ?',
+    'As-tu fusionné la pull request des docs ?',
+    '문서 PR을 병합했나요?',
+    'PR 43을 병합했나요?'
+  ])
+    assert.equal(answered(question), null, question)
+  assert.equal(answered('Merge PR 43?', 'Merge it'), null)
+  assert.equal(answered('Merge the docs PR?', 'Merge it'), null)
+  // named as the one merged, or no pull request named at all
+  for (const question of [
+    'Are the small fixes ready to merge?',
+    'Are the 3 small fixes ready to merge?',
+    'May the bed map go live?',
+    'The pull request is ready. Did you merge it?',
+    'Is this one in?',
+    'Did you merge PR 42?',
+    'Did you merge pull request 42?',
+    'Did you merge garden-app #42?',
+    'Is PR #42 (the bed map) in?',
+    'The bed map (#42) is ready. Is it in?',
+    'As-tu fusionné la PR 42 ?',
+    'PR 42를 병합했나요?',
+    '이 PR을 병합했나요?'
+  ])
+    assert.ok(answered(question), question)
+  assert.ok(answered('Merge PR 42?', 'Merge it'))
+  assert.ok(answered('Are PRs 42 and 43 in?', 'I merged both', [42, 43]))
+})
