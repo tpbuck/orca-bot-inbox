@@ -513,6 +513,9 @@ function useStored<Value>(
 }
 const NO_DRAFTS: Drafts = {}
 
+/** An answer on its way: the question it is for, and the one the board said was asked when it was given. */
+type Leaving = { state: QuickState; answers: Answer[]; question: string | null; board: string | null }
+
 /** An item's row button, which the keyboard moves between. */
 const rowButton = (item: BotItem) =>
   document.querySelector<HTMLButtonElement>(`button.item[data-key="${CSS.escape(itemKey(item))}"]`)
@@ -718,15 +721,24 @@ export function App() {
   }, [board, listed, listedRead, listOnScreen])
 
   // a reply from the row leaves after a few seconds, so a slip of the finger can still be taken back
-  const [quick, setQuick] = useState<Record<string, QuickState>>({})
-  const [quickAnswers, setQuickAnswers] = useState<Record<string, Answer[]>>({})
-  const quickKey = (item: BotItem) => `${itemKey(item)}:${item.questionId ?? ''}`
-  const timers = useRef<Record<string, ReturnType<typeof setTimeout>>>({})
-  /** The answer on its way from here; one the board shows as given is over, and can be changed. */
-  const quickOf = (item: BotItem) => {
-    const state = quick[quickKey(item)]
-    return state === 'sent' && item.answeredAt !== null ? undefined : state
+  const [quick, setQuick] = useState<Record<ItemKey, Leaving>>({})
+  const timers = useRef<Record<ItemKey, ReturnType<typeof setTimeout>>>({})
+  /**
+   * The answer on its way from here, whatever the board says is asked: a card may have read a new question
+   * before the board did. One that left is said until the board shows it as given, or asks something else;
+   * one refused also for as long as its replies are on the card.
+   */
+  const quickOf = (item: BotItem): QuickState | undefined => {
+    const leaving = quick[itemKey(item)]
+    if (!leaving) return undefined
+    const { state, question, board: asks } = leaving
+    if (state === 'pending' || state === 'sending') return state
+    if (state === 'sent' && item.answeredAt !== null) return undefined
+    const refused = typeof state === 'object' && drafts[itemKey(item)]?.question === question
+    return refused || item.questionId === question || item.questionId === asks ? state : undefined
   }
+  const setState = (key: ItemKey, state: QuickState) =>
+    setQuick((all) => (all[key] ? { ...all, [key]: { ...all[key], state } } : all))
   const isLeaving = (item: BotItem) => quickOf(item) === 'pending'
   const [announce, setAnnounce] = useState<string | null>(null)
   function say(text: string): void {
@@ -741,7 +753,7 @@ export function App() {
     const before = drafts[itemKey(item)]
     const asks = [{ question, replies: [{ label, recommended: true }] }]
     if (!sendAnswer(item, answers, item.questionId)) return
-    beforeQuick.current[quickKey(item)] = before ?? null
+    beforeQuick.current[itemKey(item)] = before ?? null
     // words typed in its card stay beside the reply, for its Undo
     const from = before ?? startDraft(item.questionId, asks, Date.now())
     setDraft(item, {
@@ -752,18 +764,17 @@ export function App() {
     })
   }
   // what a card held before its row's one gesture, for its Undo
-  const beforeQuick = useRef<Record<string, Draft | null>>({})
+  const beforeQuick = useRef<Record<ItemKey, Draft | null>>({})
   /** Lets the answers leave after the time to take them back; false when there is nothing to send or one is on its way. */
   function sendAnswer(item: BotItem, answers: Answer[], question: string | null): boolean {
-    const key = quickKey(item)
+    const key = itemKey(item)
     // a refused answer can be sent again; one waiting or gone cannot be sent twice
     if (!answers.length || typeof quickOf(item) === 'string') return false
     markSeen(item)
     stopAnswering(item)
     delete beforeQuick.current[key]
-    setAnswering((list) => [...list, itemKey(item)])
-    setQuickAnswers((all) => ({ ...all, [key]: answers }))
-    setQuick((all) => ({ ...all, [key]: 'pending' }))
+    setAnswering((list) => [...list, key])
+    setQuick((all) => ({ ...all, [key]: { state: 'pending', answers, question, board: item.questionId } }))
     // an open card says it itself; a folded row has only this line to say so
     if (!isOpen(item)) say(t().panel.answerLeaves(answers.map((answer) => answer.reply).join(', ')))
     timers.current[key] = setTimeout(() => void deliver(item, key, answers, question), UNDO_MS)
@@ -777,7 +788,7 @@ export function App() {
     setAnswering((list) => list.filter((key) => key !== itemKey(item)))
   }
   function undoQuick(item: BotItem): void {
-    const key = quickKey(item)
+    const key = itemKey(item)
     clearTimeout(timers.current[key])
     delete timers.current[key]
     stopAnswering(item)
@@ -791,9 +802,9 @@ export function App() {
     // an unfolded card puts the keyboard back on the question itself
     if (!isOpen(item)) rowButton(item)?.focus()
   }
-  async function deliver(item: BotItem, key: string, answers: Answer[], question: string | null): Promise<void> {
+  async function deliver(item: BotItem, key: ItemKey, answers: Answer[], question: string | null): Promise<void> {
     delete timers.current[key]
-    setQuick((all) => ({ ...all, [key]: 'sending' }))
+    setState(key, 'sending')
     // the card is about to leave Needs you: the keyboard goes on with the next one
     const rows = [...document.querySelectorAll<HTMLButtonElement>('button.item[data-key]')]
     const at = rows.findIndex((row) => row.dataset.key === itemKey(item))
@@ -806,10 +817,7 @@ export function App() {
         // Orca refuses a request holding an undefined value
         ...(question === null ? {} : { asked: question })
       })
-      setQuick((all) => ({
-        ...all,
-        [key]: answer.sent ? 'sent' : { error: answer.reason ?? t().panel.notSent }
-      }))
+      setState(key, answer.sent ? 'sent' : { error: answer.reason ?? t().panel.notSent })
       if (!answer.sent) return
       changeDraft(item, (draft) => unsentWords(draft, answers, Date.now()))
       say(t().panel.quickSent(answers.map((answer) => answer.reply).join(', '), item.bot, item.number))
@@ -826,7 +834,7 @@ export function App() {
       if (hadFocus) next?.focus({ preventScroll: true })
       if (hadFocus || wasOpen) setTimeout(() => next?.scrollIntoView({ block: 'nearest' }))
     } catch (failure) {
-      setQuick((all) => ({ ...all, [key]: { error: failure instanceof Error ? failure.message : String(failure) } }))
+      setState(key, { error: failure instanceof Error ? failure.message : String(failure) })
     }
   }
 
@@ -1316,7 +1324,7 @@ export function App() {
     foldsOpen,
     fresh: isFresh,
     quick: quickOf,
-    answers: (item: BotItem) => quickAnswers[quickKey(item)],
+    answers: (item: BotItem) => quick[itemKey(item)]?.answers,
     onQuick: quickAnswer,
     onAnswer: (item: BotItem, answers: Answer[], question: string | null) => void sendAnswer(item, answers, question),
     onUndo: undoQuick,

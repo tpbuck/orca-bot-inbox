@@ -363,7 +363,7 @@ export function Detail({
         </p>`
       : quick === 'sending'
         ? html`<p class="pending">${strings.sending}</p>`
-        : failed && canAnswer && held.length
+        : failed && canAnswer && !replaced && held.length
           ? html`<button class="answer" onClick=${() => onAnswer(held, draft.question)}>${strings.sendAgain}</button>`
           : unsent
             ? // the panel closed while they were leaving: they never leave by themselves

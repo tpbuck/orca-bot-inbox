@@ -1399,3 +1399,78 @@ test(
     })
   )
 )
+
+/** The bot replaced its question, and the card read the new one before the board did. */
+const ahead: World = {
+  details: () => ({ questionId: 'q2', decisions: [{ question: 'And now?', replies: REPLIES }] })
+}
+const caughtUp = () => ask(1, { questionId: 'q2', question: 'And now?' })
+
+test(
+  'an answer keeps its Undo when the board catches up with its question while it leaves',
+  inEnglish(async () => {
+    for (const width of [380, 1390, 2880])
+      for (const takeBack of ['Undo sending No', 'Change the answer to: And now?'])
+        await panel(
+          [ask(1)],
+          [pin(1)],
+          async (on) => {
+            const { root, asked, press, change, settle, cards } = on
+            if (!cards()[0]!.all('li.expanded').length) await pressLine(on, 0)
+            await press('No')
+            await change([caughtUp()])
+            assert.ok(!/has not been sent/.test(root.text), 'it is on its way')
+            assert.match(root.all('.detail .pending')[0]?.text ?? '', /No/)
+            await press(takeBack)
+            await settle(5_000)
+            assert.deepEqual(sent(asked), [], `${takeBack} at ${width}`)
+          },
+          {},
+          {},
+          { width, ...ahead }
+        )
+  })
+)
+
+test(
+  'an answer refused is said on the card, also when the board catches up with its question meanwhile',
+  inEnglish(() =>
+    panel(
+      [ask(1)],
+      [pin(1)],
+      async ({ root, press, change, settle }) => {
+        await press('No')
+        await change([caughtUp()])
+        await settle(4_000)
+        assert.match(root.all('.detail [role="alert"]')[0]?.text ?? '', /The bot asks something else/)
+        await change([ask(1, { questionId: 'q3' })])
+        assert.equal(root.all('.detail .sent').length, 0)
+      },
+      {},
+      {},
+      { width: 1390, ...ahead, refuses: () => 'The bot asks something else' }
+    )
+  )
+)
+
+test(
+  'an answer the bot’s question changed under says why it was refused, until the person goes on',
+  inEnglish(() =>
+    panel(
+      [ask(1)],
+      [pin(1)],
+      async ({ root, press, change, settle, button }) => {
+        await press('No')
+        await change([ask(1, { questionId: 'q3' })])
+        await settle(4_000)
+        assert.match(root.all('.detail [role="alert"]')[0]?.text ?? '', /The bot asks something else/)
+        assert.ok(!button('Send again'), 'what the bot no longer asks is not sent again')
+        await press('Show the new questions')
+        assert.equal(root.all('.detail [role="alert"]').length, 0)
+      },
+      {},
+      {},
+      { width: 1390, refuses: () => 'The bot asks something else' }
+    )
+  )
+)
