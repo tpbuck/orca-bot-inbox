@@ -66,7 +66,7 @@ const ASKS_TO_MERGE = /^(?:(?:yes|oui)[,.!]?\s+)?merge\b/i
 const SPEAKS_OF_A_PR = /#\d|\/pull\/\d|\bpull requests?\b|\bPRs?\b/i
 /** Where a question speaks of a pull request: `owner/repo#12`, an address, "PR 12", "the docs PR", "this one", "merge 12". */
 const MENTION =
-  /(?<![\w/-])(?:https?:\/\/[^\s/]+\/)?(?:(?<repo>[\w.-]+\/[\w.-]+))?(?:#|\/pull\/)(?<number>\d+)|(?:\b(?:pull requests?|merge requests?|PRs?|MRs?|branch(?:e|es)?|ones?)\b|풀 리퀘스트|브랜치)(?:[\s-]*(?:#|no\.?|n°|number|numéro)?\s*(?<named>\d+))?|\b(?:merged?|fusionnée?s?|fusionner)\s+(?<bare>\d+)/gi
+  /(?:\b(?:pull requests?|merge requests?|PRs?|MRs?|branch(?:e|es)?|ones?)\b|풀 리퀘스트|브랜치)(?:[\s-]*(?:#|no\.?|n°|number|numéro)?\s*(?<named>\d+))?|(?<repo>[^\s"“«(]*?)(?:#|\/pull\/)(?<number>\d+)|\b(?:merged?|fusionnée?s?|fusionner)\s+(?<bare>\d+)/gi
 /** More than one, as a mention says it. */
 const PLURAL = /^(?:pull requests|merge requests|PRs|MRs|branches|ones)/i
 /** Words before a mention that do not say which pull request it is; any other word may ("the docs PR"). */
@@ -89,6 +89,7 @@ const TELLS_WHOSE = /^\s*(?:in|of|from|de|du|dans)\s+\S/i
  */
 function onlyAbout(question: string, prs: readonly PrRef[]): boolean {
   const same = (one: string, other: string) => one.toLowerCase() === other.toLowerCase()
+  const ends = (word: string, end: string) => word.toLowerCase().endsWith(end.toLowerCase())
   let rest = question
   const mentions = [...question.matchAll(MENTION)]
   const known = mentions.every((mention) => {
@@ -97,9 +98,10 @@ function onlyAbout(question: string, prs: readonly PrRef[]): boolean {
     rest = rest.replace(text, ' ')
     const numbered = number ?? named ?? bare
     const those = numbered === undefined ? prs : prs.filter((pr) => pr.number === Number(numbered))
-    if (!those.length || (repo && !those.some((pr) => same(pr.repo, repo)))) return false
+    const isRepo = (word: string) =>
+      those.some(({ repo: slug }) => same(slug, word) || same(slug.split('/')[1]!, word) || ends(word, `/${slug}`))
+    if (!those.length || (repo && !isRepo(repo))) return false
     if (PLURAL.test(text) && prs.length < 2) return false
-    const isRepo = (word: string) => those.some((pr) => same(pr.repo, word) || same(pr.repo.split('/')[1]!, word))
     const before = /([^\s"“«(]+)\s*$/.exec(question.slice(0, mention.index))?.[1]
     const apart = before === undefined || /[.,:;!?…)]$/.test(before) || TELLS_NOTHING.has(before.toLowerCase())
     if (!apart && !isRepo(before)) return false
