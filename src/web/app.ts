@@ -1170,7 +1170,13 @@ export function App() {
   async function addItem(item: BotItem, thread: { id: string; name: string }, fromCard = false): Promise<void> {
     const rows = [...document.querySelectorAll<HTMLButtonElement>('button.item[data-key]')]
     const at = rows.findIndex((row) => row.dataset.key === itemKey(item))
-    const { bot, number, title } = item
+    const { bot, number, title, questionId } = item
+    // the person has just seen what it asks: a card they closed does not open for it
+    if (questionId)
+      setPlace((now) => {
+        const asks = now.closed[thread.id]
+        return asks ? { ...now, closed: { ...now.closed, [thread.id]: [...asks, questionId] } } : now
+      })
     if (!isPinned(await changeThread({ do: 'add', thread: thread.id, bot, number }), item)) return
     say(t().focus.added(title, thread.name))
     fold(itemKey(item))

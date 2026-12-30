@@ -3002,6 +3002,36 @@ for (const width of [380, 1585, 2880])
       )
     )
 
+for (const [what, act] of [
+  ['answered', (on: Panel) => on.press('Yes')],
+  ['set aside', (on: Panel) => on.key('r', on.root.all('.np-list button.item')[0]!)],
+  ['added to a thread', (on: Panel) => on.press('Add Item 4 to a thread')]
+] as const)
+  test(
+    `a card closed by hand stays closed once an item of the list below it is ${what}`,
+    inEnglish(() =>
+      panel(
+        [ask(1), ask(4)],
+        [pin(1)],
+        async (on) => {
+          const { root, asked, settle } = on
+          await pressItem(on, 1)
+          assert.ok(!isUnfolded(root, 1))
+          await openList(on, '.np-all')
+          await pressItem(on, 4)
+          await act(on)
+          await settle(6_000)
+          const done = ['item.answer', 'item.snooze', 'thread.change']
+          assert.equal(asked.filter((one) => done.includes(one.name)).length, 1)
+          assert.ok(!isUnfolded(root, 1))
+        },
+        {},
+        {},
+        { width: 1585 }
+      )
+    )
+  )
+
 test(
   'a card closed by hand opens by itself again only once its bot asks something new, whatever else was answered',
   inEnglish(() =>
