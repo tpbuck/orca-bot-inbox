@@ -581,6 +581,7 @@ kbd { font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px;
 .pile .icon { color: var(--sent-ink); }
 .pile .chevron .icon { color: var(--muted-fg); }
 .pile.due, .pile.due .chevron .icon { color: var(--waiting-ink); }
+.pile.all-late .chevron .icon { color: var(--danger-ink); }
 .pile[aria-expanded="true"] { background: var(--muted); border-color: var(--muted-fg); }
 .np-list { min-width: 0; border: 1px solid var(--input); border-radius: 10px; }
 .np-list:focus { outline: none; }
@@ -594,13 +595,15 @@ kbd { font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px;
 /* a row of a pile: its bot, its title, when; the bots in one column where there is room */
 .pile-rows { list-style: none; margin: 0; padding: 0; }
 .pile-rows > li { position: relative; }
-.pile-rows .item { display: grid; grid-template-columns: 7px minmax(0, 1fr) auto; gap: 1px 9px; align-items: baseline; padding: 7px 8px; }
+.pile-rows .item { display: grid; grid-template-columns: 7px minmax(0, 1fr) auto 12px; gap: 1px 9px; align-items: baseline; padding: 7px 8px; }
 .pile-rows .unread { align-self: start; margin-top: 6px; }
 .pile-rows .name { grid-column: 2; justify-self: start; max-width: 150px; font-size: 11px; line-height: 18px; }
 .pile-rows .when { grid-area: 1 / 3; justify-self: end; font-size: 12px; color: var(--muted-fg); white-space: nowrap; }
+.pile-rows .row-arrow { grid-area: 1 / 4; align-self: start; display: inline-flex; align-items: center; justify-content: center; height: 18px; color: var(--muted-fg); transition: transform .12s; }
+.pile-rows .when.late, .pile .late { color: var(--danger-ink); }
 .pile-rows .when.need, .pile-rows .under.need { color: var(--waiting-ink); }
-.pile-rows .item .title { grid-column: 2 / 4; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 13px; font-weight: 400; line-height: 1.4; }
-.pile-rows .under { grid-column: 2 / 4; min-width: 0; font-size: 12px; color: var(--muted-fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pile-rows .item .title { grid-column: 2 / 5; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 13px; font-weight: 400; line-height: 1.4; }
+.pile-rows .under { grid-column: 2 / 5; min-width: 0; font-size: 12px; color: var(--muted-fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pile-rows .under.need { white-space: normal; }
 .pile-rows li.expanded { background: none; }
 .pile-rows li.expanded .title { display: block; font-weight: 600; }
@@ -627,10 +630,11 @@ kbd { font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px;
   .yours { grid-area: 1 / 1; min-width: 0; }
   .rest { grid-area: 2 / 1; }
   .side { grid-area: 1 / 2 / 3 / 3; min-width: 0; }
-  .pile-rows { display: grid; grid-template-columns: 12px auto minmax(0, 1fr) auto; column-gap: 9px; }
+  .pile-rows { display: grid; grid-template-columns: 12px auto minmax(0, 1fr) auto 12px; column-gap: 9px; }
   .pile-rows > li, .pile-rows .item { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; }
   .pile-rows .item .title, .pile-rows .under { grid-column: 3; }
   .pile-rows .when { grid-column: 4; }
+  .pile-rows .row-arrow { grid-column: 5; }
   .pile-rows .detail, .pile-rows .stallbar { grid-column: 3 / -1; margin: 0; padding: 4px 8px 12px 0; }
   .pile-rows li > .small-button { grid-column: 3; justify-self: start; margin: 0 0 6px; }
   .wide.two .turns.beside { grid-template-columns: min(720px, 54%) minmax(0, 1fr); column-gap: 32px; }
@@ -641,9 +645,10 @@ kbd { font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px;
   .wide .bots { grid-area: 1 / 3 / 3 / 4; }
   .wide .evidence, .wide .np-list { grid-area: 1 / 2 / 3 / 3; align-self: start; margin-top: 30px; }
   /* the question on the line of its item: every title starts and ends at the same place */
-  .pile-rows { grid-template-columns: 12px auto fit-content(480px) minmax(0, 1fr) auto; column-gap: 12px; }
+  .pile-rows { grid-template-columns: 12px auto fit-content(480px) minmax(0, 1fr) auto 12px; column-gap: 12px; }
   .pile-rows .under { grid-area: 1 / 4; }
   .pile-rows .when { grid-column: 5; }
+  .pile-rows .row-arrow { grid-column: 6; }
 }
 @media (max-width: 999px) {
   .piles { gap: 6px; }

@@ -2011,6 +2011,9 @@ test(
             ['1 overdue, 1 due today', '2 ready to merge', '1 other question']
           )
           assert.match(words(root, '.view')[0]!, /Inbox\s*6/)
+          const inbox = root.all('.view')[0]!.attributes
+          assert.equal(inbox.title, '6 need you: 1 pinned, 5 not pinned')
+          assert.equal(inbox['aria-label'], 'Inbox, 6 need you: 1 pinned, 5 not pinned')
           const yours = () => words(root, '.yours')[0]
           const before = yours()
           const opened: number[] = []

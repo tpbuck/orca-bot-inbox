@@ -1,7 +1,7 @@
 // What is not pinned: one line that counts what waits on the person, a button for each pile of it, and the
 // list a button opens. Stateless: the panel keeps which list is open.
 import { html } from '../vendor/preact.mjs'
-import { PILES, type PileKind, type Piles } from '../focus'
+import { PILES, countOf, isOverdue, type PileKind, type Piles } from '../focus'
 import { asksForYou, whenLabel } from '../items'
 import { t } from '../i18n'
 import type { BotItem } from '../protocol'
@@ -12,15 +12,17 @@ import type { ListKind } from './layout'
 import { NamePill } from './meta-view'
 import { moreAsksLabel } from './view'
 
-/** What a pile's button says; the questions are the other ones only beside another pile. */
-function pileLabel(kind: PileKind, piles: Piles): string {
+/** What a pile's button says, what is overdue apart in red; the questions are the other ones only beside another pile. */
+function pileLabel(kind: PileKind, piles: Piles) {
   const strings = t().turn.piles
-  if (kind === 'ready') return strings.ready(piles.ready.length)
+  if (kind === 'ready') return counted(strings.ready(piles.ready.length))
   if (kind === 'questions')
-    return (piles.due.length || piles.ready.length ? strings.others : strings.questions)(piles.questions.length)
-  return [piles.overdue ? strings.overdue(piles.overdue) : null, piles.today ? strings.today(piles.today) : null]
-    .filter(Boolean)
-    .join(', ')
+    return counted(
+      (piles.due.length || piles.ready.length ? strings.others : strings.questions)(piles.questions.length)
+    )
+  const late = piles.overdue ? html`<span class="late">${counted(strings.overdue(piles.overdue))}</span>` : null
+  const today = piles.today ? counted(strings.today(piles.today)) : null
+  return html`${late}${late && today ? ', ' : null}${today}`
 }
 
 /** What the open list is called. */
@@ -55,14 +57,16 @@ export function NotPinned({
   onPress: (kind: ListKind) => void
 }) {
   const strings = t().turn
-  const count = PILES.reduce((sum, kind) => sum + piles[kind].length, 0)
+  const count = countOf(piles)
   const state = (kind: ListKind) => ({
     'data-list': kind,
     'aria-expanded': open === kind,
     'aria-controls': open === kind ? LIST_ID : undefined,
     onClick: () => onPress(kind)
   })
-  const chevron = html`<span class="chevron"><${Icon} name="chevron" size=${12} /></span>`
+  // the list opens beside the button or under it, so an open one says that a press closes it, not where it opened
+  const sign = (kind: ListKind) =>
+    html`<span class="chevron"><${Icon} name=${open === kind ? 'cross' : 'chevron'} size=${12} /></span>`
   return html`<div class="np-head">
       <p>
         ${strings.notPinned}${' '}${
@@ -71,16 +75,20 @@ export function NotPinned({
             : strings.nothingWaits
         }
       </p>
-      ${all ? html`<button class="np-all" ...${state('all')}>${strings.allItems(all)}${chevron}</button>` : null}
+      ${all ? html`<button class="np-all" ...${state('all')}>${strings.allItems(all)}${sign('all')}</button>` : null}
     </div>
     ${
       count
         ? html`<div class="piles">
             ${PILES.filter((kind) => piles[kind].length).map(
               (kind) =>
-                html`<button key=${kind} class=${`pile ${kind}`} ...${state(kind)}>
+                html`<button
+                  key=${kind}
+                  class=${`pile ${kind}${kind === 'due' && !piles.today ? ' all-late' : ''}`}
+                  ...${state(kind)}
+                >
                   ${kind === 'ready' ? html`<${Icon} name="prMerged" size=${14} />` : null}
-                  <span>${counted(pileLabel(kind, piles))}</span>${chevron}
+                  <span>${pileLabel(kind, piles)}</span>${sign(kind)}
                 </button>`
             )}
           </div>`
@@ -153,10 +161,11 @@ export function PileLine({
     <span class="title">${item.title}</span>
     ${
       expanded
-        ? html`<span class="when chevron up"><${Icon} name="chevron" size=${12} /></span>`
-        : html`<span class=${`when tabular${due ? ' need' : ''}`}
+        ? null
+        : html`<span class=${`when tabular${due ? (isOverdue(item, now) ? ' late' : ' need') : ''}`}
             >${due ? item.deadline?.label : whenLabel(item.activityAt, now)}</span
           >`
     }
+    <span class=${`row-arrow chevron${expanded ? ' up' : ''}`}><${Icon} name="chevron" size=${12} /></span>
     ${under?.text && !expanded ? html`<span class=${`under ${under.tone}`}>${under.text}</span>` : null}`
 }

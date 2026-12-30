@@ -43,6 +43,7 @@ import {
   openByItself,
   needsYouNow,
   PILES,
+  countOf,
   pilesOf,
   readyOn,
   restOf,
@@ -1558,7 +1559,13 @@ export function App() {
   const mainDetail = docked && details[itemKey(docked)]
   return html`<main class=${docks ? `wide ${room}` : ''}>
     <div class="header">
-      <${ViewSwitch} tab=${tab} inbox=${whole.needsYou} requests=${requests?.open.length ?? 0} onPick=${switchTab} />
+      <${ViewSwitch}
+        tab=${tab}
+        inbox=${whole.needsYou}
+        pinned=${piles && whole.needsYou - countOf(piles)}
+        requests=${requests?.open.length ?? 0}
+        onPick=${switchTab}
+      />
       ${statusInHeader ? statusLine : null}
       <div class="header-tools">
         ${

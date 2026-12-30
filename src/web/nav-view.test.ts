@@ -17,6 +17,17 @@ test('Inbox and Requests are one two-part switch, each with its count', async ()
     )
     ;(parts[1]!.props.onClick as () => void)()
     assert.deepEqual(picked, ['requests'])
+    // the number says how it adds up: with nothing pinned there is nothing to add
+    const says = (pinned: number | null) =>
+      findAll(
+        draw(ViewSwitch({ tab: 'inbox', inbox: 1, pinned, requests: 1, onPick: () => undefined })),
+        withClass('view')
+      ).map((part) => [part.props.title, part.props['aria-label']])
+    assert.deepEqual(says(0), [
+      ['1 needs you: 0 pinned, 1 not pinned', 'Inbox, 1 needs you: 0 pinned, 1 not pinned'],
+      [undefined, undefined]
+    ])
+    assert.equal(says(null)[0]![0], '1 needs you')
     // no count when nothing is there
     const empty = draw(ViewSwitch({ tab: 'requests', inbox: 0, requests: 0, onPick: () => undefined }))
     assert.equal(findAll(empty, withClass('n')).length, 0)

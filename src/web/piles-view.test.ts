@@ -39,6 +39,26 @@ test('the line and its buttons read right for one, for several and for none, in 
   )
 })
 
+test('only the overdue part of a button is red, and the open one shows a close sign in place of its arrow', () =>
+  inLanguage('en', () => {
+    const drawn = (all: Piles, open: 'due' | 'all' | null = null) =>
+      draw(NotPinned({ piles: all, fresh: 0, all: 20, open, onPress: () => {} }))
+    const late = (all: Piles) => findAll(drawn(all), withClass('late')).map((one) => textOf([one]).trim())
+    assert.deepEqual(late(piles(1, 3, 7, 1)), ['1 overdue'])
+    assert.deepEqual(late(piles(2, 0, 7, 1)), ['2 overdue'])
+    assert.deepEqual(late(piles(0, 3, 7, 1)), [])
+    const signs = (open: 'due' | 'all' | null) =>
+      findAll(drawn(piles(1, 3, 0, 0), open), withClass('chevron')).map((one) =>
+        findAll([one], (each) => each.type === 'path').map((path) => path.props.d)
+      )
+    const arrow = signs(null)[0]!
+    const cross = signs('due')[1]!
+    assert.notDeepEqual(cross, arrow)
+    assert.deepEqual(signs(null), [arrow, arrow])
+    assert.deepEqual(signs('due'), [arrow, cross])
+    assert.deepEqual(signs('all'), [cross, arrow])
+  }))
+
 test('a row gives the bot once, the title, and when it moved or is due, with its question under it', () =>
   inLanguage('en', () => {
     const one = item({
@@ -67,5 +87,15 @@ test('a row gives the bot once, the title, and when it moved or is due, with its
     assert.match(text({ item: late, due: true }), /Overdue since Nov 20/)
     assert.match(text({ quick: { error: 'NAS is away' } }), /NAS is away/)
     assert.ok(!text({ expanded: true }).includes('Gravel'))
+    const tones = (more: object) =>
+      findAll(draw(PileLine({ ...props, due: true, ...more })), withClass('when')).map((one) => one.props.class)
+    assert.deepEqual(tones({ item: late }), ['when tabular late'])
+    const today = { ...one, deadline: { label: 'Today', at: NOW, overdue: false } }
+    assert.deepEqual(tones({ item: today }), ['when tabular need'])
+    // an arrow says a press opens the row, and turns once it is open
+    const arrows = (more = {}) =>
+      findAll(draw(PileLine({ ...props, ...more })), withClass('chevron')).map((one) => one.props.class)
+    assert.deepEqual(arrows(), ['row-arrow chevron'])
+    assert.deepEqual(arrows({ expanded: true }), ['row-arrow chevron up'])
     assert.equal(findAll(draw(PileLine(props)), withClass('unread')).length, 1)
   }))

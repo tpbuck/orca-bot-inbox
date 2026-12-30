@@ -500,6 +500,8 @@ const en = {
     noChecks: (base: string) => `No checks on this pull request, no conflict with ${base}`,
     notPinned: 'Not pinned:',
     nothingWaits: 'nothing needs you',
+    inboxSum: (total: string, pinned: number | null, rest: number) =>
+      pinned === null ? total : `${total}: ${pinned} pinned, ${rest} not pinned`,
     ofThemNew: (fresh: number, count: number) => (count === 1 ? 'new' : `${fresh} of them new`),
     allItems: (count: number) => `All ${count} ${plural(count, 'item', 'items')}`,
     allNotPinned: 'All items not pinned',
@@ -1114,6 +1116,10 @@ const fr: Strings = {
     noChecks: (base) => `Aucun contrôle sur cette PR, pas de conflit avec ${base}`,
     notPinned: 'Non épinglées :',
     nothingWaits: "rien ne t'attend",
+    inboxSum: (total, pinned, rest) =>
+      pinned === null
+        ? total
+        : `${total} : ${pinned} ${plural(pinned, 'épinglée', 'épinglées')}, ${rest} ${plural(rest, 'non épinglée', 'non épinglées')}`,
     ofThemNew: (fresh, count) => (count === 1 ? 'nouvelle' : `dont ${fresh} ${plural(fresh, 'nouvelle', 'nouvelles')}`),
     allItems: (count) => (count === 1 ? 'Voir la carte' : `Les ${count} cartes`),
     allNotPinned: 'Toutes les cartes non épinglées',
@@ -1691,6 +1697,7 @@ const ko: Strings = {
     noChecks: (base) => `이 풀 리퀘스트에는 검사가 없음, ${base}와 충돌 없음`,
     notPinned: '고정 안 함:',
     nothingWaits: '확인할 항목 없음',
+    inboxSum: (total, pinned, rest) => (pinned === null ? total : `${total}: 고정 ${pinned}개, 고정 안 함 ${rest}개`),
     ofThemNew: (fresh, count) => (count === 1 ? '새 항목' : `그중 새 항목 ${fresh}개`),
     allItems: (count) => `전체 ${count}개`,
     allNotPinned: '고정하지 않은 전체 항목',

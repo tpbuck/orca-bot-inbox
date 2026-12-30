@@ -357,6 +357,13 @@ export const PILES: readonly PileKind[] = ['due', 'ready', 'questions']
 /** The items not pinned that wait on the person, each in one pile only; `due` holds the overdue ones, then today's. */
 export type Piles = Record<PileKind, BotItem[]> & { overdue: number; today: number }
 
+/** How many items the piles hold together. */
+export const countOf = (piles: Piles) => PILES.reduce((sum, kind) => sum + piles[kind].length, 0)
+
+/** Its date is before today, by the clock given. */
+export const isOverdue = ({ deadline }: BotItem, now: number) =>
+  deadline?.at != null && deadline.at < new Date(new Date(now).toDateString()).getTime()
+
 export function pilesOf(board: Board): Piles {
   const today = new Date(new Date(board.loadedAt).toDateString()).getTime()
   const dayOf = ({ deadline }: BotItem) =>
@@ -367,7 +374,7 @@ export function pilesOf(board: Board): Piles {
     const day = dayOf(item)
     if (day !== null && day <= today) {
       piles.due.push(item)
-      piles[day < today ? 'overdue' : 'today']++
+      piles[isOverdue(item, board.loadedAt) ? 'overdue' : 'today']++
     } else piles[readyOn(item, board).length ? 'ready' : 'questions'].push(item)
   }
   piles.due.sort((a, b) => a.deadline!.at! - b.deadline!.at!)
