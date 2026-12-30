@@ -658,7 +658,7 @@ test('a row asking several questions shows the first and how many more; your ans
   })
 })
 
-test('what only waits to be merged stands under what asks you, even past the cap, and the Inbox count stays that of asks', async () => {
+test('what only waits to be merged stands under what asks you, even past the cap, and both are in the Inbox count', async () => {
   await inLanguage('en', () => {
     const pr = { repo: 'example/garden-app', number: 42 }
     const prs = [{ ...pr, url: 'https://github.com/x', title: 'Map', state: 'open' as const, checks: null }]
@@ -681,6 +681,8 @@ test('what only waits to be merged stands under what asks you, even past the cap
         ['Ready to merge', [3]]
       ]
     )
-    assert.equal(view.needsYou, 2)
+    assert.equal(view.needsYou, 3)
+    assert.equal(view.bots[0]!.needsYou, 3)
+    assert.equal(section!.count, 3)
   })
 })

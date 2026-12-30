@@ -9,23 +9,34 @@ export type Tab = 'inbox' | 'requests'
 export function ViewSwitch({
   tab,
   inbox,
+  pinned = null,
   requests,
   onPick
 }: {
   tab: Tab
   /** What needs you on the whole board. */
   inbox: number
+  /** How many of those are in a pinned thread; null while nothing is pinned. */
+  pinned?: number | null
   /** The open requests. */
   requests: number
   onPick: (tab: Tab) => void
 }) {
   const strings = t().requests
-  const part = (key: Tab, label: string, count: number) =>
-    html`<button role="tab" class="view" aria-selected=${tab === key} onClick=${() => onPick(key)}>
+  const sum = inbox ? t().turn.inboxSum(t().focus.needYou(inbox), pinned, inbox - (pinned ?? 0)) : undefined
+  const part = (key: Tab, label: string, count: number, says?: string) =>
+    html`<button
+      role="tab"
+      class="view"
+      aria-selected=${tab === key}
+      title=${says}
+      aria-label=${says && `${label}, ${says}`}
+      onClick=${() => onPick(key)}
+    >
       ${label}${count ? html`<span class="n tabular">${count}</span>` : null}
     </button>`
   return html`<div class="views" role="tablist" aria-label=${strings.views}>
-    ${part('inbox', strings.inbox, inbox)}${part('requests', strings.tab, requests)}
+    ${part('inbox', strings.inbox, inbox, sum)}${part('requests', strings.tab, requests)}
   </div>`
 }
 

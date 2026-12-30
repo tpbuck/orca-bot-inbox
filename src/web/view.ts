@@ -17,7 +17,7 @@ import { machineStallLabel, stalledCheck, unreadCheck, watchdogCheck } from '../
 import { projectStatus } from '../codehealth'
 import { statusOf, type StatusView } from '../status'
 import { byDay, newestFirst, type Day } from '../grouping'
-import { readyOn } from '../focus'
+import { readyOn, needsYouNow } from '../focus'
 import { topicOf } from '../topic'
 import { language, t } from '../i18n'
 
@@ -113,15 +113,15 @@ function botChips(board: Board): BotChip[] {
       const own = board.items.filter((item) => item.bot === name)
       return {
         name,
-        needsYou: waitsOnYou(own, board.loadedAt),
+        needsYou: waitsOnYou(own, board),
         open: own.length
       }
     })
     .sort((a, b) => b.needsYou - a.needsYou || a.name.localeCompare(b.name, language()))
 }
 
-const waitsOnYou = (items: readonly BotItem[], now: number) =>
-  items.filter((item) => asksForYou(item) && !isSnoozed(item, now)).length
+export const waitsOnYou = (items: readonly BotItem[], board: Board) =>
+  items.filter((item) => needsYouNow(item, board)).length
 
 /** The groups in the menu, in the sidebar's order: those whose members hold an open item. */
 function groupChips(board: Board): GroupChip[] {
@@ -133,7 +133,7 @@ function groupChips(board: Board): GroupChip[] {
         id: group.id,
         name: group.name,
         members: group.members,
-        needsYou: waitsOnYou(own, board.loadedAt),
+        needsYou: waitsOnYou(own, board),
         open: own.length
       }
     ]
@@ -198,7 +198,10 @@ export function buildView(board: Board, chosen: Choices): View {
       {
         key,
         label,
-        count: key === 'needs_you' ? all.filter((item) => !hasYourAnswer(item)).length : all.length + machines.length,
+        count:
+          key === 'needs_you'
+            ? all.filter((item) => needsYouNow(item, board) || itemKey(item) === chosen.keep).length
+            : all.length + machines.length,
         days: [
           ...byDay(listed, now).map(({ day, items }) => ({ day, label: strings.days[day], rows: items })),
           ...(onlyReady.length ? [{ day: 'ready' as const, label: strings.turn.ready, rows: onlyReady }] : [])
@@ -229,7 +232,7 @@ export function buildView(board: Board, chosen: Choices): View {
       board.codeHealth.length ? null : strings.codeHealth.noRepos,
       now
     ),
-    needsYou: waitsOnYou(board.items, now),
+    needsYou: waitsOnYou(board.items, board),
     // Orca's item list gives no time an item moved to Needs you, so its age counts from when it was opened
     oldest:
       oldest === null

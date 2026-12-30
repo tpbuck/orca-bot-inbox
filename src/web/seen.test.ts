@@ -1,6 +1,6 @@
 import { assert, test } from 'orca/testing'
 import { item } from '../test-fixtures'
-import { isFresh, isNewSince, markListed, markSeen, seenFrom } from './seen'
+import { isFresh, markSeen, seenFrom } from './seen'
 
 test('seen marks are kept by bot and number: reading item 70 on one computer leaves the other unread', () => {
   const here = item({ number: 70, bot: 'Seed Keeper', questionId: 'q-1' })
@@ -30,14 +30,13 @@ test('seen marks read back from storage keep only those kept by bot and number; 
   assert.equal(seenFrom(['x']), null)
 })
 
-test('new since the list was last open: an item not listed then, or asking something new', () => {
-  const known = item({ number: 1, questionId: 'q1' })
-  const listed = markListed({}, [known, item({ number: 2 })])
-  assert.equal(isNewSince(listed, known), false)
-  assert.equal(isNewSince(listed, item({ number: 3 })), true)
-  assert.equal(isNewSince(listed, { ...known, questionId: 'q2' }), true)
-  assert.equal(isNewSince(listed, { ...known, questionId: null }), false, 'a question answered is nothing new')
-  assert.equal(isNewSince(null, item({ number: 3 })), false, 'nothing is new until the list was once shown')
-  assert.equal(markListed(listed, [known]), listed, 'the same marks, so nothing is written')
-  assert.equal(isNewSince(listed, item({ number: 1, bot: 'Weeder' })), true, 'the same number of another bot')
+test('a pull request ready to merge is read once its item was opened, and unread again for another one', () => {
+  const working = item({ number: 6, status: 'in_progress', questionId: null })
+  const seen = markSeen({}, working, ['example/garden-app#42'])
+  assert.equal(isFresh(seen, working, ['example/garden-app#42']), false)
+  assert.equal(isFresh(seen, { ...working, status: 'waiting' }, ['example/garden-app#42']), false)
+  assert.equal(isFresh(seen, working, ['example/garden-app#43']), true)
+  assert.equal(isFresh(markSeen({}, working), working, ['example/garden-app#42']), true, 'read before it was ready')
+  const asks = item({ number: 7, questionId: 'q7' })
+  assert.equal(isFresh(markSeen({}, asks), asks, ['example/garden-app#42']), false, 'its question is what was read')
 })

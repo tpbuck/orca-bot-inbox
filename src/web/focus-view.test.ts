@@ -2,7 +2,7 @@ import { assert, test } from 'orca/testing'
 import { html } from '../vendor/preact.mjs'
 import type { Board, BotItem, Thread } from '../protocol'
 import { DAY, NOW, inLanguage, item } from '../test-fixtures'
-import { changeThreads, restLine, threadView } from '../focus'
+import { changeThreads, threadView } from '../focus'
 import { itemKey } from '../items'
 import { draw, findAll, textOf, withClass, type Drawn } from './drawn'
 import { mounted, MountedNode } from './mounted'
@@ -10,7 +10,6 @@ import {
   BotsLine,
   EditThread,
   ItemList,
-  RestSummary,
   RowActs,
   Strays,
   ThreadCard,
@@ -342,44 +341,6 @@ test('the thread is chosen by a press or its digit, and the keys stay inside the
     press(findAll(drawn, withClass('chooser-thread'))[0]!)
     assert.deepEqual(chosen, ['bin', 'cancel', 'garden'])
     assert.equal(stopped, 4)
-  }))
-
-test('the line of what is not pinned counts all of it, and names what cannot wait where there is room', () =>
-  inLanguage('en', () => {
-    const late = { label: 'Overdue since Nov 20', at: NOW - 5 * DAY, overdue: true }
-    const due = { ...bin, title: 'Pay the bill', deadline: late }
-    const asleep = item({ number: 5, snoozedUntil: NOW + DAY })
-    const thread = threadOf(beds)
-    const did: unknown[] = []
-    const line = restLine(board([beds, due, asleep, { ...working, number: 6 }], [thread]), (one) => one.number === 60)
-    const summary = (props: Partial<Parameters<typeof RestSummary>[0]> = {}) =>
-      draw(
-        RestSummary({
-          line,
-          open: false,
-          named: true,
-          onToggle: () => did.push('list'),
-          onOpen: (one) => did.push(one.number),
-          ...props
-        })
-      )
-    assert.match(
-      textOf(summary()),
-      /Not pinned: \s*1 needs you, 1 other, 1 snoozed\s*1 new\s*Overdue:\s*Pay the bill, Garden Builder/
-    )
-    press(findAll(summary(), withClass('rest-due'))[0]!)
-    const narrow = summary({ named: false })
-    assert.match(textOf(narrow), /1 overdue/)
-    assert.ok(!/Pay the bill/.test(textOf(narrow)))
-    press(findAll(narrow, withClass('rest-due'))[0]!)
-    assert.deepEqual(did, [60, 60], 'the only one opens at once')
-    const three = { ...line, overdue: [due, due, due].map((one, at) => ({ ...one, number: at })) }
-    press(findAll(summary({ line: three, named: false }), withClass('rest-due'))[0]!)
-    assert.match(textOf(summary({ line: three })), /1 more/)
-    assert.deepEqual(did.slice(2), ['list'], 'of several the list opens')
-    assert.ok(!/Pay the bill|1 new/.test(textOf(summary({ open: true }))))
-    const nothing = { ...line, count: 0, needsYou: 0, others: 0, snoozed: 0, overdue: [], fresh: 0 }
-    assert.match(textOf(summary({ line: nothing })), /Not pinned: \s*nothing/)
   }))
 
 /** The card of a thread with its row in it, as the panel draws it. */

@@ -2,7 +2,7 @@
 // on the few document calls it makes (mounted.ts). What it asks the worker is kept in `asked`.
 import { assert, mockHost, test } from 'orca/testing'
 import { html, render } from '../vendor/preact.mjs'
-import type { Board, BotItem, ItemDetail, ThreadChange } from '../protocol'
+import type { Board, BotItem, ItemDetail, PrQuality, ThreadChange } from '../protocol'
 import { DAY, inLanguage, item } from '../test-fixtures'
 import { changeThreads, withItems } from '../focus'
 import { itemKey } from '../items'
@@ -56,6 +56,8 @@ type Panel = {
   /** Orca's sidebar collapsed and opened again: the page is gone without notice, timers too, and a new one starts. */
   reopen: (width?: number) => Promise<void>
   type: (words: string, field?: MountedNode) => Promise<void>
+  /** Time goes by with the panel open and the board not read again. */
+  pass: (ms: number) => Promise<void>
 }
 type World = {
   width?: number
@@ -67,6 +69,10 @@ type World = {
   refuses?: () => string | null
   /** The bots still being read. */
   reading?: () => string[]
+  /** The time it is when the panel opens. */
+  at?: number
+  /** When the board was read, if not just now. */
+  readAt?: number
 }
 
 /** Mounts the panel on the items, with the threads those changes make, runs the check, and takes it down. */
@@ -76,7 +82,15 @@ async function panel(
   check: (panel: Panel) => Promise<void>,
   quality: Board['quality'] = {},
   merged: Record<string, unknown> = { merged: true, told: true, answered: false },
-  { width = 380, stored: before = [], details = () => ({}), refuses = () => null, reading = () => [] }: World = {}
+  {
+    width = 380,
+    stored: before = [],
+    details = () => ({}),
+    refuses = () => null,
+    reading = () => [],
+    at,
+    readAt
+  }: World = {}
 ): Promise<void> {
   let items = start
   let threads: Board['threads'] = []
@@ -84,7 +98,7 @@ async function panel(
     threads = withItems(changeThreads(threads, change, items, NOW, `t${asked.length}-${threads.length}`), items, NOW)
   }
   const board = (): Board => ({
-    loadedAt: Date.now(),
+    loadedAt: readAt ?? Date.now(),
     failures: [],
     unreached: [],
     reading: reading(),
@@ -109,6 +123,9 @@ async function panel(
     return { dispose: () => void all.delete(listener as never) }
   }
   changes.forEach(apply)
+  const realNow = Date.now
+  let ahead = at === undefined ? 0 : at - realNow()
+  const ticks = new Set<() => void>()
   const root = new MountedNode('root')
   const timers = new Set<ReturnType<typeof setTimeout>>()
   const answerTo = (name: string, input: unknown): unknown => {
@@ -170,15 +187,16 @@ async function panel(
       timers.add(timer)
       return timer
     },
-    // the panel reads the board again every few minutes, which no test waits for
-    setInterval: () => 0,
-    clearInterval: () => undefined,
+    // the panel reads the board again every few minutes, which no test waits for; its clock runs by `pass`
+    setInterval: (run: () => void, ms: number) => (ms <= 60_000 && ticks.add(run), run),
+    clearInterval: (run: () => void) => void ticks.delete(run),
     CSS: { escape: (text: string) => text },
     orca: { plugin: { on: listen, request: orca.request }, host: { call: orca.call } }
   }
   const own = Object.keys(fakes).map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const)
   for (const [name, value] of Object.entries(fakes))
     Object.defineProperty(globalThis, name, { value, configurable: true, writable: true })
+  Date.now = () => realNow() + ahead
   const settle = (ms = 0) => new Promise<void>((done) => wait(done, 45 + ms / FASTER))
   const tell = async (event: string, payload: unknown) => {
     heard.get(event)?.forEach((listener) => listener(payload))
@@ -237,6 +255,7 @@ async function panel(
       },
       reopen: async (to = globalThis.innerWidth) => {
         timers.forEach((timer) => clearTimeout(timer))
+        ticks.clear()
         heard.clear()
         root.removeChild(page)
         Object.assign(document, { activeElement: null })
@@ -246,11 +265,17 @@ async function panel(
       type: async (words, field = root.all('.own')[0]!) => {
         field.send('input', { target: { value: words } })
         await settle()
+      },
+      pass: async (ms) => {
+        ahead += ms
+        ticks.forEach((tick) => tick())
+        await settle()
       }
     })
     assert.deepEqual(host.refusals, [], 'Orca takes all the panel sends')
   } finally {
     render(null as never, page as unknown as HTMLElement)
+    Date.now = realNow
     for (const [name, was] of own)
       if (was) Object.defineProperty(globalThis, name, was)
       else delete (globalThis as Record<string, unknown>)[name]
@@ -273,8 +298,8 @@ test(
       assert.equal(cards().length, 1)
       assert.ok(!button('All work') && !/Oldest:|Pin the item you/.test(root.text))
       assert.equal(root.all('button.item').length, 1, 'the rest folded away')
-      assert.match(root.text, /Not pinned: 1 other/)
-      root.all('.rest-main')[0]!.press()
+      assert.match(root.text, /Not pinned: nothing needs you\s*All 1 item/)
+      root.all('.np-all')[0]!.press()
       await press('Refresh')
       assert.match(root.text, /Other work/, 'all the work is in it')
       assert.equal(root.all('button.item').length, 2)
@@ -286,7 +311,7 @@ test(
   'one thread takes an item in one press, several in two',
   inEnglish(() =>
     panel([ask(1), ask(2), ask(3), ask(4)], [pin(1)], async ({ root, asked, press, cards }) => {
-      root.all('.rest-main')[0]!.press()
+      root.all('.np-all')[0]!.press()
       await press('Refresh')
       await press('Add Item 2 to a thread')
       assert.match(cards()[0]!.text, /2 questions/)
@@ -309,7 +334,7 @@ test(
       [1, 2, 3, 4].map((n) => ask(n)),
       [pin(1), pin(2), pin(3)],
       async ({ root, press, key, cards }) => {
-        root.all('.rest-main')[0]!.press()
+        root.all('.np-all')[0]!.press()
         await press('Refresh')
         await press('Pin Item 4 as a new thread')
         assert.match(root.all('.chooser')[0]!.text, /Focus holds three threads/)
@@ -432,7 +457,10 @@ test(
         await fire('item.focus', { bot: 'Lighthouse', number: 1, unfold: false })
         assert.equal(cards()[0]!.all('li.expanded')[0]?.all('button.item')[0]?.attributes['data-key'], 'Lighthouse#1')
         await fire('item.focus', { bot: BOT, number: 4 })
-        assert.equal(root.all('li.expanded')[0]?.all('button.item')[0]?.attributes['data-key'], `${BOT}#4`)
+        assert.equal(root.all('.np-list li.expanded .item')[0]?.attributes['data-key'], `${BOT}#4`)
+        await fire('item.focus', { bot: BOT, number: 3 })
+        assert.equal(root.all('.np-list li.expanded .item')[0]?.attributes['data-key'], `${BOT}#3`)
+        assert.equal(root.all('.pile')[0]!.attributes['aria-expanded'], 'false', 'the open list already holds it')
       }
     )
   )
@@ -448,7 +476,7 @@ test(
       ],
       [pin(1), { do: 'take_out', thread: 't0-0', bot: 'Seed Keeper', number: 2 }],
       async ({ root, press }) => {
-        root.all('.rest-main')[0]!.press()
+        root.all('.np-all')[0]!.press()
         await press('Refresh')
         assert.equal(root.all('.part-of')[0]?.text.trim(), 'Part of Garden planner')
       }
@@ -457,25 +485,34 @@ test(
 )
 
 test(
-  'what the open list showed is not new once folded, even when it came in while the panel was hidden',
-  inEnglish(() =>
-    panel([ask(1), ask(2)], [pin(1)], async ({ root, hide, change, settle }) => {
-      const toggle = async () => {
-        root.all('.rest-main')[0]!.press()
+  'an item not pinned is new until it is opened, and only those that wait on you count as new',
+  inEnglish(() => {
+    const stored: [string, unknown][] = [['seen', { [`${BOT}#1`]: 'q1', [`${BOT}#2`]: 'q2' }]]
+    const items = [ask(1), ask(2), ask(3), ask(4), ask(5, { status: 'in_progress', question: null, questionId: null })]
+    return panel(
+      items,
+      [pin(1)],
+      async ({ root, settle }) => {
+        const head = () => words(root, '.np-head')[0]!
+        assert.match(head(), /^Not pinned: 3 need you, 2 of them new/)
+        root.all('.pile')[0]!.press()
+        await settle(200)
+        // seeing its row is not reading it
+        assert.match(words(root, '.ev-head')[0]!, /^Recent\s*3, 2 new/)
+        assert.equal(root.all('.pile-rows .unread').filter((one) => one.attributes.class!.includes('on')).length, 2)
+        root
+          .all('.pile-rows .item')
+          .find((one) => one.attributes['data-key'] === `${BOT}#3`)!
+          .press()
         await settle()
-      }
-      await toggle()
-      await hide(true)
-      await change([ask(1), ask(2), ask(3, { createdAt: NOW - 2 * DAY })])
-      await hide(false)
-      await toggle()
-      assert.equal(root.all('.rest-new').length, 0)
-      await change([ask(1), ask(2), ask(3), ask(4, { createdAt: NOW - 2 * DAY })])
-      assert.equal(root.all('.rest-new')[0]?.text, '1 new')
-    })
-  )
+        assert.match(head(), /3 need you, 1 of them new/)
+      },
+      {},
+      {},
+      { stored }
+    )
+  })
 )
-
 test(
   'the panel only says what happened: a closed item taken out is not back, one just closed was not pinned',
   inEnglish(() =>
@@ -489,7 +526,7 @@ test(
         await press('Edit thread Item 1')
         await press('Take Item 2 out of this thread')
         assert.ok(!root.text.includes('back in the list'))
-        root.all('.rest-main')[0]!.press()
+        root.all('.np-all')[0]!.press()
         await press('Refresh')
         await press('Pin Item 3 as a new thread')
         assert.match(root.all('.announce')[0]!.text, /Item 3 pinned/)
@@ -512,7 +549,7 @@ test(
     panel([ask(1), ask(2), ask(3), ask(4), ask(5)], [], async (on) => {
       const { root, asked, button, press, settle, change, type } = on
       await press('Pin Item 1 as a new thread')
-      root.all('.rest-main')[0]!.press()
+      root.all('.np-all')[0]!.press()
       await settle()
       await press('Add Item 2 to a thread')
       await pressLine(on, 0)
@@ -1093,7 +1130,7 @@ test(
 
 for (const width of [380, 560, 1390, 2880])
   test(
-    `at ${width} px every open item is in Focus or in its counts, whatever it waits on`,
+    `at ${width} px every open item is in Focus or in the full list, whatever it waits on`,
     inEnglish(() => {
       const { item: ready, quality } = toMerge(5, { question: null, questionId: null, status: 'waiting' })
       const items = [
@@ -1113,15 +1150,15 @@ for (const width of [380, 560, 1390, 2880])
           // in two parts the bots' threads are one line beside the evidence, which gives them back their place
           if (width === 1390) await press('Show')
           const inFocus = new Set(root.all('.thread .item').map((one) => one.attributes['data-key']))
-          const counts = /Not pinned: (.*?)(?:\d+ new|1 ready|Ready|$)/.exec(words(root, '.rest-line')[0]!)![1]!
-          const counted = [...counts.matchAll(/\d+/g)].reduce((sum, [n]) => sum + Number(n), 0)
+          const counted = Number(/All (\d+) items?/.exec(words(root, '.np-head')[0]!)![1])
           assert.equal(inFocus.size, 3)
           assert.equal(inFocus.size + counted, items.length)
-          root.all('.rest-main')[0]!.press()
+          root.all('.np-all')[0]!.press()
           await settle()
           root.all('.snoozed-head')[0]!.press()
           await settle()
-          const rows = new Set(root.all('.item').map((one) => one.attributes['data-key']))
+          assert.match(words(root, '.snoozed-head')[0]!, /1 snoozed/)
+          const rows = new Set([...inFocus, ...root.all('.np-list .item').map((one) => one.attributes['data-key'])])
           assert.deepEqual([...rows].sort(), items.map(itemKey).sort())
         },
         quality,
@@ -1197,21 +1234,25 @@ test(
 )
 
 test(
-  'an item that cannot wait opens from its count, alone, with the list left folded',
+  'a quiet question is two presses away, is there after a collapse, and leaves once answered',
   inEnglish(() => {
-    const deadline = { label: 'Overdue since Nov 20', at: NOW - 5 * DAY, overdue: true }
-    return panel([ask(1), ask(2, { deadline }), ask(3)], [pin(1)], async ({ root, press, settle, reopen, asked }) => {
-      await press('1 overdue')
-      await settle()
-      assert.match(root.all('.rest li.expanded')[0]!.text, /Ask 2\?/)
-      assert.equal(root.all('.rest .item').length, 1)
-      await reopen()
-      assert.match(root.all('.rest li.expanded')[0]!.text, /Ask 2\?/)
-      await press('Yes')
-      await settle(4_000)
-      assert.equal(sent(asked).length, 1)
-      assert.equal(root.all('.rest .item').length, 0)
-    })
+    return panel(
+      [ask(1), ask(2, { activityAt: NOW - 6 * DAY }), ask(3)],
+      [pin(1)],
+      async ({ root, press, settle, reopen, asked }) => {
+        await press('1 quiet for 5+ days')
+        assert.deepEqual(rowsIn(root), [2])
+        root.all('.np-list .item')[0]!.press()
+        await settle()
+        assert.match(root.all('.np-list li.expanded')[0]!.text, /Ask 2\?/)
+        await reopen()
+        assert.match(root.all('.np-list li.expanded')[0]!.text, /Ask 2\?/)
+        await press('Yes')
+        await settle(4_000)
+        assert.equal(sent(asked).length, 1)
+        assert.equal(root.all('.np-list li.expanded').length, 0)
+      }
+    )
   })
 )
 
@@ -1425,10 +1466,10 @@ test(
           [pin(1)],
           async ({ root, fire, type, reopen }) => {
             await fire('item.focus', { bot: BOT, number, unfold: true })
-            await type('Half a thought', root.all('.rest .own')[0]!)
+            await type('Half a thought', root.all('.np-list .own')[0]!)
             await reopen()
-            assert.equal(root.all('.rest li.expanded').length, 1, `${number} at ${width}`)
-            assert.equal(root.all('.rest .own')[0]!.attributes.value, 'Half a thought')
+            assert.equal(root.all('.np-list li.expanded').length, 1, `${number} at ${width}`)
+            assert.equal(root.all('.np-list .own')[0]!.attributes.value, 'Half a thought')
           },
           {},
           {},
@@ -1615,12 +1656,12 @@ test(
         [pin(1), pin(4)],
         async (on) => {
           const { root, asked, key, settle, cards, button } = on
-          root.all('.rest-main')[0]!.press()
+          root.all('.np-all')[0]!.press()
           await settle()
           if (!cards()[0]!.all('li.expanded').length) await pressLine(on, 0)
           const row = (number: number) =>
             root.all('button.item').find((one) => one.attributes['data-key'] === `${BOT}#${number}`)!
-          for (const elsewhere of [row(3), row(4), button('Refresh')!, root.all('.rest-main')[0]!]) {
+          for (const elsewhere of [row(3), row(4), button('Refresh')!, root.all('.np-all')[0]!]) {
             elsewhere.focus()
             await key('2')
           }
@@ -1955,6 +1996,493 @@ test(
       {},
       undefined,
       { reading: () => late }
+    )
+  })
+)
+
+const HOUR = 3_600_000
+/** Midday, so what is a few hours old is of today. */
+const MIDDAY = new Date(new Date(NOW).toDateString()).getTime() + 12 * HOUR
+/**
+ * Pinned: 1. Not pinned: one in the last hour, one earlier today, two to merge, two quiet, one other question,
+ * and three that do not wait on you.
+ */
+const pilesWorld = () => {
+  const none = { question: null, questionId: null }
+  const merges = [4, 5].map((number) => toMerge(number, { ...none, status: 'waiting' }))
+  const items = [
+    ask(1),
+    ask(2, { activityAt: MIDDAY - HOUR / 6 }),
+    ask(3, { activityAt: MIDDAY - 3 * HOUR }),
+    ...merges.map(({ item }) => item),
+    ask(6, { activityAt: MIDDAY - 2 * DAY }),
+    ask(7, { status: 'in_progress', ...none, activityAt: MIDDAY - 6 * DAY }),
+    ask(8, { status: 'in_progress', ...none }),
+    ask(9, { snoozedUntil: MIDDAY + 2 * DAY }),
+    ask(10, { activityAt: MIDDAY - 6 * DAY }),
+    ask(11, { activityAt: MIDDAY - 9 * DAY })
+  ]
+  return { items, quality: Object.assign({}, ...merges.map(({ quality }) => quality)) as Board['quality'] }
+}
+/** What the buttons say. */
+const buttonsSay = (root: MountedNode) => words(root, '.pile').map((text) => text.replace(/\s+/g, ' ').trim())
+/** The open list, its small headings among its rows. */
+const listed = (root: MountedNode) =>
+  root
+    .all('.pile-rows')[0]!
+    .childNodes.map((row) =>
+      row.all('.item').length ? Number(row.all('.item')[0]!.attributes['data-key']!.split('#')[1]) : row.text.trim()
+    )
+const rowsIn = (root: MountedNode) =>
+  root.all('.np-list .item').map((one) => Number(one.attributes['data-key']!.split('#')[1]))
+
+test(
+  'the buttons add up to what is said, each opens exactly its own items, and the Inbox counts the pinned ones too',
+  inEnglish(async () => {
+    const { items, quality } = pilesWorld()
+    for (const width of [380, 1585, 2880])
+      await panel(
+        items,
+        [pin(1)],
+        async ({ root, settle }) => {
+          assert.match(words(root, '.np-head')[0]!, /^Not pinned: 7 need you.*All 10 items$/)
+          assert.deepEqual(buttonsSay(root), [
+            '2 ready to merge',
+            '1 in the last hour, 1 earlier today',
+            '2 quiet for 5+ days',
+            '1 other question'
+          ])
+          assert.match(words(root, '.view')[0]!, /Inbox\s*8/)
+          const inbox = root.all('.view')[0]!.attributes
+          assert.equal(inbox.title, '8 need you: 1 pinned, 7 not pinned')
+          assert.equal(inbox['aria-label'], 'Inbox, 8 need you: 1 pinned, 7 not pinned')
+          const yours = () => words(root, '.yours')[0]
+          const before = yours()
+          const opened: number[] = []
+          for (const [at, numbers] of [[4, 5], [2, 3], [11, 10], [6]].entries()) {
+            root.all('.pile')[at]!.press()
+            await settle(200)
+            assert.deepEqual(at ? rowsIn(root) : rowsIn(root).sort(), numbers)
+            opened.push(...rowsIn(root))
+            assert.deepEqual(
+              root.all('.pile').map((one) => one.attributes['aria-expanded']),
+              [0, 1, 2, 3].map((one) => String(one === at))
+            )
+            // beside the threads where there is room, else under the buttons
+            assert.equal(root.all('.side .np-list').length, width < 1000 ? 0 : 1)
+            assert.equal(root.all('.rest .np-list').length, width < 1000 ? 1 : 0)
+            assert.equal(yours(), before, 'your turn stays as it is')
+          }
+          assert.equal(opened.length, 7)
+          root.all('.pile')[3]!.press()
+          await settle()
+          assert.equal(root.all('.np-list').length, 0, 'a second press closes it')
+        },
+        quality,
+        {},
+        { width, at: MIDDAY }
+      )
+  })
+)
+
+test(
+  'a pull request ready to merge can be set aside from its card or with R, as a question can',
+  inEnglish(async () => {
+    const { items, quality } = pilesWorld()
+    await panel(
+      items,
+      [pin(1)],
+      async ({ root, asked, press, key, settle }) => {
+        await press('2 ready to merge')
+        await settle(200)
+        root.all('.np-list .item')[0]!.press()
+        await settle()
+        const card = root.all('.np-list li.expanded')[0]!
+        assert.ok(card.all('button').some((one) => one.text.trim() === 'Snooze until…'))
+        const row = root.all('.np-list .item')[0]!
+        await key('r', row)
+        const sent = asked.filter((one) => one.name === 'item.snooze').map((one) => one.input as { number: number })
+        assert.deepEqual(
+          sent.map((one) => `${BOT}#${one.number}`),
+          [row.attributes['data-key']]
+        )
+      },
+      quality,
+      {},
+      { width: 1585 }
+    )
+  })
+)
+
+test(
+  'the ready list stays while GitHub works out its items, and closes once they are gone',
+  inEnglish(async () => {
+    const { items, quality } = pilesWorld()
+    const ready = structuredClone(quality)
+    const say = (change: (one: PrQuality) => Partial<PrQuality>) => {
+      for (const key of Object.keys(ready))
+        quality[key] = ready[key]!.map((one) => ({ ...one, ...change(one) }) as PrQuality)
+    }
+    const merge = (mergeable: 'UNKNOWN' | 'CONFLICTING') => (one: PrQuality) => ({
+      merge: { ...one.merge!, mergeable }
+    })
+    await panel(
+      items,
+      [pin(1)],
+      async ({ root, press, settle, change }) => {
+        const title = () => root.all('.np-list .ev-head')[0]?.text.replace(/\s+/g, ' ').trim()
+        await press('2 ready to merge')
+        await settle(200)
+        for (const undecided of [() => ({ checking: true as const }), merge('UNKNOWN')]) {
+          say(undecided)
+          await change(items)
+          assert.deepEqual(rowsIn(root).sort(), [4, 5], 'its rows stay')
+          assert.ok(!root.all('.pile').some((one) => one.attributes['data-list'] === 'ready'))
+          assert.match(title()!, /^Ready to merge ?Close$/, 'with no number, as nothing is ready')
+          say(() => ({}))
+          await change(items)
+          assert.match(title()!, /^Ready to merge ?2/)
+          assert.equal(root.all('.pile')[0]!.attributes['aria-expanded'], 'true')
+        }
+        say(merge('CONFLICTING'))
+        await change(items)
+        await settle()
+        assert.equal(root.all('.np-list').length, 0)
+        // it does not open by itself with the next ones
+        say(() => ({}))
+        await change(items)
+        assert.equal(root.all('.np-list').length, 0)
+        // undecided from the start, they are in no list
+        say(merge('UNKNOWN'))
+        await change(items)
+        await press('1 other question')
+        assert.deepEqual(rowsIn(root), [6])
+      },
+      quality,
+      {},
+      { width: 1585, at: MIDDAY }
+    )
+  })
+)
+
+test(
+  'the field being typed in keeps the keyboard, the words and the caret when the panel gets wider or narrower',
+  inEnglish(() =>
+    panel(
+      [ask(1), ask(2)],
+      [pin(1)],
+      async ({ root, press, settle, type, widen }) => {
+        await press('1 in the last hour')
+        await settle(200)
+        root.all('.np-list .item')[0]!.press()
+        await settle()
+        await type('In the shed', root.all('.np-list .own')[0])
+        const field = () =>
+          root.all('.np-list .own')[0]! as MountedNode & { selectionStart?: number; selectionEnd?: number }
+        field().focus()
+        Object.assign(field(), { selectionStart: 3, selectionEnd: 6 })
+        for (const width of [1585, 380, 2880, 380]) {
+          await widen(width)
+          assert.ok((document.activeElement as unknown as MountedNode) === field(), `at ${width} px`)
+          assert.deepEqual([field().selectionStart, field().selectionEnd], [3, 6])
+        }
+        // the keyboard elsewhere is left where it is
+        root.all('.pile')[0]!.focus()
+        await widen(1585)
+        assert.ok((document.activeElement as unknown as MountedNode) === root.all('.pile')[0])
+      },
+      {},
+      {},
+      { width: 380 }
+    )
+  )
+)
+
+test(
+  "the open list's number is its button's, after an answer too",
+  inEnglish(() =>
+    panel(
+      [ask(1), ask(2), ask(3), ask(4)],
+      [pin(1)],
+      async ({ root, press, settle, change }) => {
+        await press('3 in the last hour')
+        await settle(200)
+        root.all('.np-list .item')[0]!.press()
+        await settle()
+        const [first] = rowsIn(root)
+        await change([1, 2, 3, 4].map((number) => (number === first ? answered(number) : ask(number))))
+        assert.equal(rowsIn(root).length, 3, 'the answered one stays until it folds')
+        assert.match(words(root, '.pile')[0]!, /^\s*2/)
+        assert.match(words(root, '.np-list .ev-head')[0]!, /Recent\s*2(?!\d)/)
+      },
+      {},
+      {},
+      { width: 1585 }
+    )
+  )
+)
+
+test(
+  'a list opens with the keyboard on its first item, and Close puts it back on its button',
+  inEnglish(async () => {
+    const { items, quality } = pilesWorld()
+    for (const width of [380, 1585])
+      await panel(
+        items,
+        [pin(1)],
+        async ({ root, settle, key }) => {
+          const focused = () => (document.activeElement as unknown as MountedNode | null)?.attributes ?? {}
+          for (const kind of ['ready', 'all']) {
+            const button = () => root.all('button').find((one) => one.attributes['data-list'] === kind)!
+            button().press()
+            await settle(200)
+            assert.equal(focused()['data-key'], root.all('.np-list .item')[0]!.attributes['data-key'])
+            root.all('.np-list .ev-head .link')[0]!.press()
+            await settle(200)
+            assert.equal(focused()['data-list'], kind)
+          }
+          // the arrow opens the item the keyboard is on, and folds it
+          root.all('.pile')[1]!.press()
+          await settle(200)
+          await key('ArrowRight')
+          assert.equal(root.all('.np-list li.expanded').length, 1)
+          await key('ArrowLeft')
+          assert.equal(root.all('.np-list li.expanded').length, 0)
+        },
+        quality,
+        {},
+        { width, at: MIDDAY }
+      )
+  })
+)
+
+test(
+  'an item opened in a list is answered there, with your turn as it was, and the keyboard goes on',
+  inEnglish(async () => {
+    for (const width of [380, 1585])
+      await panel(
+        [ask(1), ask(2), ask(3)],
+        [pin(1)],
+        async (on) => {
+          const { root, asked, settle, key, cards } = on
+          if (!cards()[0]!.all('li.expanded').length) await pressLine(on, 0)
+          root.all('.pile')[0]!.press()
+          await settle(200)
+          root.all('.np-list .item')[0]!.press()
+          await settle()
+          assert.equal(cards()[0]!.all('li.expanded').length, 1, 'the question of your turn stays open')
+          const first = rowsIn(root)[0]!
+          root.all('.np-list .item')[0]!.focus()
+          await key('1')
+          await settle(5_000)
+          assert.deepEqual(answeredBy(asked), [first])
+        },
+        {},
+        {},
+        { width }
+      )
+  })
+)
+
+test(
+  'a ready item opened in its list offers the merge, and pins or joins a thread from there',
+  inEnglish(() => {
+    const { items, quality } = pilesWorld()
+    return panel(
+      items,
+      [pin(1)],
+      async ({ root, settle, press, cards, button, asked }) => {
+        root.all('.pile')[0]!.press()
+        await settle(200)
+        const first = rowsIn(root)[0]!
+        assert.ok(!button('Pin as a new thread'), 'a row holds its line alone')
+        root.all('.np-list .item')[0]!.press()
+        await settle()
+        assert.match(words(root, '.np-list .merge-button')[0]!, /Merge/)
+        await press('Pin as a new thread')
+        await settle(200)
+        assert.equal(cards().length, 2)
+        assert.ok(!rowsIn(root).includes(first))
+        root.all('.np-list .item')[0]!.press()
+        await settle()
+        await press('Add to a thread')
+        assert.match(root.all('.np-list .chooser')[0]!.text, /Add to which thread\?/)
+        root.all('.chooser-thread')[0]!.press()
+        await settle(200)
+        assert.equal(changesOf(asked).length, 2)
+        assert.equal(root.all('.np-list').length, 0, 'a list with nothing left closes')
+        assert.equal(root.all('.pile').length, 3)
+      },
+      quality,
+      {},
+      { at: MIDDAY }
+    )
+  })
+)
+
+test(
+  'the open list, its open item and what was typed there are back when the panel is',
+  inEnglish(() =>
+    panel(
+      [ask(1), ask(2), ask(3)],
+      [pin(1)],
+      async ({ root, settle, type, reopen }) => {
+        root.all('.pile')[0]!.press()
+        await settle(200)
+        root.all('.np-list .item')[1]!.press()
+        await settle()
+        const open = () => root.all('.np-list li.expanded .item').map((one) => one.attributes['data-key'])
+        const was = open()
+        await type('In the shed', root.all('.np-list .own')[0])
+        await settle(1_000)
+        for (const width of [1585, 380]) {
+          await reopen(width)
+          await settle(200)
+          assert.deepEqual(open(), was)
+          assert.equal(root.all('.np-list .own')[0]!.attributes.value, 'In the shed')
+        }
+      },
+      {},
+      {},
+      { width: 380 }
+    )
+  )
+)
+
+test(
+  'with nothing that waits on you the line says so and has no button; with questions alone they are not "other"',
+  inEnglish(async () => {
+    const calm = ask(2, { status: 'in_progress', question: null, questionId: null })
+    await panel([ask(1), calm], [pin(1)], async ({ root }) => {
+      assert.match(words(root, '.np-head')[0]!, /^Not pinned: nothing needs you\s*All 1 item$/)
+      assert.equal(root.all('.pile').length, 0)
+    })
+    const old = { activityAt: NOW - 2 * DAY }
+    await panel([ask(1), calm, ask(3, old)], [pin(1)], async ({ root, change }) => {
+      assert.deepEqual(buttonsSay(root), ['1 question'])
+      await change([ask(1), calm, ask(3, old), ask(4)])
+      assert.deepEqual(buttonsSay(root), ['1 in the last hour', '1 other question'])
+    })
+  })
+)
+
+test(
+  'with the panel open the buttons follow the clock, and the open list keeps its rows in their places',
+  inEnglish(() =>
+    panel(
+      [
+        ask(1),
+        ask(2, { activityAt: MIDDAY - 50 * 60_000 }),
+        ask(3, { activityAt: MIDDAY - 3 * HOUR }),
+        ask(4, { activityAt: MIDDAY - 5 * DAY + 2 * HOUR }),
+        ask(5, { activityAt: MIDDAY - 4 * DAY })
+      ],
+      [pin(1)],
+      async ({ root, press, pass }) => {
+        const inbox = () => words(root, '.view')[0]!.replace(/\s+/g, ' ')
+        assert.deepEqual(buttonsSay(root), ['1 in the last hour, 1 earlier today', '2 other questions'])
+        await press('1 in the last hour, 1 earlier today')
+        assert.deepEqual(listed(root), ['In the last hour', 2, 'Earlier today', 3])
+        assert.match(words(root, '.pile-rows .when')[0]!, /50m/)
+        await pass(11 * 60_000)
+        assert.deepEqual(buttonsSay(root), ['2 earlier today', '2 other questions'])
+        assert.deepEqual(listed(root), ['Earlier today', 2, 3])
+        assert.match(words(root, '.pile-rows .when')[0]!, /1h/)
+        // past midnight nothing is recent: the open list stays, and says no longer that it is of today
+        await pass(13 * HOUR)
+        assert.deepEqual(buttonsSay(root), ['1 quiet for 5+ days', '3 other questions'])
+        assert.deepEqual(listed(root), ['Earlier', 2, 3])
+        assert.match(words(root, '.np-list .ev-head')[0]!, /^\s*Recent\s*Close/)
+        assert.match(inbox(), /Inbox\s*5/)
+        await press('3 other questions')
+        assert.deepEqual(listed(root), [2, 3, 5])
+        await pass(DAY)
+        assert.deepEqual(buttonsSay(root), ['2 quiet for 5+ days', '2 other questions'])
+        assert.deepEqual(listed(root), [2, 3, 5], 'the one that went quiet stays until the list closes')
+        await press('Close')
+        await press('2 other questions')
+        assert.deepEqual(listed(root), [2, 3])
+      },
+      {},
+      {},
+      { width: 1585, at: MIDDAY }
+    )
+  )
+)
+
+test(
+  'a row whose item moves again stays in its place in the open list, and counts where it went',
+  inEnglish(() => {
+    const quiet = (number: number, days: number) => ask(number, { activityAt: MIDDAY - days * DAY })
+    return panel(
+      [ask(1), quiet(2, 9), quiet(3, 8), quiet(4, 7)],
+      [pin(1)],
+      async ({ root, press, change }) => {
+        await press('3 quiet for 5+ days')
+        for (const moved of [3, 2, 4]) {
+          await change(
+            [ask(1), quiet(2, 9), quiet(3, 8), quiet(4, 7)].map((one) =>
+              one.number === moved ? { ...one, activityAt: MIDDAY } : one
+            )
+          )
+          assert.deepEqual(buttonsSay(root), ['1 in the last hour', '2 quiet for 5+ days'])
+          assert.deepEqual(listed(root), [2, 3, 4])
+        }
+      },
+      {},
+      {},
+      { width: 1585, at: MIDDAY }
+    )
+  })
+)
+
+test(
+  'a board saved days ago is counted by the time it is now, and a snooze that ended since counts everywhere',
+  inEnglish(() =>
+    panel(
+      [
+        ask(1),
+        ask(2, { activityAt: MIDDAY - 6 * DAY }),
+        ask(3, { activityAt: MIDDAY - 6 * DAY, snoozedUntil: MIDDAY - HOUR }),
+        ask(4, { activityAt: MIDDAY - 6 * DAY, snoozedUntil: MIDDAY + HOUR })
+      ],
+      [pin(1)],
+      async ({ root, pass }) => {
+        const inbox = () => root.all('.view')[0]!.attributes.title
+        assert.deepEqual(buttonsSay(root), ['2 quiet for 5+ days'])
+        assert.equal(inbox(), '3 need you: 1 pinned, 2 not pinned')
+        await pass(2 * HOUR)
+        assert.deepEqual(buttonsSay(root), ['3 quiet for 5+ days'])
+        assert.equal(inbox(), '4 need you: 1 pinned, 3 not pinned')
+      },
+      {},
+      {},
+      { width: 380, at: MIDDAY, readAt: MIDDAY - 6 * DAY + HOUR }
+    )
+  )
+)
+
+test(
+  'the recent list left open and empty by the next day does not open by itself with the next question',
+  inEnglish(() => {
+    const was = ask(2, { activityAt: MIDDAY })
+    return panel(
+      [ask(1), was],
+      [pin(1)],
+      async ({ root, press, pass, reopen, change }) => {
+        await press('1 in the last hour')
+        await reopen()
+        assert.deepEqual(listed(root), ['In the last hour', 2])
+        await pass(DAY)
+        await reopen()
+        assert.equal(root.all('.np-list').length, 0)
+        await change([ask(1), was, ask(3, { activityAt: MIDDAY + DAY })])
+        assert.deepEqual(buttonsSay(root), ['1 in the last hour', '1 other question'])
+        assert.equal(root.all('.np-list').length, 0)
+      },
+      {},
+      {},
+      { width: 1585, at: MIDDAY }
     )
   })
 )

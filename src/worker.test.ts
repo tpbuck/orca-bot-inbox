@@ -307,10 +307,11 @@ test('the first read notifies nothing; later, one arrival names its bot and seve
     tooltip: "Bot Inbox : 2 cartes t'attendent chez 2 bots"
   })
   assert.equal(attentionLine([]).tone, 'neutral')
-  assert.deepEqual(attentionLine([], [], 2), {
-    text: 'Bots 0, 2 à fusionner',
+  // the count is the one of the Inbox: those to merge are among them
+  assert.deepEqual(attentionLine([a, b], [], 1), {
+    text: 'Bots 2',
     tone: 'warning',
-    tooltip: "Bot Inbox : rien ne t'attend, 2 à fusionner"
+    tooltip: "Bot Inbox : 2 cartes t'attendent chez 2 bots, dont 1 à fusionner"
   })
 })
 
@@ -1048,10 +1049,10 @@ test('on a Korean machine the bot gets its answer in Korean, and the status bar 
     assert.deepEqual(attentionLine([a, b], ['Broken']), {
       text: 'Bots 2+',
       tone: 'warning',
-      tooltip: '봇 받은편지함 · 답변이 필요한 항목 2개 · 봇 2개\n읽지 못한 봇: Broken'
+      tooltip: '봇 받은편지함 · 확인할 항목 2개 · 봇 2개\n읽지 못한 봇: Broken'
     })
-    assert.equal(attentionLine([a]).tooltip, '봇 받은편지함 · 답변이 필요한 항목 1개')
-    assert.equal(attentionLine([]).tooltip, '봇 받은편지함 · 답변할 항목 없음')
+    assert.equal(attentionLine([a]).tooltip, '봇 받은편지함 · 확인할 항목 1개')
+    assert.equal(attentionLine([]).tooltip, '봇 받은편지함 · 확인할 항목 없음')
     assert.equal(failedLine('timeout').tooltip, '봇 받은편지함 · 봇을 읽지 못했습니다 (timeout)')
     assert.deepEqual(notificationOf([a]), { title: '매니저에게 답변이 필요합니다', body: '1 Pick' })
     assert.equal(notificationOf([a, b])?.title, '답변할 새 항목 2개')

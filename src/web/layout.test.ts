@@ -27,7 +27,6 @@ test('where there is room the first thread of yours is open by itself, until it 
   assert.deepEqual(open({}, 'narrow'), { main: null, aside: null })
   assert.deepEqual(open({ chosen: null }), { main: null, aside: null })
   assert.deepEqual(open({ chosen: 'B#1' }), { main: 'B#1', aside: null })
-  assert.deepEqual(open({ chosen: 'D#9' }), { main: 'D#9', aside: null }, 'an item in no thread')
 })
 
 test('an open item that closed since gives way to the one open by itself', () => {
@@ -60,7 +59,8 @@ test('a stored place is read back, less what is not in its shape', () => {
     chosen: 'A#1',
     aside: null,
     evidence: { 'A#1:q1': false },
-    restOpen: true,
+    list: 'ready',
+    item: 'D#9',
     editing: { thread: 't1', name: 'Spring op' }
   }
   assert.deepEqual(placeFrom(JSON.parse(JSON.stringify(place))), place)
@@ -69,7 +69,7 @@ test('a stored place is read back, less what is not in its shape', () => {
     null,
     3,
     [],
-    { chosen: 4, aside: {}, evidence: { a: 'x' }, restOpen: 'yes', editing: { thread: 1 } }
+    { chosen: 4, aside: {}, evidence: { a: 'x' }, list: 'yes', item: 4, editing: { thread: 1 } }
   ])
     assert.deepEqual(placeFrom(odd), NO_PLACE)
 })

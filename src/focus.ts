@@ -346,37 +346,45 @@ export function restOf(board: Board): Board {
   return { ...board, items: board.items.filter((item) => !taken.has(itemKey(item))) }
 }
 
-/** The line of what is not pinned: how many items are in no thread, whatever their status, and which can't wait. */
-export type RestLine = {
-  count: number
-  needsYou: number
-  /** Neither for you nor set aside: with the other two, all of them. */
-  others: number
-  snoozed: number
-  /** How many the person has not seen since the list was last open. */
-  fresh: number
-  /** With a pull request to merge; one set aside is only counted, here and below. */
-  ready: BotItem[]
-  /** The longest first. */
-  overdue: BotItem[]
-  today: BotItem[]
+/** The item waits on the person: it asks for an answer or has a pull request to merge, and is not set aside. */
+export const needsYouNow = (item: BotItem, board: Pick<Board, 'quality' | 'loadedAt'>): boolean =>
+  !isSnoozed(item, board.loadedAt) && (asksForYou(item) || readyOn(item, board).length > 0)
+
+/** Where an item not pinned that waits on the person is counted: the first that fits, by the times recorded alone. */
+export type PileKind = 'ready' | 'recent' | 'quiet' | 'questions'
+export const PILES: readonly PileKind[] = ['ready', 'recent', 'quiet', 'questions']
+
+/** Each in one pile only; the recent ones are those of the last hour and those earlier today. */
+export type Piles = Record<PileKind, BotItem[]> & { lastHour: number; earlier: number }
+
+/** How many items the piles hold together. */
+export const countOf = (piles: Piles) => PILES.reduce((sum, kind) => sum + piles[kind].length, 0)
+
+const HOUR = 3_600_000
+const QUIET_AFTER = 5 * 24 * HOUR
+
+/** The part of what is recent that time falls in: the last hour first, even from before midnight. */
+export function recentPart(at: number, now: number): 'lastHour' | 'earlier' | null {
+  if (now - at <= HOUR) return 'lastHour'
+  return at >= new Date(new Date(now).toDateString()).getTime() ? 'earlier' : null
 }
 
-export function restLine(board: Board, isNew: (item: BotItem) => boolean): RestLine {
-  const now = board.loadedAt
-  const { items } = restOf(board)
-  const awake = items.filter((item) => !isSnoozed(item, now))
-  const today = new Date(now).toDateString()
-  const dated = awake.filter(({ deadline }) => deadline?.at != null).sort((a, b) => a.deadline!.at! - b.deadline!.at!)
-  const needsYou = awake.filter(asksForYou).length
-  return {
-    count: items.length,
-    needsYou,
-    others: awake.length - needsYou,
-    snoozed: items.length - awake.length,
-    fresh: awake.filter(isNew).length,
-    ready: awake.filter((item) => readyOn(item, board).length),
-    overdue: dated.filter(({ deadline }) => deadline!.overdue),
-    today: dated.filter(({ deadline }) => !deadline!.overdue && new Date(deadline!.at!).toDateString() === today)
+/** The order of a pile's list: the latest first, but what is quiet the longest first. */
+export const pileOrder = (kind: PileKind, a: number, b: number) => (kind === 'quiet' ? a - b : b - a)
+
+/** The piles at that time, whenever the board was read. */
+export function pilesOf(board: Board, now: number): Piles {
+  const live = { ...board, loadedAt: now }
+  const piles: Piles = { ready: [], recent: [], quiet: [], questions: [], lastHour: 0, earlier: 0 }
+  for (const item of restOf(live).items) {
+    if (!needsYouNow(item, live)) continue
+    const part = recentPart(item.activityAt, now)
+    if (readyOn(item, live).length) piles.ready.push(item)
+    else if (part) {
+      piles.recent.push(item)
+      piles[part]++
+    } else piles[now - item.activityAt >= QUIET_AFTER ? 'quiet' : 'questions'].push(item)
   }
+  for (const kind of PILES) piles[kind].sort((a, b) => pileOrder(kind, a.activityAt, b.activityAt))
+  return piles
 }

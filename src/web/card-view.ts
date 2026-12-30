@@ -196,12 +196,13 @@ export function Detail({
   folds = [],
   colors,
   quality,
-  merge
+  merge,
+  foot = null
 }: {
   item: BotItem
   /** The group whose room the item was raised in, by name. */
   room: string | null
-  /** In the card of a pinned thread, whose head names the bot. */
+  /** In the card of a pinned thread or under a row whose head names the bot. */
   inThread?: boolean
   state: DetailState | undefined
   openNote: string | null
@@ -225,6 +226,8 @@ export function Detail({
   /** The checks of the item's pull requests and what they do to the code health counts: shown beside them. */
   quality: PrQuality[]
   merge: MergeActions
+  /** What else the end of the card offers. */
+  foot?: unknown
 }) {
   const strings = t().panel
   const turn = t().turn
@@ -638,7 +641,7 @@ export function Detail({
       ${sendNow}
       ${
         // setting aside is for what waits on you, and not once it is answered
-        (item.status === 'needs_you' || isSnoozed(item, now)) && !given
+        (item.status === 'needs_you' || readyPrs(item, quality).length || isSnoozed(item, now)) && !given
           ? html`<${Snooze}
               key=${itemKey(item)}
               item=${item}
@@ -670,6 +673,7 @@ export function Detail({
             </button>`
           : null
       }
+      ${foot}
     </div>
     ${later ? html`<${Later} item=${item} detail=${detail} quality=${quality} folds=${folds} />` : null}
     ${

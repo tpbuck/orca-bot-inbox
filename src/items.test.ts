@@ -80,6 +80,7 @@ test('a CLI row keeps what the item shows and drops closed items', () => {
     merged: [],
     snoozedUntil: null,
     questionId: null,
+    questionHash: null,
     answeredAt: null,
     yourAnswer: null,
     quickReply: null,

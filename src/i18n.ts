@@ -367,7 +367,7 @@ const en = {
   notSentTo: (bot: string | null, server: string | null, reason: string) =>
     `Nothing was sent${bot ? ` to ${bot}` : ''}: ${server ?? 'this computer'} can't be reached (${reason}). Try again once it answers`,
   asksSomethingElse: (bot: string) => `${bot} asks something else now: nothing was sent`,
-  toMerge: (count: number) => `${count} to merge`,
+  toMerge: (count: number) => `${count} of them to merge`,
   alreadyAnswered: (bot: string) => `You already answered; ${bot} has not read it yet`,
   chatGone: 'This chat is no longer open in Orca',
   readingYourAnswer: (bot: string, time: string) => `${bot} to read your answer, sent at ${time}`,
@@ -499,16 +499,28 @@ const en = {
     checksPassed: (base: string) => `Checks passed, no conflict with ${base}`,
     noChecks: (base: string) => `No checks on this pull request, no conflict with ${base}`,
     notPinned: 'Not pinned:',
-    others: (count: number) => `${count} ${plural(count, 'other', 'others')}`,
-    nothingElse: 'nothing',
-    overdue: 'Overdue',
-    dueToday: 'Due today',
-    counted: {
+    nothingWaits: 'nothing needs you',
+    inboxSum: (total: string, pinned: number | null, rest: number) =>
+      pinned === null ? total : `${total}: ${pinned} pinned, ${rest} not pinned`,
+    ofThemNew: (fresh: number, count: number) => (count === 1 ? 'new' : `${fresh} of them new`),
+    allItems: (count: number) => `All ${count} ${plural(count, 'item', 'items')}`,
+    allNotPinned: 'All items not pinned',
+    piles: {
       ready: (count: number) => `${count} ready to merge`,
-      overdue: (count: number) => `${count} overdue`,
-      today: (count: number) => `${count} due today`
+      lastHour: (count: number) => `${count} in the last hour`,
+      earlier: (count: number) => `${count} earlier today`,
+      quiet: (count: number) => `${count} quiet for 5+ days`,
+      questions: (count: number) => `${count} ${plural(count, 'question', 'questions')}`,
+      others: (count: number) => `${count} other ${plural(count, 'question', 'questions')}`
     },
-    more: (count: number) => `${count} more`
+    lists: {
+      recent: 'Recent',
+      lastHour: 'In the last hour',
+      earlier: 'Earlier today',
+      quiet: 'Quiet for 5+ days',
+      questions: 'Questions',
+      others: 'Other questions'
+    }
   },
   requests: {
     inbox: 'Inbox',
@@ -977,7 +989,7 @@ const fr: Strings = {
   notSentTo: (bot, server, reason) =>
     `Rien n'a été envoyé${bot ? ` à ${bot}` : ''} : ${server ?? 'cet ordinateur'} est injoignable (${reason}). Réessaie quand il répondra`,
   asksSomethingElse: (bot) => `${bot} demande autre chose maintenant : rien n'a été envoyé`,
-  toMerge: (count) => `${count} à fusionner`,
+  toMerge: (count) => `dont ${count} à fusionner`,
   alreadyAnswered: (bot) => `Tu as déjà répondu ; ${bot} ne l'a pas encore lu`,
   chatGone: "Ce chat n'est plus ouvert dans Orca",
   readingYourAnswer: (bot, time) => `que ${bot} lise ta réponse, envoyée à ${time}`,
@@ -1105,16 +1117,30 @@ const fr: Strings = {
     checksPassed: (base) => `Contrôles réussis, pas de conflit avec ${base}`,
     noChecks: (base) => `Aucun contrôle sur cette PR, pas de conflit avec ${base}`,
     notPinned: 'Non épinglées :',
-    others: (count) => `${count} ${plural(count, 'autre', 'autres')}`,
-    nothingElse: 'rien',
-    overdue: 'En retard',
-    dueToday: "Pour aujourd'hui",
-    counted: {
-      ready: (count) => `${count} ${plural(count, 'prête', 'prêtes')} à fusionner`,
-      overdue: (count) => `${count} en retard`,
-      today: (count) => `${count} pour aujourd'hui`
+    nothingWaits: "rien ne t'attend",
+    inboxSum: (total, pinned, rest) =>
+      pinned === null
+        ? total
+        : `${total} : ${pinned} ${plural(pinned, 'épinglée', 'épinglées')}, ${rest} ${plural(rest, 'non épinglée', 'non épinglées')}`,
+    ofThemNew: (fresh, count) => (count === 1 ? 'nouvelle' : `dont ${fresh} ${plural(fresh, 'nouvelle', 'nouvelles')}`),
+    allItems: (count) => (count === 1 ? 'Voir la carte' : `Les ${count} cartes`),
+    allNotPinned: 'Toutes les cartes non épinglées',
+    piles: {
+      ready: (count) => `${count} à fusionner`,
+      lastHour: (count) => `${count} dans la dernière heure`,
+      earlier: (count) => `${count} plus tôt aujourd'hui`,
+      quiet: (count) => `${count} sans activité depuis 5+ jours`,
+      questions: (count) => `${count} ${plural(count, 'question', 'questions')}`,
+      others: (count) => `${count} ${plural(count, 'autre question', 'autres questions')}`
     },
-    more: (count) => `${count} de plus`
+    lists: {
+      recent: 'Récentes',
+      lastHour: 'Dans la dernière heure',
+      earlier: "Plus tôt aujourd'hui",
+      quiet: 'Sans activité depuis 5+ jours',
+      questions: 'Questions',
+      others: 'Autres questions'
+    }
   },
   requests: {
     inbox: 'Boîte',
@@ -1288,7 +1314,7 @@ const ko: Strings = {
       ? ['일요일', '월요일', '화요일', '수요일', '목요일', '금요일', '토요일'][day]!
       : { today: '오늘', tonight: '오늘 밤', tomorrow: '내일' }[day],
 
-  needYou: (count) => `답변이 필요한 항목 ${count}개`,
+  needYou: (count) => `확인할 항목 ${count}개`,
   acrossBots: (count) => ` · 봇 ${count}개`,
   oldest: '가장 오래된 항목: ',
   oldestFor: (age) => `, ${age}째 열려 있음.`,
@@ -1554,12 +1580,12 @@ const ko: Strings = {
   notSentTo: (bot, server, reason) =>
     `${server ?? '이 컴퓨터'}에 연결할 수 없어${bot ? ` ${bot}에게` : ''} 아무것도 보내지 않았습니다 (${reason}). 응답하면 다시 시도하세요.`,
   asksSomethingElse: (bot) => `${bot}에서 이제 다른 질문을 합니다. 아무것도 보내지 않았습니다.`,
-  toMerge: (count) => `병합할 항목 ${count}개`,
+  toMerge: (count) => `그중 병합할 항목 ${count}개`,
   alreadyAnswered: (bot) => `이미 답변을 보냈습니다. 아직 ${bot}에서 읽지 않았습니다.`,
   chatGone: 'Orca에서 채팅이 더 이상 열려 있지 않습니다.',
   readingYourAnswer: (bot, time) => `${bot}의 내 답변 확인 (${time} 전송)`,
   unreadable: (bots) => (bots.length === 1 ? `읽지 못한 봇: ${bots[0]}` : `읽지 못한 봇 ${bots.length}개`),
-  tooltipNothing: (missing) => `봇 받은편지함 · 답변할 항목 없음${missing}`,
+  tooltipNothing: (missing) => `봇 받은편지함 · 확인할 항목 없음${missing}`,
   tooltipWaiting: (cards, bots, missing) => `봇 받은편지함 · ${cards}${bots}${missing}`,
   tooltipFailed: (reason) => `봇 받은편지함 · 봇을 읽지 못했습니다 (${reason})`,
   notifyOne: (bot) => `${bot}에게 답변이 필요합니다`,
@@ -1674,16 +1700,27 @@ const ko: Strings = {
     checksPassed: (base) => `검사 통과, ${base}와 충돌 없음`,
     noChecks: (base) => `이 풀 리퀘스트에는 검사가 없음, ${base}와 충돌 없음`,
     notPinned: '고정 안 함:',
-    others: (count) => `그 외 ${count}개`,
-    nothingElse: '없음',
-    overdue: '기한 지남',
-    dueToday: '오늘 마감',
-    counted: {
+    nothingWaits: '확인할 항목 없음',
+    inboxSum: (total, pinned, rest) => (pinned === null ? total : `${total}: 고정 ${pinned}개, 고정 안 함 ${rest}개`),
+    ofThemNew: (fresh, count) => (count === 1 ? '새 항목' : `그중 새 항목 ${fresh}개`),
+    allItems: (count) => `전체 ${count}개`,
+    allNotPinned: '고정하지 않은 전체 항목',
+    piles: {
       ready: (count) => `병합 가능 ${count}개`,
-      overdue: (count) => `기한 지남 ${count}개`,
-      today: (count) => `오늘 마감 ${count}개`
+      lastHour: (count) => `최근 1시간 ${count}개`,
+      earlier: (count) => `오늘 앞서 ${count}개`,
+      quiet: (count) => `5일 이상 활동 없음 ${count}개`,
+      questions: (count) => `질문 ${count}개`,
+      others: (count) => `다른 질문 ${count}개`
     },
-    more: (count) => `${count}개 더`
+    lists: {
+      recent: '최근',
+      lastHour: '최근 1시간',
+      earlier: '오늘 앞서',
+      quiet: '5일 이상 활동 없음',
+      questions: '질문',
+      others: '다른 질문'
+    }
   },
   requests: {
     inbox: '받은함',

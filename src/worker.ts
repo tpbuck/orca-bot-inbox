@@ -7,6 +7,7 @@ import type { PluginRequests } from 'orca'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { asOf, isItemKey, isOld, isSnoozed, itemKey, linkedPrs, toBotItem, unreadBots, type ItemKey } from './items.ts'
 import { withFilesNamed } from './files.ts'
+import { askedFrom, askedNow, endedByQuestions, snoozeEnd, type AskedAtSnooze } from './server/snoozes.ts'
 import { MAX_REPLY, plainText, toItemDetail, type RawShow } from './detail.ts'
 import { resolveLanguage, setLanguage, t } from './i18n.ts'
 import type {
@@ -31,11 +32,11 @@ import { codeHealthReposOf, type CodeRepo } from './codehealth.ts'
 import { qualityReader } from './server/quality.ts'
 import { prKey, qualityByItem, qualityPrs, withPrsRead, type PrRef } from './quality.ts'
 import { mergePr } from './server/merge.ts'
-import { mergeAnswer, prRef, readyPrs, type Settled } from './merge.ts'
+import { mergeAnswer, prRef, type Settled } from './merge.ts'
 import { questionPictures, type AttachedPicture, type PicturePart } from './pictures.ts'
 import { pictureReader } from './server/pictures.ts'
 import { closedSince, threadStore } from './server/threads.ts'
-import { changeThreads, withItems } from './focus.ts'
+import { changeThreads, needsYouNow, readyOn, withItems } from './focus.ts'
 import { botReads, cli, loadClosed, onServer, type Environment, type Runner } from './server/bot-reads.ts'
 import { savedBoard } from './server/saved-board.ts'
 
@@ -324,12 +325,16 @@ export function snoozesFrom(stored: unknown): Snoozes {
   ) as Snoozes
 }
 
-/** This panel's snoozes on top of Orca's: the later date holds, an ended one is ignored. */
-export function withSnoozes(board: Board, snoozes: Snoozes, now: number): Board {
+/**
+ * This panel's snoozes on top of Orca's: the later date holds, an ended one is ignored, and so is one of Orca's
+ * that a new question ended.
+ */
+export function withSnoozes(board: Board, snoozes: Snoozes, now: number, asked: AskedAtSnooze = {}): Board {
   const snoozedHere: ItemKey[] = []
   const items = board.items.map((item) => {
     const until = snoozes[itemKey(item)]
-    if (typeof until !== 'number' || until <= now) return item
+    if (typeof until !== 'number' || until <= now)
+      return asked[itemKey(item)]?.over && item.snoozedUntil ? { ...item, snoozedUntil: null } : item
     snoozedHere.push(itemKey(item))
     return { ...item, snoozedUntil: Math.max(until, item.snoozedUntil ?? 0) }
   })
@@ -625,22 +630,17 @@ export async function autoNudge(
   return sent
 }
 
-/** What waits on you now: the items that ask for you, less those set aside. */
+/** What a notification may name: the items that ask for you, less those set aside. */
 export function waitingOnYou(board: Board, now: number): BotItem[] {
   return board.items.filter((item) => item.status === 'needs_you' && !isSnoozed(item, now))
-}
-
-/** How many pull requests the panel offers to merge, each once, less those of items set aside. */
-export function toMerge(board: Pick<Board, 'items' | 'quality'>, now: number): number {
-  const awake = board.items.filter((item) => !isSnoozed(item, now))
-  return new Set(awake.flatMap((item) => readyPrs(item, board.quality[itemKey(item)]).map(prKey))).size
 }
 
 /** The status bar item: counts you can read at a glance, coloured only when something waits. */
 export function attentionLine(
   waiting: readonly BotItem[],
   unread: readonly string[] = [],
-  merges = 0
+  /** How many of them have a pull request to merge. */
+  ready = 0
 ): {
   text: string
   tone: 'neutral' | 'warning'
@@ -649,11 +649,10 @@ export function attentionLine(
   const bots = new Set(waiting.map((item) => item.bot)).size
   // a bot that could not be read may hold more: the count says it is a floor
   const partial = unread.length ? '+' : ''
-  const ready = merges ? `, ${t().toMerge(merges)}` : ''
-  const more = `${ready}${unread.length ? `\n${t().unreadable(unread)}` : ''}`
+  const more = `${ready ? `, ${t().toMerge(ready)}` : ''}${unread.length ? `\n${t().unreadable(unread)}` : ''}`
   return {
-    text: `Bots ${waiting.length}${partial}${ready}`,
-    tone: waiting.length || merges ? 'warning' : 'neutral',
+    text: `Bots ${waiting.length}${partial}`,
+    tone: waiting.length ? 'warning' : 'neutral',
     tooltip: waiting.length
       ? t().tooltipWaiting(t().needYou(waiting.length), bots > 1 ? t().acrossBots(bots) : '', more)
       : t().tooltipNothing(more)
@@ -724,6 +723,7 @@ const POLL_MS = 45_000
 const SETTLE_MS = 3_000
 const FRESH_MS = 15_000
 const SNOOZES_KEY = 'snoozes'
+const ASKED_KEY = 'snoozedQuestions'
 const ANSWERS_KEY = 'answers'
 const NUDGES_KEY = 'nudges'
 const MERGES_KEY = 'merges'
@@ -806,6 +806,33 @@ export default function activate(orca: OrcaWorkerApi): void {
   }
 
   let keeping: Promise<unknown> = Promise.resolve()
+  /** Runs a change to what is stored after the ones before it, so that none is made on what another replaces. */
+  function inTurn<T>(change: () => Promise<T>): Promise<T> {
+    const next = keeping.then(change)
+    keeping = next.catch(() => undefined)
+    return next
+  }
+
+  /** The board with its snoozes, less those a new question ended, which are dropped from the store. */
+  const settleSnoozes = (raw: Board, now: number): Promise<Board> =>
+    inTurn(async () => {
+      const kept = await snoozes()
+      let before: AskedAtSnooze
+      try {
+        before = askedFrom(await orca.storage.get(ASKED_KEY))
+      } catch {
+        // without what was asked then, no question can be told new: judged at the next read
+        return withSnoozes(raw, kept, now)
+      }
+      const left = endedByQuestions(raw, kept, before, now)
+      // the date goes first: a question left behind alone is dropped at the next read
+      if (Object.keys(left.snoozes).length !== Object.keys(kept).length)
+        await orca.storage.set(SNOOZES_KEY, left.snoozes).catch(log)
+      if (JSON.stringify(left.asked) !== JSON.stringify(before))
+        await orca.storage.set(ASKED_KEY, left.asked).catch(log)
+      return withSnoozes(raw, left.snoozes, now, left.asked)
+    })
+
   /**
    * Changes a store, read just before it is written, one change at a time: of two that land together both
    * are kept. What was sent or merged stays so when the store refuses, so that is only logged.
@@ -815,9 +842,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     read: () => Promise<T>,
     change: (kept: T) => T
   ): Promise<void> {
-    const next = keeping.then(async () => orca.storage.set(key, change(await read()))).then(() => undefined, log)
-    keeping = next
-    return next
+    return inTurn(async () => orca.storage.set(key, change(await read()))).then(() => undefined, log)
   }
 
   const threads = threadStore(orca.storage)
@@ -860,7 +885,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     if (Object.entries(await merges()).some(isPast))
       await keep(MERGES_KEY, merges, (kept) => Object.fromEntries(Object.entries(kept).filter((one) => !isPast(one))))
     const items = raw.items.map((item) => withPrsRead(item, quality.lastRead))
-    const mergedBoard = withMerges(withSnoozes({ ...raw, items }, await snoozes(), now), await merges())
+    const mergedBoard = withMerges(await settleSnoozes({ ...raw, items }, now), await merges())
     const answeredBoard = withAnswers(mergedBoard, await answered(), now)
     const board = {
       ...withStalls(answeredBoard, await nudges(), now),
@@ -875,10 +900,13 @@ export default function activate(orca: OrcaWorkerApi): void {
     }
     latest = board
     const waiting = waitingOnYou(board, now)
+    // the Inbox counts by the same rule, so the two agree
+    const yours = board.items.filter((item) => needsYouNow(item, board))
+    const ready = yours.filter((item) => readyOn(item, board).length).length
     const unread = [...unreadBots(board)]
     const failed = board.failures.map((failure) => failure.bot)
     await orca.host
-      .call('statusBar.update', { id: STATUS_ITEM, ...attentionLine(waiting, failed, toMerge(board, now)) })
+      .call('statusBar.update', { id: STATUS_ITEM, ...attentionLine(yours, failed, ready) })
       .catch(() => undefined)
     const note = notificationOf(arrivals(known, waiting))
     known = nextKnown(known, waiting, unread)
@@ -1262,14 +1290,25 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.panels.handle('item.snooze', async ({ number, bot, until }) => {
     const now = Date.now()
     const key = itemKey({ bot, number })
-    // ended snoozes, and any kept by number alone, are dropped as the next one is written, so the store never grows
-    const kept = Object.fromEntries(Object.entries(await snoozes()).filter(([, end]) => end > now))
-    if (until === null || until <= now) {
-      delete kept[key]
-      // brought back by hand, it is no news: only a snooze reaching its day notifies
-      known?.set(key, bot)
-    } else kept[key] = until
-    await orca.storage.set(SNOOZES_KEY, kept)
+    // as the panel shows it: a question that came since is a new one
+    const shownAs = latest?.items.find((item) => itemKey(item) === key)
+    const listed = latestRead?.items.find((item) => itemKey(item) === key)
+    await inTurn(async () => {
+      // ended snoozes, and any kept by number alone, are dropped as the next one is written, so the store never grows
+      const kept = Object.fromEntries(Object.entries(await snoozes()).filter(([, end]) => end > now))
+      const { [key]: _, ...asked } = askedFrom(await orca.storage.get(ASKED_KEY))
+      if (until === null || until <= now) {
+        delete kept[key]
+        // brought back by hand, it is no news: only a snooze reaching its day, or a new question, notifies
+        known?.set(key, bot)
+      } else {
+        kept[key] = until
+        known?.delete(key)
+        if (shownAs) asked[key] = { until: snoozeEnd(listed ?? shownAs, until), question: askedNow(shownAs) }
+      }
+      await orca.storage.set(ASKED_KEY, asked)
+      await orca.storage.set(SNOOZES_KEY, kept)
+    })
     return latestRead ? publish() : read()
   })
   orca.panels.handle('thread.change', async (change) => {

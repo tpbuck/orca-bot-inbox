@@ -271,6 +271,8 @@ export function toBotItem(bot: string, raw: RawItem, now = Date.now()): BotItem 
     question: questions[0] ?? null,
     moreQuestions: Math.max(0, questions.length - 1),
     questionId: typeof raw.question?.eventId === 'string' ? raw.question.eventId : null,
+    // the worker sets it
+    questionHash: null,
     answeredAt: null,
     yourAnswer: null,
     quickReply: status === 'needs_you' ? quickReplyOf(raw.question) : null,
