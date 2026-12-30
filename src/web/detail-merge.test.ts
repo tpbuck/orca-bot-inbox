@@ -125,7 +125,7 @@ test('the confirm, the merging, the merged and the error lines take the place of
     [{ merged: true, note: null }, '.merge-done'],
     [{ error: 'HTTP 502' }, '.merge-error']
   ] as const)
-    card({ merges: [{ pr: merge, question: null, state }] }, (root) => {
+    card({ merges: [{ pr: merge, asks: [null], state }] }, (root) => {
       const [box] = root.all('.decision')
       assert.equal(root.all('.merge').length, 1)
       assert.equal(box!.all('.merge')[0]?.all(shown).length, 1, shown)
@@ -138,7 +138,7 @@ test('pressing Merge, its confirm or its Cancel never sends a reply, and picking
     assert.deepEqual(asked, ['ask #42'])
   })
   card(
-    { merges: [{ pr: { ...pr(42), base: 'main', passed: true }, question: null, state: 'confirming' }] },
+    { merges: [{ pr: { ...pr(42), base: 'main', passed: true }, asks: [null], state: 'confirming' }] },
     (root, asked) => {
       for (const button of root.all('.merge')[0]!.all('button')) button.press()
       assert.deepEqual(asked, ['confirm #42', 'cancel #42'])
@@ -166,7 +166,7 @@ test('a merge made here stays said on the card once the panel forgot the press',
   // said once while the panel still remembers it
   const done = {
     pr: { ...pr(42), base: 'main', passed: true },
-    question: null,
+    asks: [null],
     state: { merged: true as const, note: null }
   }
   card({ prs: [], merges: [done], item: { merged: ['Example/Garden-App#42'] } }, (root) => {

@@ -879,7 +879,12 @@ export function App() {
         item.questionId !== null &&
         state.detail.questionId !== item.questionId &&
         readFor.current[key] !== item.questionId
-      if (state && !stale) continue
+      if (state && !stale) {
+        // what the card read before the board did is not news once the board catches up
+        const read = state.status === 'ready' && state.detail.questionId === item.questionId
+        if (read && isFresh(item) && document.visibilityState === 'visible') markSeen(item)
+        continue
+      }
       readFor.current[key] = item.questionId
       if (document.visibilityState === 'visible') markSeen(item)
       void readDetail(item)
@@ -941,10 +946,15 @@ export function App() {
 
   // by item key, then by pull request: what each card asked about merging, kept while the panel is open
   const [merges, setMerges] = useState<Record<string, Record<string, MergeEntry>>>({})
+  /** What the item's card read is asked: a card may know of a new question before the board does. */
+  const readAs = (item: BotItem) => {
+    const state = details[itemKey(item)]
+    return state?.status === 'ready' ? state.detail.questionId : item.questionId
+  }
   const setMerge = (item: BotItem, pr: MergeablePr, state: MergeEntry['state'] | null) =>
     setMerges((all) => {
       const entries = { ...all[itemKey(item)] }
-      if (state) entries[prKey(pr)] = { pr, state, question: item.questionId }
+      if (state) entries[prKey(pr)] = { pr, state, asks: [item.questionId, readAs(item)] }
       else delete entries[prKey(pr)]
       return { ...all, [itemKey(item)]: entries }
     })
@@ -1336,8 +1346,10 @@ export function App() {
     onNudge: nudge,
     merges: (item: BotItem) =>
       Object.values(merges[itemKey(item)] ?? {}).filter(
-        ({ state, question }) =>
-          item.questionId === null || question === item.questionId || !(typeof state === 'object' && 'merged' in state)
+        ({ state, asks }) =>
+          item.questionId === null ||
+          asks.includes(item.questionId) ||
+          !(typeof state === 'object' && 'merged' in state)
       ),
     onMerge: (item: BotItem, pr: MergeablePr, step: MergeStep) => void mergeStep(item, pr, step),
     acts: (item: BotItem, thread: ThreadView | null) => {

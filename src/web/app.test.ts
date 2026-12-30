@@ -1474,3 +1474,28 @@ test(
     )
   )
 )
+
+test(
+  'a merge made, and a question read, before the board caught up with it stay said once it does',
+  inEnglish(() => {
+    const { item: one, quality } = toMerge(1)
+    const now = { ...caughtUp(), prs: one.prs }
+    return panel(
+      [one],
+      [pin(1)],
+      async ({ root, press, change }) => {
+        await press('Merge example/garden-app#42')
+        await press('Merge')
+        assert.match(root.text, /Merged example/)
+        await change([now])
+        assert.match(root.text, /Merged example/)
+        assert.equal(root.all('.yours .unread').filter((one) => one.attributes.class!.includes('on')).length, 0)
+        await change([{ ...now, questionId: 'q3' }])
+        assert.ok(!/Merged example/.test(root.text), 'a new question starts afresh')
+      },
+      quality,
+      { merged: true, told: true, answered: false },
+      { width: 1390, ...ahead }
+    )
+  })
+)

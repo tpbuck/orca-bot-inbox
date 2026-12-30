@@ -604,9 +604,12 @@ export function withAnswers(board: Board, answered: Answered, now: number): Boar
 
 /**
  * Pull requests merged from this panel, by item key (bot and number): the question their item asked
- * then, and the bot whose item it is. They stay said until the bot asks something new.
+ * then, and the bot whose item it is; `newer` is what it asked already when the board did not show it yet.
+ * They stay said until the bot asks something new.
  */
-export type Merges = Record<ItemKey, { question: string; bot: string; prs: string[] }>
+export type Merges = Record<ItemKey, { question: string; newer?: string; bot: string; prs: string[] }>
+const mergedWhileAsking = ({ question, newer }: Merges[string], asks: string | null) =>
+  asks === question || (newer !== undefined && asks === newer)
 
 /** The merges the plugin's store holds, less any record not in the shape `recordOpen` writes or not kept by item key. */
 export function mergesFrom(stored: unknown): Merges {
@@ -617,6 +620,7 @@ export function mergesFrom(stored: unknown): Merges {
         isItemKey(key) &&
         !!entry &&
         typeof entry.question === 'string' &&
+        (entry.newer === undefined || typeof entry.newer === 'string') &&
         typeof entry.bot === 'string' &&
         Array.isArray(entry.prs) &&
         entry.prs.every((pr) => typeof pr === 'string')
@@ -631,7 +635,8 @@ export function mergesFrom(stored: unknown): Merges {
 export function withMerges(board: Board, merges: Merges): Board {
   const items = board.items.map((item) => {
     const entry = merges[itemKey(item)]
-    const same = entry && (item.questionId ?? (item.status === 'needs_you' ? null : entry.question)) === entry.question
+    const same =
+      entry && mergedWhileAsking(entry, item.questionId ?? (item.status === 'needs_you' ? null : entry.question))
     return same ? { ...item, merged: entry.prs } : item
   })
   return { ...board, items }
@@ -706,10 +711,12 @@ async function answerOfMerge(
   item: Pick<BotItem, 'number' | 'questionId'>,
   pr: PrRef,
   environment: Environment,
-  settled: (pr: PrRef) => Settled
+  settled: (pr: PrRef) => Settled,
+  onRead: (question: string | null) => void
 ): Promise<MergeAnswered | null> {
   if (item.questionId === null) return null
   const { item: now } = await readShow(runner, item.number, environment)
+  onRead(typeof now?.question?.eventId === 'string' ? now.question.eventId : null)
   if (now?.status !== 'needs_you' || now.question?.eventId !== item.questionId) return null
   const answer = mergeAnswer(
     (now.question.decisions ?? []).map(({ question, replies }) => ({
@@ -731,7 +738,7 @@ async function answerOfMerge(
  * tells the item's bot by mail so it carries on, with the answer the merge gives when it is one. A
  * pull request the item does not link is never merged. `settled` says where the item's other pull
  * requests stand when Orca does not; `earlier` gives the last answer sent on the item, asked once the
- * merge is made: one may have left meanwhile.
+ * merge is made: one may have left meanwhile. `onRead` hears which question the item asks by then.
  */
 export async function mergeAndTell(
   merge: Merge,
@@ -740,7 +747,8 @@ export async function mergeAndTell(
   pr: PrRef,
   environment: Environment,
   settled: (pr: PrRef) => Settled = () => 'open',
-  earlier: () => Promise<Pick<Answered[string], 'question' | 'at' | 'answers'> | null> = async () => null
+  earlier: () => Promise<Pick<Answered[string], 'question' | 'at' | 'answers'> | null> = async () => null,
+  onRead: (question: string | null) => void = () => undefined
 ): Promise<
   | { merged: true; told: true; at: number; pr: PrRef; answered: MergeAnswered | null }
   | { merged: true; told: false; pr: PrRef; reason: string }
@@ -751,7 +759,7 @@ export async function mergeAndTell(
   const result = await merge(linked)
   if (!result.merged) return result
   // an item that can't be read again is told of the merge alone, and its question stays open
-  const answered = await answerOfMerge(runner, item, linked, environment, settled).catch(() => null)
+  const answered = await answerOfMerge(runner, item, linked, environment, settled, onRead).catch(() => null)
   const last = answered && (await earlier())
   const replaces =
     last?.question === answered?.question && last && !sameReplies(last.answers, answered!.answers)
@@ -1005,7 +1013,9 @@ export default function activate(orca: OrcaWorkerApi): void {
     latestRead = raw
     // a merge is said until its item asks something new, and not again after
     const isPast = ([key, entry]: [string, Merges[string]]) =>
-      raw.items.some((item) => itemKey(item) === key && item.questionId !== null && item.questionId !== entry.question)
+      raw.items.some(
+        (item) => itemKey(item) === key && item.questionId !== null && !mergedWhileAsking(entry, item.questionId)
+      )
     if (Object.entries(await merges()).some(isPast))
       await keep(MERGES_KEY, merges, (kept) => Object.fromEntries(Object.entries(kept).filter((one) => !isPast(one))))
     const mergedBoard = withMerges(withSnoozes(raw, await snoozes(), now), await merges())
@@ -1245,7 +1255,8 @@ export default function activate(orca: OrcaWorkerApi): void {
     const item = latestRead?.items.find((row) => row.number === number && row.bot === bot) ?? null
     const key = itemKey({ bot, number })
     const before = (await merges())[key]
-    const mergedBefore = new Set(before && before.question === item?.questionId ? before.prs : [])
+    let asksNow: string | null = null
+    const mergedBefore = new Set(before && item && mergedWhileAsking(before, item.questionId) ? before.prs : [])
     const result = await mergeAndTell(
       (linked) => mergePr(gh, linked),
       orcaCli,
@@ -1253,13 +1264,16 @@ export default function activate(orca: OrcaWorkerApi): void {
       { repo, number: pr },
       await where({ bot, number }),
       (other) => (mergedBefore.has(prRef(other)) ? 'merged' : quality.lastRead(other) === null ? 'closed' : 'open'),
-      async () => (await answered())[key] ?? null
+      async () => (await answered())[key] ?? null,
+      (question) => (asksNow = question)
     )
     if (!result.merged) return result
     if (item?.questionId) {
       const prs = [...mergedBefore, prRef(result.pr)]
       const { questionId: question } = item
-      await keep(MERGES_KEY, merges, (kept) => recordOpen(kept, latestRead, number, { question, bot, prs }))
+      const newer = asksNow !== null && asksNow !== question ? { newer: asksNow } : {}
+      const entry: Merges[string] = { question, ...newer, bot, prs }
+      await keep(MERGES_KEY, merges, (kept) => recordOpen(kept, latestRead, number, entry))
     }
     if (result.told && result.answered) {
       const entry = { ...result.answered, at: result.at, bot }

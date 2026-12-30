@@ -56,7 +56,7 @@ test('each ready pull request has its own Merge button naming its repo and numbe
 })
 
 test('confirming asks in one line, naming the base, and only its own button merges', () => {
-  const { text, buttons, press, asked } = drawn([PR, OTHER], [{ pr: PR, question: null, state: 'confirming' }])
+  const { text, buttons, press, asked } = drawn([PR, OTHER], [{ pr: PR, asks: [null], state: 'confirming' }])
   assert.match(text, /Fusionner example\/garden-app#42 dans main \?/)
   assert.deepEqual(
     buttons.map((one) => textOf([one]).trim()),
@@ -68,29 +68,29 @@ test('confirming asks in one line, naming the base, and only its own button merg
 })
 
 test('a pull request no longer ready drops its confirm: nothing can merge it', () => {
-  assert.deepEqual(drawn([], [{ pr: PR, question: null, state: 'confirming' }]).nodes, [])
+  assert.deepEqual(drawn([], [{ pr: PR, asks: [null], state: 'confirming' }]).nodes, [])
 })
 
 test('while it merges the card says so, with nothing to press', () => {
-  const { text, buttons } = drawn([PR], [{ pr: PR, question: null, state: 'merging' }])
+  const { text, buttons } = drawn([PR], [{ pr: PR, asks: [null], state: 'merging' }])
   assert.match(text, /Fusion de example\/garden-app#42…/)
   assert.equal(buttons.length, 0)
 })
 
 test('a merge says merged, even once the pull request is no longer offered, and when its bot was not told', () => {
-  const merged = drawn([], [{ pr: PR, question: null, state: { merged: true, note: null } }])
+  const merged = drawn([], [{ pr: PR, asks: [null], state: { merged: true, note: null } }])
   assert.equal(merged.text, 'example/garden-app#42 fusionnée')
   assert.equal(merged.buttons.length, 0)
   const untold = drawn(
     [],
-    [{ pr: PR, question: null, state: { merged: true, note: "Seed Keeper n'a pas été prévenu : bot not found" } }]
+    [{ pr: PR, asks: [null], state: { merged: true, note: "Seed Keeper n'a pas été prévenu : bot not found" } }]
   )
   assert.match(untold.text, /fusionnée Seed Keeper n'a pas été prévenu : bot not found/)
 })
 
 test('a merge refused shows the exact error gh gave, and Merge again while the pull request is ready', () => {
   const error = 'X Pull request example/garden-app#42 is not mergeable: the base branch policy prohibits the merge.'
-  const refused = drawn([PR], [{ pr: PR, question: null, state: { error } }])
+  const refused = drawn([PR], [{ pr: PR, asks: [null], state: { error } }])
   const [alert] = findAll(refused.nodes, (node: Drawn) => node.props.role === 'alert')
   assert.equal(textOf([alert!]).replace(/\s+/g, ' ').trim(), `example/garden-app#42 non fusionnée : ${error}`)
   assert.deepEqual(
@@ -98,9 +98,9 @@ test('a merge refused shows the exact error gh gave, and Merge again while the p
     ['Fusionner example/garden-app#42']
   )
   // no longer ready: the error stays, the button does not
-  assert.equal(drawn([], [{ pr: PR, question: null, state: { error } }]).buttons.length, 0)
+  assert.equal(drawn([], [{ pr: PR, asks: [null], state: { error } }]).buttons.length, 0)
   assert.equal(
-    findAll(drawn([], [{ pr: PR, question: null, state: { error } }]).nodes, withClass('merge-error')).length,
+    findAll(drawn([], [{ pr: PR, asks: [null], state: { error } }]).nodes, withClass('merge-error')).length,
     1
   )
 })

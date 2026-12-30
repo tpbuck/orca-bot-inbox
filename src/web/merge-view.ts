@@ -16,8 +16,8 @@ export type MergeState = 'confirming' | 'merging' | { merged: true; note: string
 export type MergeEntry = {
   pr: MergeablePr
   state: MergeState
-  /** What the item asked then: a merge made is not said of what it asks next. */
-  question: string | null
+  /** What the item asked then, by the board and by its card: a merge made is not said of what it asks next. */
+  asks: readonly (string | null)[]
 }
 
 /** A step of a merge from the card: the press that asks to confirm, the confirm, or taking the ask back. */

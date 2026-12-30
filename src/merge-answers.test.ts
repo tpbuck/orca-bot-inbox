@@ -182,6 +182,27 @@ test('a question the bot asked since the card was drawn is not answered', async 
   assert.ok(!/Question:/.test(sentMail()[0]!))
 })
 
+test('a merge made after the bot asked anew, before the board shows it, is still said beside the new question', async () => {
+  await start(row())
+  const next = row({ event: 'ask-2', prs: { 42: 'merged' } })
+  asksNow(next)
+  await merge()
+  assert.deepEqual((await shown()).merged, ['example/garden-app#42'])
+  const realNow = Date.now
+  let ahead = 20_000
+  Date.now = () => realNow() + ahead
+  try {
+    const [item] = (await worker!.request('board.load')).items
+    assert.equal(item!.questionId, 'ask-2')
+    assert.deepEqual(item!.merged, ['example/garden-app#42'])
+    ahead = 40_000
+    listItems(BOT, [row({ event: 'ask-3', prs: { 42: 'merged' } })])
+    assert.deepEqual((await worker!.request('board.load')).items[0]!.merged, [])
+  } finally {
+    Date.now = realNow
+  }
+})
+
 test('a merge GitHub refuses answers nothing and tells the bot nothing', async () => {
   await start(row(), { gh: gh('echo "not mergeable" >&2; exit 1') })
   const result = await merge()
