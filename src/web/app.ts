@@ -637,6 +637,12 @@ export function App() {
   async function refresh(attempt = 0): Promise<void> {
     setLoading(true)
     let retrying = false
+    // what the worker holds shows at once: the read below may wait on a computer that is slow to answer
+    if (!latest.current.board)
+      void orca.plugin.request('board.latest').then(
+        (held) => setBoard((now) => now ?? held),
+        () => undefined
+      )
     try {
       const next = await orca.plugin.request('board.load', undefined, { timeoutMs: 45_000 })
       setBoard(next)
@@ -684,7 +690,8 @@ export function App() {
     )
   }, [])
   useEffect(() => {
-    if (seenState !== 'first' || !board) return
+    // a board still being read would leave the items on their way unread
+    if (seenState !== 'first' || !board || board.reading?.length) return
     const first = board.items.filter((item) => item.status === 'needs_you').reduce<Seen>(markRead, {})
     setSeen(first)
     setSeenState('ready')
@@ -813,6 +820,7 @@ export function App() {
       const answer = await orca.plugin.request('item.answer', {
         number: item.number,
         bot: item.bot,
+        server: item.server,
         answers,
         // Orca refuses a request holding an undefined value
         ...(question === null ? {} : { asked: question })
@@ -905,7 +913,11 @@ export function App() {
     const key = itemKey(item)
     setDetails((all) => detailsReading(all, key))
     try {
-      const detail = await orca.plugin.request('item.show', { number: item.number, bot: item.bot })
+      const detail = await orca.plugin.request('item.show', {
+        number: item.number,
+        bot: item.bot,
+        server: item.server
+      })
       setDetails((all) => ({ ...all, [key]: { status: 'ready', detail } }))
     } catch (failure) {
       const reason = failure instanceof Error ? failure.message : String(failure)
@@ -916,7 +928,11 @@ export function App() {
   async function openChat(item: BotItem): Promise<void> {
     if (!item.chatId) return
     try {
-      const answer = await orca.plugin.request('chat.open', { chatId: item.chatId, bot: item.bot })
+      const answer = await orca.plugin.request('chat.open', {
+        chatId: item.chatId,
+        bot: item.bot,
+        server: item.server
+      })
       setOpenNote(answer.opened ? null : { key: itemKey(item), text: answer.reason ?? t().panel.chatNotOpened })
     } catch (failure) {
       setOpenNote({ key: itemKey(item), text: failure instanceof Error ? failure.message : String(failure) })
@@ -931,7 +947,11 @@ export function App() {
     setNudges((all) => ({ ...all, [key]: 'sending' }))
     let outcome: NudgeState | null
     try {
-      const answer = await orca.plugin.request('item.nudge', { number: item.number, bot: item.bot })
+      const answer = await orca.plugin.request('item.nudge', {
+        number: item.number,
+        bot: item.bot,
+        server: item.server
+      })
       outcome = answer.sent ? null : { error: answer.reason ?? t().stall.notNudged }
     } catch (failure) {
       outcome = { error: failure instanceof Error ? failure.message : String(failure) }
@@ -1410,7 +1430,7 @@ export function App() {
     notice
       ? html`<div class="notice" role="status">
           ${notice.heading ? html`<strong>${notice.heading}</strong>` : null}${notice.lines.map(
-            (line) => html`<div>${line}</div>`
+            ({ text, why }) => html`<div title=${why}>${text}</div>`
           )}
         </div>`
       : null

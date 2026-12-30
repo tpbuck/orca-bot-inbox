@@ -8,6 +8,8 @@ export type ItemStatus = 'needs_you' | 'in_progress' | 'waiting' | 'planned'
 /** One open item of one bot, reduced to what the item itself already shows. */
 export type BotItem = {
   bot: string
+  /** The paired Orca server the item lives on, as the CLI takes it; null for this computer. Sent back with every request. */
+  server: string | null
   number: number
   status: ItemStatus
   title: string
@@ -294,7 +296,12 @@ export type MergeFacts = {
 /** A pull request as the person saw it when they pressed Merge: its last commit, and the branch it goes into. */
 export type SeenPr = Pick<MergeFacts, 'head' | 'base'>
 /** The merge of a linked pull request, as confirmed on its item's card. */
-export type MergeRequest = { number: number; bot: string; repo: string; pr: number } & SeenPr
+export type MergeRequest = ItemAt & { repo: string; pr: number } & SeenPr
+/**
+ * An item, as a request names it. `server` is the item's own: with it, nothing the panel sends can reach the item of
+ * the same number on another computer. Without it, the board says where the bot lives, and what it can't say is refused.
+ */
+export type ItemAt = { number: number; bot: string; server?: string | null }
 export type MergeOutcome =
   | { merged: true; told: boolean; answered: boolean; reason?: string }
   | { merged: false; reason: string; changed?: true }
@@ -334,13 +341,21 @@ export type Board = {
   items: BotItem[]
   /** The recently closed items that are requests or part of one, as last read (every few minutes). */
   closed: ClosedItem[]
-  /** Bots whose items could not be read, with why. */
+  /** Bots whose items could not be read, or not all of them, with why. */
   failures: { bot: string; reason: string }[]
   /**
-   * Computers with more than one bot none of which could be read, each said once: its paired server's
-   * name (null for this computer), its bots, and the first bot's reason. Their bots are in `failures` too.
+   * The computers with bots that can't be read, a second try having failed too, each once: its paired server's name (null for this
+   * computer), those bots, whether they are all it has, when the oldest of their items were read (null
+   * when never), and the first bot's reason. The board keeps their items as last read, and `failures` names them too.
    */
-  unreached: { server: string | null; bots: string[]; reason: string }[]
+  unreached: { server: string | null; bots: string[]; whole: boolean; at: number | null; reason: string }[]
+  /** Bots no read of which has ended since the worker started: their items are those saved before. */
+  reading?: string[]
+  /** When each bot's items were read, by bot name: what happened since may be missing. One never read is left out. */
+  readAt?: Record<string, number>
+  /** Bots the round of reads under way, or the last one, has not read well: their items are those of a round before. */
+  due?: string[]
+  /** When the bots were read; while `reading` names some, when the board was saved. */
   loadedAt: number
   /** The bot groups on this computer, in the sidebar's order. */
   groups: BotGroup[]
@@ -369,31 +384,33 @@ export type Board = {
 
 declare module 'orca' {
   interface PluginRequests {
-    /** Every open item of every bot on this computer, read through the `orca` CLI. */
+    /** Every open item of every bot, read through the `orca` CLI; after a restart, the board saved before while they are read. */
     'board.load': { output: Board }
     /** The board as the worker last published it, without reading the bots again: what a panel asks for on `board.changed`. */
     'board.latest': { output: Board }
     /** One item's full content, as `orca bot item show` gives it. */
-    'item.show': { input: { number: number; bot?: string }; output: ItemDetail }
+    'item.show': { input: Partial<ItemAt> & { number: number }; output: ItemDetail }
     /** One part of a picture `item.show` named, base64, or why it can't be shown. */
-    'item.picture': { input: { number: number; bot: string; id: string; part: number }; output: PicturePart }
+    'item.picture': { input: ItemAt & { id: string; part: number }; output: PicturePart }
     /** Shows the bot's workspace holding this chat, where the person answers. */
-    'chat.open': { input: { chatId: string; bot?: string }; output: { opened: boolean; reason?: string } }
+    'chat.open': {
+      input: { chatId: string; bot?: string; server?: string | null }
+      output: { opened: boolean; reason?: string }
+    }
     /** Unfolds one item in every open panel: what a command or `orca plugin dev request` uses to show it. */
     'item.focus': { input: FocusRequest; output: { posted: boolean } }
     /** Sends the person's answers into the chat that owns the item, once the item still waits on them. */
     'item.answer': {
-      input: {
+      input: Partial<ItemAt> & {
         number: number
         answers: { question: string; reply: string }[]
-        bot?: string
         /** The question's event the answers are for: once the bot asks something else, nothing is sent. */
         asked?: string
       }
       output: { sent: boolean; reason?: string }
     }
     /** Asks the bot of a stalled item, as mail on the item, to check where the work stands and pick it back up. */
-    'item.nudge': { input: { number: number; bot: string }; output: { sent: boolean; reason?: string } }
+    'item.nudge': { input: ItemAt; output: { sent: boolean; reason?: string } }
     /**
      * Merges a pull request the item links, once the person confirmed it, if GitHub still finds it ready,
      * at the commit and into the base the card showed: with either missing or changed since, nothing is merged,

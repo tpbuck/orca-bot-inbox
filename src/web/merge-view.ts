@@ -68,12 +68,20 @@ export function closeConfirms(
  */
 export async function requestMerge(
   request: (input: MergeRequest) => Promise<MergeOutcome>,
-  item: Pick<BotItem, 'number' | 'bot'>,
+  item: Pick<BotItem, 'number' | 'bot' | 'server'>,
   pr: MergeablePr
 ): Promise<{ state: Exclude<MergeState, 'confirming' | 'merging'>; answered: boolean }> {
   try {
     const { repo, number, head, base } = pr
-    const answer = await request({ number: item.number, bot: item.bot, repo, pr: number, head, base })
+    const answer = await request({
+      number: item.number,
+      bot: item.bot,
+      server: item.server,
+      repo,
+      pr: number,
+      head,
+      base
+    })
     if (!answer.merged)
       return { state: answer.changed ? { changed: answer.reason } : { error: answer.reason }, answered: false }
     const note = answer.told ? null : t().merge.notTold(item.bot, answer.reason ?? '')

@@ -1,0 +1,154 @@
+// How the bots of a paired server that is slow, silent or gone for a moment are read, on a stand-in
+// `orca` whose seconds pass a hundred times faster than the clock's.
+import { assert, test } from 'orca/testing'
+import { botReads } from './bot-reads'
+
+const FASTER = 100
+const LAPTOP = 'Garden Builder'
+const NAS = ['Seed Keeper', 'Weeder', 'Composter', 'Pruner', 'Lighthouse']
+
+/** Reads against a NAS that takes `answers` seconds per command; null when it never answers. */
+function setup(nas: { answers: number | null; listed?: boolean }) {
+  const start = Date.now()
+  const now = () => start + (Date.now() - start) * FASTER
+  const state = { ...nas, laptopItems: 1 }
+  const asked: { bot: string; at: number }[] = []
+  let running = 0
+  let most = 0
+  const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms / FASTER))
+  const reply = (result: unknown) => JSON.stringify({ ok: true, result })
+  async function onNas(timeoutMs = 20_000): Promise<void> {
+    running++
+    most = Math.max(most, running)
+    const takes = state.answers === null ? Infinity : state.answers * 1_000
+    await wait(Math.min(takes, timeoutMs))
+    running--
+    if (takes > timeoutMs) throw new Error(`timed out after ${timeoutMs / 1_000} s`)
+  }
+  const runner = async (args: string[], timeoutMs?: number): Promise<string> => {
+    const far = args.includes('--environment')
+    if (args[1] === 'list') {
+      if (far) {
+        await onNas(timeoutMs)
+        return reply({ bots: NAS.map((name) => ({ name })) })
+      }
+      const listed = state.listed ?? true
+      const server = { name: 'NAS', on: 'NAS' }
+      return reply({
+        bots: [{ name: LAPTOP }, ...(listed ? NAS.map((name) => ({ name, server })) : [])],
+        unreachable: listed ? [] : [{ name: 'NAS' }]
+      })
+    }
+    const bot = args[args.indexOf('--bot') + 1]!
+    asked.push({ bot, at: now() })
+    if (far) await onNas(timeoutMs)
+    const items = Array.from({ length: far ? 1 : state.laptopItems }, (_, at) => ({
+      number: at + 1,
+      status: 'needs_you',
+      title: `${bot} ${at + 1}`,
+      createdAt: 1
+    }))
+    return reply({ items })
+  }
+  /** What was said of computers not answering, each time the board changed. */
+  const said: string[][] = []
+  const reads = botReads(runner, {
+    now,
+    retryAfterMs: 5_000 / FASTER,
+    onChange: () => said.push(reads.board().unreached.map(({ server }) => server ?? 'here'))
+  })
+  /** Every bot read within the time given, as the clock of the stand-in has it. */
+  const freshSince = (since: number) => {
+    const readAt = reads.board().readAt!
+    return [LAPTOP, ...NAS].every((bot) => (readAt[bot] ?? 0) >= since)
+  }
+  return { reads, state, asked, said, now, wait, freshSince, atOnce: () => most }
+}
+
+for (const answers of [1, 5, 9, 15])
+  for (const listed of [true, false])
+    test(`a server that takes ${answers} s per answer${listed ? '' : ', called unreachable by the bot list,'} becomes fresh in one read`, async () => {
+      const { reads, state, now, freshSince } = setup({ answers: 1 })
+      await reads.read()
+      await reads.rest()
+      Object.assign(state, { answers, listed })
+      const since = now()
+      await reads.read()
+      await reads.rest()
+      assert.ok(freshSince(since))
+      assert.deepEqual(reads.board().unreached, [])
+      // the next read knows its pace: nothing runs out of time
+      const again = now()
+      await reads.read()
+      await reads.rest()
+      assert.ok(freshSince(again))
+    })
+
+test('this computer is read again while a slow try is under way, and the server is tried once at a time', async () => {
+  const { reads, state, asked, said, now, wait } = setup({ answers: 1 })
+  await reads.read()
+  await reads.rest()
+  state.answers = null
+  await reads.read()
+  await wait(10_000)
+  const before = asked.length
+  for (const items of [2, 3, 4]) {
+    state.laptopItems = items
+    const began = now()
+    await reads.read()
+    assert.equal(reads.board().items.filter((item) => item.bot === LAPTOP).length, items)
+    assert.ok(now() - began < 5_000, `after ${now() - began} ms`)
+  }
+  assert.deepEqual(
+    asked.slice(before).map(({ bot }) => bot),
+    [LAPTOP, LAPTOP, LAPTOP]
+  )
+  await reads.rest()
+  assert.deepEqual(said.at(-1), ['NAS'])
+  // silent, it is asked by one bot each read, never by two at once
+  const later = asked.length
+  await Promise.all([reads.read(), reads.read()])
+  await reads.rest()
+  assert.equal(asked.slice(later).filter(({ bot }) => bot !== LAPTOP).length, 1)
+})
+
+test('a server gone for a few seconds is never said not to answer', async () => {
+  const { reads, state, said, wait } = setup({ answers: 0.5 })
+  await reads.read()
+  await reads.rest()
+  state.answers = null
+  const reading = reads.read()
+  await wait(7_000)
+  state.answers = 0.5
+  await reading
+  await reads.rest()
+  assert.ok(said.every((servers) => !servers.length))
+  assert.deepEqual(reads.board().unreached, [])
+})
+
+test('the line goes with the first bot that reads, before the others have', async () => {
+  const { reads, state, said } = setup({ answers: 1 })
+  await reads.read()
+  await reads.rest()
+  state.answers = null
+  await reads.read()
+  await reads.rest()
+  assert.deepEqual(said.at(-1), ['NAS'])
+  state.answers = 6
+  let due = 0
+  said.push = (servers) => {
+    if (!servers.length && !due) due = reads.board().due!.length
+    return 0
+  }
+  await reads.read()
+  await reads.rest()
+  assert.equal(due, NAS.length - 1)
+  assert.deepEqual(reads.board().unreached, [])
+})
+
+test('a server slow from the start, whose bots were never read, is asked for them directly', async () => {
+  const { reads, freshSince } = setup({ answers: 9, listed: false })
+  await reads.read()
+  await reads.rest()
+  assert.ok(freshSince(1))
+})

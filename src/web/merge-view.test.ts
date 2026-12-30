@@ -173,13 +173,13 @@ test('the confirmed merge asks the worker for that pull request of that item, an
     sent.push(input)
     return output as never
   }
-  const item = { number: 7, bot: 'Seed Keeper' }
+  const item = { number: 7, bot: 'Seed Keeper', server: 'NAS' }
   assert.deepEqual(await requestMerge(answer({ merged: true, told: true, answered: true }), item, PR), {
     state: { merged: true, note: null },
     answered: true
   })
   assert.deepEqual(sent, [
-    { number: 7, bot: 'Seed Keeper', repo: 'example/garden-app', pr: 42, head: 'a1b2c3d', base: 'main' }
+    { number: 7, bot: 'Seed Keeper', server: 'NAS', repo: 'example/garden-app', pr: 42, head: 'a1b2c3d', base: 'main' }
   ])
   assert.deepEqual(
     await requestMerge(answer({ merged: true, told: false, answered: false, reason: 'bot not found' }), item, PR),

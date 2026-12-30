@@ -1,5 +1,5 @@
 // Pure logic shared by the worker (reading the CLI's JSON) and the panel (grouping and sorting).
-import type { BotItem, ClosedItem, Deadline, ItemStatus, LinkedPr } from './protocol'
+import type { Board, BotItem, ClosedItem, Deadline, ItemStatus, LinkedPr } from './protocol'
 import { language, t, type RelativeDay } from './i18n.ts'
 import { parseBrief } from './brief.ts'
 import { progressOf } from './stage.ts'
@@ -263,6 +263,8 @@ export function toBotItem(bot: string, raw: RawItem, now = Date.now()): BotItem 
   const prose = text(raw.question?.text)
   return {
     bot,
+    // the worker sets it: the row does not say which computer it was read on
+    server: null,
     number: raw.number,
     status: status as ItemStatus,
     title,
@@ -401,3 +403,23 @@ export function choices(values: readonly (string | null)[]): string[] {
     a.localeCompare(b, language())
   )
 }
+
+type Reads = Pick<Board, 'failures' | 'reading'>
+/** The bots that may hold more than the board shows: nothing is taken for closed on its word. */
+export const unreadBots = (board: Reads): Set<string> =>
+  new Set([...board.failures.map((failure) => failure.bot), ...(board.reading ?? [])])
+
+/** A bot is read every 45 seconds: items read longer ago than this are from before a sleep, or from a computer that is away. */
+export const OLD_AFTER_MS = 2 * 60_000
+
+/** Until when what the board shows of a bot holds: the time its items were read, or `now` when the board does not say. */
+export const asOf =
+  (board: Pick<Board, 'readAt'>, now: number) =>
+  (bot: string): number =>
+    board.readAt?.[bot] ?? now
+
+/** The board shows the bot's items as they were a while ago: nothing is sent on their word alone. */
+export const isOld = (board: Pick<Board, 'unreached' | 'reading' | 'readAt'>, bot: string, now = Date.now()): boolean =>
+  !!board.reading?.includes(bot) ||
+  board.unreached.some(({ bots }) => bots.includes(bot)) ||
+  now - asOf(board, now)(bot) > OLD_AFTER_MS

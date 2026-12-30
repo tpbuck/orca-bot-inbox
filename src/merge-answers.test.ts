@@ -3,7 +3,7 @@
 import { afterEach, assert, test, type TestWorker } from 'orca/testing'
 import { readFileSync, writeFileSync } from 'node:fs'
 import type { Board, BotItem } from './protocol'
-import { listBots, listItems, sentMail, showsItem, startWorker, stopWorker } from './stand-in-worker'
+import { listBots, listItems, readThrough, sentMail, showsItem, startWorker, stopWorker } from './stand-in-worker'
 
 const BOT = 'Garden Builder'
 const REPO = 'example/garden-app'
@@ -70,7 +70,7 @@ async function start(item: ReturnType<typeof row>, host: Parameters<typeof start
   listBots([{ name: BOT }])
   asksNow(item)
   worker = await startWorker({ gh: gh(), settings: LANGUAGE, ...host })
-  return worker.request('board.load')
+  return readThrough(worker)
 }
 function asksNow(item: ReturnType<typeof row>): void {
   listItems(BOT, [item])

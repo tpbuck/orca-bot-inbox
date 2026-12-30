@@ -39,15 +39,16 @@ function closingOf(one: ThreadItem, { item }: Shown): ThreadItem['closed'] {
   return { status: item.status, at: typeof item.closedAt === 'number' ? item.closedAt : Date.now() }
 }
 
-/** The threads with the items the board no longer lists closed, when `show` says they are; one it can't show stays as it is. */
+/** The threads with the items a bot no longer lists closed, when `show` says they are; one it can't show stays as it is. */
 export async function closedSince(
   threads: Thread[],
-  board: Board,
+  { bot, items }: { bot: string; items: Board['items'] },
   show: (item: ThreadItem) => Promise<Shown>
 ): Promise<(threads: Thread[]) => Thread[]> {
   const closed = new Map<ItemKey, NonNullable<ThreadItem['closed']>>()
   await Promise.all(
-    missingItems(threads, board).map(async (one) => {
+    missingItems(threads, { items, failures: [] }).map(async (one) => {
+      if (one.bot !== bot) return
       const closing = await show(one).then(
         (shown) => closingOf(one, shown),
         () => null

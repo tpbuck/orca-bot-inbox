@@ -121,7 +121,7 @@ test('an item whose bot cannot be read is never asked about, nor taken for close
     board.failures.map((failure) => failure.bot),
     [BOT]
   )
-  assert.equal(board.items.length, 0)
+  assert.equal(board.items.length, 1, 'it stays as last read')
   assert.equal(board.threads[0]!.items[0]!.closed, null)
 })
 
