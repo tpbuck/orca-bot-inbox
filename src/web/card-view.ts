@@ -5,7 +5,7 @@ import { html, useEffect, useRef, useState } from '../vendor/preact.mjs'
 import { isSnoozed, itemKey } from '../items'
 import { t } from '../i18n'
 import type { BotItem, FocusRequest, ItemDetail, PrQuality } from '../protocol'
-import { plainText } from '../detail'
+import { MAX_REPLY, plainText } from '../detail'
 import { prRef, readyPrs, saysMerged, type MergeablePr } from '../merge'
 import type { Hue } from '../topic'
 import { BriefWhy } from './brief-view'
@@ -329,12 +329,15 @@ export function Detail({
       class=${className}
       data-own=${index}
       rows="1"
-      maxlength="1000"
+      maxlength=${MAX_REPLY}
       aria-label=${label}
       placeholder=${placeholder}
       value=${draft.typed[textAt(index)] ?? ''}
-      onInput=${(event: Event) =>
-        save({ typed: { ...draft.typed, [textAt(index)]: (event.target as HTMLTextAreaElement).value } })}
+      onInput=${(event: Event) => {
+        const { value } = event.target as HTMLTextAreaElement
+        const emptied = !value.trim() && draft.moved === textAt(index)
+        save({ typed: { ...draft.typed, [textAt(index)]: value }, ...(emptied ? { moved: null } : {}) })
+      }}
       onKeyDown=${(event: KeyboardEvent) => {
         if (event.key !== 'Enter' || event.isComposing) return
         event.preventDefault()
@@ -391,7 +394,7 @@ export function Detail({
               html`<p class="pending" role="status">
                 <span>${turn.closedBefore(held.length)}</span>
                 <button class="answer" onClick=${() => leave(draft)}>${turn.send(held.length)}</button>
-                ${sentHere ? html`<button class="small-button" onClick=${() => onDraft(null)}>${turn.keepAnswer}</button>` : null}
+                ${sentHere ? html`<button class="small-button" onClick=${() => onDraft(unsentWords(draft, sentHere.answers, now))}>${turn.keepAnswer}</button>` : null}
               </p>`
             : null
   const actions = submit ? html`<div class="actions">${submit}</div>` : null
@@ -519,6 +522,11 @@ export function Detail({
           : html`<div class="own-line">
               ${ownInput(index, strings.yourAnswer, strings.write, 'own')}${useOwn(index)}
             </div>`
+      }
+      ${
+        draft.moved === textAt(index) && draft.typed[draft.moved]?.trim()
+          ? html`<p class="moved muted small">${turn.movedHere}</p>`
+          : null
       }
       ${
         changing && before !== undefined

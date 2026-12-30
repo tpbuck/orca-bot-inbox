@@ -20,6 +20,8 @@ export type Draft = {
   reopened: string | null
   /** The questions whose reply was changed. */
   changed: string[]
+  /** The question whose field holds words written for another one, until they are cleared. */
+  moved?: string | null
   at: number
 }
 export type Drafts = Record<ItemKey, Draft>
@@ -115,6 +117,7 @@ export function carried(draft: Draft, question: string | null, asks: Asks, now: 
   const loose = looseWords(draft, asks)
   const next = asks.map(asked).find((text) => !(text in held)) ?? asks.map(asked)[0]
   if (loose.length && next !== undefined) typed[next] = [typed[next]?.trim(), ...loose].filter(Boolean).join('\n')
+  const moved = loose.length ? next : draft.moved && typed[draft.moved]?.trim() ? draft.moved : undefined
   return {
     question,
     asks,
@@ -122,6 +125,7 @@ export function carried(draft: Draft, question: string | null, asks: Asks, now: 
     typed,
     reopened: null,
     changed: draft.changed.filter((text) => text in held),
+    ...(moved === undefined ? {} : { moved }),
     at: now
   }
 }
@@ -176,6 +180,7 @@ const isDraft = (value: unknown): value is Draft => {
     (one.reopened === null || isText(one.reopened)) &&
     Array.isArray(one.changed) &&
     one.changed.every(isText) &&
+    (one.moved === undefined || one.moved === null || isText(one.moved)) &&
     typeof one.at === 'number'
   )
 }

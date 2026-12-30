@@ -8,6 +8,8 @@ import { questionPictures } from './pictures.ts'
 
 /** Lists in the detail view stop at five, as the owner's reading style asks. */
 export const MAX_DECISIONS = 5
+/** The longest answer taken, in characters: far more than one types, so words that moved together still leave whole. */
+export const MAX_REPLY = 4000
 const MAX_HISTORY = 20
 
 type RawEvent = {

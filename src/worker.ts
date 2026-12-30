@@ -5,7 +5,7 @@
 import { randomUUID } from 'node:crypto'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { isItemKey, isSnoozed, itemKey, linkedPrs, toBotItem, toClosedItem, type ItemKey } from './items.ts'
-import { plainText, toItemDetail, type RawShow } from './detail.ts'
+import { MAX_REPLY, plainText, toItemDetail, type RawShow } from './detail.ts'
 import { resolveLanguage, setLanguage, t } from './i18n.ts'
 import type {
   Board,
@@ -396,7 +396,6 @@ async function mailBot(
 /** One question of the item and the reply the person chose or wrote for it. */
 export type Answer = { question: string; reply: string }
 
-const MAX_REPLY = 1000
 // control characters would break the bot's reading of the message, or pass for a new line of it
 const clean = (text: string) => text.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '').trim()
 
@@ -430,9 +429,12 @@ export async function answerItem(
   asked?: string
 ): Promise<{ sent: true; question: string; bot: string; answers: Answer[] } | { sent: false; reason: string }> {
   const given = answers
-    .map((answer) => ({ question: clean(answer.question), reply: clean(answer.reply).slice(0, MAX_REPLY) }))
+    .map((answer) => ({ question: clean(answer.question), reply: clean(answer.reply) }))
     .filter((answer) => answer.reply)
   if (!given.length) return { sent: false, reason: t().pickAnAnswer }
+  // refused whole, with the words still on the card: an answer cut short may say something else
+  if (given.some((answer) => answer.reply.length > MAX_REPLY))
+    return { sent: false, reason: t().answerTooLong(MAX_REPLY) }
   const { item } = await cli<{
     item?: { status?: unknown; title?: unknown; owner?: { name?: unknown }; question?: { eventId?: unknown } | null }
   }>(runner, onServer(['bot', 'item', 'show', String(number)], environment))

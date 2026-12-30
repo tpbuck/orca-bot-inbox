@@ -77,3 +77,16 @@ test('the status bar counts the pull requests ready to merge after what needs yo
   await worker!.request('item.snooze', { number: 7, bot: BOT, until: Date.now() + 3_600_000 })
   assert.equal(bar(), 'Bots 0')
 })
+
+test('a long answer leaves whole, and one too long is refused, never cut', async () => {
+  asksNow(row('ask-1'))
+  await start()
+  const long = 'a'.repeat(1_601)
+  assert.deepEqual(await answer('ask-1', 'b'.repeat(4_001)), {
+    sent: false,
+    reason: 'Your answer is longer than 4,000 characters: shorten it. Nothing was sent'
+  })
+  assert.deepEqual(sentMail(), [])
+  assert.deepEqual(await answer('ask-1', long), { sent: true })
+  assert.ok(sentMail()[0]!.includes(long))
+})

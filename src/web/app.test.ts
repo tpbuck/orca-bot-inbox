@@ -1729,3 +1729,79 @@ test(
     )
   )
 )
+
+test(
+  'words moved to another question say so beside it, are not cut, and stop saying so once taken up',
+  inEnglish(async () => {
+    const long = 'east bed '.repeat(100).trim()
+    for (const width of [380, 1390]) {
+      let decisions = TWO
+      await panel(
+        [ask(1)],
+        [pin(1)],
+        async (on) => {
+          const { root, asked, press, type, settle, change, cards, reopen } = on
+          const opened = async () => {
+            if (!cards()[0]!.all('li.expanded').length) await pressLine(on, 0)
+          }
+          await opened()
+          await press('Yes')
+          await type(long)
+          await press('Send this answer now')
+          await settle(5_000)
+          decisions = [{ question: 'Delete the old map?', replies: REPLIES }]
+          await change([ask(1, { questionId: 'q8' })])
+          await opened()
+          await settle()
+          assert.equal(wrote(root), long)
+          assert.match(words(root, '.moved')[0] ?? '', /You wrote this for an earlier question/)
+          await type(`${long} and more`)
+          assert.match(words(root, '.moved')[0] ?? '', /earlier question/)
+          decisions = [{ question: 'And the pond?', replies: REPLIES }]
+          await change([ask(1, { questionId: 'q9' })])
+          await press('Show the new questions')
+          await settle()
+          await reopen(width)
+          await opened()
+          assert.match(words(root, '.moved')[0] ?? '', /earlier question/, 'also after a collapse')
+          await type('')
+          assert.equal(root.all('.moved').length, 0)
+          await type('Leave it')
+          assert.equal(root.all('.moved').length, 0, 'these are for this question')
+          assert.equal(sent(asked).length, 1)
+        },
+        {},
+        {},
+        { width, details: () => ({ decisions }) }
+      )
+    }
+  })
+)
+
+test(
+  'keeping the answer already sent keeps the words typed for something else',
+  inEnglish(() => {
+    const draft = {
+      question: 'q1',
+      asks: [{ question: 'Ask 1?', replies: REPLIES }],
+      held: { 'Ask 1?': 'No' },
+      typed: { 'And the gate?': 'Wide' },
+      reopened: null,
+      changed: [],
+      at: NOW
+    }
+    return panel(
+      [answered(1, { yourAnswer: { ...said, at: NOW - DAY } })],
+      [pin(1)],
+      async (on) => {
+        if (!on.cards()[0]!.all('li.expanded').length) await pressLine(on, 0)
+        await on.press('Keep my answer')
+        const kept = on.stored.get('drafts') as Record<string, { held: object; typed: object }>
+        assert.deepEqual([kept[`${BOT}#1`]?.held, kept[`${BOT}#1`]?.typed], [{}, { 'And the gate?': 'Wide' }])
+      },
+      {},
+      {},
+      { stored: [['drafts', { [`${BOT}#1`]: draft }]] }
+    )
+  })
+)
