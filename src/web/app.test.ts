@@ -2926,3 +2926,128 @@ test(
     )
   )
 )
+
+const isUnfolded = (root: MountedNode, number: number) =>
+  root
+    .all('button.item')
+    .some((one) => one.attributes['data-key'] === `${BOT}#${number}` && one.attributes['aria-expanded'] === 'true')
+const pressItem = async ({ root, settle }: Panel, number: number) => {
+  const row = root.all('button.item').find((one) => one.attributes['data-key'] === `${BOT}#${number}`)
+  assert.ok(row, `no row of item ${number}`)
+  row.press()
+  await settle()
+  await settle()
+}
+const working: Partial<BotItem> = { status: 'in_progress', question: null, questionId: null, quickReply: null }
+/** Items 1 and 2 are your turn, 3 is its bot's; 4 to 6 are not pinned. */
+const garden = () => [ask(1), ask(2), ask(3, working), ask(4), ask(5), ask(6, working)]
+const openList = async ({ root, settle }: Panel, selector: '.pile' | '.np-all') => {
+  root.all(selector)[0]!.press()
+  await settle()
+}
+/** What a person or a bot does that has nothing to do with item 1. */
+const ELSEWHERE: [string, (on: Panel) => Promise<void>][] = [
+  ["a row of the bots' turn opened", (on) => pressItem(on, 3)],
+  ['and closed', (on) => pressItem(on, 3)],
+  ['a button opened', (on) => openList(on, '.pile')],
+  ['a row of its list opened', (on) => pressItem(on, 4)],
+  ['the list read again', (on) => on.press('Refresh')],
+  ['that row closed', (on) => pressItem(on, 4)],
+  ['all items opened', (on) => openList(on, '.np-all')],
+  ['a row of them opened', (on) => pressItem(on, 6)],
+  ['and closed', (on) => pressItem(on, 6)],
+  ['news of the bots', (on) => on.change(garden())],
+  ['the panel closed and opened', (on) => on.reopen()],
+  ['the panel at another width', (on) => on.widen(globalThis.innerWidth === 1585 ? 2880 : 1585)],
+  ['the panel narrow', (on) => on.widen(380)],
+  ['the panel wide', (on) => on.widen(1585)]
+]
+
+for (const width of [380, 1585, 2880])
+  for (const [before, open3] of [
+    ['', false],
+    [' while the panel was opened on a thread of the bots', true]
+  ] as const)
+    test(
+      `a card closed by hand stays closed whatever is done elsewhere, at ${width} px${before}`,
+      inEnglish(() =>
+        panel(
+          garden(),
+          [pin(1), pin(2), pin(3)],
+          async (on) => {
+            const { root, widen } = on
+            if (open3) {
+              // opened where one card shows at a time, then given room
+              await widen(380)
+              await pressItem(on, 3)
+              await widen(width)
+            }
+            if (!isUnfolded(root, 1)) await pressItem(on, 1)
+            assert.ok(isUnfolded(root, 1))
+            await pressItem(on, 1)
+            assert.ok(!isUnfolded(root, 1), 'a press closes it')
+            assert.ok(!isUnfolded(root, 2), 'and opens no other')
+            for (const [what, run] of ELSEWHERE) {
+              await run(on)
+              assert.ok(!isUnfolded(root, 1), what)
+              assert.ok(!isUnfolded(root, 2), what)
+            }
+            await pressItem(on, 1)
+            assert.ok(isUnfolded(root, 1), 'a press opens it again')
+          },
+          {},
+          {},
+          { width }
+        )
+      )
+    )
+
+test(
+  'a card closed by hand opens by itself again only once its bot asks something new, whatever else was answered',
+  inEnglish(() =>
+    panel(
+      garden(),
+      [pin(1), pin(2), pin(3)],
+      async (on) => {
+        const { root, change, settle, press } = on
+        await pressItem(on, 1)
+        await pressItem(on, 2)
+        await press('Yes')
+        await settle(4_500)
+        assert.ok(!isUnfolded(root, 1), 'the answer to another thread does not open it')
+        await change([ask(1), ask(2, working), ask(3, working)])
+        await settle()
+        assert.ok(!isUnfolded(root, 1))
+        await change([ask(1, { questionId: 'q1b', question: 'And the paths?' }), ask(2, working), ask(3, working)])
+        await settle()
+        assert.ok(isUnfolded(root, 1))
+      },
+      {},
+      {},
+      { width: 1585 }
+    )
+  )
+)
+
+test(
+  'a thread your answer moved to the bots does not keep the next card from being closed',
+  inEnglish(() =>
+    panel(
+      garden(),
+      [pin(1), pin(2), pin(3)],
+      async (on) => {
+        const { root, change } = on
+        await pressItem(on, 2)
+        await change([ask(1), ask(2, working), ask(3, working), ask(4)])
+        assert.ok(isUnfolded(root, 1), 'the next one opens by itself')
+        await pressItem(on, 1)
+        assert.ok(!isUnfolded(root, 1))
+        await pressItem(on, 2)
+        assert.ok(!isUnfolded(root, 1))
+      },
+      {},
+      {},
+      { width: 1585 }
+    )
+  )
+)

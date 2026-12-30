@@ -1,5 +1,6 @@
 import { assert, test } from 'orca/testing'
-import { NO_PLACE, cardsOpen, placeFrom, roomOf, withEvidence, type Place } from './layout'
+import type { ThreadView } from '../focus'
+import { NO_PLACE, cardsOpen, mayOpen, placeFrom, roomOf, withClosed, withEvidence, type Place } from './layout'
 
 const views = [
   { state: 'you' as const, keys: ['A#1', 'A#2'] },
@@ -22,10 +23,10 @@ test('the room is a glance under 1,000 px, two parts, then three', () => {
   ])
 })
 
-test('where there is room the first thread of yours is open by itself, until it is folded', () => {
+test('where there is room the first thread of yours is open by itself, unless another was opened', () => {
   assert.deepEqual(open({}), { main: 'A#1', aside: null })
   assert.deepEqual(open({}, 'narrow'), { main: null, aside: null })
-  assert.deepEqual(open({ chosen: null }), { main: null, aside: null })
+  assert.deepEqual(open({}, 'two', null), { main: null, aside: null })
   assert.deepEqual(open({ chosen: 'B#1' }), { main: 'B#1', aside: null })
 })
 
@@ -45,6 +46,24 @@ test('a thread open beside that now waits on you is the open one, unless another
   assert.deepEqual(open({ aside: 'B#1', chosen: 'A#1' }), { main: 'A#1', aside: null })
 })
 
+const asking = (id: string, ...asks: (string | null)[]) =>
+  ({ id, entries: asks.map((questionId) => ({ item: { questionId } })) }) as unknown as ThreadView
+const ids = (views: readonly ThreadView[]) => views.map((view) => view.id)
+
+test('a card closed by hand opens by itself only for a question it did not ask then, and no other in its place', () => {
+  const [first, second] = [asking('t1', 'q1', 'q2', null), asking('t2', 'q3')]
+  const both = [first!, second!]
+  assert.deepEqual(ids(mayOpen({}, both)), ['t1', 't2'])
+  const closed = withClosed({}, both, first!, true)
+  assert.deepEqual(ids(mayOpen(closed, both)), [])
+  assert.deepEqual(ids(mayOpen(closed, [asking('t1', 'q2'), second!])), [], 'one of its questions answered')
+  assert.deepEqual(ids(mayOpen(closed, [asking('t1', null), second!])), [], 'or all, with a merge left to make')
+  assert.deepEqual(ids(mayOpen(closed, [asking('t1', 'q1', 'q9'), second!])), ['t1'], 'a new one of any of its items')
+  assert.deepEqual(ids(mayOpen(closed, [second!])), ['t2'], 'the bots have it: the next one may open')
+  assert.deepEqual(withClosed(closed, both, first!, false), {}, 'opened by hand')
+  assert.deepEqual(withClosed(closed, [second!], second!, true), { t2: ['q3'] }, 'one no longer pinned is forgotten')
+})
+
 test('evidence closed or opened is kept for its question, the latest ones, and forgotten once as by default', () => {
   let kept = withEvidence({}, 'A#1:q1', false, true)
   assert.deepEqual(kept, { 'A#1:q1': false })
@@ -58,18 +77,26 @@ test('a stored place is read back, less what is not in its shape', () => {
   const place: Place = {
     chosen: 'A#1',
     aside: null,
+    closed: { t1: ['q1'], t2: [] },
     evidence: { 'A#1:q1': false },
     list: 'ready',
     item: 'D#9',
     editing: { thread: 't1', name: 'Spring op' }
   }
   assert.deepEqual(placeFrom(JSON.parse(JSON.stringify(place))), place)
-  assert.deepEqual(placeFrom({ ...place, chosen: null }), { ...place, chosen: undefined }, 'a fold is not kept')
   for (const odd of [
     null,
     3,
     [],
-    { chosen: 4, aside: {}, evidence: { a: 'x' }, list: 'yes', item: 4, editing: { thread: 1 } }
+    {
+      chosen: 4,
+      aside: {},
+      closed: { t1: 'q1', t2: [4] },
+      evidence: { a: 'x' },
+      list: 'yes',
+      item: 4,
+      editing: { thread: 1 }
+    }
   ])
     assert.deepEqual(placeFrom(odd), NO_PLACE)
 })

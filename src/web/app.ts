@@ -23,7 +23,17 @@ import {
   type Drafts
 } from './drafts'
 import { EvidencePane, opensByItself } from './evidence-view'
-import { NO_PLACE, cardsOpen, placeFrom, roomOf, withEvidence, type ListKind, type Place } from './layout'
+import {
+  NO_PLACE,
+  cardsOpen,
+  mayOpen,
+  placeFrom,
+  roomOf,
+  withClosed,
+  withEvidence,
+  type ListKind,
+  type Place
+} from './layout'
 import { ListPane, NotPinned, PileLine, listName, recentHeading } from './piles-view'
 import { RowMeta, StallLine, type NudgeState } from './meta-view'
 import { StatusLine, StatusPanel } from './status-view'
@@ -642,8 +652,6 @@ export function App() {
   )
   const moveTo = (change: Partial<Place>) => setPlace((now) => ({ ...now, ...change }))
   const { editing } = place
-  // a card folded on a wide panel stays so until its width changes
-  useEffect(() => setPlace((now) => (now.chosen === null ? { ...now, chosen: undefined } : now)), [room])
   useEffect(() => {
     if (board && draftsRead) setDrafts((all) => stillWanted(all, board))
   }, [board, draftsRead])
@@ -665,7 +673,7 @@ export function App() {
     // with threads pinned, an item in none of them opens in the list, beside whatever is open here
     new Set(pinned ? board!.threads.flatMap((thread) => thread.items.map(itemKey)) : board?.items.map(itemKey)),
     pinned ? room : 'narrow',
-    placeRead ? openByItself(turnsOf(threads).yours, lastMain.current) : null
+    placeRead ? openByItself(mayOpen(place.closed, turnsOf(threads).yours), lastMain.current) : null
   )
   lastMain.current = open.main
   const rest = board && pinned ? restOf(board).items : []
@@ -721,18 +729,20 @@ export function App() {
           document.querySelector<HTMLElement>('.np-all'))
     )
   }
-  /** Folds the card if it is open: the one folded by hand stays so, one that is done with gives way to the next. */
+  const threadOf = (key: ItemKey) => threads.find((one) => one.entries.some((each) => itemKey(each) === key))
+  /** The cards closed by hand once the item's is closed or opened by hand. */
+  const closedWith = (all: Place['closed'], key: ItemKey, closed: boolean) => {
+    const view = threadOf(key)
+    return view ? withClosed(all, threads, view, closed) : all
+  }
+  /** Folds the card if it is open: one folded by hand stays so, one that is done with gives way to the next. */
   const fold = (key: ItemKey, byHand = false) =>
     setPlace((now) => ({
       ...now,
+      chosen: now.chosen === key ? null : now.chosen,
       aside: now.aside === key ? null : now.aside,
       item: now.item === key ? null : now.item,
-      chosen:
-        now.chosen === key || (now.chosen === undefined && open.main === key && byHand)
-          ? byHand && key === open.main
-            ? null
-            : undefined
-          : now.chosen
+      closed: byHand ? closedWith(now.closed, key, true) : now.closed
     }))
   const [details, setDetails] = useState<Record<ItemKey, DetailState>>({})
   const [openNote, setOpenNote] = useState<{ key: ItemKey; text: string } | null>(null)
@@ -945,15 +955,17 @@ export function App() {
     const key = itemKey(item)
     if (isOpen(item)) return fold(key, true)
     markSeen(item)
-    const view = threads.find((one) => one.entries.some((each) => itemKey(each) === key))
+    const view = threadOf(key)
     // an item not pinned opens in the list, whatever the threads show; a thread of the bots beside yours
     if (pinned && !view) moveTo({ item: key, list: place.list ?? listOf(item) })
     else
-      moveTo(
-        room !== 'narrow' && view && !isYourTurn(view)
+      setPlace((now) => ({
+        ...now,
+        closed: closedWith(now.closed, key, false),
+        ...(room !== 'narrow' && view && !isYourTurn(view)
           ? { aside: key }
-          : { chosen: key, ...(room === 'narrow' ? { aside: null } : {}) }
-      )
+          : { chosen: key, ...(room === 'narrow' ? { aside: null } : {}) })
+      }))
     setOpenedFromNeedsYou(item.status === 'needs_you' ? key : null)
     setOpenNote(null)
     if (details[key]?.status !== 'ready') await readDetail(item)

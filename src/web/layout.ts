@@ -11,10 +11,12 @@ export const roomOf = (width: number): Room => (width < 1_000 ? 'narrow' : width
 export type ListKind = PileKind | 'all'
 
 export type Place = {
-  /** The card opened: null once folded, undefined while the person chose none. */
-  chosen: ItemKey | null | undefined
+  /** The card the person opened. */
+  chosen: ItemKey | null
   /** The card of a bots' thread open beside it. */
   aside: ItemKey | null
+  /** By thread whose card the person closed, the questions it asked then. */
+  closed: Record<string, string[]>
   /** By item and question, evidence closed or opened against what it does by itself. */
   evidence: Record<string, boolean>
   /** The list of what is not pinned that is open. */
@@ -25,8 +27,9 @@ export type Place = {
   editing: { thread: string; name: string } | null
 }
 export const NO_PLACE: Place = {
-  chosen: undefined,
+  chosen: null,
   aside: null,
+  closed: {},
   evidence: {},
   list: null,
   item: null,
@@ -45,17 +48,41 @@ export function cardsOpen(
   /** The one open by itself. */
   auto: ItemKey | null
 ): { main: ItemKey | null; aside: ItemKey | null } {
-  const here = (key: ItemKey | null | undefined) => (key && !listed.has(key) ? undefined : key)
+  const here = (key: ItemKey | null) => (key && listed.has(key) ? key : null)
   const chosen = here(place.chosen)
-  if (room === 'narrow') return { main: (chosen === undefined ? here(place.aside) : chosen) ?? null, aside: null }
-  const ofBots = (key: ItemKey | null | undefined) =>
+  const aside = here(place.aside)
+  if (room === 'narrow') return { main: chosen ?? aside, aside: null }
+  const ofBots = (key: ItemKey | null) =>
     !!key && threads.some((thread) => !isYourTurn(thread) && thread.keys.includes(key))
-  const aside = here(place.aside) ?? null
-  const main = ofBots(chosen) ? undefined : chosen
+  const opened = [chosen, aside]
   return {
-    main: main === undefined ? (aside && !ofBots(aside) ? aside : auto) : main,
-    aside: ofBots(aside) ? aside : ofBots(chosen) ? chosen! : null
+    main: opened.find((key) => key && !ofBots(key)) ?? auto,
+    aside: opened.reverse().find(ofBots) ?? null
   }
+}
+
+/** The questions a thread asks now. */
+const asksOf = (view: ThreadView) => view.entries.flatMap((one) => one.item?.questionId ?? [])
+
+/** The cards closed by hand, with this one closed now or opened again; those of threads no longer pinned go. */
+export function withClosed(
+  all: Place['closed'],
+  threads: readonly ThreadView[],
+  view: ThreadView,
+  closed: boolean
+): Place['closed'] {
+  const { [view.id]: _, ...others } = all
+  const kept = Object.entries(others).filter(([id]) => threads.some((thread) => thread.id === id))
+  return Object.fromEntries(closed ? [...kept, [view.id, asksOf(view)]] : kept)
+}
+
+/**
+ * The threads of yours whose card may open by itself. One closed by hand may once its bot asks something it did
+ * not ask then; and while one of them is closed no other opens in its place.
+ */
+export function mayOpen(closed: Place['closed'], yours: readonly ThreadView[]): readonly ThreadView[] {
+  const known = yours.filter((view) => closed[view.id])
+  return known.length ? known.filter((view) => asksOf(view).some((ask) => !closed[view.id]!.includes(ask))) : yours
 }
 
 /** The evidence remembered once one is opened or closed; nothing is kept of one that is as it is by itself. */
@@ -72,11 +99,14 @@ const textOr = <None>(value: unknown, none: None) => (typeof value === 'string' 
 export function placeFrom(stored: unknown): Place {
   const one = (stored && typeof stored === 'object' ? stored : {}) as Record<keyof Place, unknown>
   const editing = one.editing as Partial<NonNullable<Place['editing']>> | null | undefined
-  const evidence = one.evidence && typeof one.evidence === 'object' ? Object.entries(one.evidence) : []
+  const entries = (value: unknown) => (value && typeof value === 'object' ? Object.entries(value) : [])
   return {
-    chosen: textOr(one.chosen, undefined),
+    chosen: textOr(one.chosen, null),
     aside: textOr(one.aside, null),
-    evidence: Object.fromEntries(evidence.filter(([, open]) => typeof open === 'boolean')),
+    closed: Object.fromEntries(
+      entries(one.closed).filter(([, asks]) => Array.isArray(asks) && asks.every((ask) => typeof ask === 'string'))
+    ),
+    evidence: Object.fromEntries(entries(one.evidence).filter(([, open]) => typeof open === 'boolean')),
     list: ([...PILES, 'all'] as const).find((kind) => kind === one.list) ?? null,
     item: textOr(one.item, null),
     editing:
