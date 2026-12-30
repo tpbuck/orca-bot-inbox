@@ -303,6 +303,7 @@ textarea.own.inline { flex: 1; min-width: 0; min-height: 20px; padding: 0; borde
 /* your answer from this panel, kept here since only bots write on items: who said what, replies in full */
 .you-said { margin: 0; padding-left: 10px; border-left: 2px solid var(--border); font-size: 12.5px; color: var(--muted-fg); overflow-wrap: anywhere; }
 .you-said .said { color: var(--fg); font-weight: 500; }
+.you-said .said-to, .you-said .said-to + .said { display: block; }
 /* a question answered here, not read yet: your reply marked with when it left, the others dimmed, a press away from a change */
 .reply.dim { color: var(--muted-fg); }
 .reply.mine { background: color-mix(in srgb, var(--fg) 8%, transparent); font-weight: 600; }

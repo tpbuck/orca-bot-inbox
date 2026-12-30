@@ -117,15 +117,26 @@ export function FactoryChecks({ prs, qualities }: { prs: readonly LinkedPr[]; qu
 }
 
 /**
- * What you answered from this panel, once its bot has written since: one line above what the bot
- * asks now, so the card reads in the order of the conversation. Orca lets only bots write on an item,
- * so this panel's own record is where it shows.
+ * What you answered from this panel, and to what: above what the bot asks now, so the card reads in the
+ * order of the conversation, or under its question when that is still on the card (`underQuestion`). Orca
+ * lets only bots write on an item, so this panel's own record is where it shows.
  */
-export function YouSaid({ answer, now }: { answer: Answered; now: number }) {
+export function YouSaid({
+  answer,
+  now,
+  underQuestion = false
+}: {
+  answer: Pick<Answered, 'at' | 'answers'> & Partial<Answered>
+  now: number
+  underQuestion?: boolean
+}) {
   return html`<p class="you-said">
-    ${t().panel.youSaid(clock(answer.at, now))}<span class="said"
-      ><${LinkedText} text=${answer.answers.map((given) => given.reply).join(' · ')}
-    /></span>
+    ${t().panel.youSaid(clock(answer.at, now))}${answer.answers.map(
+      ({ question, reply }) =>
+        html`${underQuestion ? null : html`<span class="said-to">${question}</span> `}<span class="said"
+            ><${LinkedText} text=${reply}
+          /></span>`
+    )}
   </p>`
 }
 

@@ -1618,3 +1618,114 @@ test(
     }
   })
 )
+
+const WHY = 'The old map fades in the sun.'
+const EXPLAINED = parseBrief(`## Your decision
+${WHY}
+
+## Risk
+**Low**
+- If you say yes: it goes up today.
+- If you say no: it waits.
+
+## The situation
+The board is dry.
+
+## Evidence and links
+- The bed list.`)!
+const said = { at: NOW - 60_000, answers: [{ question: 'Ask 1?', reply: 'Yes, by the gate' }], noReply: false }
+
+test(
+  'an opened card shows the question, your answer to it and all its brief says, wherever the item stands',
+  inEnglish(async () => {
+    const decided = { status: 'waiting' as const, quickReply: null, yourAnswer: said }
+    const cases: Record<string, { fields: Partial<BotItem>; detail?: Partial<ItemDetail>; shows: RegExp[] }> = {
+      'asks you': { fields: {}, shows: [/Ask 1\?/] },
+      'your answer not read yet': {
+        fields: { ...decided, answeredAt: said.at },
+        shows: [/Ask 1\?/, /Yes, by the gate/]
+      },
+      'its bot wrote since': { fields: decided, shows: [/Ask 1\?/, /You said at .*Yes, by the gate/] },
+      'in progress, its question still on it': {
+        fields: { status: 'in_progress', quickReply: null },
+        shows: [/Ask 1\?/]
+      },
+      'asks something new': {
+        fields: { question: 'Ask again?', questionId: 'q2', yourAnswer: said },
+        shows: [/Ask again\?/, /You said at .*Ask 1\?.*Yes, by the gate/]
+      },
+      'asks nothing, and has your answer': {
+        fields: { ...decided, question: null, questionId: null },
+        shows: [/You said at .*Ask 1\?.*Yes, by the gate/]
+      },
+      'asks nothing, not read yet': {
+        fields: { ...decided, answeredAt: said.at },
+        detail: { decisions: [] },
+        shows: [/You said at .*Ask 1\?.*Yes, by the gate/]
+      }
+    }
+    for (const width of [380, 1390, 2880])
+      for (const [name, { fields, detail = {}, shows }] of Object.entries(cases))
+        await panel(
+          [ask(1, fields)],
+          [pin(1)],
+          async (on) => {
+            const { root, cards } = on
+            if (!cards()[0]!.all('li.expanded').length) await pressLine(on, 0)
+            const card = words(root, '.thread.open .detail')[0]!
+            for (const shown of [...shows, WHY]) assert.match(card, new RegExp(shown), `${name} at ${width}: ${card}`)
+            assert.equal(root.text.split(WHY).length, 2, `${name}: once`)
+          },
+          {},
+          {},
+          { width, details: () => ({ brief: EXPLAINED, ...detail }) }
+        )
+  })
+)
+
+test(
+  'what the brief says of the decision stays on the card while the answer leaves, once sent, and beside new questions',
+  inEnglish(async () => {
+    for (const width of [380, 1390, 2880])
+      await panel(
+        [ask(1)],
+        [pin(1)],
+        async (on) => {
+          const { root, press, settle, change, cards } = on
+          if (!cards()[0]!.all('li.expanded').length) await pressLine(on, 0)
+          await press('Yes')
+          assert.match(words(root, '.thread.open .detail')[0]!, new RegExp(`Ask 1.*Yes.*${WHY}`))
+          await press('Undo sending Yes')
+          await change([ask(1, { questionId: 'q2' })])
+          await settle()
+          assert.equal(root.all('.replaced').length, 1)
+          assert.equal(root.text.split(WHY).length, 2, `once at ${width}`)
+          assert.match(root.text, new RegExp(`This is about the new questions\\..*${WHY}`), `at ${width}`)
+        },
+        {},
+        {},
+        { width, details: () => ({ brief: EXPLAINED }) }
+      )
+  })
+)
+
+test(
+  'a card whose content can’t be read still shows what is asked and what you answered',
+  inEnglish(() =>
+    panel(
+      [ask(1, { status: 'waiting', yourAnswer: said })],
+      [pin(1)],
+      async (on) => {
+        if (!on.cards()[0]!.all('li.expanded').length) await pressLine(on, 0)
+        assert.match(words(on.root, '.thread.open .detail')[0]!, /locked.*Ask 1\?.*Yes, by the gate/)
+      },
+      {},
+      {},
+      {
+        details: () => {
+          throw new Error('locked')
+        }
+      }
+    )
+  )
+)

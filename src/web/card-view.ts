@@ -399,7 +399,9 @@ export function Detail({
     return html`<div class="detail">
       ${
         state?.status === 'failed'
-          ? html`<p class="note error" role="alert">${strings.unreadableContent(state.reason)}</p>`
+          ? html`<p class="note error" role="alert">${strings.unreadableContent(state.reason)}</p>
+              ${item.question ? html`<p class="q">${plainText(item.question)}</p>` : null}
+              ${item.yourAnswer ? html`<${YouSaid} answer=${item.yourAnswer} now=${now} />` : null}`
           : html`<div class="skeleton small" role="status" aria-label=${strings.loadingItem}></div>`
       }
       ${given ? actions : null}
@@ -440,7 +442,9 @@ export function Detail({
           ${t().merge.iMerged}
         </button>`
       : null
-  const why = evidence.why ? html`<${Why} detail=${detail} newer=${replaced} />` : null
+  // what the brief says of questions not on the card yet is said with the rest of it, marked as about those
+  const reasons = html`${brief && !replaced ? html`<${BriefWhy} brief=${brief} />` : null}
+  ${evidence.why ? html`<${Why} detail=${detail} newer=${replaced} />` : null}`
   const fits = replaced ? answersOf(carried(draft, detail.questionId, detail.decisions, now)).length : 0
   const link = asksNow || evidence.beside ? evidenceLabel(item, detail, evidence.beside) : null
   const later = !evidence.beside && (evidence.open || !asksNow)
@@ -482,7 +486,7 @@ export function Detail({
         ${changing ? turn.changing(index + 1, asks.length) : several ? turn.questionOf(index + 1, asks.length) : null}
       </p>
       <div class="q"><${InlineOrTable} source=${ask.question} /></div>
-      ${brief && !replaced ? html`<${BriefWhy} brief=${brief} />` : null} ${why}
+      ${reasons}
       ${
         replies.length
           ? html`<ol class=${`replies${readyFirst ? ' plain' : ''}`} aria-label=${textAt(index)}>
@@ -535,6 +539,11 @@ export function Detail({
       }
     </div>`
   }
+  const saidTo = (index: number) => item.yourAnswer?.answers.filter((one) => one.question === textAt(index)) ?? []
+  // your last answer, less what is said at its own question below
+  const saidBefore = canAnswer
+    ? (item.yourAnswer?.answers ?? [])
+    : (item.yourAnswer?.answers.filter((one) => !asks.some((ask) => asked(ask) === one.question)) ?? [])
   const questions = sentHere
     ? asks.map(
         (ask, index) =>
@@ -557,6 +566,16 @@ export function Detail({
         if (index === openIndex) return openBlock(index)
         const reply = replyAt(index)
         if (reply !== undefined) return answeredRow(index, reply)
+        // nothing to answer here now: what is asked is still said, with your answer to it
+        if (!canAnswer)
+          return html`<div class="ask-block" key=${asked(ask)}>
+            <div class="q">
+              ${several ? html`<span class="q-n tabular">${index + 1}.</span>` : null}<${InlineOrTable}
+                source=${ask.question}
+              />
+            </div>
+            ${saidTo(index).length ? html`<${YouSaid} answer=${{ at: item.yourAnswer!.at, answers: saidTo(index) }} now=${now} underQuestion />` : null}
+          </div>`
         // the question left to change an earlier answer; the others to come are only counted
         return reopened >= 0 && index === next
           ? html`<p class="answered here" key=${asked(ask)}>
@@ -570,7 +589,7 @@ export function Detail({
     <p class="visually-hidden" role="status" aria-live="polite">
       ${quick === 'pending' ? leaves : quick === 'sent' ? strings.sentTo(item.bot) : ''}
     </p>
-    ${item.yourAnswer && item.answeredAt === null ? html`<${YouSaid} answer=${item.yourAnswer} now=${now} />` : null}
+    ${saidBefore.length ? html`<${YouSaid} answer=${{ at: item.yourAnswer!.at, answers: saidBefore }} now=${now} />` : null}
     <section class="decision" aria-label=${asksNow ? strings.botAsks : strings.itemStands}>
       ${
         inThread
@@ -608,7 +627,7 @@ export function Detail({
             : null
       }
       ${openNote ? html`<p class="note error" role="status">${openNote}</p>` : null} ${mergedReply}
-      ${/* under what was answered and its Undo, which leave in seconds */ openIndex === null ? why : null}
+      ${/* under what was answered and its Undo, which leave in seconds */ openIndex === null ? reasons : null}
     </section>
     <div class="acts">
       ${sendNow}

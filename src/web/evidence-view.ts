@@ -5,7 +5,7 @@ import type { BotItem, FocusRequest, ItemDetail, LinkedPr, PrQuality } from '../
 import { briefParts } from '../brief'
 import { language, t } from '../i18n'
 import { descriptionOpensFirst } from './details'
-import { BriefFirst, BriefLater, BriefScope } from './brief-view'
+import { BriefFirst, BriefLater, BriefScope, BriefWhy } from './brief-view'
 import { HistoryEvent } from './history-view'
 import { Icon } from './icon'
 import { Markdown } from './markdown-view'
@@ -98,6 +98,7 @@ export function Why({ detail, newer = false }: { detail: ItemDetail; newer?: boo
   if (brief)
     return html`${about}
       <div class="why-first">
+        ${newer ? html`<${BriefWhy} brief=${brief} />` : null}
         <${BriefScope} brief=${brief} />
         <${BriefFirst} brief=${brief} />
       </div>`
