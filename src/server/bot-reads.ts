@@ -6,6 +6,7 @@ import { OLD_AFTER_MS, toBotItem, toClosedItem } from '../items.ts'
 import { t } from '../i18n.ts'
 import type { Board, BotGroup, BotItem, ClosedItem } from '../protocol.ts'
 import type { StoredGroup } from './groups.ts'
+import { hashOfQuestion } from './snoozes.ts'
 
 /** Pages of 100, the CLI's maximum; a bot past this many open items is cut short. */
 const PAGE = 100
@@ -150,7 +151,7 @@ const openItems = (runner: Runner, bot: BotRef, timeoutMs?: number) =>
     bot,
     (name, raw) => {
       const item = toBotItem(name, raw)
-      return item && { ...item, server: bot.environment }
+      return item && { ...item, server: bot.environment, questionHash: hashOfQuestion(raw.question) }
     },
     { timeoutMs }
   )

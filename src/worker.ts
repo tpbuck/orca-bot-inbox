@@ -7,6 +7,7 @@ import type { PluginRequests } from 'orca'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { asOf, isItemKey, isOld, isSnoozed, itemKey, linkedPrs, toBotItem, unreadBots, type ItemKey } from './items.ts'
 import { withFilesNamed } from './files.ts'
+import { askedFrom, askedNow, endedByQuestions, snoozeEnd, type AskedAtSnooze } from './server/snoozes.ts'
 import { MAX_REPLY, plainText, toItemDetail, type RawShow } from './detail.ts'
 import { resolveLanguage, setLanguage, t } from './i18n.ts'
 import type {
@@ -324,12 +325,16 @@ export function snoozesFrom(stored: unknown): Snoozes {
   ) as Snoozes
 }
 
-/** This panel's snoozes on top of Orca's: the later date holds, an ended one is ignored. */
-export function withSnoozes(board: Board, snoozes: Snoozes, now: number): Board {
+/**
+ * This panel's snoozes on top of Orca's: the later date holds, an ended one is ignored, and so is one of Orca's
+ * that a new question ended.
+ */
+export function withSnoozes(board: Board, snoozes: Snoozes, now: number, asked: AskedAtSnooze = {}): Board {
   const snoozedHere: ItemKey[] = []
   const items = board.items.map((item) => {
     const until = snoozes[itemKey(item)]
-    if (typeof until !== 'number' || until <= now) return item
+    if (typeof until !== 'number' || until <= now)
+      return asked[itemKey(item)]?.over && item.snoozedUntil ? { ...item, snoozedUntil: null } : item
     snoozedHere.push(itemKey(item))
     return { ...item, snoozedUntil: Math.max(until, item.snoozedUntil ?? 0) }
   })
@@ -718,6 +723,7 @@ const POLL_MS = 45_000
 const SETTLE_MS = 3_000
 const FRESH_MS = 15_000
 const SNOOZES_KEY = 'snoozes'
+const ASKED_KEY = 'snoozedQuestions'
 const ANSWERS_KEY = 'answers'
 const NUDGES_KEY = 'nudges'
 const MERGES_KEY = 'merges'
@@ -800,6 +806,33 @@ export default function activate(orca: OrcaWorkerApi): void {
   }
 
   let keeping: Promise<unknown> = Promise.resolve()
+  /** Runs a change to what is stored after the ones before it, so that none is made on what another replaces. */
+  function inTurn<T>(change: () => Promise<T>): Promise<T> {
+    const next = keeping.then(change)
+    keeping = next.catch(() => undefined)
+    return next
+  }
+
+  /** The board with its snoozes, less those a new question ended, which are dropped from the store. */
+  const settleSnoozes = (raw: Board, now: number): Promise<Board> =>
+    inTurn(async () => {
+      const kept = await snoozes()
+      let before: AskedAtSnooze
+      try {
+        before = askedFrom(await orca.storage.get(ASKED_KEY))
+      } catch {
+        // without what was asked then, no question can be told new: judged at the next read
+        return withSnoozes(raw, kept, now)
+      }
+      const left = endedByQuestions(raw, kept, before, now)
+      // the date goes first: a question left behind alone is dropped at the next read
+      if (Object.keys(left.snoozes).length !== Object.keys(kept).length)
+        await orca.storage.set(SNOOZES_KEY, left.snoozes).catch(log)
+      if (JSON.stringify(left.asked) !== JSON.stringify(before))
+        await orca.storage.set(ASKED_KEY, left.asked).catch(log)
+      return withSnoozes(raw, left.snoozes, now, left.asked)
+    })
+
   /**
    * Changes a store, read just before it is written, one change at a time: of two that land together both
    * are kept. What was sent or merged stays so when the store refuses, so that is only logged.
@@ -809,9 +842,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     read: () => Promise<T>,
     change: (kept: T) => T
   ): Promise<void> {
-    const next = keeping.then(async () => orca.storage.set(key, change(await read()))).then(() => undefined, log)
-    keeping = next
-    return next
+    return inTurn(async () => orca.storage.set(key, change(await read()))).then(() => undefined, log)
   }
 
   const threads = threadStore(orca.storage)
@@ -854,7 +885,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     if (Object.entries(await merges()).some(isPast))
       await keep(MERGES_KEY, merges, (kept) => Object.fromEntries(Object.entries(kept).filter((one) => !isPast(one))))
     const items = raw.items.map((item) => withPrsRead(item, quality.lastRead))
-    const mergedBoard = withMerges(withSnoozes({ ...raw, items }, await snoozes(), now), await merges())
+    const mergedBoard = withMerges(await settleSnoozes({ ...raw, items }, now), await merges())
     const answeredBoard = withAnswers(mergedBoard, await answered(), now)
     const board = {
       ...withStalls(answeredBoard, await nudges(), now),
@@ -1259,14 +1290,25 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.panels.handle('item.snooze', async ({ number, bot, until }) => {
     const now = Date.now()
     const key = itemKey({ bot, number })
-    // ended snoozes, and any kept by number alone, are dropped as the next one is written, so the store never grows
-    const kept = Object.fromEntries(Object.entries(await snoozes()).filter(([, end]) => end > now))
-    if (until === null || until <= now) {
-      delete kept[key]
-      // brought back by hand, it is no news: only a snooze reaching its day notifies
-      known?.set(key, bot)
-    } else kept[key] = until
-    await orca.storage.set(SNOOZES_KEY, kept)
+    // as the panel shows it: a question that came since is a new one
+    const shownAs = latest?.items.find((item) => itemKey(item) === key)
+    const listed = latestRead?.items.find((item) => itemKey(item) === key)
+    await inTurn(async () => {
+      // ended snoozes, and any kept by number alone, are dropped as the next one is written, so the store never grows
+      const kept = Object.fromEntries(Object.entries(await snoozes()).filter(([, end]) => end > now))
+      const { [key]: _, ...asked } = askedFrom(await orca.storage.get(ASKED_KEY))
+      if (until === null || until <= now) {
+        delete kept[key]
+        // brought back by hand, it is no news: only a snooze reaching its day, or a new question, notifies
+        known?.set(key, bot)
+      } else {
+        kept[key] = until
+        known?.delete(key)
+        if (shownAs) asked[key] = { until: snoozeEnd(listed ?? shownAs, until), question: askedNow(shownAs) }
+      }
+      await orca.storage.set(ASKED_KEY, asked)
+      await orca.storage.set(SNOOZES_KEY, kept)
+    })
     return latestRead ? publish() : read()
   })
   orca.panels.handle('thread.change', async (change) => {

@@ -2,7 +2,7 @@
 // on the few document calls it makes (mounted.ts). What it asks the worker is kept in `asked`.
 import { assert, mockHost, test } from 'orca/testing'
 import { html, render } from '../vendor/preact.mjs'
-import type { Board, BotItem, ItemDetail, ThreadChange } from '../protocol'
+import type { Board, BotItem, ItemDetail, PrQuality, ThreadChange } from '../protocol'
 import { DAY, inLanguage, item } from '../test-fixtures'
 import { changeThreads, withItems } from '../focus'
 import { itemKey } from '../items'
@@ -2070,6 +2070,114 @@ test(
       { width: 1585 }
     )
   })
+)
+
+test(
+  'the ready list stays while GitHub works out its items, and closes once they are gone',
+  inEnglish(async () => {
+    const { items, quality } = pilesWorld()
+    const ready = structuredClone(quality)
+    const say = (change: (one: PrQuality) => Partial<PrQuality>) => {
+      for (const key of Object.keys(ready))
+        quality[key] = ready[key]!.map((one) => ({ ...one, ...change(one) }) as PrQuality)
+    }
+    const merge = (mergeable: 'UNKNOWN' | 'CONFLICTING') => (one: PrQuality) => ({
+      merge: { ...one.merge!, mergeable }
+    })
+    await panel(
+      items,
+      [pin(1)],
+      async ({ root, press, settle, change }) => {
+        const title = () => root.all('.np-list .ev-head')[0]?.text.replace(/\s+/g, ' ').trim()
+        await press('2 ready to merge')
+        await settle(200)
+        for (const undecided of [() => ({ checking: true as const }), merge('UNKNOWN')]) {
+          say(undecided)
+          await change(items)
+          assert.deepEqual(rowsIn(root).sort(), [4, 5], 'its rows stay')
+          assert.ok(!root.all('.pile').some((one) => one.attributes['data-list'] === 'ready'))
+          assert.match(title()!, /^Ready to merge ?Close$/, 'with no number, as nothing is ready')
+          say(() => ({}))
+          await change(items)
+          assert.match(title()!, /^Ready to merge ?2/)
+          assert.equal(root.all('.pile')[1]!.attributes['aria-expanded'], 'true')
+        }
+        say(merge('CONFLICTING'))
+        await change(items)
+        await settle()
+        assert.equal(root.all('.np-list').length, 0)
+        // it does not open by itself with the next ones
+        say(() => ({}))
+        await change(items)
+        assert.equal(root.all('.np-list').length, 0)
+        // undecided from the start, they are in no list
+        say(merge('UNKNOWN'))
+        await change(items)
+        await press('1 other question')
+        assert.deepEqual(rowsIn(root), [6])
+      },
+      quality,
+      {},
+      { width: 1585 }
+    )
+  })
+)
+
+test(
+  'the field being typed in keeps the keyboard, the words and the caret when the panel gets wider or narrower',
+  inEnglish(() =>
+    panel(
+      [ask(1), ask(2)],
+      [pin(1)],
+      async ({ root, press, settle, type, widen }) => {
+        await press('1 question')
+        await settle(200)
+        root.all('.np-list .item')[0]!.press()
+        await settle()
+        await type('In the shed', root.all('.np-list .own')[0])
+        const field = () =>
+          root.all('.np-list .own')[0]! as MountedNode & { selectionStart?: number; selectionEnd?: number }
+        field().focus()
+        Object.assign(field(), { selectionStart: 3, selectionEnd: 6 })
+        for (const width of [1585, 380, 2880, 380]) {
+          await widen(width)
+          assert.ok((document.activeElement as unknown as MountedNode) === field(), `at ${width} px`)
+          assert.deepEqual([field().selectionStart, field().selectionEnd], [3, 6])
+        }
+        // the keyboard elsewhere is left where it is
+        root.all('.pile')[0]!.focus()
+        await widen(1585)
+        assert.ok((document.activeElement as unknown as MountedNode) === root.all('.pile')[0])
+      },
+      {},
+      {},
+      { width: 380 }
+    )
+  )
+)
+
+test(
+  "the open list's number is its button's, after an answer too",
+  inEnglish(() =>
+    panel(
+      [ask(1), ask(2), ask(3), ask(4)],
+      [pin(1)],
+      async ({ root, press, settle, change }) => {
+        await press('3 questions')
+        await settle(200)
+        root.all('.np-list .item')[0]!.press()
+        await settle()
+        const [first] = rowsIn(root)
+        await change([1, 2, 3, 4].map((number) => (number === first ? answered(number) : ask(number))))
+        assert.equal(rowsIn(root).length, 3, 'the answered one stays until it folds')
+        assert.match(words(root, '.pile')[0]!, /^\s*2/)
+        assert.match(words(root, '.np-list .ev-head')[0]!, /Questions\s*2(?!\d)/)
+      },
+      {},
+      {},
+      { width: 1585 }
+    )
+  )
 )
 
 test(

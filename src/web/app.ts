@@ -1,7 +1,7 @@
 // The panel: a header with the Inbox and Requests switch, the pinned threads by whose turn it is with the
 // evidence of the open question beside them where there is room, then the items grouped by status. What is
 // open, picked and typed is kept in the plugin's store: Orca closes this page whenever its sidebar is collapsed.
-import { html, useEffect, useMemo, useRef, useState } from '../vendor/preact.mjs'
+import { html, useEffect, useLayoutEffect, useMemo, useRef, useState } from '../vendor/preact.mjs'
 import { asksForYou, findItem, hasYourAnswer, itemKey, whenLabel, type ItemKey } from '../items'
 import { t } from '../i18n'
 import type { Board, BotItem, FocusRequest, PrQuality, ThreadChange } from '../protocol'
@@ -28,7 +28,7 @@ import { ListPane, NotPinned, PileLine, listName } from './piles-view'
 import { RowMeta, StallLine, type NudgeState } from './meta-view'
 import { StatusLine, StatusPanel } from './status-view'
 import { closeConfirms, nextMerge, requestMerge, type MergeEntry, type MergeStep } from './merge-view'
-import { prRef, readyPrs, type MergeablePr } from '../merge'
+import { prRef, readyPrs, undecided, type MergeablePr } from '../merge'
 import { prKey } from '../quality'
 import { BotMenu, EVERY_BOT, TopicChips, ViewSwitch, type Scope, type Tab } from './nav-view'
 import { Icon } from './icon'
@@ -589,11 +589,32 @@ export function App() {
     setFocus(item)
   }
   const [room, setRoom] = useState(() => roomOf(globalThis.innerWidth ?? 0))
+  /** The field typed in as the width changed: an open list moves in the page then, and is drawn anew. */
+  const typedIn = useRef<{ field: HTMLTextAreaElement; at: number; from: number; to: number } | null>(null)
+  const fields = () => [...document.querySelectorAll<HTMLTextAreaElement>('.np-list textarea')]
   useEffect(() => {
-    const measure = () => setRoom(roomOf(globalThis.innerWidth))
+    let last = room
+    const measure = () => {
+      const next = roomOf(globalThis.innerWidth)
+      if (next === last) return
+      last = next
+      const field = document.activeElement as HTMLTextAreaElement
+      const at = fields().indexOf(field)
+      typedIn.current = at < 0 ? null : { field, at, from: field.selectionStart, to: field.selectionEnd }
+      setRoom(next)
+    }
     globalThis.addEventListener('resize', measure)
     return () => globalThis.removeEventListener('resize', measure)
   }, [])
+  useLayoutEffect(() => {
+    const was = typedIn.current
+    typedIn.current = null
+    const field = was && fields()[was.at]
+    if (!field || field === was.field) return
+    field.focus()
+    field.selectionStart = was.from
+    field.selectionEnd = was.to
+  }, [room])
   const [choosing, setChoosing] = useState<{ key: ItemKey; kind: Choosing } | null>(null)
   const [answering, setAnswering] = useState<ItemKey[]>([])
   const [threadError, setThreadError] = useState<string | null>(null)
@@ -644,13 +665,24 @@ export function App() {
   const piles = board && pinned ? pilesOf(board) : null
   const listOf = (item: BotItem): ListKind =>
     PILES.find((kind) => piles?.[kind].some((one) => itemKey(one) === itemKey(item))) ?? 'all'
-  // the item open in a pile stays in it once answered or merged, until it folds
+  /** What the open pile showed last. */
+  const lastShown = useRef<{ list: ListKind | null; keys: ItemKey[] }>({ list: null, keys: [] })
+  // the item open in a pile stays in it once answered or merged, until it folds; one whose pull request GitHub
+  // works out again stays until that is known
+  const staysIn = (kind: PileKind, item: BotItem) =>
+    item === listItem ||
+    (lastShown.current.list === kind &&
+      lastShown.current.keys.includes(itemKey(item)) &&
+      !isSnoozed(item, board!.loadedAt) &&
+      undecided(item, board!.quality[itemKey(item)]))
   const inPile = PILES.flatMap((kind) => {
     if (kind !== place.list || !piles) return []
-    const held = listItem && !piles[kind].some((one) => itemKey(one) === itemKey(listItem)) ? listItem : null
-    if (!held) return piles[kind]
-    const at = piles[kind].findIndex((one) => one.activityAt < held.activityAt)
-    return at < 0 ? [...piles[kind], held] : [...piles[kind].slice(0, at), held, ...piles[kind].slice(at)]
+    return rest
+      .filter((item) => !piles[kind].includes(item) && staysIn(kind, item))
+      .reduce((all, held) => {
+        const at = all.findIndex((one) => one.activityAt < held.activityAt)
+        return at < 0 ? [...all, held] : [...all.slice(0, at), held, ...all.slice(at)]
+      }, piles[kind])
   })
   /** The open list: a pile with nothing left in it has none, as it has no button. */
   const list: ListKind | null = !piles ? null : place.list === 'all' || inPile.length ? place.list : null
@@ -660,6 +692,7 @@ export function App() {
     if (list === null && place.list !== null && lastList.current === place.list) moveTo({ list: null, item: null })
     lastList.current = list
   }, [list, place.list])
+  useEffect(() => void (lastShown.current = { list, keys: inPile.map(itemKey) }))
   /** Opens a list with the keyboard on its first item, or closes it with the keyboard back on its button. */
   function showList(next: ListKind | null): void {
     const back = list
@@ -1543,8 +1576,8 @@ export function App() {
     html`<${ListPane}
       key=${list}
       name=${listName(list, piles!)}
-      count=${list === 'all' ? rest.length : inPile.length}
-      fresh=${list === 'all' ? 0 : freshIn(inPile)}
+      count=${list === 'all' ? rest.length : piles![list].length}
+      fresh=${list === 'all' ? 0 : freshIn(piles![list])}
       beside=${docks}
       onClose=${() => showList(null)}
     >

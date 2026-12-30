@@ -114,7 +114,7 @@ export function ListPane({
 }) {
   return html`<section id=${LIST_ID} class=${`np-list ${beside ? 'beside' : 'under'}`} aria-label=${name} tabindex="-1">
     <div class="ev-head">
-      <b>${name}</b><span class="muted tabular">${count}${fresh ? `, ${t().focus.fresh(fresh)}` : ''}</span
+      <b>${name}</b><span class="muted tabular">${count || ''}${fresh ? `, ${t().focus.fresh(fresh)}` : ''}</span
       ><button class="link" onClick=${onClose}>${t().turn.close}</button>
     </div>
     <div class="np-body">${children}</div>
