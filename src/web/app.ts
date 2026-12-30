@@ -26,7 +26,7 @@ import { EvidencePane, opensByItself } from './evidence-view'
 import { NO_PLACE, cardsOpen, placeFrom, roomOf, withEvidence, type Place } from './layout'
 import { RowMeta, StallLine, type NudgeState } from './meta-view'
 import { StatusLine, StatusPanel } from './status-view'
-import { nextMerge, requestMerge, type MergeEntry, type MergeStep } from './merge-view'
+import { closeConfirms, nextMerge, requestMerge, type MergeEntry, type MergeStep } from './merge-view'
 import { prRef, readyPrs, type MergeablePr } from '../merge'
 import { prKey } from '../quality'
 import { BotMenu, EVERY_BOT, TopicChips, ViewSwitch, type Scope, type Tab } from './nav-view'
@@ -958,6 +958,16 @@ export function App() {
       else delete entries[prKey(pr)]
       return { ...all, [itemKey(item)]: entries }
     })
+  // a confirm holds for the commit and base it was pressed for
+  useEffect(() => {
+    if (!board) return
+    setMerges((all) => {
+      const next = Object.entries(all).map(
+        ([key, entries]) => [key, closeConfirms(entries, board.quality[key] ?? [])] as const
+      )
+      return next.some(([key, entries]) => entries !== all[key]) ? Object.fromEntries(next) : all
+    })
+  }, [board])
   // the merges under way, by item and pull request: a second press before the card redraws sends nothing
   const mergingNow = useRef(new Set<string>())
   /** A press asks to confirm; only the confirm merges, and the card then says how it went. */
@@ -966,6 +976,7 @@ export function App() {
     const next = nextMerge(mergingNow.current.has(key) ? 'merging' : merges[itemKey(item)]?.[prKey(pr)]?.state, step)
     if (next === undefined) return
     setMerge(item, pr, next)
+    if (step === 'look') void readDetail(item)
     if (next !== 'merging') return
     mergingNow.current.add(key)
     try {

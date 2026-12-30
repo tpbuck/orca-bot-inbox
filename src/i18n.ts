@@ -216,6 +216,15 @@ const en = {
     failed: (pr: string) => `${pr} not merged:`,
     noMethod: 'This repository allows no merge method',
     notLinked: 'This pull request is no longer linked to the item',
+    /** Why a merge pressed for one commit and base is not made: the pull request is another one by now. */
+    changed: {
+      since: (pr: string) => `${pr} changed since you looked.`,
+      commits: 'It has new commits.',
+      base: (seen: string, now: string) => `It would now go into ${now}, not ${seen}.`,
+      unseen: 'Not merged: the confirm did not say which commit and branch you looked at',
+      nothing: 'Nothing was merged.',
+      look: 'Look again'
+    },
     notReady: {
       checking: 'Checking whether this can be merged…',
       closed: 'Not merged: it is already merged or closed',
@@ -814,6 +823,14 @@ const fr: Strings = {
     failed: (pr) => `${pr} non fusionnée :`,
     noMethod: "Ce dépôt n'autorise aucune méthode de fusion",
     notLinked: "Cette PR n'est plus liée à la carte",
+    changed: {
+      since: (pr) => `${pr} a changé depuis que tu l'as regardée.`,
+      commits: 'Elle a de nouveaux commits.',
+      base: (seen, now) => `Elle serait maintenant fusionnée dans ${now}, et non dans ${seen}.`,
+      unseen: 'Non fusionnée : la confirmation ne dit pas quel commit et quelle branche tu as regardés',
+      nothing: "Rien n'a été fusionné.",
+      look: 'Regarder à nouveau'
+    },
     notReady: {
       checking: 'Vérification en cours : peut-elle être fusionnée ?',
       closed: 'Non fusionnée : elle est déjà fusionnée ou fermée',
@@ -1378,6 +1395,14 @@ const ko: Strings = {
     failed: (pr) => `${pr} 병합 안 됨:`,
     noMethod: '이 저장소는 허용하는 병합 방법이 없습니다',
     notLinked: '이 풀 리퀘스트는 더 이상 항목에 연결되어 있지 않습니다',
+    changed: {
+      since: (pr) => `확인한 뒤에 ${pr}이(가) 바뀌었습니다.`,
+      commits: '새 커밋이 있습니다.',
+      base: (seen, now) => `이제 ${seen}이(가) 아니라 ${now}에 병합됩니다.`,
+      unseen: '병합 안 됨: 어떤 커밋과 브랜치를 확인했는지 알 수 없습니다',
+      nothing: '아무것도 병합하지 않았습니다.',
+      look: '다시 보기'
+    },
     notReady: {
       checking: '병합할 수 있는지 확인하는 중…',
       closed: '병합 안 됨: 이미 병합되었거나 닫혔습니다',

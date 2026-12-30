@@ -424,6 +424,7 @@ export function Detail({
       onAsk=${(pr: MergeablePr) => merge.onStep(pr, 'ask')}
       onConfirm=${(pr: MergeablePr) => merge.onStep(pr, 'confirm')}
       onCancel=${(pr: MergeablePr) => merge.onStep(pr, 'cancel')}
+      onLook=${(pr: MergeablePr) => merge.onStep(pr, 'look')}
     />
     <${NotReadyLines}
       prs=${item.prs.filter((pr) => !item.merged.includes(prRef(pr)) && !merge.entries.some((entry) => prRef(entry.pr) === prRef(pr)))}

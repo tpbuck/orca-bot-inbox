@@ -15,6 +15,7 @@ import type {
   ClosedItem,
   CodeHealth,
   ItemDetail,
+  MergeRequest,
   MachineWatchdog,
   Thread
 } from './protocol.ts'
@@ -755,7 +756,7 @@ export async function mergeAndTell(
 ): Promise<
   | { merged: true; told: true; at: number; pr: PrRef; answered: MergeAnswered | null }
   | { merged: true; told: false; pr: PrRef; reason: string }
-  | { merged: false; reason: string }
+  | { merged: false; reason: string; changed?: true }
 > {
   const linked = item?.prs.find((one) => prKey(one) === prKey(pr))
   if (!item || !linked) return { merged: false, reason: t().merge.notLinked }
@@ -1274,14 +1275,14 @@ export default function activate(orca: OrcaWorkerApi): void {
   })
   // one merge at a time: the second of two merged together knows of the first, and both are kept
   let merging: Promise<unknown> = Promise.resolve()
-  async function mergeFrom({ number, bot, repo, pr }: { number: number; bot: string; repo: string; pr: number }) {
+  async function mergeFrom({ number, bot, repo, pr, head, base }: MergeRequest) {
     const item = latestRead?.items.find((row) => row.number === number && row.bot === bot) ?? null
     const key = itemKey({ bot, number })
     const before = (await merges())[key]
     let asksNow: string | null = null
     const mergedBefore = new Set(before && item && mergedWhileAsking(before, item.questionId) ? before.prs : [])
     const result = await mergeAndTell(
-      (linked) => mergePr(gh, linked),
+      (linked) => mergePr(gh, { repo: linked.repo, number: linked.number, head, base }),
       orcaCli,
       item,
       { repo, number: pr },
@@ -1293,7 +1294,16 @@ export default function activate(orca: OrcaWorkerApi): void {
       async () => (await answered())[key] ?? null,
       (question) => (asksNow = question)
     )
-    if (!result.merged) return result
+    if (!result.merged) {
+      // the card is to be looked at again: it has what the pull request is now before it hears of the refusal
+      if (result.changed && item) {
+        quality.readAgain({ repo, number: pr })
+        const now = qualityPrs(item, codeRepos).filter((one) => prKey(one) === prKey({ repo, number: pr }))
+        await quality.refresh(now, { unfolded: true })
+        if (latestRead) await publish(latestRead)
+      }
+      return result
+    }
     if (item?.questionId) {
       const prs = [...mergedBefore, prRef(result.pr)]
       const { questionId: question } = item

@@ -8,6 +8,8 @@ import { listBots, listItems, sentMail, showsItem, startWorker, stopWorker } fro
 const BOT = 'Garden Builder'
 const REPO = 'example/garden-app'
 const START = Date.now()
+/** The commit and base the card showed. */
+const SEEN = { head: 'a1b2c3d', base: 'main' }
 const LANGUAGE = { language: 'en' }
 
 type Ask = { question: string; replies: string[] }
@@ -73,7 +75,7 @@ function asksNow(item: ReturnType<typeof row>): void {
   listItems(BOT, [item])
   showsItem(7, item)
 }
-const merge = (pr = 42) => worker!.request('pr.merge', { number: 7, bot: BOT, repo: REPO, pr })
+const merge = (pr = 42) => worker!.request('pr.merge', { number: 7, bot: BOT, repo: REPO, pr, ...SEEN })
 const shown = async (): Promise<BotItem> => (await worker!.request('board.latest')).items[0]!
 
 test('a merge from the card answers the question that asked for it: it leaves Needs you, and the bot gets one message', async () => {
@@ -312,7 +314,7 @@ test('an item of the same number on the other computer is not touched', async ()
   showsItem(7, far, 'NAS')
   worker = await startWorker({ gh: gh(), settings: LANGUAGE })
   await worker.request('board.load')
-  await worker.request('pr.merge', { number: 7, bot: other, repo: REPO, pr: 42 })
+  await worker.request('pr.merge', { number: 7, bot: other, repo: REPO, pr: 42, ...SEEN })
   const { items } = await worker.request('board.latest')
   assert.deepEqual(Object.fromEntries(items.map((item) => [item.bot, item.status])), {
     [BOT]: 'needs_you',

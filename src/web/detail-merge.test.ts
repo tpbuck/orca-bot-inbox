@@ -125,12 +125,13 @@ test('on a card that asks nothing, Merge comes first, right under who it is from
 })
 
 test('the confirm, the merging, the merged and the error lines take the place of the button', () => {
-  const merge = { ...pr(42), base: 'main', passed: true }
+  const merge = { ...pr(42), base: 'main', head: 'a1b2c3d', passed: true }
   for (const [state, shown] of [
     ['confirming', '.merge-confirm'],
     ['merging', '.muted'],
     [{ merged: true, note: null }, '.merge-done'],
-    [{ error: 'HTTP 502' }, '.merge-error']
+    [{ error: 'HTTP 502' }, '.merge-error'],
+    [{ changed: 'new commits' }, '.merge-changed']
   ] as const)
     card({ merges: [{ pr: merge, asks: [null], state }] }, (root) => {
       const [box] = root.all('.decision')
@@ -145,7 +146,7 @@ test('pressing Merge, its confirm or its Cancel never sends a reply, and picking
     assert.deepEqual(asked, ['ask #42'])
   })
   card(
-    { merges: [{ pr: { ...pr(42), base: 'main', passed: true }, asks: [null], state: 'confirming' }] },
+    { merges: [{ pr: { ...pr(42), base: 'main', head: 'a1b2c3d', passed: true }, asks: [null], state: 'confirming' }] },
     (root, asked) => {
       for (const button of root.all('.merge')[0]!.all('button')) button.press()
       assert.deepEqual(asked, ['confirm #42', 'cancel #42'])
@@ -172,7 +173,7 @@ test('a merge made here stays said on the card once the panel forgot the press',
   })
   // said once while the panel still remembers it
   const done = {
-    pr: { ...pr(42), base: 'main', passed: true },
+    pr: { ...pr(42), base: 'main', head: 'a1b2c3d', passed: true },
     asks: [null],
     state: { merged: true as const, note: null }
   }

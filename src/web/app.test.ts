@@ -694,6 +694,80 @@ test(
   })
 )
 
+/** The same pull request as GitHub says it stands after a change. */
+const readAs = (quality: Board['quality'], merge: object): Board['quality'] =>
+  Object.fromEntries(
+    Object.entries(quality).map(([key, all]) => [
+      key,
+      all.map((one) => ({ ...one, merge: { ...one.merge!, ...merge } }))
+    ])
+  )
+
+test(
+  'a confirm sends the commit and base the card showed, and closes, saying why, when they change',
+  inEnglish(async () => {
+    const { item: one, quality } = toMerge(1)
+    const now = { ...quality }
+    await panel(
+      [one],
+      [],
+      async ({ root, asked, button, press, change }) => {
+        const becomes = async (merge: object) => {
+          Object.assign(now, readAs(quality, merge))
+          await change([one])
+        }
+        const sent = () => asked.filter((each) => each.name === 'pr.merge').map((each) => each.input)
+        root.all('button.item')[0]!.press()
+        await press('Refresh')
+        await press('Merge example/garden-app#42')
+        await becomes({ head: 'ffff999' })
+        assert.equal(button('Merge'), undefined, 'the confirm is closed')
+        assert.equal(button('Merge example/garden-app#42'), undefined)
+        assert.match(root.text.replace(/\s+/g, ' '), /changed since you looked\. It has new commits\./)
+        await press('Look again')
+        await press('Merge example/garden-app#42')
+        await becomes({ head: 'ffff999', base: 'release' })
+        assert.match(root.text, /would now go into release, not main/)
+        await press('Look again')
+        await press('Merge example/garden-app#42')
+        assert.match(root.text, /into release\?/)
+        assert.deepEqual(sent(), [])
+        await press('Merge')
+        assert.deepEqual(sent(), [
+          { number: 1, bot: BOT, repo: 'example/garden-app', pr: 42, head: 'ffff999', base: 'release' }
+        ])
+      },
+      now
+    )
+  })
+)
+
+test(
+  'a merge the worker refuses for a change says so, sends no second one by itself, and offers to look again',
+  inEnglish(async () => {
+    const { item: one, quality } = toMerge(1)
+    await panel(
+      [one],
+      [],
+      async ({ root, asked, button, press }) => {
+        root.all('button.item')[0]!.press()
+        await press('Refresh')
+        await press('Merge example/garden-app#42')
+        await press('Merge')
+        assert.match(root.text.replace(/\s+/g, ' '), /changed since you looked\. It has new commits\./)
+        assert.equal(button('Merge example/garden-app#42'), undefined)
+        const shows = asked.filter((each) => each.name === 'item.show').length
+        await press('Look again')
+        assert.ok(button('Merge example/garden-app#42'))
+        assert.equal(asked.filter((each) => each.name === 'item.show').length, shows + 1, 'read again')
+        assert.equal(asked.filter((each) => each.name === 'pr.merge').length, 1)
+      },
+      quality,
+      { merged: false, changed: true, reason: 'It has new commits.' }
+    )
+  })
+)
+
 /** Two questions of one item, as its bot asks them. */
 const TWO = ['Snap to the grid?', 'Wide paths?'].map((question) => ({ question, replies: REPLIES }))
 const two = (fields: Partial<BotItem> = {}) =>

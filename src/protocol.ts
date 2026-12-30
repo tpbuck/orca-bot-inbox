@@ -291,6 +291,14 @@ export type MergeFacts = {
   changesRequested: boolean
 }
 
+/** A pull request as the person saw it when they pressed Merge: its last commit, and the branch it goes into. */
+export type SeenPr = Pick<MergeFacts, 'head' | 'base'>
+/** The merge of a linked pull request, as confirmed on its item's card. */
+export type MergeRequest = { number: number; bot: string; repo: string; pr: number } & SeenPr
+export type MergeOutcome =
+  | { merged: true; told: boolean; answered: boolean; reason?: string }
+  | { merged: false; reason: string; changed?: true }
+
 /**
  * What a linked, open pull request's factory-quality run says of its head, or why it says nothing.
  * `checks` names the head's checks and `merge` what GitHub says of merging it, from the same read;
@@ -388,12 +396,13 @@ declare module 'orca' {
     'item.nudge': { input: { number: number; bot: string }; output: { sent: boolean; reason?: string } }
     /**
      * Merges a pull request the item links, once the person confirmed it, if GitHub still finds it ready,
-     * then tells the item's bot by mail; `told` is false, with why, when that mail did not leave.
+     * at the commit and into the base the card showed: with either missing or changed since, nothing is merged,
+     * and `changed` says so. It then tells the item's bot by mail; `told` is false, with why, when that mail did not leave.
      * `answered` when the merge was the answer to the item's question, and the mail said so.
      */
     'pr.merge': {
-      input: { number: number; bot: string; repo: string; pr: number }
-      output: { merged: true; told: boolean; answered: boolean; reason?: string } | { merged: false; reason: string }
+      input: MergeRequest
+      output: MergeOutcome
     }
     /** Sets an item aside until a time, or brings it back with null; kept in the plugin's own store. */
     'item.snooze': { input: { number: number; bot: string; until: number | null }; output: Board }

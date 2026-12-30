@@ -1,7 +1,8 @@
 // Which of an item's pull requests the card offers to merge: open, not a draft, no conflict with its
 // base, every check passed or skipped, and no review asking for changes. The worker asks GitHub again
 // by the same rule before it merges, so a button drawn from an older read never merges what is not ready.
-import type { BotItem, LinkedPr, PrQuality } from './protocol'
+import { t } from './i18n.ts'
+import type { BotItem, LinkedPr, PrQuality, SeenPr } from './protocol'
 import { prKey, type PrRef } from './quality.ts'
 
 /**
@@ -14,7 +15,7 @@ export type NotReady = 'checking' | 'draft' | 'conflict' | 'unknown' | 'checks' 
 export function notReady(quality: PrQuality): NotReady | null {
   if (quality.state === 'draft') return 'draft'
   if (quality.state === 'reading' || quality.checking) return 'checking'
-  if (!quality.checks || !quality.merge) return 'unread'
+  if (!quality.checks || !quality.merge?.head) return 'unread'
   if (quality.merge.mergeable === 'CONFLICTING') return 'conflict'
   if (quality.merge.mergeable !== 'MERGEABLE') return 'unknown'
   if (quality.checks.some((check) => check.state !== 'pass' && check.state !== 'skipped')) return 'checks'
@@ -22,12 +23,22 @@ export function notReady(quality: PrQuality): NotReady | null {
   return null
 }
 
-/** A pull request the card offers to merge, with the base its confirm names. */
-export type MergeablePr = Pick<LinkedPr, 'repo' | 'number' | 'url' | 'title'> & {
-  base: string
-  /** Checks ran on it, and passed; false when its repo runs none. */
-  passed: boolean
+/** What changed in a pull request since the person saw it, as the card says it; null when its commit and base are the same. */
+export function changedSince(seen: SeenPr, now: SeenPr): string | null {
+  const strings = t().merge.changed
+  const changes = [
+    ...(now.head === seen.head ? [] : [strings.commits]),
+    ...(now.base === seen.base ? [] : [strings.base(seen.base, now.base)])
+  ]
+  return changes.join(' ') || null
 }
+
+/** A pull request the card offers to merge, with the commit and base it stands at: the ones its confirm sends. */
+export type MergeablePr = Pick<LinkedPr, 'repo' | 'number' | 'url' | 'title'> &
+  SeenPr & {
+    /** Checks ran on it, and passed; false when its repo runs none. */
+    passed: boolean
+  }
 
 const isOver = (pr: LinkedPr) => pr.state === 'merged' || pr.state === 'closed'
 
@@ -39,7 +50,8 @@ export function mergeablePrs(prs: readonly LinkedPr[], qualities: readonly PrQua
     const quality = qualities.find((one) => prKey(one) === prKey(pr))
     if (!quality?.merge || notReady(quality) !== null) return []
     const { repo, number, url, title } = pr
-    return [{ repo, number, url, title, base: quality.merge.base, passed: (quality.checks ?? []).length > 0 }]
+    const { base, head } = quality.merge
+    return [{ repo, number, url, title, base, head, passed: (quality.checks ?? []).length > 0 }]
   })
 }
 

@@ -36,6 +36,7 @@ test('an open pull request, mergeable, its checks passed and no change asked, is
       url: 'https://github.com/example/garden-app/pull/42',
       title: 'Seed tray 42',
       base: 'main',
+      head: 'a1b2c3d',
       passed: true
     }
   ])
@@ -81,6 +82,7 @@ test('each pull request not ready to merge is left out, with why', () => {
     ['with a cancelled check', ready(42, { checks: [{ name: 'lint', state: 'cancelled' }] }), 'checks'],
     ['whose review asks for changes', ready(42, { merge: { ...base, changesRequested: true } }), 'changes'],
     ['whose checks were not read', ready(42, { checks: undefined }), 'unread'],
+    ['with no last commit read', ready(42, { merge: { ...base, head: '' } }), 'unread'],
     ['not read for merging', ready(42, { merge: undefined }), 'unread'],
     ['still being read', { repo: 'example/garden-app', number: 42, state: 'reading' }, 'checking'],
     [
