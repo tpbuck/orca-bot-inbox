@@ -35,7 +35,7 @@ import {
   type Place
 } from './layout'
 import { ListPane, NotPinned, PileLine, listName, recentHeading } from './piles-view'
-import { RowMeta, StallLine, type NudgeState } from './meta-view'
+import { ItemNumber, RowMeta, StallLine, type NudgeState } from './meta-view'
 import { StatusLine, StatusPanel } from './status-view'
 import { closeConfirms, nextMerge, requestMerge, type MergeEntry, type MergeStep } from './merge-view'
 import { prRef, readyPrs, undecided, type MergeablePr } from '../merge'
@@ -235,9 +235,8 @@ export function Row({
             : html` <span class=${fresh ? 'unread on' : 'unread'} title=${fresh ? strings.newSince : undefined}
                   >${fresh ? html`<span class="visually-hidden">${strings.newPrefix}</span>` : null}</span
                 >
-                <span class="title"
-                  >${expanded ? html`<span class="number tabular">${item.number}</span>` : null}${item.title}</span
-                >
+                <${ItemNumber} number=${item.number} />
+                <span class="title">${item.title}</span>
                 <span class="age tabular">${whenLabel(item.activityAt, now)}</span>
                 ${
                   expanded || !ask
@@ -1624,7 +1623,10 @@ export function App() {
     </${ListPane}>`
   const needsYou = waitsOnYou(board.items, live!)
   const mainDetail = docked && details[itemKey(docked)]
-  return html`<main class=${docks ? `wide ${room}` : ''}>
+  // one width for every number, so that the titles after them start at one edge
+  const numbers = [...board.items, ...board.closed, ...board.threads.flatMap((thread) => thread.items)]
+  const digits = Math.max(...numbers.map((one) => String(one.number).length), 1)
+  return html`<main class=${docks ? `wide ${room}` : ''} style=${`--number: ${digits}ch`}>
     <div class="header">
       <${ViewSwitch}
         tab=${tab}

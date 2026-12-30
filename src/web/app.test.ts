@@ -3051,3 +3051,53 @@ test(
     )
   )
 )
+
+/** The number a row or line starts with, as a screen reader hears it. */
+const heard = (on: MountedNode) => on.all('.number')[0]?.text
+const rowsOf = (root: MountedNode, place: string) =>
+  root.all(`${place} button.item`).map((row) => [heard(row), row.attributes['data-key']!.split('#')[1]])
+
+for (const width of [380, 1585, 2880])
+  test(
+    `every row and card starts with its item's number, beside its bot, at ${width} px`,
+    inEnglish(() =>
+      panel(
+        [...garden(), ask(17), ask(120, { bot: 'Seed Keeper' })],
+        [pin(1), { do: 'add', thread: 't0-0', bot: BOT, number: 17 }, pin(3)],
+        async (on) => {
+          const { root } = on
+          const check = (place: string, rows: number) => {
+            const found = rowsOf(root, place)
+            assert.equal(found.length, rows, place)
+            for (const [said, number] of found) assert.equal(said, `item ${number}`)
+            for (const row of root.all(`${place} button.item`)) {
+              assert.equal(row.all('.number').length, 1)
+              assert.ok(row.text.indexOf('item ') < row.text.indexOf(row.all('.title, .line-name')[0]!.text))
+              assert.equal(row.closest('li')!.all('.name').length > 0, true, 'the bot is named')
+            }
+          }
+          check('.yours', 1)
+          // beside an open question of a panel in two parts, the bots' threads are one line without rows
+          check('.bots', root.all('.bots').length)
+          await openList(on, '.pile')
+          check('.pile-rows', root.all('.pile-rows .item').length)
+          await openList(on, '.np-all')
+          check('.np-body', 5)
+          await pressItem(on, 4)
+          check('.np-body', 5)
+          assert.equal(root.all('main')[0]!.style.cssText, '--number: 3ch', 'room for the longest one')
+          // a thread of several is about the item open in it
+          await on.fire('item.focus', { bot: BOT, number: 17 })
+          await on.settle(200)
+          assert.equal(heard(root.all('.yours button.item')[0]!), 'item 17')
+          assert.deepEqual(
+            root.all('.yours .thread-items .number').map((one) => one.text),
+            ['item 1', 'item 17']
+          )
+        },
+        {},
+        {},
+        { width }
+      )
+    )
+  )

@@ -647,6 +647,7 @@ const en = {
     replyLabel: (reply: string, bot: string) => `Reply ${reply} to ${bot}`,
     snoozeTomorrowKey: 'Snooze until tomorrow, 9 AM (R)',
     snoozeTomorrow: 'Snooze until tomorrow, 9 AM',
+    itemWord: 'item',
     quickSent: (reply: string, bot: string, number: number) =>
       `"${reply}" sent to ${bot}. Item ${number} stays in the list until ${bot} reads it.`,
     chatNotOpened: 'The chat could not be opened',
@@ -1265,6 +1266,7 @@ const fr: Strings = {
     replyLabel: (reply, bot) => `Répondre ${reply} à ${bot}`,
     snoozeTomorrowKey: 'Reporter à demain, 9 h (R)',
     snoozeTomorrow: 'Reporter à demain, 9 h',
+    itemWord: 'carte',
     quickSent: (reply, bot, number) =>
       `« ${reply} » envoyé à ${bot}. La carte ${number} reste dans la liste jusqu'à ce qu'il la lise.`,
     chatNotOpened: "Le chat n'a pas pu être ouvert",
@@ -1849,6 +1851,7 @@ const ko: Strings = {
     replyLabel: (reply, bot) => `${bot}에게 「${reply}」 답장하기`,
     snoozeTomorrowKey: '내일 오전 9시까지 미루기 (R)',
     snoozeTomorrow: '내일 오전 9시까지 미루기',
+    itemWord: '항목',
     quickSent: (reply, bot, number) =>
       `${bot}에게 「${reply}」 답변을 보냈습니다. ${bot}에서 읽을 때까지 ${number}번 항목이 목록에 남습니다.`,
     chatNotOpened: '채팅을 열지 못했습니다.',

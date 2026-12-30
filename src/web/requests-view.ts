@@ -5,7 +5,7 @@ import { html } from '../vendor/preact.mjs'
 import { REQUEST_STAGES, type RequestRow, type RequestsView } from '../request'
 import type { Hue } from '../topic'
 import { t } from '../i18n'
-import { NamePill } from './meta-view'
+import { ItemNumber, NamePill } from './meta-view'
 import { itemKey } from '../items'
 
 /** An open item, by the bot whose item it is and its number: each computer counts its items from 1. */
@@ -67,6 +67,7 @@ export function RequestCard({
       <button class="request-toggle chevron" aria-expanded=${open} aria-label=${strings.requests.itemsOf(row.title)}>
         ${chevron}
       </button>
+      <${ItemNumber} number=${row.number} />
       <span class="request-title"
         >${row.open ? html`<${ItemLink} item=${row} label=${row.title} go=${onOpenItem} />` : row.title}</span
       >
@@ -80,7 +81,10 @@ export function RequestCard({
     ${
       row.waiting
         ? html`<p class="request-waiting">
-            ${strings.requests.waiting}<${ItemLink}
+            ${strings.requests.waiting}<${ItemNumber} number=${row.waiting.number} />${' '}<${NamePill}
+              name=${row.waiting.bot}
+              colors=${colors}
+            />${' '}<${ItemLink}
               item=${row.waiting}
               label=${row.waiting.title}
               go=${onOpenItem}
@@ -99,7 +103,10 @@ export function RequestCard({
             ${row.factory.items.map(
               (entry) =>
                 html`<li key=${itemKey(entry)}>
-                  <${ItemLink} item=${entry} label=${entry.title} go=${onOpenItem} />
+                  <${ItemNumber} number=${entry.number} />${' '}<${NamePill}
+                    name=${entry.bot}
+                    colors=${colors}
+                  />${' '}<${ItemLink} item=${entry} label=${entry.title} go=${onOpenItem} />
                   ${entry.prs.map(
                     (pr) =>
                       html` <span class="request-factory-pr"
@@ -124,6 +131,7 @@ export function RequestCard({
             ${row.children.map(
               (child) =>
                 html`<li class="request-item" key=${itemKey(child)}>
+                  <${ItemNumber} number=${child.number} />
                   <span class="child-title"
                     >${
                       child.open

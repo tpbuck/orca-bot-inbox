@@ -9,7 +9,7 @@ import { clock } from '../stall'
 import type { Hue } from '../topic'
 import { t } from '../i18n'
 import { Icon } from './icon'
-import { NamePill } from './meta-view'
+import { ItemNumber, NamePill } from './meta-view'
 import { StageStrip, type ItemRef } from './requests-view'
 import { begun, progressOf, type Draft } from './drafts'
 import { mergedLine } from './view'
@@ -111,7 +111,7 @@ const Parts = ({ parts }: { parts: LinePart[] }) =>
     )}</span
   >`
 
-/** A thread in one line, as the row of the item it opens says it: its bot, its name, where it stands. */
+/** A thread in one line, as the row of the item it opens says it: the item's number, its bot, its name, where it stands. */
 export function ThreadLine({
   view,
   item,
@@ -128,8 +128,12 @@ export function ThreadLine({
   parts: LinePart[] | null
   colors: Colors
 }) {
-  const bot = item?.bot ?? botsOf(view)[0]!
-  return html`<${NamePill} name=${bot} label=${room ? t().panel.inGroup(bot, room) : bot} colors=${colors} />
+  const { bot, number } = item ?? view.entries[0]!
+  return html`<${ItemNumber} number=${number} /><${NamePill}
+      name=${bot}
+      label=${room ? t().panel.inGroup(bot, room) : bot}
+      colors=${colors}
+    />
     <span class="line-name">${view.name}</span>
     ${parts ? html`<${Parts} parts=${parts} />` : null}`
 }
@@ -174,7 +178,7 @@ export function ItemList({
     ${view.entries.map(
       (one) =>
         html`<li key=${itemKey(one)}>
-          <span class="muted tabular">${one.number}</span>
+          <${ItemNumber} number=${one.number} />
           <span class="thread-item">
             ${one.item ? html`<${OpenItem} item=${one} onOpenItem=${onOpenItem} />` : html`<span>${one.title}</span>`}
             <span class="thread-item-state"
@@ -219,7 +223,10 @@ export function Strays({
         (item) =>
           html`<div class="stray-item" key=${itemKey(item)}>
             <p>
-              ${alone ? html`${heading}: ` : null}<${OpenItem} item=${item} onOpenItem=${onOpenItem} />
+              ${alone ? html`${heading}: ` : null}<${ItemNumber} number=${item.number} />${' '}<${OpenItem}
+                item=${item}
+                onOpenItem=${onOpenItem}
+              />
               <${Turn}
                 state=${asksForYou(item) ? 'you' : item.status === 'in_progress' ? 'working' : item.status}
                 label=${asksForYou(item) ? strings.needsAnswer : t().status[item.status]}

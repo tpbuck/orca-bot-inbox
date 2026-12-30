@@ -295,7 +295,7 @@ test('what a bot of the thread opened since is offered: Add, Leave out, one line
     }
     const pressed: string[] = []
     const one = show([fresh[0]!], pressed)
-    assert.match(textOf(one), /1 new from Garden Builder, not in this thread: Colour 1\s*Needs your answer/)
+    assert.match(textOf(one), /1 new from Garden Builder, not in this thread: item 71 Colour 1\s*Needs your answer/)
     press(findAll(one, labelled('Add Colour 1 to this thread'))[0]!)
     press(findAll(one, labelled('Leave Colour 1 out of this thread'))[0]!)
     assert.deepEqual(pressed, ['add 71', 'leave 71'])
