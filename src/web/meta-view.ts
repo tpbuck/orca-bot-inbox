@@ -3,7 +3,7 @@
 import { html } from '../vendor/preact.mjs'
 import type { BotItem, LinkedPr, PrQuality, Stalled, YourAnswer as Answered } from '../protocol'
 import { factoryMarker, factoryPrs } from '../factory'
-import { stageOf, type Stage } from '../stage'
+import { stageOf, type Stage as StageShown } from '../stage'
 import { nameHue, sameName, type Hue } from '../topic'
 import { isSnoozed } from '../items'
 import { clock, nudgedLabel, stallLabel } from '../stall'
@@ -13,7 +13,7 @@ import { LinkedText } from './markdown-view'
 import { plainText } from '../detail'
 
 /** Where the item's work stands, coloured by what it asks of you: red broke, green can merge, blue moves, grey waits. */
-export function StageBadge({ stage }: { stage: Stage }) {
+export function StageBadge({ stage }: { stage: StageShown }) {
   const strings = t()
   const label = stage.kind === 'waiting' && stage.note ? strings.waitingOn(stage.note) : strings.stage[stage.kind]
   return html`<span class=${`stage ${stage.kind}`}>${label}</span>`
@@ -54,6 +54,12 @@ export const PictureMark = ({ count }: { count: number }) =>
       >`
     : null
 
+/** Where an item stands: until when it is set aside, else how far its work is. */
+export const Stage = ({ item, now }: { item: BotItem; now: number }) =>
+  isSnoozed(item, now)
+    ? html`<span class="stage snoozed">${t().panel.snoozedUntil(t().dayLabel(item.snoozedUntil!))}</span>`
+    : html`<${StageBadge} stage=${stageOf(item)} />`
+
 export function RowMeta({
   item,
   topic,
@@ -79,11 +85,7 @@ export function RowMeta({
   const marker = factoryMarker(item, quality)
   return html`<span class="meta">
     <${NamePill} name=${item.bot} label=${room ? strings.panel.inGroup(item.bot, room) : item.bot} colors=${colors} />
-    ${
-      isSnoozed(item, now)
-        ? html`<span class="stage snoozed">${strings.panel.snoozedUntil(strings.dayLabel(item.snoozedUntil!))}</span>`
-        : html`<${StageBadge} stage=${stage} />`
-    }
+    <${Stage} item=${item} now=${now} />
     ${showStatus && stage.kind !== 'waiting' ? html`<span class="status">${strings.status[item.status]}</span>` : null}
     ${marker ? html`<span class="factory-marker" title=${marker.title}>${marker.label}</span>` : null}
     ${sameName(topic, item.bot) ? null : html`<${NamePill} name=${topic} colors=${colors} />`}

@@ -3480,3 +3480,64 @@ test(
     })
   })
 )
+
+const two1 = (): ThreadChange[] => [pin(1), { do: 'add', thread: 't0-0', bot: BOT, number: 2 }]
+for (const width of [380, 1087, 2880])
+  test(
+    `a card left open on one item stays on it while another of its thread asks, and says so, at ${width} px`,
+    inEnglish(() =>
+      panel(
+        [ask(1, working), ask(2, working)],
+        two1(),
+        async (on) => {
+          const { root, change, press } = on
+          assert.match(words(root, '.thread-head')[0]!, /^Item 1 ?Edit thread ?(Close)?0 of 2 items done ?Working/)
+          await change([ask(1, working), ask(2)])
+          assert.deepEqual(openCards(root), [1])
+          assert.match(words(root, '.thread-head')[0]!, /New question/)
+          assert.match(words(root, '.thread-items')[0]!, /^All items ?2 ?item 2 ?Item 2 ?New question/)
+          assert.match(words(root, '.thread-items .here')[0]!, /Item 1 ?Open above/)
+          link(root.all('.thread-items')[0]!, /Item 2/)!.press()
+          await on.settle(200)
+          assert.deepEqual(openCards(root), [2])
+          assert.match(words(root, '.thread-items .here')[0]!, /Item 2 ?Open above/)
+          assert.match(words(root, '.thread-head')[0]!, /1 question/)
+          await press('Edit thread Item 1')
+          assert.equal(root.all('.thread-items').length, 1, 'the form has the list')
+          assert.equal(root.all('.thread-items .here').length, 0)
+          await press('Take Item 1 out of this thread')
+          assert.equal(root.all('.thread-items').length, 1)
+        },
+        {},
+        {},
+        { width, opened: 1, details: none }
+      )
+    )
+  )
+
+test(
+  'a thread of one item has no head of its own until it has a name of its own',
+  inEnglish(() =>
+    panel(
+      [ask(1)],
+      [pin(1)],
+      async (on) => {
+        const { root, press, type } = on
+        assert.equal(root.all('.thread-head').length, 0)
+        assert.equal(root.all('.thread-items').length, 0)
+        await press('Edit thread Item 1')
+        await type('Spring', root.all('.edit-name input')[0])
+        await press('Save')
+        assert.match(words(root, '.thread-head')[0]!, /^Spring ?Edit thread$/)
+        assert.match(words(root, '.thread .item')[0]!, /^item 1 ?Garden Builder ?Item 1/)
+        assert.equal(root.all('.thread-items').length, 0)
+        await press('Spring')
+        assert.deepEqual(openCards(root), [], 'its name folds it')
+        assert.match(lines(root, '.yours')[0]!, /^item 1 ?Garden Builder ?Spring/)
+      },
+      {},
+      {},
+      { width: 1087, opened: 1, details: none }
+    )
+  )
+)

@@ -3,6 +3,7 @@ import type { Board, BotItem, Thread } from './protocol'
 import {
   changeThreads,
   MAX_THREADS,
+  inOrder,
   missingItems,
   needsYouNow,
   PILES,
@@ -259,6 +260,25 @@ test('the threads are yours or the bots’, each in the order pinned; an open on
   const all = board(items, threads)
   const { yours, bots } = turnsOf(threads.map((thread) => threadView(thread, all)))
   assert.deepEqual([yours.map((one) => one.id), bots.map((one) => one.id)], [['t2', 't3'], ['t1']])
+})
+
+test('the items of a thread go by what they need: you, a merge, the bots at work, what waits, then the last closed', () => {
+  const at = (number: number, minutes: number, fields: Partial<BotItem> = {}) =>
+    garden(number, { activityAt: NOW - minutes * 60_000, createdAt: NOW - minutes * 60_000, ...fields })
+  const items = [
+    at(1, 5, { ...working, status: 'planned' }),
+    at(2, 5, { ...working, status: 'waiting', waitsOn: 'a price' }),
+    at(3, 9, working),
+    at(4, 5, working),
+    at(5, 5),
+    at(6, 50),
+    at(7, 5, { snoozedUntil: NOW + DAY })
+  ]
+  const [thread] = threadOf([...items, at(8, 1), at(9, 1), at(10, 1)])
+  const closed = new Map([8, 9].map((number) => [number, { status: 'done' as const, at: NOW - number * 1000 }]))
+  const held = { ...thread!, items: thread!.items.map((one) => ({ ...one, closed: closed.get(one.number) ?? null })) }
+  const order = inOrder(threadView(held, board(items, [held])).entries).map((one) => one.number)
+  assert.deepEqual(order, [6, 5, 4, 3, 2, 1, 7, 10, 8, 9])
 })
 
 test('a snoozed item does not ask, and says so only when nothing else goes on', () => {

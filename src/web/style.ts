@@ -556,11 +556,52 @@ kbd { font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px;
 .turn.is-merge, .turn.is-sent, .turn.is-closed { color: var(--sent-ink); }
 .turn.is-merge .turn-dot, .turn.is-sent .turn-dot, .turn.is-closed .turn-dot { background: var(--success); }
 .plan { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; }
-.thread-items { list-style: none; margin: 12px 0 0; padding: 0; }
-.thread-items li { display: flex; align-items: flex-start; gap: 8px; padding: 6px 0; border-top: 1px solid var(--border); font-size: 12px; }
-.thread-items .link { padding: 0; font-size: 12px; }
-.thread-item { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; overflow-wrap: anywhere; }
-.thread-item-state { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+/* an open thread of several items, or of a name of its own: its head and its list on the ground of the lines, the open item a sheet on it */
+.thread.open.parts { --muted-fg: color-mix(in srgb, var(--fg) 68%, var(--muted)); padding: 12px 12px 10px; border: 0; background: var(--muted); }
+.thread.yours.open.parts { padding-left: 16px; box-shadow: inset 4px 0 0 var(--needs); }
+.thread-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+.thread-head h3 { flex: 1 1 0; min-width: 0; margin: 0; }
+.thread-name { padding: 0; border: 0; border-radius: 3px; background: none; font-size: 17px; font-weight: 600; line-height: 1.35; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+.thread-name:focus-visible, .older:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.thread-facts { flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; font-size: 12px; color: var(--muted-fg); }
+.thread-bots { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.thread-facts .name { max-width: none; }
+/* on the paper of a sheet, to read as well as there */
+.thread-facts .name, .thread-items .name { background: color-mix(in srgb, var(--hue) 16%, var(--surface)); }
+.thread-done { display: inline-flex; align-items: center; gap: 7px; }
+.bar { display: inline-block; width: 64px; height: 5px; border-radius: 3px; background: color-mix(in srgb, var(--fg) 20%, transparent); overflow: hidden; }
+.bar > span { display: block; height: 100%; background: var(--success); }
+.parts .rows > li { margin-top: 12px; padding: 14px; border: 1px solid var(--input); border-radius: 9px; background: var(--surface); }
+.parts .thread-head > .edit-thread { margin: 6px 0 0; background: var(--surface); }
+.thread .item .stage { flex: none; margin-left: auto; }
+/* every item of the thread in one line, or in two on a narrow panel */
+.thread-items { margin-top: 14px; font-size: 13px; }
+.thread-items h4, .thread-items .part { margin: 0; font-size: 12px; font-weight: 600; }
+.thread-items h4 span, .thread-items .part span { margin-left: 3px; font-weight: 400; color: var(--muted-fg); }
+.thread-items ul { list-style: none; margin: 6px -8px 0; padding: 0; display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; column-gap: 9px; }
+.thread-items ul.bots-named { grid-template-columns: auto auto minmax(0, 1fr) auto auto; }
+.thread-items li { position: relative; display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: baseline; padding: 6px 8px; border-radius: 7px; line-height: 1.4; }
+.thread-items li:has(> .item-link):hover { background: var(--hover); }
+.thread-items .name { justify-self: start; max-width: 150px; font-size: 11px; line-height: 18px; }
+.thread-items .item-name { min-width: 0; overflow-wrap: anywhere; }
+.thread-items .item-link { min-width: 0; text-decoration: none; font-size: 13px; }
+/* the whole line is the press, less its number, there to copy, and the way out */
+.thread-items .item-link::after { content: ''; position: absolute; inset: 0; border-radius: 7px; }
+.thread-items .item-link:focus-visible { outline: none; }
+.thread-items .item-link:focus-visible::after { outline: 2px solid var(--ring); outline-offset: -2px; }
+.thread-items .number, .thread-items li > .link:not(.item-link) { position: relative; z-index: 1; }
+.thread-items li > .link:not(.item-link) { padding: 0; font-size: 12px; }
+.thread-items .turn { justify-self: end; text-align: right; }
+.thread-items .row-arrow { align-self: center; min-width: 12px; color: var(--muted-fg); }
+.thread-items .here { background: color-mix(in srgb, var(--fg) 8%, transparent); }
+.thread-items .here .item-name { font-weight: 600; }
+.thread-items .here .turn { color: var(--fg); }
+.thread-items .over > .item-name, .thread-items .over .turn { color: var(--muted-fg); }
+.thread-items .over .turn-dot { display: none; }
+.thread-items .part { display: block; padding: 10px 8px 3px; color: var(--muted-fg); }
+.older { display: inline-flex; align-items: center; gap: 5px; min-height: 24px; margin-top: 4px; padding: 0; border: 0; border-radius: 3px; background: none; font-size: 12px; color: var(--muted-fg); cursor: pointer; }
+.older:hover { color: var(--fg); }
+.older[aria-expanded="true"] .chevron { transform: rotate(90deg); }
 .item-link { padding: 0; color: var(--fg); font-size: inherit; text-align: left; text-decoration-color: var(--muted-fg); overflow-wrap: anywhere; }
 .stray { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; padding: 9px 12px; border: 1px solid var(--input); border-radius: 9px; font-size: 12px; }
 .thread:not(.open) > .stray { margin: 0 10px 10px; }
@@ -667,6 +708,19 @@ kbd { font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px;
   .pile-rows .row-arrow { grid-column: 7; }
 }
 @media (max-width: 999px) {
+  .thread.open.parts, .thread.yours.open.parts { padding: 10px 0 8px; }
+  .thread.yours.open.parts { padding-left: 4px; }
+  .thread-head, .parts > .stray, .thread-items { margin-inline: 10px; }
+  .parts .rows > li { padding: 12px 10px; border-width: 1px 0; border-radius: 0; }
+  .parts .thread-facts .line-state { margin-left: auto; }
+  .parts .bar { display: none; }
+  .parts .item { flex-wrap: wrap; }
+  .parts .item .line-name { order: 1; flex: 1 0 100%; white-space: normal; }
+  .thread-items ul.bots-named li { grid-template-columns: auto auto minmax(0, 1fr) auto; column-gap: 8px; }
+  .thread-items ul.bots-named { display: block; }
+  .bots-named .turn { grid-area: 1 / 3; }
+  .bots-named .row-arrow, .bots-named li > .link:not(.item-link) { grid-area: 1 / 4; }
+  .bots-named .item-link, .bots-named .item-name { grid-area: 2 / 2 / 3 / 5; }
   .pile { flex: 1 1 auto; justify-content: center; padding: 4px 9px; }
   .pile .chevron { display: none; }
   .thread .number { margin-right: -4px; }

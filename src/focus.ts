@@ -281,6 +281,16 @@ export function threadView(thread: Thread, board: Board, answering: readonly Ite
   }
 }
 
+/** Items by what they need, as a card lists them: the question open the longest first, else what moved or closed last. */
+export const inOrder = (entries: readonly ThreadEntry[]): ThreadEntry[] => {
+  const last = (one: ThreadEntry) => one.item?.activityAt ?? one.closed?.at ?? 0
+  return [...entries].sort(
+    (a, b) =>
+      STATES.indexOf(a.state) - STATES.indexOf(b.state) ||
+      (a.state === 'you' ? a.item!.createdAt - b.item!.createdAt : last(b) - last(a))
+  )
+}
+
 /** A question to answer or a pull request to merge: the thread waits on the person. */
 export const isYourTurn = ({ state }: Pick<ThreadView, 'state'>) => state === 'you' || state === 'merge'
 

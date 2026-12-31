@@ -60,7 +60,11 @@ import {
   ThreadCard,
   ThreadChooser,
   ThreadLine,
+  ThreadHead,
   ThreadNote,
+  ItemHead,
+  ItemList,
+  inParts,
   lineParts,
   type Choosing
 } from './focus-view'
@@ -178,6 +182,8 @@ export function Row({
 }) {
   // what waits on you gets a bar under the row, shown on hover or keyboard focus: one card moves at a time
   const triage = !thread && !pile && !expanded && item.status === 'needs_you' && !isSnoozed(item, now)
+  // open in a thread of several, or of another name, it is a sheet on the ground of the thread, under the head of that
+  const sheet = thread !== null && expanded && inParts(thread, item)
   const ask = askOf(item, now)
   const strings = t().panel
   /** What a press answers, with the pictures not seen from the row. */
@@ -194,68 +200,72 @@ export function Row({
       onClick=${onToggle}
     >
       ${
-        thread
-          ? html`<${ThreadLine}
-              view=${thread}
-              item=${item}
-              room=${room}
-              parts=${
-                expanded
-                  ? null
-                  : lineParts(
-                      thread,
-                      {
-                        leaving: quick === 'pending',
-                        draft,
-                        ready: (one) => one === item && readyPrs(item, quality).length > 0,
-                        fresh: isNew
-                      },
-                      now
-                    )
-              }
-              colors=${colors}
-            />`
-          : pile
-            ? html`<${PileLine}
+        sheet
+          ? html`<${ItemHead} item=${item} room=${room} now=${now} colors=${colors} />`
+          : thread
+            ? html`<${ThreadLine}
+                view=${thread}
                 item=${item}
-                ready=${pile !== 'ready' && readyPrs(item, quality).length > 0}
-                fresh=${fresh}
-                expanded=${expanded}
-                quick=${quick}
                 room=${room}
-                now=${now}
-                colors=${colors}
-              />`
-            : html` <span class=${fresh ? 'unread on' : 'unread'} title=${fresh ? strings.newSince : undefined}
-                  >${fresh ? html`<span class="visually-hidden">${strings.newPrefix}</span>` : null}</span
-                >
-                <${ItemNumber} number=${item.number} />
-                <span class="title">${item.title}</span>
-                <span class="age tabular">${whenLabel(item.activityAt, now)}</span>
-                ${
-                  expanded || !ask
-                    ? null
-                    : html`<span class="ask clamp3"><${PictureMark} count=${picturesToSee(item)} />${ask}</span>${
-                          moreAsks(item) ? html`<span class="more-asks">${moreAsksLabel(moreAsks(item))}</span>` : null
-                        }`
-                }
-                ${partOf ? html`<${PartOfLine} line=${partOf} />` : null}
-                ${
+                parts=${
                   expanded
                     ? null
-                    : html`<${RowMeta}
-                        item=${item}
-                        topic=${topic}
-                        room=${room}
-                        showStatus=${showStatus}
-                        now=${now}
-                        colors=${colors}
-                        quality=${quality}
-                      />`
-                }`
+                    : lineParts(
+                        thread,
+                        {
+                          leaving: quick === 'pending',
+                          draft,
+                          ready: (one) => one === item && readyPrs(item, quality).length > 0,
+                          fresh: isNew
+                        },
+                        now
+                      )
+                }
+                colors=${colors}
+              />`
+            : pile
+              ? html`<${PileLine}
+                  item=${item}
+                  ready=${pile !== 'ready' && readyPrs(item, quality).length > 0}
+                  fresh=${fresh}
+                  expanded=${expanded}
+                  quick=${quick}
+                  room=${room}
+                  now=${now}
+                  colors=${colors}
+                />`
+              : html` <span class=${fresh ? 'unread on' : 'unread'} title=${fresh ? strings.newSince : undefined}
+                    >${fresh ? html`<span class="visually-hidden">${strings.newPrefix}</span>` : null}</span
+                  >
+                  <${ItemNumber} number=${item.number} />
+                  <span class="title">${item.title}</span>
+                  <span class="age tabular">${whenLabel(item.activityAt, now)}</span>
+                  ${
+                    expanded || !ask
+                      ? null
+                      : html`<span class="ask clamp3"><${PictureMark} count=${picturesToSee(item)} />${ask}</span>${
+                            moreAsks(item)
+                              ? html`<span class="more-asks">${moreAsksLabel(moreAsks(item))}</span>`
+                              : null
+                          }`
+                  }
+                  ${partOf ? html`<${PartOfLine} line=${partOf} />` : null}
+                  ${
+                    expanded
+                      ? null
+                      : html`<${RowMeta}
+                          item=${item}
+                          topic=${topic}
+                          room=${room}
+                          showStatus=${showStatus}
+                          now=${now}
+                          colors=${colors}
+                          quality=${quality}
+                        />`
+                  }`
       }
     </button>
-    ${pile && expanded ? null : acts} ${thread && expanded ? html`<${ThreadNote} view=${thread} item=${item} />` : null}
+    ${pile && expanded ? null : acts} ${thread && expanded && !sheet ? html`<${ThreadNote} view=${thread} />` : null}
     ${
       item.stalled && ((!thread && !pile) || expanded)
         ? html`<${StallLine} stalled=${item.stalled} bot=${item.bot} now=${now} nudge=${nudge} onNudge=${onNudge} />`
@@ -638,6 +648,8 @@ export function App() {
   }, [room])
   const [choosing, setChoosing] = useState<{ key: ItemKey; kind: Choosing } | null>(null)
   const [answering, setAnswering] = useState<ItemKey[]>([])
+  /** The threads whose older closed items show. */
+  const [olderIn, setOlderIn] = useState<string[]>([])
   const [threadError, setThreadError] = useState<string | null>(null)
   // where the person is in the panel, and what they have begun to answer: read back when the page opens again
   const [place, setPlace, placeRead] = useStored<Place>(PLACE_KEY, NO_PLACE, placeFrom, (stored, now) =>
@@ -1238,7 +1250,11 @@ export function App() {
     }
     if (isOpen(item)) markSeen(item)
     else void toggleItem(item)
-    setTimeout(() => document.getElementById(`item-${itemKey(item)}`)?.scrollIntoView({ block: 'start' }), 100)
+    // with the head of its thread, which stands over it
+    setTimeout(() => {
+      const row = document.getElementById(`item-${itemKey(item)}`)
+      ;(row?.closest('.thread') ?? row)?.scrollIntoView({ block: 'start' })
+    }, 100)
   }, [focus, board, placeRead])
 
   useEffect(() => {
@@ -1404,6 +1420,7 @@ export function App() {
       ? html`<${EditThread}
           view=${view}
           now=${now}
+          colors=${board.colors}
           typed=${editing.name}
           onType=${(name: string) => moveTo({ editing: { thread: view.id, name } })}
           onSave=${(name: string | null) => void endRename(view, name)}
@@ -1420,14 +1437,54 @@ export function App() {
   /** A thread's line or card, about the item open in it, else the one that matters most. */
   const cardOf = (view: ThreadView) => {
     const item = shownIn(view)
+    const inEdit = editing?.thread === view.id
+    const parts = item && isOpen(item) && inParts(view, item)
     return html`<${ThreadCard}
       key=${view.id}
       view=${view}
       now=${now}
       colors=${board.colors}
       row=${item ? rowOf(item, live!, false, actions, view) : null}
+      head=${
+        parts
+          ? html`<${ThreadHead}
+              view=${view}
+              parts=${lineParts(
+                view,
+                {
+                  leaving: false,
+                  draft: undefined,
+                  ready: (one: BotItem) => readyPrs(one, board.quality[itemKey(one)]).length > 0,
+                  fresh: isFresh
+                },
+                now
+              )}
+              colors=${board.colors}
+              acts=${threadActs(view, item)}
+              onFold=${() => {
+                void toggleItem(item)
+                focusSoon(() => rowButton(item))
+              }}
+            />`
+          : null
+      }
+      list=${
+        parts && !inEdit && view.entries.length > 1
+          ? html`<${ItemList}
+              view=${view}
+              now=${now}
+              colors=${board.colors}
+              onOpenItem=${setFocus}
+              here=${itemKey(item)}
+              fresh=${isFresh}
+              older=${olderIn.includes(view.id)}
+              onOlder=${() =>
+                setOlderIn((all) => (all.includes(view.id) ? all.filter((id) => id !== view.id) : [...all, view.id]))}
+            />`
+          : null
+      }
       open=${item !== null && isOpen(item)}
-      editing=${editing?.thread === view.id}
+      editing=${inEdit}
       edit=${item ? null : editForm(view)}
       onEdit=${() => editThread(view)}
       onOpenItem=${setFocus}
@@ -1441,6 +1498,13 @@ export function App() {
     moveTo({ editing: { thread: view.id, name: view.name } })
     focusSoon(() => inCard(view.id, '.edit-name input'))
   }
+  /** What changes a thread, and closes the card of one open beside. */
+  const threadActs = (view: ThreadView, item: BotItem) =>
+    html`<${EditButton} name=${view.name} on=${editing?.thread === view.id} onPress=${() => editThread(view)} />${
+        itemKey(item) === open.aside
+          ? html`<button class="act" onClick=${() => void toggleItem(item)}>${t().turn.close}</button>`
+          : null
+      }${editForm(view)}`
   const actions: RowActions = {
     isOpen,
     draft: (item: BotItem) => drafts[itemKey(item)],
@@ -1477,17 +1541,7 @@ export function App() {
         return isLeaving(item)
           ? html`<button class="small-button" onClick=${() => undoQuick(item)}>${strings.undo}</button>`
           : null
-      if (thread) {
-        return html`<${EditButton}
-            name=${thread.name}
-            on=${editing?.thread === thread.id}
-            onPress=${() => editThread(thread)}
-          />${
-            itemKey(item) === open.aside
-              ? html`<button class="act" onClick=${() => void toggleItem(item)}>${t().turn.close}</button>`
-              : null
-          }${editForm(thread)}`
-      }
+      if (thread) return inParts(thread, item) ? null : threadActs(thread, item)
       const kind = choosing?.key === itemKey(item) ? choosing.kind : null
       const ask = (next: Choosing) => {
         setChoosing(kind === next ? null : { key: itemKey(item), kind: next })

@@ -14,6 +14,7 @@ import {
   Strays,
   ThreadCard,
   ThreadChooser,
+  ThreadHead,
   ThreadNote,
   lineParts
 } from './focus-view'
@@ -179,15 +180,36 @@ test('the bots in one line: how many threads, what is stalled and what is new', 
     assert.equal(shown, 1)
   }))
 
-test('an open thread says the item it is on when it is called otherwise, and how far its request is', () =>
+test('a thread of one item says under its name how far its request is', () =>
   inLanguage('en', () => {
-    const note = (one: BotItem, fields: Partial<Thread> = {}) => {
-      const thread = { ...threadOf(one), ...fields }
-      return draw(ThreadNote({ view: threadView(thread, board([one], [thread])), item: one }))
-    }
+    const note = (one: BotItem) => draw(ThreadNote({ view: threadView(threadOf(one), board([one])) }))
     assert.equal(textOf(note(bin)), '')
-    assert.match(textOf(note(bin, { name: 'Bins' })), /Item: 60 Pick a bin icon/)
     assert.match(textOf(note(working)), /12 of 17 steps done/)
+  }))
+
+test('the head of a thread says its name, its bots, how far it is and what waits on you, and no item number', () =>
+  inLanguage('en', () => {
+    const closed = (one: BotItem, status: 'done' | 'canceled' = 'done') => ({ one, closed: { status, at: NOW } })
+    const head = (items: BotItem[], gone: ReturnType<typeof closed>[] = [], name: string | null = null) => {
+      const whole = threadOf(...items, ...gone.map(({ one }) => one))
+      const ends = new Map(gone.map(({ one, closed: end }) => [itemKey(one), end]))
+      const thread = {
+        ...whole,
+        name,
+        items: whole.items.map((one) => ({ ...one, closed: ends.get(itemKey(one)) ?? null }))
+      }
+      const view = threadView(thread, board(items, [thread]))
+      const parts = [{ text: '2 questions, 1 new', tone: 'need' as const }]
+      return draw(ThreadHead({ view, parts, colors: {}, acts: null, onFold: no }))
+    }
+    const [swap, count, date] = [71, 65, 58].map((number) => item({ number, bot: 'Seed Keeper' }))
+    const drawn = head([bin, swap!], [closed(count!), closed(date!, 'canceled')], 'Spring open day')
+    const text = textOf(drawn).replace(/\s+/g, ' ')
+    assert.match(text, /Spring open day.*Garden Builder.*Seed Keeper.*1 of 3 items done.*2 questions, 1 new/)
+    assert.equal(findAll(drawn, withClass('number')).length, 0)
+    assert.match(textOf(head([beds, bin])), /12 of 17 steps done/, 'the steps of the request it comes from')
+    assert.equal(findAll(head([beds, bin]), withClass('name')).length, 0, 'one bot is named on the item')
+    assert.equal(textOf(head([bin], [], 'Bins')).trim(), 'Bins', 'one item in a thread with a name: only that')
   }))
 
 test('all that changes a thread is in one form: the name typed, the bot title, its items, the pin', () =>
@@ -267,7 +289,7 @@ test('the item list opens an item, takes one out, and names the bots when there 
         onTakeOut: (one) => pressed.push(`out ${itemKey(one)}`)
       })
     )
-    assert.match(textOf(drawn), /42.*Arrange beds.*Garden Builder.*60.*Pick a bin icon.*Seed Keeper/s)
+    assert.match(textOf(drawn), /42.*Garden Builder.*Arrange beds.*60.*Seed Keeper.*Pick a bin icon/s)
     press(findAll(drawn, withClass('link')).find((one) => textOf([one]) === 'Pick a bin icon')!)
     press(findAll(drawn, labelled('Take Arrange beds out of this thread'))[0]!)
     assert.deepEqual(pressed, ['open Seed Keeper#60', 'out Garden Builder#42'])
@@ -280,6 +302,41 @@ test('the item list opens an item, takes one out, and names the bots when there 
       })
     )
     assert.ok(!/Garden Builder/.test(textOf(alone)))
+  }))
+
+test('the list marks the item open above it, says which question is new, and folds the older closed ones', () =>
+  inLanguage('en', () => {
+    const gone = [1, 2, 3, 4, 5].map((number) => item({ number, bot: GARDEN, title: `Old ${number}` }))
+    const whole = threadOf(beds, bin, ...gone)
+    const thread = {
+      ...whole,
+      items: whole.items.map((one) => ({
+        ...one,
+        closed: one.number <= 5 ? { status: 'done' as const, at: NOW - one.number * DAY } : null
+      }))
+    }
+    const view = threadView(thread, board([beds, bin], [thread]))
+    let pressed = 0
+    const list = (older: boolean) =>
+      draw(
+        ItemList({
+          view,
+          now: NOW,
+          onOpenItem: no,
+          here: itemKey(beds),
+          fresh: (one: BotItem) => one.number === 60,
+          older,
+          onOlder: () => pressed++
+        })
+      )
+    const text = (older: boolean) => textOf(list(older)).replace(/\s+/g, ' ')
+    assert.match(text(false), /All items 7.*Arrange beds.*Open above.*Pick a bin icon.*New question.*Done 5/)
+    assert.match(text(false), /Old 1.*Old 2.*Old 3.*2 older/)
+    assert.ok(!/Old 4/.test(text(false)))
+    assert.match(text(true), /Old 4.*Old 5/)
+    assert.equal(findAll(list(false), withClass('item-link')).length, 1, 'the open one has no press')
+    press(findAll(list(false), withClass('older'))[0]!)
+    assert.equal(pressed, 1)
   }))
 
 test('what a bot of the thread opened since is offered: Add, Leave out, one line per bot', () =>
@@ -395,6 +452,7 @@ function drawnThread(
     now: NOW,
     colors: {},
     open: expanded,
+    list: items.length > 1 ? html`<${ItemList} view=${view} now=${NOW} onOpenItem=${no} />` : null,
     edit: null,
     onEdit: no,
     onOpenItem: no,

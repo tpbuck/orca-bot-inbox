@@ -1,15 +1,15 @@
 // Focus: the pinned threads by whose turn it is, each a line that opens into its card, then the line the
 // rest folds into. Stateless: the panel keeps what is open and typed.
 import { html } from '../vendor/preact.mjs'
-import { MAX_NAME, MAX_THREADS, isYourTurn, type ThreadEntry, type ThreadView, type TurnState } from '../focus'
-import { asksForYou, itemKey } from '../items'
+import { MAX_NAME, MAX_THREADS, inOrder, isYourTurn, type ThreadEntry, type ThreadView, type TurnState } from '../focus'
+import { asksForYou, itemKey, type ItemKey } from '../items'
 import type { BotItem } from '../protocol'
 import { stageStep } from '../request-lines'
 import { clock } from '../stall'
 import type { Hue } from '../topic'
 import { t } from '../i18n'
 import { Icon } from './icon'
-import { ItemNumber, NamePill, PictureMark } from './meta-view'
+import { ItemNumber, NamePill, PictureMark, Stage } from './meta-view'
 import { StageStrip, type ItemRef } from './requests-view'
 import { begun, progressOf, type Draft } from './drafts'
 import { mergedLine } from './view'
@@ -150,65 +150,181 @@ export function ThreadLine({
     ${parts ? html`<${Parts} parts=${parts} pictures=${pictures} />` : null}`
 }
 
-/** What stands under the head of an open thread: the item's own title when the thread is called otherwise, and its progress. */
-export function ThreadNote({ view, item }: { view: ThreadView; item: BotItem }) {
-  const strings = t()
+/** Whether an open thread is drawn in parts, itself apart from the item open in it: not one that is only that item. */
+export const inParts = (view: ThreadView, item: BotItem) => view.entries.length > 1 || view.name !== item.title
+
+/** How far the request a thread comes from is. */
+function RequestPlan({ view }: { view: ThreadView }) {
+  const strings = t().requests
   const request = view.entries.find((one) => one.item?.request)?.item?.request
-  const titled = item.title !== view.name
-  if (!titled && !request) return null
-  return html`<p class="from thread-note">
-    ${titled ? html`<span>${strings.focus.item(`${item.number} ${item.title}`)}</span>` : null}
-    ${
-      request
-        ? html`<span class="plan"
-            ><${StageStrip} stage=${request.stage} step=${stageStep(request.stage)} />${
-              request.steps.total
-                ? html`<span>${strings.requests.stepsDone(request.steps.done, request.steps.total)}</span>`
-                : null
-            }</span
-          >`
-        : null
-    }
-  </p>`
+  if (!request) return null
+  return html`<span class="plan"
+    ><${StageStrip} stage=${request.stage} step=${stageStep(request.stage)} />${
+      request.steps.total ? html`<span>${strings.stepsDone(request.steps.done, request.steps.total)}</span>` : null
+    }</span
+  >`
 }
 
-/** Every item of a thread, closed ones too: its number, the bot's own title, where it stands, and the way out while it is edited. */
+/** What stands under the name of an open thread that is one item: the progress of its request. */
+export const ThreadNote = ({ view }: { view: ThreadView }) =>
+  view.entries.some((one) => one.item?.request)
+    ? html`<p class="from thread-note"><${RequestPlan} view=${view} /></p>`
+    : null
+
+/** The head of an open thread: its name, whose press folds it, what changes it, how far it is and what waits on you in it. */
+export function ThreadHead({
+  view,
+  parts,
+  colors,
+  acts,
+  onFold
+}: {
+  view: ThreadView
+  parts: LinePart[]
+  colors: Colors
+  /** What changes the thread, and closes its card. */
+  acts: unknown
+  onFold: () => void
+}) {
+  const several = view.entries.length > 1
+  const bots = botsOf(view)
+  // one canceled is listed, and not counted
+  const counted = view.entries.filter((one) => one.closed?.status !== 'canceled')
+  const done = counted.filter((one) => one.state === 'closed').length
+  const planned = view.entries.some((one) => one.item?.request)
+  return html`<header class="thread-head">
+    <h3><button class="thread-name" aria-expanded=${true} onClick=${onFold}>${view.name}</button></h3>
+    ${acts}
+    ${
+      several || planned
+        ? html`<div class="thread-facts">
+            ${
+              bots.length > 1
+                ? html`<span class="thread-bots"
+                    >${bots.map((bot) => html`<${NamePill} name=${bot} colors=${colors} />`)}</span
+                  >`
+                : null
+            }
+            <${RequestPlan} view=${view} />
+            ${
+              several
+                ? html`<span class="thread-done"
+                      ><span class="bar" aria-hidden="true"
+                        ><span style=${`width: ${counted.length ? (100 * done) / counted.length : 0}%`}></span></span
+                      >${t().requests.itemsDone(done, counted.length)}</span
+                    ><${Parts} parts=${parts} pictures=${0} />`
+                : null
+            }
+          </div>`
+        : null
+    }
+  </header>`
+}
+
+/** The head of the item open in a thread, on its own sheet: its number, its bot, the bot's own title, how far its work is. */
+export function ItemHead({
+  item,
+  room,
+  now,
+  colors
+}: {
+  item: BotItem
+  /** The group whose room the item was raised in, by name. */
+  room: string | null
+  now: number
+  colors: Colors
+}) {
+  return html`<${ItemNumber} number=${item.number} /><${NamePill}
+      name=${item.bot}
+      label=${room ? t().panel.inGroup(item.bot, room) : item.bot}
+      colors=${colors}
+    />
+    <span class="line-name">${item.title}</span>
+    <${Stage} item=${item} now=${now} />`
+}
+
+/** How many closed items a card lists before the older ones are asked for. */
+const CLOSED_SHOWN = 3
+
+/** Every item of a thread by what it needs, closed ones last: its number, the bot's own title, where it stands, and the way out while it is edited. */
 export function ItemList({
   view,
   now,
+  colors = {},
   onOpenItem,
-  onTakeOut
+  onTakeOut,
+  here = null,
+  fresh = () => false,
+  older = true,
+  onOlder
 }: {
   view: ThreadView
   now: number
+  colors?: Colors
   onOpenItem: (item: ItemRef) => void
   onTakeOut?: (item: ThreadEntry) => void
+  /** The item whose card is open over the list. */
+  here?: ItemKey | null
+  /** It asks something not read here yet. */
+  fresh?: (item: BotItem) => boolean
+  /** Whether the older closed items show too, and the press that shows or hides them. */
+  older?: boolean
+  onOlder?: () => void
 }) {
   const strings = t().focus
   const severalBots = botsOf(view).length > 1
-  return html`<ul class="thread-items" aria-label=${strings.itemsOf(view.name)}>
-    ${view.entries.map(
-      (one) =>
-        html`<li key=${itemKey(one)}>
-          <${ItemNumber} number=${one.number} />
-          <span class="thread-item">
-            ${one.item ? html`<${OpenItem} item=${one} onOpenItem=${onOpenItem} />` : html`<span>${one.title}</span>`}
-            <span class="thread-item-state"
-              ><${Turn} state=${one.state} label=${stateLabel(one, now)} small=${true} />${
-                severalBots ? html`<span class="muted">${one.bot}</span>` : null
-              }</span
-            >
-          </span>
-          ${
-            onTakeOut
-              ? html`<button class="link" onClick=${() => onTakeOut(one)} aria-label=${strings.takeOutItem(one.title)}>
-                  ${t().turn.takeOut}
-                </button>`
-              : null
-          }
-        </li>`
-    )}
-  </ul>`
+  const all = inOrder(view.entries)
+  const closed = all.filter((one) => one.state === 'closed')
+  const hidden = closed.length - CLOSED_SHOWN
+  const canceled = closed.some((one) => one.closed?.status === 'canceled')
+  const label = (one: ThreadEntry) =>
+    one.state === 'closed' && one.closed!.status === 'done'
+      ? clock(one.closed!.at, now)
+      : one.state === 'you' && fresh(one.item!)
+        ? t().turn.newQuestions(1, 1)
+        : stateLabel(one, now)
+  const row = (one: ThreadEntry) => {
+    const open = itemKey(one) === here
+    const opens = one.item !== null && !open
+    return html`<li key=${itemKey(one)} class=${open ? 'here' : one.state === 'closed' ? 'over' : ''}>
+      <${ItemNumber} number=${one.number} />
+      ${severalBots ? html`<${NamePill} name=${one.bot} colors=${colors} />` : null}
+      ${opens ? html`<${OpenItem} item=${one} onOpenItem=${onOpenItem} />` : html`<span class="item-name">${one.title}</span>`}
+      ${
+        open
+          ? html`<span class="turn">${strings.openAbove}</span>`
+          : html`<${Turn} state=${one.state} label=${label(one)} small=${true} />`
+      }
+      ${
+        onTakeOut
+          ? html`<button class="link" onClick=${() => onTakeOut(one)} aria-label=${strings.takeOutItem(one.title)}>
+              ${t().turn.takeOut}
+            </button>`
+          : html`<span class="row-arrow">${opens ? html`<${Icon} name="chevron" size=${12} />` : null}</span>`
+      }
+    </li>`
+  }
+  return html`<section class="thread-items">
+    <h4>${strings.all} <span class="tabular">${all.length}</span></h4>
+    <ul class=${severalBots ? 'bots-named' : ''} aria-label=${strings.itemsOf(view.name)}>
+      ${all.filter((one) => one.state !== 'closed').map(row)}
+      ${
+        closed.length
+          ? html`<li class="part" key="closed">
+              ${canceled ? strings.ended : strings.done} <span class="tabular">${closed.length}</span>
+            </li>`
+          : null
+      }
+      ${(older ? closed : closed.slice(0, CLOSED_SHOWN)).map(row)}
+    </ul>
+    ${
+      onOlder && hidden > 0
+        ? html`<button class="older" aria-expanded=${older} onClick=${onOlder}>
+            <span class="chevron"><${Icon} name="chevron" size=${12} /></span>${strings.older(hidden)}
+          </button>`
+        : null
+    }
+  </section>`
 }
 
 /** What a bot of the thread opened since and nothing ties to it: added or left out by a press, by bot. */
@@ -271,6 +387,7 @@ export function Strays({
 export function EditThread({
   view,
   now,
+  colors = {},
   typed,
   onType,
   onSave,
@@ -282,6 +399,7 @@ export function EditThread({
 }: {
   view: ThreadView
   now: number
+  colors?: Colors
   typed: string
   onType: (name: string) => void
   /** The name given; null takes the bot's title back. */
@@ -320,7 +438,7 @@ export function EditThread({
       <button class="answer" onClick=${() => onSave(typed)}>${strings.save}</button>
       <button class="link" title=${view.botTitle} onClick=${() => onSave(null)}>${strings.useBotTitle}</button>
     </div>
-    <${ItemList} view=${view} now=${now} onOpenItem=${onOpenItem} onTakeOut=${onTakeOut} />
+    <${ItemList} view=${view} now=${now} colors=${colors} onOpenItem=${onOpenItem} onTakeOut=${onTakeOut} />
     <div class="edit-actions">
       <button class="small-button" onClick=${onAddItem}><${Icon} name="plus" size=${12} />${t().turn.addItem}</button>
       <button class="small-button" onClick=${onUnpin} aria-label=${strings.unpinThread(view.name)}>
@@ -331,7 +449,7 @@ export function EditThread({
 }
 
 /**
- * One pinned thread: a line, or its open card. `row` is the row of the item it shows, drawn as the list
+ * One pinned thread: a line, or its open card, in which the open item has a sheet of its own. `row` is the row of the item it shows, drawn as the list
  * draws its own; without one, the line stands alone.
  */
 export function ThreadCard({
@@ -339,6 +457,8 @@ export function ThreadCard({
   now,
   colors,
   row,
+  head = null,
+  list = null,
   open,
   editing,
   edit,
@@ -352,6 +472,9 @@ export function ThreadCard({
   now: number
   colors: Colors
   row: unknown
+  /** Its head and the list of its items, where it is drawn apart from the item open in it. */
+  head?: unknown
+  list?: unknown
   open: boolean
   editing: boolean
   /** The form that changes the thread, for one without a row to hold it. */
@@ -363,7 +486,8 @@ export function ThreadCard({
   onLeaveOut: (item: BotItem) => void
 }) {
   const state = view.done ? 'closed' : isYourTurn(view) ? 'yours' : ''
-  return html`<li class=${`thread ${state}${open ? ' open' : ''}`} data-thread=${view.id}>
+  return html`<li class=${`thread ${state}${open ? ' open' : ''}${head ? ' parts' : ''}`} data-thread=${view.id}>
+    ${head}
     ${
       row
         ? html`<ul class="rows">
@@ -398,7 +522,7 @@ export function ThreadCard({
           />`
         : null
     }
-    ${open && !editing && view.entries.length > 1 ? html`<${ItemList} view=${view} now=${now} onOpenItem=${onOpenItem} />` : null}
+    ${list}
   </li>`
 }
 
