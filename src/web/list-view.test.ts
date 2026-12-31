@@ -138,7 +138,8 @@ test('a row gives the bot once, the title, and when it moved, with its question 
       ready: false,
       fresh: true,
       expanded: false,
-      quick: undefined,
+      unsent: null,
+      failed: null,
       room: null,
       now: NOW,
       colors: {}
@@ -154,7 +155,9 @@ test('a row gives the bot once, the title, and when it moved, with its question 
     const quiet = { ...one, question: null, moreQuestions: 0, status: 'waiting' as const }
     assert.match(text({ item: quiet, ready: true }), /Ready to merge/)
     assert.ok(!text({ item: quiet, ready: true, group: 'ready' }).includes('Ready to merge'), 'its heading says so')
-    assert.match(text({ quick: { error: 'NAS is away' } }), /NAS is away/)
+    assert.match(text({ unsent: 'Answered, not sent: NAS is away' }), /Answered, not sent: NAS is away/)
+    assert.match(text({ failed: '#12: 1 check failed (lint)' }), /check failed.*Gravel/)
+    assert.ok(!text({ failed: '#12: 1 check failed (lint)', expanded: true }).includes('check failed'))
     assert.ok(!text({ expanded: true }).includes('Gravel'))
     // one that waits on something else says what
     assert.match(text({ item: { ...quiet, waitsOn: 'the rain' }, group: 'waiting' }), /the rain/)

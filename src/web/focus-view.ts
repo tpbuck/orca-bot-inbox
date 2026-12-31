@@ -96,8 +96,18 @@ export function lineParts(
   ]
 }
 
-const Turn = ({ state, label, small = false }: { state: TurnState; label: string; small?: boolean }) =>
-  html`<span class=${`turn is-${state}${small ? ' small' : ''}`}
+const Turn = ({
+  state,
+  label,
+  small = false,
+  title = null
+}: {
+  state: TurnState
+  label: string
+  small?: boolean
+  title?: string | null
+}) =>
+  html`<span class=${`turn is-${state}${small ? ' small' : ''}`} title=${title}
     ><span class="turn-dot"></span><span>${label}</span></span
   >`
 
@@ -257,6 +267,7 @@ export function ItemList({
   onTakeOut,
   here = null,
   fresh = () => false,
+  unsent = () => null,
   older = true,
   onOlder
 }: {
@@ -269,6 +280,8 @@ export function ItemList({
   here?: ItemKey | null
   /** It asks something not read here yet. */
   fresh?: (item: BotItem) => boolean
+  /** That an answer given to it did not leave, and why. */
+  unsent?: (item: BotItem) => string | null
   /** Whether the older closed items show too, and the press that shows or hides them. */
   older?: boolean
   onOlder?: () => void
@@ -280,11 +293,13 @@ export function ItemList({
   const hidden = closed.length - CLOSED_SHOWN
   const canceled = closed.some((one) => one.closed?.status === 'canceled')
   const label = (one: ThreadEntry) =>
-    one.state === 'closed' && one.closed!.status === 'done'
-      ? clock(one.closed!.at, now)
-      : one.state === 'you' && fresh(one.item!)
-        ? t().turn.newQuestions(1, 1)
-        : stateLabel(one, now)
+    one.item && unsent(one.item)
+      ? t().turn.notSent
+      : one.state === 'closed' && one.closed!.status === 'done'
+        ? clock(one.closed!.at, now)
+        : one.state === 'you' && fresh(one.item!)
+          ? t().turn.newQuestions(1, 1)
+          : stateLabel(one, now)
   const row = (one: ThreadEntry) => {
     const open = itemKey(one) === here
     const opens = one.item !== null && !open
@@ -295,7 +310,12 @@ export function ItemList({
       ${
         open
           ? html`<span class="turn">${strings.openAbove}</span>`
-          : html`<${Turn} state=${one.state} label=${label(one)} small=${true} />`
+          : html`<${Turn}
+              state=${one.state}
+              label=${label(one)}
+              small=${true}
+              title=${one.item ? unsent(one.item) : null}
+            />`
       }
       ${
         onTakeOut
@@ -450,31 +470,6 @@ export function EditThread({
   </div>`
 }
 
-export type LeavingAnswer = { item: BotItem; reply: string }
-
-/** The answers that can still be taken back whose own card is not in sight, each with its Undo. */
-export function StillLeaving({
-  answers,
-  onUndo
-}: {
-  answers: readonly LeavingAnswer[]
-  onUndo?: (item: BotItem) => void
-}) {
-  if (!answers.length) return null
-  const strings = t().panel
-  return html`<div class="still-leaving" role="status">
-    ${answers.map(
-      ({ item, reply }) =>
-        html`<p key=${itemKey(item)}>
-          <${ItemNumber} number=${item.number} /><span class="clamp1">${strings.answerLeaves(reply)}</span
-          ><button class="small-button" aria-label=${strings.undoLabel(reply)} onClick=${() => onUndo?.(item)}>
-            ${strings.undo}
-          </button>
-        </p>`
-    )}
-  </div>`
-}
-
 /**
  * One pinned thread: a line, or its open card, in which the open item has a sheet of its own. `row` is the row of the item it shows, drawn as the list
  * draws its own; without one, the line stands alone.
@@ -486,8 +481,6 @@ export function ThreadCard({
   row,
   head = null,
   list = null,
-  leaving = [],
-  onUndo,
   open,
   editing,
   edit,
@@ -504,9 +497,6 @@ export function ThreadCard({
   /** Its head and the list of its items, where it is drawn apart from the item open in it. */
   head?: unknown
   list?: unknown
-  /** Its items not shown whose answer can still be taken back, with what each says. */
-  leaving?: readonly LeavingAnswer[]
-  onUndo?: (item: BotItem) => void
   open: boolean
   editing: boolean
   /** The form that changes the thread, for one without a row to hold it. */
@@ -555,7 +545,6 @@ export function ThreadCard({
         : null
     }
     ${list}
-    <${StillLeaving} answers=${leaving} onUndo=${onUndo} />
   </li>`
 }
 

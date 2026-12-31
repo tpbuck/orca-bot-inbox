@@ -1,7 +1,7 @@
 import { assert, test } from 'orca/testing'
 import { inLanguage, item } from './test-fixtures'
 import type { LinkedPr, PrCheck, PrQuality, QualityMetric } from './protocol'
-import { factoryPrs, factoryWords } from './factory'
+import { factoryPrs, factoryWords, failedChecks } from './factory'
 
 const pr = (number: number, fields: Partial<LinkedPr> = {}): LinkedPr => ({
   repo: 'example/garden-app',
@@ -168,4 +168,19 @@ test('a pull request read for its merge alone names its checks, with no quality 
       String(read([pr(7)], [{ repo, number, mergeOnly: true, state: 'none', checks: [check('lint', 'fail')] }])[0]![1]),
       /lint/
     )
+  }))
+
+test('a row says which open pull requests of its item failed a check, and nothing of a count that got worse', () =>
+  inLanguage('en', () => {
+    const one = item({
+      number: 1,
+      prs: [pr(42), pr(43, { state: 'merged', checks: 'failure' }), pr(44, { checks: 'failure' })]
+    })
+    const worse = [metric('designErrors', 1, 3)]
+    assert.equal(failedChecks(one, [measured(42, worse, [check('lint', 'pass')])]), '#44: checks failed')
+    assert.equal(
+      failedChecks(one, [measured(42, worse, [check('e2e', 'fail')])]),
+      '#42: 1 check failed (e2e) · #44: checks failed'
+    )
+    assert.equal(failedChecks(item({ number: 1, prs: [pr(42)] }), [measured(42, worse)]), null)
   }))

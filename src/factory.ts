@@ -106,6 +106,12 @@ function wordsOf(problems: PrProblems): string {
   ].join(', ')
 }
 
+/** Which of the item's open pull requests failed a check, in words for its row; null when none did. */
+export function failedChecks(item: BotItem, qualities: readonly PrQuality[]): string | null {
+  const failed = problemsOf(item, qualities).filter((one) => one.failed.length || one.failedUnnamed)
+  return failed.map((one) => t().factory.onPr(one.number, wordsOf({ ...one, worse: [] }))).join(' · ') || null
+}
+
 /** A request's items' pull requests that failed a check or made a count worse: in words, then by item and pull request. */
 export type FactoryWords = {
   summary: string[]

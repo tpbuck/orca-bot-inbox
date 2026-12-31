@@ -159,3 +159,13 @@ test('a filter is read back from the store, less what is not in its shape', () =
   for (const odd of [null, 3, [], { kind: 'stalled', topic: 4, bot: {}, group: { id: 1 } }])
     assert.deepEqual(filterFrom(odd), NO_FILTER)
 })
+
+test('an item answered in the list keeps its place there, also under a filter it does not fit any more', () => {
+  const answered = one(1, { ...working, activityAt: NOW })
+  const on = board([one(7, { activityAt: NOW - DAY }), answered, one(8, { activityAt: NOW - 3 * DAY })])
+  const held = new Map([['Tool Shed#1', { kind: 'questions' as const, at: NOW - 2 * DAY }]])
+  const before = board([one(7, { activityAt: NOW - DAY }), one(1), one(8, { activityAt: NOW - 3 * DAY })])
+  for (const filter of [NO_FILTER, { ...NO_FILTER, kind: 'questions' as const }])
+    assert.deepEqual(rows(listOf(on, filter, NOW, null, held)), rows(listOf(before, filter, NOW, null)))
+  assert.notDeepEqual(rows(listOf(on, NO_FILTER, NOW, null)), rows(listOf(before, NO_FILTER, NOW, null)))
+})

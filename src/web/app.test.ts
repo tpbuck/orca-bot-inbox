@@ -856,6 +856,8 @@ test(
 const TWO = ['Snap to the grid?', 'Wide paths?'].map((question) => ({ question, replies: REPLIES }))
 const two = (fields: Partial<BotItem> = {}) =>
   ask(1, { question: TWO[0]!.question, moreQuestions: 1, quickReply: null, ...fields })
+/** What the panel says of what was just done, line by line. */
+const told = (root: MountedNode) => words(root, '.announce')
 const words = (root: MountedNode, match: string) => root.all(match).map((one) => one.text.replace(/\s+/g, ' ').trim())
 
 for (const width of [380, 560, 1390, 2880])
@@ -1391,6 +1393,8 @@ test(
           assert.equal(sent(asked).length, 1)
           assert.equal(root.all('.items-list li.expanded').length, 0)
           await change([ask(1), answered(2, { activityAt: NOW - 6 * DAY }), ask(3)])
+          assert.deepEqual(rowsIn(root), [2], 'it keeps its place while the panel says it was sent')
+          await settle(5_000)
           for (const again of [false, true]) {
             if (again) await reopen()
             assert.deepEqual(rowsIn(root), [])
@@ -3795,12 +3799,13 @@ for (const width of [380, 1087, 2880]) {
             await settle(200)
             assert.deepEqual(openCards(root), [2])
             assert.match(root.all('.thread-items .here')[0]!.text, /Item 2/)
-            assert.match(words(root, '.still-leaving')[0]!, /^item 1 ?"Yes" leaves in a few seconds ?Undo$/)
+            assert.match(told(root)[0]!, /^item 1 ?"Yes" leaves in a few seconds ?Undo$/)
             assert.ok(button('Undo sending Yes'))
             if (undone) await press('Undo sending Yes')
             await settle(4_500)
             assert.deepEqual(openCards(root), [2], 'the card stays as it was')
-            assert.equal(root.all('.still-leaving').length, 0)
+            assert.equal(root.all('.told button').length, 0)
+            assert.match(told(root)[0]!, undone ? /^"Yes" was taken back$/ : /^"Yes" sent to Garden Builder/)
             assert.deepEqual(
               sent(asked),
               undone
@@ -3839,7 +3844,7 @@ for (const width of [380, 1087, 2880]) {
           await pressItem(on, 2)
           assert.deepEqual(openCards(root), [], 'folded')
           assert.equal(root.all('button').filter((one) => /^Undo/.test(one.text.trim())).length, 2)
-          await press('Undo')
+          await press('Undo sending Yes')
           await settle(4_500)
           assert.deepEqual(
             sent(asked).map((one) => (one as { number: number }).number),
@@ -4048,7 +4053,7 @@ for (const width of [380, 1087, 2880])
         [pin(1)],
         async (on) => {
           const { root, asked, press, settle } = on
-          const bar = () => words(root, '.side .still-leaving')
+          const bar = () => told(root).filter((line) => line.endsWith('Undo'))
           await pressItem(on, 2)
           await press('Yes')
           assert.deepEqual(bar(), [], 'its own card says it')
@@ -4077,3 +4082,234 @@ for (const width of [380, 1087, 2880])
       )
     )
   )
+
+/** Every card open now, in the threads and in the list, and the line of an item in either. */
+const allOpen = (root: MountedNode) => root.all('li.expanded .item').map(rowNumber)
+const lineOf = (root: MountedNode, number: number) =>
+  root.all('button.item').find((one) => rowNumber(one) === number)?.text ?? ''
+
+for (const width of [380, 1087, 2880]) {
+  test(
+    `the place of an Undo says the answer was sent for a while, and none moves up as another is over, at ${width} px`,
+    inEnglish(() =>
+      panel(
+        [ask(1), ask(2), ask(3)],
+        [...two1(), { do: 'add', thread: 't0-0', bot: BOT, number: 3 }],
+        async (on) => {
+          const { root, asked, press, settle } = on
+          const go = async (number: number) => {
+            link(root.all('.thread-items')[0]!, new RegExp(`Item ${number}`))!.press()
+            await settle(100)
+          }
+          await press('Yes')
+          await go(2)
+          await settle(500)
+          await press('Yes')
+          await go(3)
+          assert.deepEqual(
+            told(root).map((line) => line.replace(/ ?"Yes".*seconds ?/, ' ')),
+            ['item 1 Undo', 'item 2 Undo']
+          )
+          await settle(1_500)
+          assert.equal(sent(asked).length, 1)
+          assert.match(told(root)[0]!, /^"Yes" sent to Garden Builder/)
+          assert.match(told(root)[1]!, /^item 2.*Undo$/, 'in the place it had')
+          await settle(3_500)
+          assert.equal(sent(asked).length, 2)
+          assert.equal(root.all('.told button').length, 0)
+          assert.equal(told(root).length, 2)
+          assert.deepEqual(openCards(root), [3])
+          await settle(9_000)
+          assert.deepEqual(told(root), [])
+        },
+        {},
+        {},
+        { width, opened: 1, details: none }
+      )
+    )
+  )
+
+  test(
+    `an answer refused or left behind is said on the item's row while another is open, at ${width} px`,
+    inEnglish(async () => {
+      for (const collapsed of [false, true])
+        await panel(
+          [ask(1), ask(2), ask(3), ask(4)],
+          two1(),
+          async (on) => {
+            const { root, asked, settle, press, reopen } = on
+            const rowsSay = () => [
+              words(root, '.thread-items li').find((line) => line.includes('Item 1'))!,
+              lineOf(root, 3)
+            ]
+            assert.ok(!rowsSay().join().includes('not sent'))
+            await press('Yes')
+            link(root.all('.thread-items')[0]!, /Item 2/)!.press()
+            await settle(100)
+            assert.ok(!rowsSay()[0]!.includes('not sent'), 'it is still on its way')
+            await pressItem(on, 3)
+            root.all('.items-list .reply')[0]!.press()
+            await settle()
+            await pressItem(on, 4)
+            if (collapsed) await reopen()
+            else await settle(4_500)
+            for (const line of rowsSay()) assert.match(line, /Answered, not sent/)
+            assert.equal(sent(asked).length, collapsed ? 0 : 2)
+            assert.deepEqual(allOpen(root), [2, 4])
+            if (!collapsed) assert.match(rowsSay()[1]!, /the NAS is away/)
+          },
+          {},
+          {},
+          { width, opened: 1, details: none, refuses: () => 'the NAS is away' }
+        )
+    })
+  )
+
+  test(
+    `folding a card opens none that gave its place to it, also while a bot is being read, at ${width} px`,
+    inEnglish(() => {
+      let reading: string[] = []
+      const late = (fields: Partial<BotItem>) => ask(3, { bot: 'Seed Keeper', ...fields })
+      return panel(
+        [ask(1), late(working)],
+        [{ do: 'pin', bot: 'Seed Keeper', number: 3 }, pin(1)],
+        async (on) => {
+          const { root, change, stored } = on
+          root.all('.bots button.item')[0]!.press()
+          await on.settle()
+          await pressItem(on, 1)
+          assert.deepEqual(openCards(root), [1])
+          reading = ['Seed Keeper']
+          await change([ask(1), late({ questionId: 'q9', question: 'Which seeds?' })], false)
+          await pressItem(on, 1)
+          assert.deepEqual(openCards(root), [])
+          reading = []
+          await change([ask(1), late({ questionId: 'q9', question: 'Which seeds?' })])
+          assert.deepEqual(openCards(root), [])
+          assert.notEqual((stored.get('seen') as Record<string, string>)['Seed Keeper#3'], 'q9')
+        },
+        {},
+        {},
+        { width, details: none, reading: () => reading }
+      )
+    })
+  )
+
+  test(
+    `a row of the list gives the recommended reply in one press, with four seconds to take it back, at ${width} px`,
+    inEnglish(() =>
+      panel(
+        [ask(1), ask(2), ask(3), ask(4, working)],
+        [pin(1)],
+        async (on) => {
+          const { root, asked, settle, press } = on
+          const order = rowsIn(root)
+          await press('Reply Yes to Garden Builder')
+          await settle(200)
+          const undo = document.activeElement as unknown as MountedNode
+          assert.equal(undo.attributes['aria-label'], 'Undo sending Yes', 'the keyboard is on its Undo')
+          assert.deepEqual(allOpen(root), [], 'nothing opened')
+          undo.press()
+          await settle(4_500)
+          assert.deepEqual(sent(asked), [])
+          assert.match(told(root)[0]!, /^"Yes" was taken back$/)
+          assert.ok(!lineOf(root, 2).includes('not sent'), 'nothing is left of it')
+          await press('Reply Yes to Garden Builder')
+          await settle(4_100)
+          const first = order[0]!
+          assert.deepEqual(sent(asked), [
+            {
+              number: first,
+              bot: BOT,
+              server: null,
+              answers: [{ question: `Ask ${first}?`, reply: 'Yes' }],
+              asked: `q${first}`
+            }
+          ])
+          const place = root.all('.pile-rows .row-undo')
+          assert.deepEqual(
+            place.map((one) => [one.localName, one.text.trim()]),
+            [['span', 'Sent']],
+            'the place of Undo takes no press'
+          )
+          await on.change([ask(1), answered(first), ask(first === 2 ? 3 : 2), ask(4, working)])
+          assert.deepEqual(rowsIn(root), order, 'the rows stay where they are')
+          await settle(5_000)
+          assert.notDeepEqual(rowsIn(root), order)
+          // what slid under the pointer a moment ago is not answered
+          await press('Reply Yes to Garden Builder')
+          await settle(4_500)
+          assert.equal(sent(asked).length, 1)
+        },
+        {},
+        {},
+        { width, details: none }
+      )
+    )
+  )
+
+  test(
+    `words typed in a card come back with the Undo of the one press on its row, at ${width} px`,
+    inEnglish(() =>
+      panel(
+        [ask(1), ask(2)],
+        [pin(1)],
+        async (on) => {
+          const { root, type, press, settle } = on
+          await pressItem(on, 2)
+          await type('By the gate')
+          await pressItem(on, 2)
+          await press('Reply Yes to Garden Builder')
+          await press('Undo sending Yes')
+          await pressItem(on, 2)
+          await settle()
+          assert.equal(wrote(root), 'By the gate')
+        },
+        {},
+        {},
+        { width, details: none }
+      )
+    )
+  )
+
+  test(
+    `a row of the list is snoozed or pinned in one press, and asks which to replace once three are pinned, at ${width} px`,
+    inEnglish(() =>
+      panel(
+        [ask(1), ask(2), ask(3), ask(4), ask(5, working)],
+        [pin(1)],
+        async (on) => {
+          const { root, asked, settle, press } = on
+          const acts = (number: number) =>
+            root
+              .all('.pile-rows li')
+              .find((one) => one.all('.item')[0] && rowNumber(one.all('.item')[0]!) === number)!
+              .all('.line-acts button')
+              .map((one) => one.attributes['aria-label'])
+          assert.deepEqual(acts(2), [
+            'Reply Yes to Garden Builder',
+            'Snooze until tomorrow, 9 AM',
+            'Pin Item 2 as a new thread'
+          ])
+          assert.deepEqual(acts(5), ['Pin Item 5 as a new thread'], 'it does not wait on the person')
+          await press('Snooze until tomorrow, 9 AM')
+          assert.equal(asked.filter((one) => one.name === 'item.snooze').length, 1)
+          for (const number of [2, 3]) await press(`Pin Item ${number} as a new thread`)
+          assert.equal(root.all('li.thread').length, 3)
+          await press('Pin Item 4 as a new thread')
+          await settle(200)
+          assert.equal(root.all('.pile-rows .chooser').length, 1)
+          assert.ok((document.activeElement as unknown as MountedNode).closest('.chooser'))
+          root.all('.chooser-thread')[0]!.press()
+          await settle(200)
+          assert.equal(root.all('li.thread').length, 3)
+          assert.deepEqual(allOpen(root), [])
+          assert.ok(rowsIn(root).includes(1), 'the one it replaced is in the list')
+        },
+        {},
+        {},
+        { width, details: none }
+      )
+    )
+  )
+}

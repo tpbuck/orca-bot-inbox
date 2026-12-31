@@ -7,7 +7,6 @@ import { stallLabel } from '../stall'
 import { t } from '../i18n'
 import type { BotItem } from '../protocol'
 import type { Hue } from '../topic'
-import type { QuickState } from './card-view'
 import { Icon } from './icon'
 import { isOn, type Filter, type Listed } from './list'
 import { ItemNumber, NamePill, PictureMark } from './meta-view'
@@ -151,9 +150,9 @@ export function ItemsList({
   </section>`
 }
 
-/** What stands under a folded row: a refusal, what is asked, or what else it waits on. */
-function underOf(item: BotItem, group: GroupKind, ready: boolean, quick: QuickState | undefined, now: number) {
-  if (typeof quick === 'object') return { tone: 'need', text: quick.error }
+/** What stands under a folded row: an answer that did not leave, what is asked, or what else it waits on. */
+function underOf(item: BotItem, group: GroupKind, ready: boolean, unsent: string | null, now: number) {
+  if (unsent) return { tone: 'need', text: unsent }
   if (item.stalled && group === 'stalled') return { tone: 'need', text: stallLabel(item.stalled, now) }
   if (ready && !asksForYou(item)) return group === 'ready' ? null : { tone: 'go', text: t().turn.ready }
   const more = moreAsks(item)
@@ -167,7 +166,8 @@ export function ListLine({
   ready,
   fresh,
   expanded,
-  quick,
+  unsent,
+  failed,
   room,
   now,
   colors
@@ -179,14 +179,17 @@ export function ListLine({
   ready: boolean
   fresh: boolean
   expanded: boolean
-  quick: QuickState | undefined
+  /** That an answer given to it did not leave, and why. */
+  unsent: string | null
+  /** The checks that failed on its pull requests, in words. */
+  failed: string | null
   /** The group whose room the item was raised in, by name. */
   room: string | null
   now: number
   colors: Readonly<Record<string, Hue>>
 }) {
   const strings = t().panel
-  const under = expanded ? null : underOf(item, group, ready, quick, now)
+  const under = expanded ? null : underOf(item, group, ready, unsent, now)
   const when = group === 'snoozed' && item.snoozedUntil ? strings.snoozedUntil(t().dayLabel(item.snoozedUntil)) : null
   return html`<span class=${fresh ? 'unread on' : 'unread'} title=${fresh ? strings.newSince : undefined}
       >${fresh ? html`<span class="visually-hidden">${strings.newPrefix}</span>` : null}</span
@@ -198,5 +201,73 @@ export function ListLine({
     <span class="title">${item.title}</span>
     ${expanded ? null : html`<span class="when tabular">${when ?? whenLabel(item.activityAt, now)}</span>`}
     <span class=${`row-arrow chevron${expanded ? ' up' : ''}`}><${Icon} name="chevron" size=${12} /></span>
-    ${under?.text ? html`<span class=${`under ${under.tone}`}><${PictureMark} count=${picturesToSee(item)} />${under.text}</span>` : null}`
+    ${
+      !expanded && (under?.text || failed)
+        ? html`<span class=${`under ${under?.tone ?? ''}`}
+            ><${PictureMark} count=${picturesToSee(item)} />${
+              failed ? html`<span class="check-failed" title=${failed}>${t().factory.marker}</span>` : null
+            }${under?.text}</span
+          >`
+        : null
+    }`
+}
+
+/** What a folded row of the list does in one press, once the pointer or the keyboard is on it. */
+export function LineActs({
+  item,
+  replies,
+  choosing,
+  onReply,
+  onSnooze,
+  onPin
+}: {
+  item: BotItem
+  /** The recommended reply can be given from here. */
+  replies: boolean
+  /** The thread to replace is being asked; null when a press pins at once. */
+  choosing: boolean | null
+  onReply: () => void
+  /** None for what does not wait on the person. */
+  onSnooze: (() => void) | null
+  onPin: () => void
+}) {
+  const strings = t().panel
+  const reply = replies ? item.quickReply?.label : undefined
+  /** The reply is given without seeing them. */
+  const withPictures = (words: string) => (item.pictures ? `${words}, ${strings.withPictures(item.pictures)}` : words)
+  return html`<span class="line-acts">
+    ${
+      reply
+        ? html`<button
+            class="icon-button small send"
+            onClick=${onReply}
+            data-tip=${withPictures(strings.replyTip(reply, item.bot))}
+            aria-label=${withPictures(strings.replyLabel(reply, item.bot))}
+          >
+            <${Icon} name="check" size=${14} />
+          </button>`
+        : null
+    }
+    ${
+      onSnooze
+        ? html`<button
+            class="icon-button small"
+            onClick=${onSnooze}
+            title=${strings.snoozeTomorrowKey}
+            aria-label=${strings.snoozeTomorrow}
+          >
+            <${Icon} name="clock" size=${14} />
+          </button>`
+        : null
+    }
+    <button
+      class="icon-button small"
+      onClick=${onPin}
+      title=${t().focus.pin}
+      aria-label=${t().focus.pinItem(item.title)}
+      aria-expanded=${choosing ?? undefined}
+    >
+      <${Icon} name="pin" size=${13} />
+    </button>
+  </span>`
 }

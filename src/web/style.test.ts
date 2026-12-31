@@ -173,3 +173,10 @@ test('a small picture has one size, read or not', () => {
 test('the bar of a filter is in the opposite colour of the panel', () => {
   assert.match(block('.filter-bar'), /background: var\(--fg\); color: var\(--surface\);/)
 })
+
+test('what comes and goes as an answer leaves takes no room, so nothing on screen moves for it', () => {
+  assert.match(block('.told'), /position: sticky;[^}]* height: 0; margin-bottom: -12px;/, 'less the gap of the page')
+  assert.match(block('.announce'), / height: 28px;/, 'one line, however long what it says')
+  assert.match(block('.line-acts'), /opacity: 0; pointer-events: none;/)
+  assert.match(STYLES, /\.line-acts, [^{]*\.row-undo \{ position: absolute;/)
+})

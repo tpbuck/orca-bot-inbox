@@ -415,8 +415,11 @@ a:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; border-ra
 .menu.end { left: auto; right: 0; }
 .menu button span { white-space: nowrap; }
 .icon-button.small { width: 26px; height: 24px; }
-.announce { margin: -6px 0 0; padding: 0 4px; min-height: 0; font-size: 11px; color: var(--sent-ink); }
-.announce:empty { display: none; }
+/* what was just done lies over the line above the threads and takes no room, so nothing moves for it; it holds the
+   presses on its place for as long as it is there */
+.told { position: sticky; top: 6px; z-index: 5; height: 0; margin-bottom: -12px; }
+.announce { display: flex; align-items: center; gap: 8px; height: 28px; margin: 0; padding: 0 10px; border: 1px solid var(--input); border-radius: 9px; background: var(--surface); font-size: 12px; color: var(--sent-ink); }
+.announce .small-button { margin-left: auto; }
 kbd { font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px; border: 1px solid var(--border); border-radius: 3px; color: inherit; opacity: .6; }
 .keys { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: -4px 4px 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--muted); font-size: 11.5px; }
 .keys dt { white-space: nowrap; }
@@ -503,10 +506,6 @@ kbd { font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px;
 .parts .thread-head > .edit-thread { margin: 6px 0 0; background: var(--surface); }
 .thread .item .stage { flex: none; margin-left: auto; }
 /* over the end of the card, or of what can be seen of it: it comes and goes, and nothing moves for it */
-.still-leaving p { display: flex; align-items: center; gap: 8px; margin: 0; padding: 6px 10px; font-size: 12px; }
-.still-leaving .small-button { margin-left: auto; }
-:is(.thread.open, .side) > .still-leaving { position: sticky; bottom: 8px; z-index: 4; height: 0; }
-:is(.thread.open, .side) > .still-leaving p { transform: translateY(-100%); border: 1px solid var(--input); border-radius: 9px; background: var(--surface); }
 /* every item of the thread in one line, or in two on a narrow panel */
 .thread-items { margin-top: 14px; font-size: 13px; }
 .thread-items h4, .thread-items .part { margin: 0; font-size: 12px; font-weight: 600; }
@@ -605,7 +604,21 @@ kbd { font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px;
 .pile-rows li.expanded { background: none; }
 .pile-rows li.expanded .title { display: block; font-weight: 600; }
 .pile-rows .detail { max-width: none; padding: 4px 8px 12px 24px; }
-.pile-rows li > .small-button { margin: 0 8px 6px 24px; }
+/* what a folded row does in one press lies over the end of its question, or over its age where there is none: never
+   over its number or its title, and nothing moves for it */
+.line-acts, .pile-rows li:not(.expanded) > .row-undo { position: absolute; right: 6px; top: 4px; z-index: 1; }
+.pile-rows li:has(.under) > :is(.line-acts, .row-undo) { top: auto; bottom: 4px; }
+.line-acts { display: flex; gap: 2px; padding-left: 4px; border-radius: 6px; background: var(--hover-solid); opacity: 0; pointer-events: none; }
+.pile-rows li:not(.expanded):not(:has(.under)):is(:hover, :focus-within) :is(.when, .row-arrow) { visibility: hidden; }
+.pile-rows li:is(:hover, :focus-within) > .line-acts { opacity: 1; pointer-events: auto; }
+.pile-rows li:not(.expanded) > .row-undo { min-width: 64px; justify-content: center; margin: 0; background: var(--surface); }
+.row-undo.gone { border-color: transparent; color: var(--sent-ink); cursor: default; }
+.row-undo.gone:hover { background: var(--surface); }
+.icon-button.send { position: relative; color: var(--fg); }
+/* the reply the check sends, said before the press: shown at once, unlike the browser's own tooltip, and beside it, clear of the title */
+.icon-button.send::after { content: attr(data-tip); position: absolute; right: calc(100% + 6px); top: 0; z-index: 6; max-width: 260px; padding: 4px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--muted); color: var(--fg); font-size: 11.5px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; box-shadow: 0 4px 14px rgba(0,0,0,.3); opacity: 0; pointer-events: none; transition: opacity .08s; }
+.icon-button.send:is(:hover, :focus-visible)::after { opacity: 1; }
+.check-failed { margin-right: 7px; color: var(--danger-ink); }
 .pile-rows .stallbar { margin: 0 8px 8px 24px; padding: 0; }
 .pile-rows .chooser { flex: 1 0 100%; margin: 0; }
 /* the evidence of a question, in the place of the list or beside it, with a scroll of its own */
@@ -622,12 +635,12 @@ kbd { font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px;
 @media (min-width: 1000px) {
   main.wide { width: 100%; max-width: 2276px; margin: 0 auto; padding: 12px 16px 20px; }
   /* the questions' part is as wide whatever stands beside it: nothing on a card moves when that opens or closes */
+  .wide .told { width: min(720px, 54%); }
   .wide .turns { display: grid; grid-template-columns: min(720px, 54%) minmax(0, 1fr); gap: 32px; align-items: start; padding: 0; }
   /* the list and the evidence are as tall as the panel leaves room for, whatever they hold: the page is as long with either */
   .wide .turns { --beside: calc(100vh - 72px); min-height: var(--beside); }
   .wide .side { display: grid; min-width: 0; position: sticky; top: 12px; }
   .wide .items-list, .wide .evidence { box-sizing: border-box; grid-area: 1 / 1; height: var(--beside); }
-  .wide .side > .still-leaving { grid-area: 1 / 1; align-self: end; margin: 0 8px; }
   .wide .evidence { display: flex; flex-direction: column; }
   .wide .list-body, .wide .ev-body { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
   /* the line on what a filter hides stands under the filters, close to the rows */
@@ -648,7 +661,7 @@ kbd { font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px;
   .pile-rows .row-arrow { grid-column: 6; }
   .pile-rows .detail { grid-column: 4 / -1; max-width: 720px; margin: 0; padding: 4px 8px 12px 0; }
   .pile-rows .stallbar { grid-column: 4 / -1; margin: 0; padding: 4px 8px 12px 0; }
-  .pile-rows li > .small-button { grid-column: 4; justify-self: start; margin: 0 0 6px; }
+  .pile-rows > li > .chooser { grid-column: 4 / -1; }
 }
 /* beside the threads on a middling panel, the title's column is too narrow for a question */
 @media (min-width: 1000px) and (max-width: 1399px) {

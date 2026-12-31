@@ -7,11 +7,17 @@ import { t } from '../i18n'
 import type { Board, BotItem, FocusRequest, PrQuality, ThreadChange } from '../protocol'
 import { detailsAfterBoardRead, detailsReading, type DetailState } from './details'
 import { afterAnswer } from './answering'
+import { failedChecks } from '../factory'
+import { plainText } from '../detail'
 import { Detail, type EvidenceHere, type MergeActions, type QuickState } from './card-view'
 import {
   asksOn,
+  begun,
+  carried,
   draftsFrom,
   lastWins,
+  progressOf,
+  startDraft,
   stillWanted,
   unsentWords,
   within,
@@ -20,9 +26,9 @@ import {
   type Drafts
 } from './drafts'
 import { EvidencePane, evidenceLabel } from './evidence-view'
-import { NO_PLACE, folded, mergedPlace, opened, placeFrom, roomOf, withEvidence, type Place } from './layout'
+import { NO_PLACE, folded, mergedPlace, opened, placeFrom, roomOf, withEvidence, type Place, type Spot } from './layout'
 import { NO_FILTER, filterName, isOn, listOf, type Filter } from './list'
-import { FilterBar, ItemsList, ListLine } from './list-view'
+import { FilterBar, ItemsList, LineActs, ListLine } from './list-view'
 import { StallLine, type NudgeState } from './meta-view'
 import { StatusLine, StatusPanel } from './status-view'
 import { closeConfirms, nextMerge, requestMerge, type MergeEntry, type MergeStep } from './merge-view'
@@ -34,6 +40,8 @@ import { followBoard } from './live-updates'
 import { readNotice } from './read-notice'
 import { isFresh as isFreshAsk, markSeen as markRead, seenFrom, type Seen } from './seen'
 import { isTypedIn, keyRows } from './keys'
+import { useSteadyCards } from './steady'
+import { ToldBar } from './told-view'
 import {
   GROUPS,
   MAX_THREADS,
@@ -52,8 +60,6 @@ import {
   EditThread,
   RowActs,
   ThreadCard,
-  StillLeaving,
-  type LeavingAnswer,
   ThreadChooser,
   ThreadLine,
   ThreadHead,
@@ -82,6 +88,10 @@ const UNDO_MS = 4_000
 const SENT_SHOWN_MS = 5_000
 /** Several calls to GitHub, a message, and maybe another merge before this one: the longest Orca waits. */
 const MERGE_TIMEOUT_MS = 120_000
+/** How long the panel says what was just done. */
+const SAID_MS = 6_000
+/** For how long after the rows moved by themselves a press on what one of them does in one press is not taken. */
+const QUIET_MS = 1_000
 const FIRST_READ_RETRIES = 3
 const RETRY_AFTER_MS = 3_000
 
@@ -101,6 +111,7 @@ export function Row({
   fresh,
   isNew,
   quick,
+  unsent,
   answers,
   onToggle,
   onOpenChat,
@@ -136,6 +147,8 @@ export function Row({
   /** The same of any item of its thread. */
   isNew: (item: BotItem) => boolean
   quick: QuickState | undefined
+  /** That an answer given to it did not leave, and why. */
+  unsent: string | null
   answers: Answer[] | undefined
   onToggle: () => void
   onOpenChat: () => void
@@ -191,7 +204,8 @@ export function Row({
                 ready=${readyPrs(item, quality).length > 0}
                 fresh=${fresh}
                 expanded=${expanded}
-                quick=${quick}
+                unsent=${unsent}
+                failed=${failedChecks(item, quality)}
                 room=${room}
                 now=${now}
                 colors=${colors}
@@ -235,6 +249,7 @@ export function Row({
 type RowActions = {
   fresh: (item: BotItem) => boolean
   quick: (item: BotItem) => QuickState | undefined
+  unsent: (item: BotItem) => string | null
   answers: (item: BotItem) => Answer[] | undefined
   onAnswer: (item: BotItem, answers: Answer[], question: string | null) => void
   onUndo: (item: BotItem) => void
@@ -252,7 +267,7 @@ type RowActions = {
   onNudge: (item: BotItem) => void
   merges: (item: BotItem) => MergeEntry[]
   onMerge: (item: BotItem, pr: MergeablePr, step: MergeStep) => void
-  /** The buttons of a thread's row; what pins an item of the list, in words at the end of its card. */
+  /** The buttons of a row; what pins an item of the list is also in words at the end of its card. */
   acts: (item: BotItem, thread: ThreadView | null) => unknown
 }
 
@@ -283,6 +298,7 @@ function rowOf(
     fresh=${actions.fresh(item)}
     isNew=${actions.fresh}
     quick=${actions.quick(item)}
+    unsent=${actions.unsent(item)}
     answers=${actions.answers(item)}
     onToggle=${() => actions.onToggle(item)}
     onOpenChat=${() => actions.onOpenChat(item)}
@@ -351,6 +367,7 @@ const listStart = () =>
   document.querySelector<HTMLElement>('.items-list .item') ?? document.querySelector<HTMLElement>('.items-list')
 
 export function App() {
+  const holdCards = useSteadyCards()
   const [board, setBoard] = useState<Board | null>(null)
   // time goes by between two reads, and a saved board may be days old: what counts by age or snooze goes by the clock
   const now = Date.now()
@@ -428,7 +445,12 @@ export function App() {
   const chosen = place.chosen && threadOf(place.chosen) ? place.chosen : null
   const openKeys = [chosen, listItem && itemKey(listItem)].filter((key) => key !== null)
   const isOpen = (item: BotItem) => openKeys.includes(itemKey(item))
-  const listed = live && listOf(live, place.filter, now, listItem && { key: itemKey(listItem), spot: place.itemIn })
+  /** Where the items answered in the list stood then: their rows stay there until the panel has said it was sent. */
+  const spots = useRef(new Map<ItemKey, Spot>())
+  const spotOf = (item: BotItem): Spot => ({ kind: groupOf(item, board!, Date.now()), at: item.activityAt })
+  const held = new Map([...spots.current].filter(([key]) => answering.includes(key)))
+  const listed =
+    live && listOf(live, place.filter, now, listItem && { key: itemKey(listItem), spot: place.itemIn }, held)
   const fold = (key: ItemKey) => setPlace((all) => folded(all, key))
   const [details, setDetails] = useState<Record<ItemKey, DetailState>>({})
   const [openNote, setOpenNote] = useState<{ key: ItemKey; text: string } | null>(null)
@@ -536,16 +558,40 @@ export function App() {
   const setState = (key: ItemKey, state: QuickState) =>
     setQuick((all) => (all[key] ? { ...all, [key]: { ...all[key], state } } : all))
   const isLeaving = (item: BotItem) => quickOf(item) === 'pending'
-  /** Those of the items whose answer can still be taken back, with what it says. */
-  const leavingOf = (items: readonly BotItem[]): LeavingAnswer[] =>
-    items.filter(isLeaving).map((item) => ({
-      item,
-      reply: quick[itemKey(item)]!.answers.map((answer) => answer.reply).join(', ')
-    }))
-  const [announce, setAnnounce] = useState<string | null>(null)
-  function say(text: string): void {
-    setAnnounce(text)
-    setTimeout(() => setAnnounce((current) => (current === text ? null : current)), 6_000)
+  const repliesOf = (answers: readonly Answer[]) => answers.map((answer) => answer.reply).join(', ')
+  /** That an answer given to what the item asks did not leave, and why where that is known; null when none is left behind. */
+  const unsentOf = (item: BotItem): string | null => {
+    const state = quickOf(item)
+    if (typeof state === 'object') return `${t().turn.notSent}: ${state.error}`
+    const draft = drafts[itemKey(item)]
+    if (state || !begun(draft) || item.questionId === null || draft.question !== item.questionId) return null
+    const { answered, of } = progressOf(draft)
+    return of > 0 && answered === of ? t().turn.notSent : null
+  }
+  // what was just done, by item, each in a place of its own: one that is over keeps it as long as another is under it,
+  // so that no Undo moves by itself
+  const [told, setTold] = useState<{ id: ItemKey | ''; text: string; over: boolean }[]>([])
+  const endTold = (which: (one: { id: string; text: string }) => boolean) =>
+    setTold((all) => {
+      const next = all.map((one) => (which(one) ? { ...one, over: true } : one))
+      while (next.at(-1)?.over) next.pop()
+      return next
+    })
+  /** Says it of the item, in the place of what was said of it; `stays` until something else is. */
+  function tell(id: ItemKey | '', text: string, stays = false): void {
+    setTold((all) => {
+      const own = all.findIndex((one) => one.id === id)
+      const at = own >= 0 ? own : all.findIndex((one) => one.over)
+      const one = { id, text, over: false }
+      return at < 0 ? [...all, one] : all.map((old, nth) => (nth === at ? one : old))
+    })
+    if (!stays) setTimeout(() => endTold((one) => one.id === id && one.text === text), SAID_MS)
+  }
+  const say = (text: string) => tell('', text)
+  const quietUntil = useRef(0)
+  /** What one press does on a row, unless the rows moved by themselves a moment ago: the press may be for another. */
+  const once = (act: () => void) => () => {
+    if (Date.now() >= quietUntil.current) act()
   }
   /** Lets the answers leave after the time to take them back; false when there is nothing to send or one is on its way. */
   function sendAnswer(item: BotItem, answers: Answer[], question: string | null): boolean {
@@ -554,12 +600,36 @@ export function App() {
     if (!answers.length || typeof quickOf(item) === 'string') return false
     sawQuestion(item, question)
     stopAnswering(item)
+    if (!threadOf(key)) spots.current.set(key, isOpen(item) && place.itemIn ? place.itemIn : spotOf(item))
+    delete beforeQuick.current[key]
     setAnswering((list) => [...list, key])
     setQuick((all) => ({ ...all, [key]: { state: 'pending', answers, question, board: item.questionId } }))
-    // an open card says it itself; a folded row has only this line to say so
-    if (!isOpen(item)) say(t().panel.answerLeaves(answers.map((answer) => answer.reply).join(', ')))
+    // an open card says it itself while it is in sight
+    tell(key, t().panel.answerLeaves(repliesOf(answers)), true)
     timers.current[key] = setTimeout(() => void deliver(item, key, answers, question), UNDO_MS)
     return true
+  }
+  // what a card held before the one press on its row, for its Undo
+  const beforeQuick = useRef<Record<ItemKey, Draft | null>>({})
+  /** Gives the recommended reply from the item's row, with the keyboard on its Undo. */
+  function quickAnswer(item: BotItem): void {
+    if (!item.quickReply) return
+    const key = itemKey(item)
+    const { question, label } = item.quickReply
+    const answers = [{ question: plainText(question), reply: plainText(label) }]
+    const before = drafts[key]
+    const asks = [{ question, replies: [{ label, recommended: true }] }]
+    if (!sendAnswer(item, answers, item.questionId)) return
+    beforeQuick.current[key] = before ?? null
+    // words typed in its card stay beside the reply
+    const from = before ?? startDraft(item.questionId, asks, Date.now())
+    setDraft(item, {
+      ...(from.question === item.questionId ? from : carried(from, item.questionId, asks, Date.now())),
+      held: { [answers[0]!.question]: answers[0]!.reply },
+      reopened: null,
+      at: Date.now()
+    })
+    focusSoon(() => rowButton(item)?.closest('li')?.querySelector<HTMLElement>('.row-undo'))
   }
   // by item: when its card goes on after an answer sent, called off when the item is answered again. A refused
   // answer keeps its card, so that it is not missed
@@ -568,12 +638,24 @@ export function App() {
     clearTimeout(sentTimers.current[itemKey(item)])
     setAnswering((list) => list.filter((key) => key !== itemKey(item)))
   }
+  /** The item's row goes where the board has it once the panel has said for a while that its answer was sent. */
+  function goOnLater(item: BotItem): void {
+    sentTimers.current[itemKey(item)] = setTimeout(() => {
+      holdCards()
+      quietUntil.current = Date.now() + QUIET_MS
+      stopAnswering(item)
+    }, SENT_SHOWN_MS)
+  }
   function undoQuick(item: BotItem): void {
     const key = itemKey(item)
     clearTimeout(timers.current[key])
     delete timers.current[key]
     stopAnswering(item)
-    setAnnounce(null)
+    holdCards()
+    if (inSight(item)) endTold(({ id }) => id === key)
+    else tell(key, t().panel.takenBack(repliesOf(quick[key]?.answers ?? [])))
+    if (key in beforeQuick.current) setDraft(item, beforeQuick.current[key]!)
+    delete beforeQuick.current[key]
     setQuick((all) => {
       const next = { ...all }
       delete next[key]
@@ -581,15 +663,21 @@ export function App() {
     })
     // an unfolded card puts the keyboard back on the question itself
     const thread = threadOf(key)
-    if (!isOpen(item)) (rowButton(item) ?? (thread && inCard(thread.id, '.item')))?.focus()
+    if (!isOpen(item))
+      (rowButton(item) ?? (thread && inCard(thread.id, '.item')))?.focus({ preventScroll: openKeys.length > 0 })
   }
   async function deliver(item: BotItem, key: ItemKey, answers: Answer[], question: string | null): Promise<void> {
     delete timers.current[key]
+    holdCards()
     setState(key, 'sending')
     // the card is about to leave its group: the keyboard goes on with the next one
     const rows = drawnRows()
     const at = rows.findIndex((row) => row.dataset.key === itemKey(item))
     const hadFocus = at >= 0 && rows[at]!.closest('li')?.contains(document.activeElement)
+    const refused = (error: string) => {
+      setState(key, { error })
+      tell(key, `${t().turn.notSent}: ${error}`)
+    }
     try {
       const answer = await orca.plugin.request('item.answer', {
         number: item.number,
@@ -599,11 +687,12 @@ export function App() {
         // Orca refuses a request holding an undefined value
         ...(question === null ? {} : { asked: question })
       })
-      setState(key, answer.sent ? 'sent' : { error: answer.reason ?? t().panel.notSent })
-      if (!answer.sent) return
+      holdCards()
+      if (!answer.sent) return refused(answer.reason ?? t().panel.notSent)
+      setState(key, 'sent')
       changeDraft(item, (draft) => unsentWords(draft, answers, Date.now()))
-      say(t().panel.quickSent(answers.map((answer) => answer.reply).join(', '), item.bot, item.number))
-      sentTimers.current[itemKey(item)] = setTimeout(() => stopAnswering(item), SENT_SHOWN_MS)
+      tell(key, t().panel.quickSent(repliesOf(answers), item.bot, item.number))
+      goOnLater(item)
       const wasOpen = goOnAfter(item)
       if (rows[at]?.closest('.thread')) {
         // the keyboard goes on with the first thread of yours, once the board says whose turn each is
@@ -614,9 +703,10 @@ export function App() {
       // the list keeps its place: once the card has folded, the row after it is in view, with the keyboard if it had it
       const next = rows[at + 1] ?? rows[at - 1]
       if (hadFocus) next?.focus({ preventScroll: true })
-      if (hadFocus || wasOpen) setTimeout(() => next?.scrollIntoView({ block: 'nearest' }))
+      const othersOpen = latest.current.openKeys.some((one) => one !== key)
+      if ((hadFocus || wasOpen) && !othersOpen) setTimeout(() => next?.scrollIntoView({ block: 'nearest' }))
     } catch (failure) {
-      setState(key, { error: failure instanceof Error ? failure.message : String(failure) })
+      refused(failure instanceof Error ? failure.message : String(failure))
     }
   }
 
@@ -624,6 +714,7 @@ export function App() {
   function goOnAfter(item: BotItem): Promise<void> | null {
     const { readBoard } = afterAnswer(latest.current.openKeys, itemKey(item))
     if (!readBoard) return null
+    quietUntil.current = Date.now() + QUIET_MS
     fold(itemKey(item))
     return refresh()
   }
@@ -637,7 +728,7 @@ export function App() {
     }
     delete readFor.current[key]
     pressed.current = key
-    const spot = threadOf(key) ? null : { kind: groupOf(item, board!, Date.now()), at: item.activityAt }
+    const spot = threadOf(key) ? null : (held.get(key) ?? spotOf(item))
     setPlace((all) => opened(all, key, spot))
     setOpenNote(null)
     if (details[key]?.status !== 'ready') await readDetail(item)
@@ -768,10 +859,11 @@ export function App() {
       setMerge(item, pr, state)
       if (!answered) return
       // the merge was the answer: the card folds as after an answer sent, and says so for a moment
+      holdCards()
       say(t().merge.answered(prRef(pr), item.bot))
       stopAnswering(item)
       setAnswering((list) => [...list, itemKey(item)])
-      sentTimers.current[itemKey(item)] = setTimeout(() => stopAnswering(item), SENT_SHOWN_MS)
+      goOnLater(item)
       changeDraft(item, (draft) => unsentWords(draft, [], Date.now()))
       void goOnAfter(item)
     } finally {
@@ -893,6 +985,17 @@ export function App() {
     mainItem && mainDetail && showsEvidence(mainItem) && evidenceLabel(mainItem, mainDetail) !== null ? mainItem : null
   /** The evidence stands in the place of the list, which keeps where it was scrolled to. */
   const covered = docked !== null && room === 'two'
+  /** Its own card is on screen, which says what becomes of an answer. */
+  const inSight = (item: BotItem) => tab === 'inbox' && isOpen(item) && !(covered && item === listItem)
+  /** So is its row, folded or not, with an Undo of its own while an answer leaves. */
+  const rowInSight = (item: BotItem) => {
+    const thread = threadOf(itemKey(item))
+    if (tab !== 'inbox') return false
+    if (thread) return shownIn(thread) === item
+    return (
+      !covered && listed!.groups.some(({ kind, items }) => items.includes(item) && (kind !== 'snoozed' || snoozedOpen))
+    )
+  }
   useEffect(() => {
     if (focus === null || !board || !placeRead) return
     const item = findItem(board.items, focus, board.servers)
@@ -1078,14 +1181,13 @@ export function App() {
               onOpenItem=${setFocus}
               here=${itemKey(item)}
               fresh=${isFresh}
+              unsent=${unsentOf}
               older=${olderIn.includes(view.id)}
               onOlder=${() =>
                 setOlderIn((all) => (all.includes(view.id) ? all.filter((id) => id !== view.id) : [...all, view.id]))}
             />`
           : null
       }
-      leaving=${leavingOf(view.entries.flatMap(({ item: one }) => (one && one !== item ? [one] : [])))}
-      onUndo=${undoQuick}
       open=${item !== null && isOpen(item)}
       editing=${inEdit}
       edit=${item ? null : editForm(view)}
@@ -1122,6 +1224,7 @@ export function App() {
     foldsOpen,
     fresh: isFresh,
     quick: quickOf,
+    unsent: unsentOf,
     answers: (item: BotItem) => quick[itemKey(item)]?.answers,
     onAnswer: (item: BotItem, answers: Answer[], question: string | null) => void sendAnswer(item, answers, question),
     onUndo: undoQuick,
@@ -1139,10 +1242,24 @@ export function App() {
       ),
     onMerge: (item: BotItem, pr: MergeablePr, step: MergeStep) => void mergeStep(item, pr, step),
     acts: (item: BotItem, thread: ThreadView | null) => {
-      if (!isOpen(item))
-        return isLeaving(item)
-          ? html`<button class="small-button" onClick=${() => undoQuick(item)}>${strings.undo}</button>`
-          : null
+      const state = quick[itemKey(item)]?.state
+      if (!isOpen(item) && isLeaving(item))
+        return html`<button
+          class="small-button row-undo"
+          aria-label=${strings.undoLabel(repliesOf(quick[itemKey(item)]!.answers))}
+          title=${strings.undoTitle(repliesOf(quick[itemKey(item)]!.answers))}
+          onClick=${() => undoQuick(item)}
+        >
+          ${strings.undo}
+        </button>`
+      // the place of Undo stays for a while: a press that comes too late reaches nothing
+      if (!isOpen(item) && answering.includes(itemKey(item)) && (state === 'sending' || state === 'sent'))
+        return html`<span
+          class="small-button row-undo gone"
+          aria-label=${state === 'sent' ? strings.sentShort(item.bot) : strings.sendingNow}
+          >${state === 'sent' ? html`<${Icon} name="check" size=${12} />${strings.sentHere}` : '…'}</span
+        >`
+      if (thread && !isOpen(item)) return null
       if (thread) return inParts(thread, item) ? null : html`${threadActs(thread)}${editForm(thread)}`
       const kind = choosing?.key === itemKey(item) ? choosing.kind : null
       const ask = (next: Choosing) => {
@@ -1160,13 +1277,32 @@ export function App() {
               item,
               threads.find((one) => one.id === id)!
             ))
-      return html`<${RowActs}
-          threads=${threads.length}
-          choosing=${kind}
-          onAdd=${() => (threads.length > 1 ? ask('add') : void addItem(item, threads[0]!))}
-          onPin=${() => (threads.length >= MAX_THREADS ? ask('pin') : void pinItem(item))}
-        />
-        ${kind ? html`<${ThreadChooser} kind=${kind} threads=${threads} onPick=${pick} onCancel=${cancel} />` : null}`
+      const pin = () => (threads.length >= MAX_THREADS ? ask('pin') : void pinItem(item))
+      const waits = item.status === 'needs_you' || readyRefs(item).length > 0
+      return html`${
+        isOpen(item)
+          ? html`<${RowActs}
+              threads=${threads.length}
+              choosing=${kind}
+              onAdd=${() => (threads.length > 1 ? ask('add') : void addItem(item, threads[0]!))}
+              onPin=${pin}
+            />`
+          : kind
+            ? null
+            : html`<${LineActs}
+                item=${item}
+                replies=${unsentOf(item) === null}
+                choosing=${threads.length >= MAX_THREADS ? false : null}
+                onReply=${once(() => quickAnswer(item))}
+                onSnooze=${
+                  waits && !isSnoozed(item, now)
+                    ? once(() => void snooze(item, snoozeChoices(Date.now())[0]!.until))
+                    : null
+                }
+                onPin=${once(pin)}
+              />`
+      }
+      ${kind ? html`<${ThreadChooser} kind=${kind} threads=${threads} onPick=${pick} onCancel=${cancel} />` : null}`
     }
   }
   // why some bots could not be read, and why the last refresh failed: above the list or the requests
@@ -1205,10 +1341,14 @@ export function App() {
     filterBy(NO_FILTER)
     focusSoon(() => document.querySelector<HTMLElement>(docked ? '.ev-head .link' : '.items-list .chip'))
   }
-  // the rows of the list a filter leaves out, or all of them under the evidence
-  const outOfSight = live!.items.filter(
-    (item) => !threadOf(itemKey(item)) && (covered || !listed.groups.some(({ items }) => items.includes(item)))
-  )
+  /** What was just done, less what an open card says itself, with the Undo of an answer whose row is not in sight. */
+  const toldNow = told.flatMap(({ id, text }) => {
+    const item = live!.items.find((one) => itemKey(one) === id)
+    const state = item && quickOf(item)
+    if (item && state && state !== 'sent' && inSight(item)) return []
+    const reply = item && state === 'pending' && !rowInSight(item) ? repliesOf(quick[id as ItemKey]!.answers) : null
+    return [{ id, text, leaving: item && reply !== null ? { item, reply } : null }]
+  })
   const machineStalls = filtered ? [] : machineStallsOf(board)
   /** The rows of a group under its heading, which a filter for that group has said already. */
   const groupRows = (kind: GroupKind) => {
@@ -1319,7 +1459,7 @@ export function App() {
           </dl>`
         : null
     }
-    <p class="announce" role="status" aria-live="polite">${announce ?? ''}</p>
+    <${ToldBar} told=${toldNow} onUndo=${undoQuick} />
     ${
       tab === 'requests'
         ? html`${notices}
@@ -1423,10 +1563,6 @@ export function App() {
                     />`
                   : null
               }
-              <${StillLeaving}
-                answers=${leavingOf(outOfSight)}
-                onUndo=${undoQuick}
-              />
             </div>
           </div>`
     }

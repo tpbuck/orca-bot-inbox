@@ -5,6 +5,7 @@ import { choices, itemKey, type ItemKey } from '../items'
 import { t } from '../i18n'
 import type { Board, BotItem } from '../protocol'
 import { topicOf } from '../topic'
+import type { Spot } from './layout'
 
 /** What narrows the list: an item has to fit all that is set. A bot and a group are never set together. */
 export type Filter = {
@@ -40,23 +41,23 @@ export type Listed = {
   pinnedToo: number
 }
 
-/** `open`: the item open in the list, with where it stood as it was opened: it stays there until it is folded. */
+/**
+ * `open`: the item open in the list, with where it stood as it was opened: it stays there until it is folded.
+ * `held`: where those stood that were answered a moment ago, which stay there too.
+ */
 export function listOf(
   board: Board,
   filter: Filter,
   now: number,
-  open: { key: ItemKey; spot: { kind: GroupKind; at: number } | null } | null
+  open: { key: ItemKey; spot: Spot | null } | null,
+  held: ReadonlyMap<ItemKey, Spot> = new Map()
 ): Listed {
+  const spotOf = (item: BotItem) => (open?.key === itemKey(item) ? open.spot : null) ?? held.get(itemKey(item))
   const rest = restOf(board).items
   const listed = new Set(rest)
-  const kindOf = new Map(
-    board.items.map(
-      (item) => [item, (open?.key === itemKey(item) ? open.spot?.kind : null) ?? groupOf(item, board, now)] as const
-    )
-  )
+  const kindOf = new Map(board.items.map((item) => [item, spotOf(item)?.kind ?? groupOf(item, board, now)] as const))
   /** The item as its place in its group is worked out. */
-  const placed = (item: BotItem) =>
-    open?.spot && open.key === itemKey(item) ? { ...item, activityAt: open.spot.at } : item
+  const placed = (item: BotItem) => ({ ...item, activityAt: spotOf(item)?.at ?? item.activityAt })
   const members = (id: string) => board.groups.find((group) => group.id === id)?.members ?? []
   const fits = (item: BotItem, by: Filter) =>
     (by.kind === null || kindOf.get(item) === by.kind) &&
