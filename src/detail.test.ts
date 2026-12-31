@@ -124,6 +124,7 @@ test('what explains an ask is its text without the decisions, or nothing when it
     'Pourquoi.\n\nOn y va ?'
   )
   assert.equal(plainText('[a](b) **c** `d`'), 'a c d')
+  assert.equal(plainText('[a](https://example.com/b_(c)), then [d](e)'), 'a, then d')
 })
 
 test('an ask written as a decision brief comes with its sections; other asks have none', () => {

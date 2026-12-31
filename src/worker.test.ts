@@ -1081,7 +1081,7 @@ test("a paired server's bots are read on that server, this computer's bots here"
         unreachable: []
       })
     const bot = args[args.indexOf('--bot') + 1]
-    const remote = args.includes('--environment')
+    const remote = !args.includes('local')
     // as Orca answers: a server's bot is unknown to the other computer
     if ((bot === 'Reviewer') !== remote) throw new Error(`No bot named ${bot}`)
     return envelope({ items: [{ number: bot === 'Reviewer' ? 76 : 3, status: 'needs_you', title: 'T', createdAt: 1 }] })
@@ -1102,8 +1102,8 @@ test("a paired server's bots are read on that server, this computer's bots here"
   assert.deepEqual(board.servers, { Reviewer: 'build-mac' })
   const list = calls.find((args) => args.includes('Reviewer'))!
   assert.deepEqual(list.slice(-3), ['--environment', 'build-mac', '--json'])
-  assert.ok(!calls.find((args) => args.includes('Local'))!.includes('--environment'))
-  assert.ok(!calls[0]!.includes('--environment'))
+  assert.deepEqual(calls.find((args) => args.includes('Local'))!.slice(-3), ['--environment', 'local', '--json'])
+  assert.deepEqual(calls[0], ['bot', 'list', '--environment', 'local', '--json'])
 })
 
 test('an item, a chat or a bot of the last read names the server to ask', async () => {
@@ -1171,10 +1171,16 @@ test("an item of a paired server's bot is shown and answered on that server", as
   const send = calls.find((args) => args[0] === 'orchestration')!
   assert.equal(send[send.indexOf('--to') + 1], 'bot:Reviewer')
   assert.deepEqual(send.slice(-3), ['--environment', 'build-mac', '--json'])
-  // this computer's bot: no --environment, as before
+  // this computer's bot: read and answered here, whatever server the environment names
   calls.length = 0
   await answerItem(runner, 76, [{ question: 'Q', reply: 'Oui' }])
-  assert.ok(calls.every((args) => !args.includes('--environment')))
+  assert.deepEqual(
+    calls.map((args) => args.slice(-3)),
+    [
+      ['--environment', 'local', '--json'],
+      ['--environment', 'local', '--json']
+    ]
+  )
 })
 
 test("a picture is read only when the item's current question holds it, on the item's own server", async () => {
@@ -1210,7 +1216,7 @@ test("a picture is read only when the item's current question holds it, on the i
   assert.deepEqual(reads, [[path, 'NAS', 0]])
   // the item of the same number here is another item, not shown yet: read first, on this computer
   await pictures.part(76, 'e7-0', 1, null)
-  assert.deepEqual(calls[1], ['bot', 'item', 'show', '76', '--json'])
+  assert.deepEqual(calls[1], ['bot', 'item', 'show', '76', '--environment', 'local', '--json'])
   assert.deepEqual(reads[1], [path, null, 1])
 })
 

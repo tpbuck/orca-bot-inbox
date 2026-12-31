@@ -26,7 +26,7 @@ function setup(nas: { answers: number | null; listed?: boolean }) {
     if (takes > timeoutMs) throw new Error(`timed out after ${timeoutMs / 1_000} s`)
   }
   const runner = async (args: string[], timeoutMs?: number): Promise<string> => {
-    const far = args.includes('--environment')
+    const far = !args.includes('local')
     if (args[1] === 'list') {
       if (far) {
         await onNas(timeoutMs)

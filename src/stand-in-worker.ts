@@ -9,7 +9,10 @@ import { carryPost, carryStored, panelSide } from './orca-bridge'
 import { SERVER_RETRY_AFTER_MS } from './server/bot-reads'
 
 const realEnv = Object.fromEntries(
-  ['HOME', 'PATH', 'ORCA_CLI_COMMAND', 'ORCA_USER_DATA_PATH'].map((name) => [name, process.env[name]])
+  ['HOME', 'PATH', 'ORCA_CLI_COMMAND', 'ORCA_USER_DATA_PATH', 'ORCA_ENVIRONMENT'].map((name) => [
+    name,
+    process.env[name]
+  ])
 )
 const realSetInterval = globalThis.setInterval
 const realSetTimeout = globalThis.setTimeout
@@ -59,22 +62,24 @@ export function serverAway(name: string | null, { paired = true }: { paired?: bo
   writeFileSync(join(home, 'away'), name ?? '')
   answer('environments', { environments: paired ? [{ id: 'nas-id', name: 'NAS' }] : [] })
 }
-/** The items the worker asked for, one command line each. */
-export const itemCalls = (): string[] => {
-  const log = join(home, 'items.log')
+/** The lines a stand-in wrote to one of its logs. */
+const logged = (name: string): string[] => {
+  const log = join(home, name)
   return existsSync(log) ? readFileSync(log, 'utf8').split('\n').filter(Boolean) : []
 }
+/** The items the worker asked for, one command line each. */
+export const itemCalls = (): string[] => logged('items.log')
 /** The mail the worker sent, one command line each. */
 export const sentMail = (): string[] => {
   const log = join(home, 'sent.log')
   return existsSync(log) ? readFileSync(log, 'utf8').split('\u0000').filter(Boolean) : []
 }
 
+/** The panels the worker had Orca open, one command line each. */
+export const panelsOpened = (): string[] => logged('opened.log')
+
 /** What the worker asked `gh`, one command line each, when the test's `gh` starts with `LOGS_GH`. */
-export const ghCalls = (): string[] => {
-  const log = join(home, 'gh.log')
-  return existsSync(log) ? readFileSync(log, 'utf8').split('\n').filter(Boolean) : []
-}
+export const ghCalls = (): string[] => logged('gh.log')
 export const LOGS_GH = `echo "$*" >> "${home}/gh.log"`
 /** What GitHub says of the pull request from now on, for a `gh` whose `pr view` runs `VIEWS_PR`. */
 export const viewsPr = (view: object) => writeFileSync(join(home, 'pr.json'), JSON.stringify(view))
@@ -96,12 +101,18 @@ export async function startWorker({
   process.env.ORCA_CLI_COMMAND = script(
     'orca',
     `cd "${home}"
-on=here
+on=$ORCA_ENVIRONMENT
 for word; do
-  [ "$before" = --environment ] && on=$word
+  [ "$before" = --environment ] && on=$word && named=yes
   [ "$before" = --bot ] && bot=$word
   before=$word
 done
+case "$named $*" in
+' environment list'*) ;;
+'yes environment'*) echo "local is not a saved environment" >&2; exit 1 ;;
+' '*) echo "$1 $2 $3" >> unnamed.log ;;
+esac
+case "$on" in ''|local) on=here ;; esac
 case "$*" in *done,canceled*) ;; 'bot item list'*) echo "$*" >> items.log ;; esac
 [ -f first.sh ] && . ./first.sh
 [ "$on" != here ] && [ "$on" = "$(cat away 2>/dev/null)" ] && { echo "Orca server $on is not answering" >&2; exit 1; }
@@ -111,6 +122,8 @@ case "$*" in
 *done,canceled*) exec cat none.json ;;
 'bot item list'*) exec cat "$bot.json" ;;
 'bot item show'*) exec cat "show-$on-$4.json" ;;
+'plugin list'*) echo '{"ok":true,"result":{"plugins":[{"pluginKey":"example.bot-inbox"}]}}' ;;
+'plugin open'*) echo "$*" >> opened.log; echo '{"ok":true,"result":{}}' ;;
 'agent list'*) echo '{"ok":true,"result":{"agents":[]}}' ;;
 'orchestration send'*) printf '%s\\0' "$*" >> sent.log; echo '{"ok":true,"result":{}}' ;;
 *) exit 1 ;;
@@ -149,8 +162,10 @@ export async function readThrough(worker: TestWorker): Promise<Board> {
 /** Stops the worker, puts this machine's own settings back, and fails on what it posted or stored that Orca would not take. */
 export async function stopWorker(worker: TestWorker | undefined): Promise<void> {
   await worker?.deactivate()
+  const unnamed = logged('unnamed.log')
   rmSync(join(home, 'sent.log'), { force: true })
-  for (const file of ['gh.log', 'items.log', 'first.sh', 'away']) rmSync(join(home, file), { force: true })
+  for (const file of ['gh.log', 'items.log', 'opened.log', 'unnamed.log', 'first.sh', 'away'])
+    rmSync(join(home, file), { force: true })
   globalThis.setInterval = realSetInterval
   globalThis.setTimeout = realSetTimeout
   waits.forEach((wait) => clearTimeout(wait))
@@ -159,6 +174,8 @@ export async function stopWorker(worker: TestWorker | undefined): Promise<void> 
     if (value === undefined) delete process.env[name]
     else process.env[name] = value
   }
+  // Orca sends a command that does not say its computer wherever ORCA_ENVIRONMENT or a pairing code points
+  if (unnamed.length) throw new Error(`without --environment: ${[...new Set(unnamed)].join(', ')}`)
   for (const { event, payload } of worker?.posts ?? []) carryPost(event, payload)
   for (const stored of worker?.host.callsOf('storage.set') ?? []) carryStored(stored as { key: string; value: unknown })
 }
