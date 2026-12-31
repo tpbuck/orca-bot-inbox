@@ -440,7 +440,9 @@ const en = {
       `"${reply}" to ${item}, was sent to ${bot}. It stays in the list until ${bot} reads it.`,
     snoozed: (item: string, day: string) => `${item}: snoozed until ${day}`,
     awake: (item: string) => `${item}: no longer snoozed`,
-    undoSnooze: (item: string) => `Undo snoozing ${item}`
+    undoSnooze: (item: string) => `Undo snoozing ${item}`,
+    notSnoozed: (item: string, why: string) => `${item}: not snoozed: ${why}`,
+    notAwake: (item: string, why: string) => `${item}: still snoozed: ${why}`
   },
   turn: {
     yours: 'Your turn',
@@ -1047,7 +1049,9 @@ const fr: Strings = {
       `« ${reply} » pour ${item}, envoyé à ${bot}. La carte reste dans la liste jusqu'à ce qu'il la lise.`,
     snoozed: (item, day) => `${item} : reportée au ${day}`,
     awake: (item) => `${item} : n'est plus reportée`,
-    undoSnooze: (item) => `Annuler le report de ${item}`
+    undoSnooze: (item) => `Annuler le report de ${item}`,
+    notSnoozed: (item, why) => `${item} : pas reportée : ${why}`,
+    notAwake: (item, why) => `${item} : toujours reportée : ${why}`
   },
   turn: {
     yours: 'À toi',
@@ -1635,7 +1639,9 @@ const ko: Strings = {
       `${item}: ${bot}에게 「${reply}」 답변을 보냈습니다. ${bot}에서 읽을 때까지 목록에 남습니다.`,
     snoozed: (item, day) => `${item}: ${day}까지 미룸`,
     awake: (item) => `${item}: 더 이상 미루지 않음`,
-    undoSnooze: (item) => `${item} 미루기 취소`
+    undoSnooze: (item) => `${item} 미루기 취소`,
+    notSnoozed: (item, why) => `${item}: 미루지 못했습니다: ${why}`,
+    notAwake: (item, why) => `${item}: 아직 미뤄져 있습니다: ${why}`
   },
   turn: {
     yours: '내 차례',

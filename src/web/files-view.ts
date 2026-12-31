@@ -5,7 +5,8 @@ import type { BotItem } from '../protocol'
 import { maxFileBytes, type QuestionFile } from '../files'
 import { t } from '../i18n'
 import { Icon } from './icon'
-import { keepKeysQuiet, LargeDialog } from './large-dialog'
+import { keepKeysQuiet } from './keyboard'
+import { LargeDialog } from './large-dialog'
 import { inWrittenOrder } from './markdown'
 import { Markdown } from './markdown-view'
 import { mayRetry, readParts, type ReadPart, type Why } from './pictures-view'
@@ -89,9 +90,10 @@ type OpenFileProps = { item: FileOf; file: QuestionFile; onClosed: () => void }
 function useFile(item: FileOf, file: QuestionFile) {
   const [state, setState] = useState<FileState | undefined>(undefined)
   const [tries, setTries] = useState(0)
+  useEffect(() => setState(undefined), [tries])
+  // attached anew under its name, the one read before stays until the new one is
   useEffect(() => {
     let open = true
-    setState(undefined)
     void loadFile(
       (input) => orca.plugin.request('item.file', input),
       item,
@@ -101,7 +103,7 @@ function useFile(item: FileOf, file: QuestionFile) {
     return () => {
       open = false
     }
-  }, [tries])
+  }, [tries, file.id])
   return { state, retry: () => setTries(tries + 1) }
 }
 
@@ -116,7 +118,13 @@ const FileHead = ({ file, onClose }: { file: QuestionFile; onClose: () => void }
 export function FileBeside({ item, file, onClosed }: OpenFileProps) {
   const { state, retry } = useFile(item, file)
   const section = useRef<HTMLElement | null>(null)
-  useEffect(() => section.current?.focus({ preventScroll: true }), [])
+  // what is typed on for a file that closed is not for the panel, whatever closed it
+  useEffect(() => {
+    const shown = section.current!
+    return () => {
+      if (shown.contains(document.activeElement)) keepKeysQuiet()
+    }
+  }, [])
   return html`<section
     class="open-file"
     ref=${section}
@@ -124,10 +132,7 @@ export function FileBeside({ item, file, onClosed }: OpenFileProps) {
     aria-label=${file.name}
     onKeyDown=${(event: KeyboardEvent) => {
       event.stopPropagation()
-      if (event.key !== 'Escape') return
-      // held down, it would go on to fold the card
-      keepKeysQuiet()
-      onClosed()
+      if (event.key === 'Escape') onClosed()
     }}
   >
     <${FileHead} file=${file} onClose=${onClosed} />
@@ -165,6 +170,10 @@ function FileOver({ item, file, onClosed }: OpenFileProps) {
   <//>`
 }
 
+/** The open file among those the item has now, also one attached anew under its name; null once it has it no more. */
+export const stillIn = (files: readonly QuestionFile[], open: QuestionFile): QuestionFile | null =>
+  files.find((file) => file.id === open.id) ?? files.find((file) => file.name === open.name) ?? null
+
 /** What opens a file beside its card; null where it opens over the panel. */
 export type OpenBeside = ((file: QuestionFile) => void) | null
 
@@ -178,9 +187,13 @@ export function QuestionFiles({
   files: readonly QuestionFile[]
   onOpen: OpenBeside
 }) {
-  const [open, setOpen] = useState<QuestionFile | null>(null)
-  return html`<${FileButtons} files=${files} onOpen=${onOpen ?? setOpen} over=${onOpen === null} />
-    ${open && !onOpen ? html`<${FileOver} key=${open.id} item=${item} file=${open} onClosed=${() => setOpen(null)} />` : null}`
+  const [opened, setOpen] = useState<QuestionFile | null>(null)
+  const beside = onOpen !== null
+  // none comes back by itself once there is room for it over the panel again
+  useEffect(() => setOpen(null), [beside])
+  const open = opened && stillIn(files, opened)
+  return html`<${FileButtons} files=${files} onOpen=${onOpen ?? setOpen} over=${!beside} />
+    ${open && !beside ? html`<${FileOver} key=${open.name} item=${item} file=${open} onClosed=${() => setOpen(null)} />` : null}`
 }
 
 type Files = readonly QuestionFile[]
