@@ -35,7 +35,7 @@ import { NO_FILTER, filterName, isOn, listOf, type Filter } from './list'
 import { FilterBar, ItemsList, LineActs, ListLine } from './list-view'
 import { StallLine, type NudgeState } from './meta-view'
 import { StatusLine, StatusPanel } from './status-view'
-import { closeConfirms, nextMerge, requestMerge, type MergeEntry, type MergeStep } from './merge-view'
+import { closeConfirms, isMerging, nextMerge, requestMerge, type MergeEntry, type MergeStep } from './merge-view'
 import { prRef, readyPrs, type MergeablePr } from '../merge'
 import { prKey } from '../quality'
 import { ViewSwitch, type Tab } from './nav-view'
@@ -43,7 +43,9 @@ import { Icon } from './icon'
 import { followBoard } from './live-updates'
 import { readNotice } from './read-notice'
 import { isFresh as isFreshAsk, markSeen as markRead, seenFrom, type Seen } from './seen'
+import { useKeyboard } from './keyboard'
 import { isTypedIn, keyRows } from './keys'
+import { stillIn } from './files-view'
 import { useAtHand } from './at-hand'
 import { useSteadyCards } from './steady'
 import { cut, named, ToldBar, type Undo } from './told-view'
@@ -385,8 +387,11 @@ const listStart = () =>
   document.querySelector<HTMLElement>('.items-list .item') ?? document.querySelector<HTMLElement>('.items-list')
 
 export function App() {
-  const holdCards = useSteadyCards()
+  /** The changes of a thread that a press asked for and that are not drawn yet. */
+  const asked = useRef(0)
+  const holdCards = useSteadyCards(asked)
   const atHand = useAtHand()
+  const keyboard = useKeyboard(asked)
   const [board, setBoard] = useState<Board | null>(null)
   // time goes by between two reads, and a saved board may be days old: what counts by age or snooze goes by the clock
   const now = Date.now()
@@ -637,6 +642,8 @@ export function App() {
     // but once some of several questions are answered, the next answers can follow
     if (!answers.length || state === 'pending' || state === 'sending' || (state === 'sent' && item.asks.length < 2))
       return false
+    // a reply given while a merge runs would reach the bot after it was told of the merge
+    if ([...mergingNow.current.values()].includes(key)) return false
     // from its row it was not opened: it is seen once the answer has left
     if (isOpen(item)) sawQuestion(item, question)
     stopAnswering(item)
@@ -711,6 +718,7 @@ export function App() {
     setState(key, 'sending')
     // the card is about to leave its group: the keyboard goes on with the next one
     const rows = drawnRows()
+    const mayMove = keyboard.byItself()
     const at = rows.findIndex((row) => row.dataset.key === itemKey(item))
     const hadFocus = at >= 0 && rows[at]!.closest('li')?.contains(document.activeElement)
     const refused = (error: string) => {
@@ -746,14 +754,15 @@ export function App() {
       if (rows[at]?.closest('.thread')) {
         // the keyboard goes on with the first thread of yours, once the board says whose turn each is
         await wasOpen
-        if (hadFocus) focusSoon(nextOfYours)
+        if (hadFocus) focusSoon(nextOfYours, mayMove)
         return
       }
       // the list keeps its place: once the card has folded, the row after it is in view, with the keyboard if it had it
       const next = rows[at + 1] ?? rows[at - 1]
-      if (hadFocus) next?.focus({ preventScroll: true })
+      const goesOn = mayMove()
+      if (hadFocus && goesOn) next?.focus({ preventScroll: true })
       const open = latest.current.openKey
-      if ((hadFocus || wasOpen) && (open === null || open === key))
+      if (goesOn && (hadFocus || wasOpen) && (open === null || open === key))
         setTimeout(() => next?.scrollIntoView({ block: 'nearest' }))
     } catch (failure) {
       refused(failure instanceof Error ? failure.message : String(failure))
@@ -871,41 +880,55 @@ export function App() {
     const state = details[itemKey(item)]
     return state?.status === 'ready' ? state.detail.questionId : item.questionId
   }
+  const asking = (item: BotItem): MergeEntry['asks'] => [item.questionId, readAs(item)]
   const setMerge = (item: BotItem, pr: MergeablePr, state: MergeEntry['state'] | null) =>
     setMerges((all) => {
       const entries = { ...all[itemKey(item)] }
-      if (state) entries[prKey(pr)] = { pr, state, asks: [item.questionId, readAs(item)] }
+      // what it asked is that of the press on its button, whatever it asks by the confirm or the end of the merge
+      const before = state === 'confirming' ? undefined : entries[prKey(pr)]
+      if (state) entries[prKey(pr)] = { pr, state, asks: before?.asks ?? asking(item) }
       else delete entries[prKey(pr)]
       return { ...all, [itemKey(item)]: entries }
     })
-  // a confirm holds for the commit and base it was pressed for
+  // a confirm holds for the question, the commit and the base it was pressed for
   useEffect(() => {
     if (!board) return
     setMerges((all) => {
       const next = Object.entries(all).map(([key, entries]) => {
         const item = board.items.find((one) => itemKey(one) === key)
         const quality = board.quality[key] ?? []
-        return [key, closeConfirms(entries, quality, item ? readyPrs(item, quality) : [])] as const
+        return [
+          key,
+          closeConfirms(entries, quality, item ? readyPrs(item, quality) : [], item ? asking(item) : [])
+        ] as const
       })
       return next.some(([key, entries]) => entries !== all[key]) ? Object.fromEntries(next) : all
     })
-  }, [board])
-  // the merges under way, by item and pull request: a second press before the card redraws sends nothing
-  const mergingNow = useRef(new Set<string>())
+  }, [board, details])
+  // the merges under way, by item and pull request, each with its item: a second press before the card redraws sends
+  // nothing, and neither does a reply
+  const mergingNow = useRef(new Map<string, ItemKey>())
   /** A press asks to confirm; only the confirm merges, and the card then says how it went. */
   async function mergeStep(item: BotItem, pr: MergeablePr, step: MergeStep): Promise<void> {
     const key = `${itemKey(item)} ${prKey(pr)}`
-    const next = nextMerge(mergingNow.current.has(key) ? 'merging' : merges[itemKey(item)]?.[prKey(pr)]?.state, step)
+    const entry = merges[itemKey(item)]?.[prKey(pr)]
+    const next = nextMerge(mergingNow.current.has(key) ? 'merging' : entry?.state, step)
     if (next === undefined) return
+    if (next === 'merging') {
+      // the merge is said to be the answer: another one that has not left yet is taken back, so that the bot gets one
+      if (quickOf(item) === 'sending') return setMerge(item, pr, { error: t().merge.answeredFirst(item.bot) })
+      if (isLeaving(item)) undoQuick(item)
+    }
     setMerge(item, pr, next)
     if (step === 'look') void readDetail(item)
     if (next !== 'merging') return
-    mergingNow.current.add(key)
+    mergingNow.current.set(key, itemKey(item))
     try {
       const { state, answered } = await requestMerge(
         (input) => orca.plugin.request('pr.merge', input, { timeoutMs: MERGE_TIMEOUT_MS }),
         item,
-        pr
+        pr,
+        entry!.asks.at(-1)!
       )
       setMerge(item, pr, state)
       if (!answered) return
@@ -936,21 +959,28 @@ export function App() {
       if (isLeaving(item)) return
       tell(key, t().told.snoozed(named(item), t().dayLabel(until)), false, {
         label: t().told.undoSnooze(named(item)),
-        act: () => void snooze(item, before).then(() => focusSoon(() => rowButton(item)))
+        act: () => {
+          const mayMove = keyboard.afterPress()
+          void snooze(item, before).then(() => focusSoon(() => rowButton(item), mayMove))
+        }
       })
     } catch (failure) {
-      setOpenNote({ key: itemKey(item), text: failure instanceof Error ? failure.message : String(failure) })
+      const why = failure instanceof Error ? failure.message : String(failure)
+      if (latest.current.openKey === key) setOpenNote({ key, text: why })
+      // folded, nothing else would say it
+      else tell(key, (until === null ? t().told.notAwake : t().told.notSnoozed)(named(item), why))
     }
   }
 
-  /** The element once the change it follows is drawn, with the keyboard, the panel staying where it is. */
-  const focusSoon = (find: () => HTMLElement | null | undefined) =>
-    setTimeout(() => find()?.focus({ preventScroll: true }), 100)
+  /** The element once the change it follows is drawn, with the keyboard if it may still move, the panel staying where it is. */
+  const focusSoon = (find: () => HTMLElement | null | undefined, mayMove = keyboard.afterPress(), after = 100) =>
+    setTimeout(() => mayMove() && find()?.focus({ preventScroll: true }), after)
   const inCard = (thread: string, part: string) =>
     document.querySelector<HTMLElement>(`[data-thread="${CSS.escape(thread)}"] ${part}`)
   /** Changes the pinned threads, as the worker keeps them; the board with them, or null when it failed. */
   async function changeThread(change: ThreadChange): Promise<Board | null> {
     setChoosing(null)
+    asked.current++
     try {
       const next = await orca.plugin.request('thread.change', change)
       setBoard(next)
@@ -959,6 +989,8 @@ export function App() {
     } catch (failure) {
       setThreadError(failure instanceof Error ? failure.message : String(failure))
       return null
+    } finally {
+      setTimeout(() => asked.current--, 100)
     }
   }
   /** Whether a thread holds the item: one that closed in the meantime can't be pinned or added. */
@@ -967,6 +999,7 @@ export function App() {
   /** Folds whichever item of the thread is open: once it is not pinned any more, none opens in the list. */
   const foldAll = (thread: ThreadView) => thread.entries.forEach((one) => fold(itemKey(one)))
   async function pinItem(item: BotItem, replace?: string): Promise<void> {
+    const mayMove = keyboard.afterPress()
     const { bot, number } = item
     const replaced = threads.find((one) => one.id === replace)
     // Orca refuses a request holding an undefined value, so `replace` is left out when there is none
@@ -976,44 +1009,50 @@ export function App() {
     fold(itemKey(item))
     if (replaced) foldAll(replaced)
     setTimeout(() => {
+      if (!mayMove()) return
       rowButton(item)?.focus()
       rowButton(item)?.closest('.thread')?.scrollIntoView({ block: 'nearest' })
     }, 100)
   }
   async function addItem(item: BotItem, thread: { id: string; name: string }, fromCard = false): Promise<void> {
+    const mayMove = keyboard.afterPress()
     const rows = drawnRows()
     const at = rows.findIndex((row) => row.dataset.key === itemKey(item))
     const { bot, number } = item
     if (!isPinned(await changeThread({ do: 'add', thread: thread.id, bot, number }), item)) return
     say(t().focus.added(named(item), thread.name))
     fold(itemKey(item))
-    focusSoon(() => (fromCard ? inCard(thread.id, '.item') : (rows[at + 1] ?? listStart())))
+    focusSoon(() => (fromCard ? inCard(thread.id, '.item') : (rows[at + 1] ?? listStart())), mayMove)
   }
   async function unpin(thread: ThreadView): Promise<void> {
+    const mayMove = keyboard.afterPress()
     if (!(await changeThread({ do: 'unpin', thread: thread.id }))) return
     foldAll(thread)
     const [first] = thread.entries
     // a thread of one item that has no name of its own is that item
     const alone = thread.entries.length === 1 && first?.title === thread.name
     if (!thread.done) say(t().focus.backInList(alone ? named(first) : thread.name))
-    focusSoon(() => document.querySelector<HTMLElement>('.thread .item') ?? listStart())
+    focusSoon(() => document.querySelector<HTMLElement>('.thread .item') ?? listStart(), mayMove)
   }
   async function takeOut(thread: ThreadView, { bot, number, title, item }: ThreadEntry): Promise<void> {
+    const mayMove = keyboard.afterPress()
     if (!(await changeThread({ do: 'take_out', thread: thread.id, bot, number }))) return
     if (item) say(t().focus.backInList(named({ number, title })))
     fold(itemKey({ bot, number }))
-    focusSoon(() => inCard(thread.id, '.edit') ?? listStart())
+    focusSoon(() => inCard(thread.id, '.edit') ?? listStart(), mayMove)
   }
   async function leaveOut(thread: ThreadView, { bot, number }: BotItem): Promise<void> {
+    const mayMove = keyboard.afterPress()
     if (await changeThread({ do: 'leave_out', thread: thread.id, bot, number }))
-      focusSoon(() => inCard(thread.id, '.item'))
+      focusSoon(() => inCard(thread.id, '.item'), mayMove)
   }
   /** Ends the name's form: a name is kept, null takes the bot's title back, none leaves it as it was. */
   async function endRename(thread: ThreadView, name?: string | null): Promise<void> {
+    const mayMove = keyboard.afterPress()
     // refused, the form stays with what was typed
     if (name !== undefined && !(await changeThread({ do: 'rename', thread: thread.id, name }))) return
     moveTo({ editing: null })
-    focusSoon(() => inCard(thread.id, '.edit'))
+    focusSoon(() => inCard(thread.id, '.edit'), mayMove)
   }
 
   // the worker reads the bots on its own and says when what they show changed
@@ -1039,17 +1078,24 @@ export function App() {
   const wide = room === 'wide'
   // a file open beside its card, and what had the keyboard as it was opened; it goes with the card
   const [file, setFile] = useState<{ of: ItemKey; file: QuestionFile; from: HTMLElement | null } | null>(null)
-  const openFile = file && file.of === openKey ? file : null
-  useEffect(() => setFile(null), [openKey])
-  const openBeside = (item: BotItem, one: QuestionFile) =>
+  // and with the question that had it: it stays through one that still has it, where it was
+  const openState = openKey === null ? undefined : details[openKey]
+  const filesNow = openState?.status === 'ready' ? openState.detail.files.attached : null
+  const fileNow = file && file.of === openKey ? (filesNow ? stillIn(filesNow, file.file) : file.file) : null
+  useEffect(() => setFile(null), [openKey, room])
+  useEffect(() => {
+    if (file && !fileNow) setFile(null)
+  }, [file, fileNow])
+  function openBeside(item: BotItem, one: QuestionFile): void {
     setFile({ of: itemKey(item), file: one, from: document.activeElement as HTMLElement | null })
+    // what is typed next is not for the card: only a press opens a file, and gives it the keyboard
+    focusSoon(() => document.querySelector<HTMLElement>('.open-file'), keyboard.afterPress(), 0)
+  }
   function closeFile(): void {
+    const from = file?.from
     setFile(null)
     // drawn again first: the details, where its button may be, are hidden behind it
-    setTimeout(() => {
-      if (openFile?.from?.isConnected) openFile.from.focus({ preventScroll: true })
-      else if (openItem) rowButton(openItem)?.focus({ preventScroll: true })
-    })
+    focusSoon(() => (from?.isConnected ? from : openItem && rowButton(openItem)), keyboard.afterPress(), 0)
   }
   const detailsBody = () => document.querySelector<HTMLElement>('.ev-body')
   /** Its own card is on screen, which says what becomes of an answer. */
@@ -1077,18 +1123,18 @@ export function App() {
     const drawn = thread
       ? !card || itemKey(card) === itemKey(item)
       : listed!.groups.some(({ items }) => items.includes(item))
+    const mayMove = keyboard.byItself()
     if (focus.unfold === false && drawn) {
-      setTimeout(() => rowButton(item)?.focus(), 100)
+      setTimeout(() => mayMove() && rowButton(item)?.focus(), 100)
       return
     }
     if (isOpen(item)) sawCard(item)
     else void toggleItem(item)
     // what it is asked to unfold is among the details
     if (focus.open?.length) moveTo({ details: true })
-    // with the head of its thread, which stands over it, and the keyboard, unless it is in a field
+    // with the head of its thread, which stands over it
+    focusSoon(() => rowButton(item), mayMove)
     setTimeout(() => {
-      if (!document.activeElement || !isTypedIn(document.activeElement as HTMLElement))
-        rowButton(item)?.focus({ preventScroll: true })
       const row = document.getElementById(`item-${itemKey(item)}`)
       ;(row?.closest('.thread') ?? row)?.scrollIntoView({ block: 'start' })
     }, 100)
@@ -1195,7 +1241,10 @@ export function App() {
           onFile: (one) => openBeside(item, one),
           onPictures: () => {
             setFile(null)
-            if (detailsBody()) detailsBody()!.scrollTop = 0
+            // hidden behind the file, they can't be scrolled
+            setTimeout(() => {
+              if (detailsBody()) detailsBody()!.scrollTop = 0
+            })
           },
           onGo: () => (document.querySelector<HTMLElement>('.open-file') ?? detailsBody())?.focus(),
           onQuestion: (index) => {
@@ -1224,7 +1273,7 @@ export function App() {
           onClose=${() => void endRename(view)}
           onOpenItem=${setFocus}
           onTakeOut=${(one: ThreadEntry) => void takeOut(view, one)}
-          onAddItem=${() => void setTimeout(() => listStart()?.focus(), 100)}
+          onAddItem=${() => void focusSoon(listStart)}
           onUnpin=${() => void unpin(view)}
         />`
       : null
@@ -1380,7 +1429,7 @@ export function App() {
             ? null
             : html`<${LineActs}
                 item=${item}
-                replies=${unsentOf(item) === null}
+                replies=${unsentOf(item) === null && !isMerging(Object.values(merges[itemKey(item)] ?? {}))}
                 choosing=${threads.length >= MAX_THREADS ? false : null}
                 onReply=${atHand(() => quickAnswer(item))}
                 onSnooze=${
@@ -1440,7 +1489,7 @@ export function App() {
   const machineStalls = filtered ? [] : machineStallsOf(board)
   /** The rows of a group under its heading, which a filter for that group has said already. */
   const groupRows = (kind: GroupKind) => {
-    const items = listed.groups.find((group) => group.kind === kind)?.items ?? []
+    const { items, count } = listed.groups.find((group) => group.kind === kind) ?? { items: [], count: 0 }
     if (!items.length) return []
     const rows = (some: readonly BotItem[]) => some.map((item) => rowOf(item, live!, actions, null, kind))
     if (kind === 'snoozed')
@@ -1448,14 +1497,14 @@ export function App() {
         html`<li key=${kind} class="part">
           <button class="snoozed-head" aria-expanded=${snoozedOpen} onClick=${() => setSnoozedOpen(!snoozedOpen)}>
             <span class="chevron"><${Icon} name="chevron" size=${12} /></span>
-            <${Icon} name="clock" size=${13} />${strings.snoozedCount(items.length)}
+            <${Icon} name="clock" size=${13} />${strings.snoozedCount(count)}
           </button>
         </li>`,
         ...rows(items.filter((item) => snoozedOpen || item === listItem))
       ]
     return filter.kind === null || listed.groups.length > 1
       ? [
-          html`<li key=${kind} class="part">${list.kinds[kind]} <span class="tabular">${items.length}</span></li>`,
+          html`<li key=${kind} class="part">${list.kinds[kind]} <span class="tabular">${count}</span></li>`,
           ...rows(items)
         ]
       : rows(items)
@@ -1636,13 +1685,13 @@ export function App() {
                     ${
                       openItem
                         ? html`<${DetailsBeside}
-                            key=${`${openKey}:${openItem.questionId ?? ''} ${foldsOpen?.key === openKey ? foldsOpen.seq : 0}`}
+                            opened=${`${openKey} ${foldsOpen?.key === openKey ? foldsOpen.seq : 0}`}
                             item=${openItem}
                             room=${roomNameOf(openItem, board)}
                             state=${details[openKey!]}
                             quality=${board.quality[openKey!] ?? []}
                             folds=${foldsOpen?.key === openKey ? foldsOpen.open : []}
-                            file=${openFile?.file ?? null}
+                            file=${fileNow}
                             onFile=${(one: QuestionFile) => openBeside(openItem, one)}
                             onFileClosed=${closeFile}
                             onLeave=${() => rowButton(openItem)?.focus()}

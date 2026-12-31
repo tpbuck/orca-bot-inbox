@@ -267,6 +267,7 @@ test('nothing is sent on the word of an old copy: no answer, no nudge, no merge,
     number: 11,
     bot: 'Weeder',
     server: 'NAS',
+    asked: null,
     repo: 'example/garden-app',
     pr: 42,
     head: 'a1',
@@ -343,7 +344,7 @@ test('a merge on an old copy goes by what its server says of the item once it an
   for (const bot of FAR) listItems(bot, null)
   await readUntilLost()
   const pr = { repo: 'example/garden-app', pr: 42, head: 'a1', base: 'main' }
-  const merge = await worker!.request('pr.merge', { number: 11, bot: 'Weeder', server: 'NAS', ...pr })
+  const merge = await worker!.request('pr.merge', { number: 11, bot: 'Weeder', server: 'NAS', asked: 'seen', ...pr })
   assert.ok(!merge.merged)
   assert.match(merge.reason, /Weeder no longer says that it is ready/)
 })
@@ -426,7 +427,7 @@ test('a nudge by hand on items read hours ago goes by what the item is now', asy
   assert.equal(nudges().length, before)
 })
 
-test('a merge on an old copy never answers a question asked since', async () => {
+test('a merge pressed on an old copy is not made once its bot asked something else since', async () => {
   allAnswer()
   const link = {
     kind: 'pr',
@@ -451,8 +452,8 @@ test('a merge on an old copy never answers a question asked since', async () => 
   await readUntilLost()
   showsItem(11, asks('unseen', 'Did you merge #42?'), 'NAS')
   const pr = { repo: 'example/garden-app', pr: 42, head: 'a1', base: 'main' }
-  const merge = await worker!.request('pr.merge', { number: 11, bot: 'Weeder', server: 'NAS', ...pr })
-  assert.deepEqual(merge, { merged: true, told: true, answered: false })
+  const merge = await worker!.request('pr.merge', { number: 11, bot: 'Weeder', server: 'NAS', asked: 'seen', ...pr })
+  assert.deepEqual(merge, { merged: false, reason: 'Nothing was merged: Weeder has asked something else since' })
 })
 
 for (const [what, spoil] of [

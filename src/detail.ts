@@ -7,7 +7,7 @@ import { parseBrief } from './brief.ts'
 import { filesIn, questionFiles, withFilesNamed } from './files.ts'
 import { questionPictures } from './pictures.ts'
 import { questionParts } from './question-parts.ts'
-import { withoutReadyLines } from './ready-lines.ts'
+import { uncountedLines, withoutReadyLines } from './ready-lines.ts'
 
 /** Lists in the detail view stop at five, as the owner's reading style asks. */
 export const MAX_DECISIONS = 5
@@ -219,6 +219,7 @@ export function toItemDetail(given: RawShow, on: string | null = null): ItemDeta
         : null,
     parts: split === 'misnumbered' ? null : split,
     pictures,
-    files: { attached, names: named.filter((name) => !attached.some((file) => file.name === name)), on }
+    files: { attached, names: named.filter((name) => !attached.some((file) => file.name === name)), on },
+    uncounted: uncountedLines(str(given.item?.question?.text))
   }
 }

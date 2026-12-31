@@ -498,6 +498,7 @@ test('an item in a thread is opened from its line, and nudged and snoozed once i
       history: [],
       brief: null,
       pictures: [],
+      uncounted: [],
       files: { attached: [], names: [], on: null }
     }
     drawnThread([{ ...beds, stalled }], true, { ...did, detail: { status: 'ready', detail } }, (root) => {
@@ -520,6 +521,7 @@ test('an item unfolded in a thread takes a reply and merges, as in the list', ()
       history: [],
       brief: null,
       pictures: [],
+      uncounted: [],
       files: { attached: [], names: [], on: null }
     }
     const pr = {
@@ -566,6 +568,7 @@ test('a key acts on the row it is pressed on; from the parts of a card, J and K 
       history: [],
       brief: null,
       pictures: [],
+      uncounted: [],
       files: { attached: [], names: [], on: null }
     }
     drawnThread([beds, bin], true, { detail: { status: 'ready', detail } }, (root) => {

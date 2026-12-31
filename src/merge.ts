@@ -1,6 +1,6 @@
 // Which of an item's pull requests are ready to merge, by the one rule everything goes by (`readyPrs`): its bot
-// asks the person something now, that question says so of this very pull request (src/ready-lines.ts), and GitHub
-// agrees: open, not a draft, no conflict with its base, every check passed or skipped, no quality run under way, and no
+// asks the person something now, that question says so of this very pull request (src/ready-lines.ts), it has had no
+// new commit since (src/asked-commits.ts), and GitHub agrees: open, not a draft, no conflict with its base, every check passed or skipped, no quality run under way, and no
 // review asking for changes. The worker asks its bot and GitHub again by the same rule before it merges, so a button
 // drawn from an older read never merges what is not ready.
 import { t } from './i18n.ts'
@@ -10,15 +10,17 @@ import { prKey, type PrRef } from './quality.ts'
 
 /**
  * Why a pull request is not ready to merge: `checking` while it is read or GitHub still works it out, `unread`
- * when what the rule needs could not be read, `cancelled` when checks were and none failed.
+ * when what the rule needs could not be read, `cancelled` when checks were and none failed, `commits` when it has
+ * new ones since its bot called it ready.
  */
 export type NotReady =
-  'checking' | 'draft' | 'conflict' | 'unknown' | 'checks' | 'cancelled' | 'running' | 'changes' | 'unread'
+  'checking' | 'draft' | 'commits' | 'conflict' | 'unknown' | 'checks' | 'cancelled' | 'running' | 'changes' | 'unread'
 
 /** Why GitHub, as last read, does not find the pull request ready to merge, or null when it does. */
 export function notReady(quality: PrQuality): NotReady | null {
   if (quality.state === 'draft') return 'draft'
   if (quality.state === 'reading' || quality.checking) return 'checking'
+  if (quality.newCommits) return 'commits'
   if (!quality.checks || !quality.merge?.head) return 'unread'
   if (quality.merge.mergeable === 'CONFLICTING') return 'conflict'
   if (quality.merge.mergeable !== 'MERGEABLE') return 'unknown'
@@ -65,14 +67,17 @@ export function mergeablePrs(prs: readonly LinkedPr[], qualities: readonly PrQua
 
 type Asking = Pick<BotItem, 'status' | 'prs' | 'saidReady' | 'merged'>
 
+const isIn = (refs: readonly string[], pr: PrRef) => refs.some((ref) => ref.toLowerCase() === prKey(pr))
+/** The item's pull requests that the question it asked last calls ready. */
+export const calledReadyPrs = (item: Pick<BotItem, 'prs' | 'saidReady'>): LinkedPr[] =>
+  item.prs.filter((pr) => isIn(item.saidReady, pr))
+
 /**
  * The pull requests the item's bot says can be merged, in the question it asks the person now, less those merged
  * from the panel since: none once the person answered, or while the item waits on something else.
  */
 export function saidReadyPrs(item: Asking): LinkedPr[] {
-  if (!asksForYou(item)) return []
-  const isIn = (refs: readonly string[], pr: PrRef) => refs.some((ref) => ref.toLowerCase() === prKey(pr))
-  return item.prs.filter((pr) => isIn(item.saidReady, pr) && !isIn(item.merged, pr))
+  return asksForYou(item) ? calledReadyPrs(item).filter((pr) => !isIn(item.merged, pr)) : []
 }
 
 /** The item's pull requests ready to merge: the one rule every label, count, filter and button goes by. */

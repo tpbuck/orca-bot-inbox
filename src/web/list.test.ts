@@ -35,6 +35,7 @@ const board = (items = ITEMS, more: Partial<Board> = {}): Board => ({
 const list = (filter: Partial<Filter> = {}, on = board(), open: Parameters<typeof listOf>[3] = null) =>
   listOf(on, { ...NO_FILTER, ...filter }, NOW, open)
 const rows = ({ groups }: Listed) => groups.map(({ kind, items }) => [kind, ...items.map((each) => each.number)])
+const headings = ({ groups }: Listed) => groups.map(({ kind, count }) => [kind, count])
 const kindCounts = (listed: Listed) => listed.kinds.map(({ count }) => count)
 
 test('the list holds every open item not pinned, in its groups, and its count is that of its rows', () => {
@@ -112,12 +113,17 @@ test('a filter whose bot, group or topic is gone stays on, matches nothing, and 
   assert.deepEqual(list({ group: { id: 'g9', name: 'Gone' } }).teams, [{ id: 'g9', name: 'Gone', count: 0 }])
 })
 
-test('the open item keeps its group and its row, whatever became of it, and is counted there', () => {
+test('the open item keeps its row, whatever became of it, and is counted where it belongs now', () => {
   const answered = one(1, { status: 'waiting', answeredAt: NOW })
   const items = [answered, ...ITEMS.slice(1)]
   const open = { key: 'Tool Shed#1', spot: { kind: 'questions' as const, at: NOW } }
   assert.deepEqual(rows(list({ kind: 'questions' }, board(items), open)), [['questions', 1]])
-  assert.deepEqual(kindCounts(list({}, board(items), open)), [0, 1, 0, 1, 1])
+  const without = list({}, board(items))
+  for (const filter of [{}, { kind: 'questions' as const }])
+    assert.deepEqual(kindCounts(list(filter, board(items), open)), kindCounts(without))
+  assert.deepEqual(kindCounts(without), [0, 1, 0, 1, 0])
+  assert.deepEqual(headings(list({ kind: 'questions' }, board(items), open)), [['questions', 0]])
+  assert.equal(list({ kind: 'questions' }, board(items), open).shown, 0)
   assert.deepEqual(rows(list({ kind: 'questions' }, board(items))), [], 'folded, it goes where it belongs')
   // what moves it since does not take it to the top of its group either
   const later = [answered, one(7, { activityAt: NOW - 2 * DAY })].map((each) => ({
@@ -129,13 +135,13 @@ test('the open item keeps its group and its row, whatever became of it, and is c
   assert.deepEqual(rows(list({ kind: 'questions' }, board([{ ...later[0]!, activityAt: NOW }, later[1]!]), kept)), [
     ['questions', 7, 1]
   ])
-  // opened by a link while a filter hides it, it shows all the same and the count says so
+  // opened by a link while a filter hides it, it shows all the same, and the filter counts what it fits
   const linked = list({ kind: 'quiet' }, board(), { key: 'Tool Shed#1', spot: null })
   assert.deepEqual(rows(linked), [
     ['quiet', 3],
     ['questions', 1]
   ])
-  assert.equal(linked.shown, 2)
+  assert.equal(linked.shown, 1)
 })
 
 test('the ages go by the time it is now, not when the board was read', () => {
@@ -199,4 +205,52 @@ test('the ready group, its count and its filter hold only what asks you for its 
   assert.deepEqual(rows(list({ kind: 'ready' }, on)), [['ready', 1]])
   assert.deepEqual(kindCounts(list({}, on)), [1, 0, 0, 0, 2])
   assert.equal(list({}, on).waiting, 3)
+})
+
+test('while a card is open or was just answered, the ready heading, count and filter go by the rule, its row stays', () => {
+  const pr = { repo: 'example/garden-app', number: 42 }
+  const link = { ...pr, url: 'https://github.com/example/garden-app/pull/42', title: null, state: null, checks: null }
+  const merge = { base: 'main', head: 'a1', mergeable: 'MERGEABLE' as const, changesRequested: false }
+  const passed: PrCheck[] = [{ name: 'test', state: 'pass' }]
+  const asking = (number: number, fields: Partial<BotItem> = {}) =>
+    one(number, { prs: [link], saidReady: ['example/garden-app#42'], ...fields })
+  const read = { ...pr, state: 'none' as const, checks: passed, merge }
+  const quality = (failed: number[]) =>
+    Object.fromEntries(
+      [1, 2, 3].map((n) => [
+        `Tool Shed#${n}`,
+        [{ ...read, checks: failed.includes(n) ? [{ name: 'test', state: 'fail' as const }] : passed }]
+      ])
+    )
+  const spot = (kind: 'ready' | 'questions') => ({ kind, at: NOW - 2 * DAY })
+  const three = [asking(1), asking(2), asking(3)]
+  for (const [what, items, failed] of [
+    ['a check fails', three, [1]],
+    ['its bot goes back to work', [asking(1, working), asking(2), asking(3)], []],
+    ['it is merged, with a question left', [asking(1, { merged: ['example/garden-app#42'] }), asking(2), asking(3)], []]
+  ] as const) {
+    const on = board([...items], { quality: quality([...failed]) })
+    const key = 'Tool Shed#1'
+    for (const filter of [NO_FILTER, { ...NO_FILTER, kind: 'ready' as const }])
+      for (const listed of [
+        listOf(on, filter, NOW, { key, spot: spot('ready') }),
+        listOf(on, filter, NOW, null, new Map([[key, spot('ready')]]))
+      ]) {
+        assert.equal(kindCounts(listed)[0], 2, what)
+        assert.deepEqual(headings(listed)[0], ['ready', 2], what)
+        assert.equal(rows(listed)[0]!.length, 4, `${what}: its row stays`)
+        assert.equal(listed.shown, filter.kind ? 2 : 3, what)
+      }
+  }
+  // the other way round: one that becomes ready while it is open is counted there at once
+  const came = listOf(board(three, { quality: quality([]) }), NO_FILTER, NOW, {
+    key: 'Tool Shed#1',
+    spot: spot('questions')
+  })
+  assert.equal(kindCounts(came)[0], 3)
+  assert.deepEqual(headings(came), [
+    ['ready', 3],
+    ['questions', 0]
+  ])
+  assert.deepEqual(rows(came)[1], ['questions', 1])
 })

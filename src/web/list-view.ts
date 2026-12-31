@@ -116,8 +116,13 @@ export function ItemsList({
 }) {
   const strings = t().list
   const on = isOn(filter)
-  const { all, pinned, pinnedToo, shown } = listed
-  return html`<section class=${`items-list${on ? ' filtered' : ''}`} aria-label=${strings.all} tabindex="-1">
+  const { all, groups, pinned, pinnedToo } = listed
+  // it takes the keyboard only for want of a row: a press on a card's text would give it the keys of that card
+  return html`<section
+    class=${`items-list${on ? ' filtered' : ''}`}
+    aria-label=${strings.all}
+    tabindex=${groups.length ? undefined : '-1'}
+  >
     ${
       on
         ? bar
@@ -129,7 +134,7 @@ export function ItemsList({
     <${Filters} listed=${listed} filter=${filter} onFilter=${onFilter} />
     <div class="list-body">
       ${children}
-      ${on && !shown ? html`<p class="empty"><strong>${strings.noMatch(name)}</strong><span class="muted">${strings.staysOn}</span></p>` : null}
+      ${on && !groups.length ? html`<p class="empty"><strong>${strings.noMatch(name)}</strong><span class="muted">${strings.staysOn}</span></p>` : null}
       ${on && pinnedToo ? html`<p class="muted small">${strings.pinnedToo(pinnedToo)}</p>` : null}
     </div>
   </section>`

@@ -109,7 +109,8 @@ test('more than five questions keep five and count the rest; a question with no 
     brief: null,
     parts: null,
     pictures: [],
-    files: { attached: [], names: [], on: null }
+    files: { attached: [], names: [], on: null },
+    uncounted: []
   })
 })
 

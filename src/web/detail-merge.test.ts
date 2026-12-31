@@ -66,6 +66,7 @@ function card(
     brief: null,
     parts: null,
     pictures: [],
+    uncounted: [],
     files: { attached: [], names: [], on: null },
     ...fields.detail
   }

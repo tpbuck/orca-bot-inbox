@@ -79,8 +79,16 @@ type World = {
   files?: (id: string) => PicturePart
   /** Until when the reads of an item take. */
   itemsRead?: Promise<void>
+  /** Until when an answer takes to leave. */
+  answersTake?: Promise<void>
+  /** Until when a merge is under way. */
+  mergeTakes?: Promise<void>
+  /** Until when a read of the board takes. */
+  boardRead?: () => Promise<void> | undefined
   /** Why an answer is refused; null when it is taken. */
   refuses?: () => string | null
+  /** Why a snooze fails, when it does. */
+  snoozeFails?: string
   /** The bots still being read. */
   reading?: () => string[]
   /** The time it is when the panel opens. */
@@ -105,7 +113,11 @@ async function panel(
     details = () => ({}),
     files = () => ({ state: 'waiting' }),
     itemsRead,
+    answersTake,
+    mergeTakes,
+    boardRead,
     refuses = () => null,
+    snoozeFails,
     reading = () => [],
     at,
     readAt,
@@ -181,6 +193,7 @@ async function panel(
         parts: null,
         pictures: [{ id: 'p1', name: 'Bed map' }],
         files: { attached: [], names: [], on: null },
+        uncounted: [],
         ...details(number, bot)
       }
     }
@@ -190,7 +203,12 @@ async function panel(
     results: {
       'plugin.request': async ({ name, input }: { name: string; input: unknown }) => {
         if (name === 'item.show') await itemsRead
-        return { output: answerTo(name, input) }
+        if (name === 'board.load') await boardRead?.()
+        if (name === 'item.snooze' && snoozeFails) throw new Error(snoozeFails)
+        const output = answerTo(name, input)
+        if (name === 'item.answer') await answersTake
+        if (name === 'pr.merge') await mergeTakes
+        return { output }
       },
       'storage.get': ({ key }: { key: string }) => ({ value: stored.get(key) ?? null }),
       'storage.set': ({ key, value }: { key: string; value: unknown }) => (stored.set(key, value), { ok: true })
@@ -208,10 +226,12 @@ async function panel(
       querySelectorAll: (selector: string) => root.querySelectorAll(selector),
       getElementById: () => null,
       elementFromPoint: elementAt,
+      documentElement: { scrollTop: 0, scrollHeight: 100_000, clientHeight: 1_000 },
       addEventListener: (type: string, listener: (event: never) => void) => listen(`document ${type}`, listener),
       removeEventListener: (type: string, listener: never) => void heard.get(`document ${type}`)?.delete(listener)
     },
     innerWidth: width,
+    getComputedStyle: () => ({ paddingTop: '0px', paddingBottom: '0px' }),
     addEventListener: (type: string, listener: (event: never) => void) => listen(`window ${type}`, listener),
     removeEventListener: (type: string, listener: never) => void heard.get(`window ${type}`)?.delete(listener),
     setTimeout: (run: () => void, ms = 0) => {
@@ -294,7 +314,8 @@ async function panel(
         if (told) await tell('board.changed', null)
       },
       fire: (event, payload) => {
-        carryPost(event, payload)
+        // what the browser tells the page is not sent through Orca
+        if (!/^(document|window) /.test(event)) carryPost(event, payload)
         return tell(event, payload)
       },
       hide: async (hidden) => {
@@ -556,7 +577,11 @@ test(
         assert.deepEqual([rowsIn(root), inList()], [[3], []], 'the filter hides the open card, which folds')
         await fire('item.focus', { bot: BOT, number: 5 })
         assert.deepEqual(inList(), [`${BOT}#5`])
-        assert.match(words(root, '.filter-bar')[0]!, /^2 of 3 ?Last hour/, 'the filter stays on')
+        assert.match(
+          words(root, '.filter-bar')[0]!,
+          /^1 of 3 ?Last hour/,
+          'the filter stays on, and counts what it fits'
+        )
         // asked for by its row alone, it is not opened when that is there
         await fire('item.focus', { bot: BOT, number: 3, unfold: false })
         await settle(200)
@@ -858,6 +883,179 @@ test(
   })
 )
 
+test(
+  'a merge takes back an answer that has not left yet, and waits for none that is on its way',
+  inEnglish(async () => {
+    const { item: one, quality } = toMerge(1)
+    for (const leaving of [false, true])
+      await panel(
+        [one],
+        [],
+        async ({ root, asked, press, settle }) => {
+          root.all('button.item')[0]!.press()
+          await settle()
+          await press('No')
+          if (leaving) await settle(5_500)
+          await press('Merge example/garden-app#42')
+          await press('Merge')
+          if (leaving) assert.match(root.text, /not merged:.*your answer to Garden Builder was sent, or is on its way/)
+          await settle(7_000)
+          assert.deepEqual(
+            asked.filter(({ name }) => name === 'item.answer' || name === 'pr.merge').map(({ name }) => name),
+            [leaving ? 'item.answer' : 'pr.merge'],
+            'the bot gets one of the two'
+          )
+        },
+        quality,
+        { merged: true, told: true, answered: true },
+        { answersTake: new Promise((done) => setTimeout(done, 1_500)) }
+      )
+  })
+)
+
+test(
+  'no reply can be given while a merge runs, from the card, its keys or its row; one that fails gives them back',
+  inEnglish(async () => {
+    const { item: one, quality } = toMerge(1)
+    let end = () => {}
+    await panel(
+      [one],
+      [],
+      async (on) => {
+        const { root, asked, button, press, type, key, settle } = on
+        const answers = () => asked.filter(({ name }) => name === 'item.answer').map(({ input }) => input)
+        root.all('button.item')[0]!.press()
+        await settle()
+        await type('Only by the pond', root.all('.own')[0])
+        await press('Merge example/garden-app#42')
+        await press('Merge')
+        assert.match(root.text, /Merging example\/garden-app#42/)
+        const replies = () => [...root.all('button.reply'), button('Use this answer')!]
+        assert.ok(replies().length >= 3)
+        assert.ok(replies().every((reply) => String(reply.attributes.disabled) === 'true'))
+        // a press that was already on its way to the button, and Enter in the words, give nothing either
+        for (const reply of replies()) reply.press()
+        await key('Enter', root.all('.own')[0])
+        await settle(6_000)
+        assert.deepEqual(answers(), [])
+        assert.equal(root.all('.pending').length, 0)
+        assert.equal(root.all('.answered').length, 0)
+        assert.equal(root.all('.own')[0]!.attributes.value, 'Only by the pond')
+        root.all('button.item')[0]!.press()
+        await settle()
+        assert.equal(root.all('.line-acts .send').length, 0)
+        root.all('button.item')[0]!.press()
+        end()
+        await settle(500)
+        assert.match(root.text, /not merged: HTTP 502/)
+        assert.ok(replies().every((reply) => !reply.attributes.disabled))
+        await press('No')
+        await settle(6_000)
+        assert.equal(answers().length, 1)
+      },
+      quality,
+      { merged: false, reason: 'HTTP 502' },
+      { mergeTakes: new Promise((done) => (end = done)) }
+    )
+  })
+)
+
+test(
+  'a reply pressed right after the confirm, before the card shows the merge, is not sent',
+  inEnglish(async () => {
+    const { item: one, quality } = toMerge(1)
+    await panel(
+      [one],
+      [],
+      async ({ root, asked, button, press, settle }) => {
+        root.all('button.item')[0]!.press()
+        await settle()
+        await press('Merge example/garden-app#42')
+        const [confirm, reply] = [button('Merge')!, button('No')!]
+        confirm.press()
+        reply.press()
+        await settle(7_000)
+        assert.deepEqual(
+          asked.map(({ name }) => name).filter((name) => name === 'item.answer' || name === 'pr.merge'),
+          ['pr.merge']
+        )
+      },
+      quality,
+      { merged: true, told: true, answered: true },
+      { mergeTakes: new Promise((done) => setTimeout(done, 1_000)) }
+    )
+  })
+)
+
+test(
+  'an open confirm closes when its bot asks something else, and a merge names the question it was pressed on',
+  inEnglish(async () => {
+    const { item: one, quality } = toMerge(1)
+    let asks = 'q1'
+    await panel(
+      [one],
+      [],
+      async ({ root, asked, button, press, change, settle }) => {
+        const sent = () =>
+          asked.filter(({ name }) => name === 'pr.merge').map(({ input }) => (input as { asked: string }).asked)
+        root.all('button.item')[0]!.press()
+        await settle()
+        await press('Merge example/garden-app#42')
+        assert.ok(button('Merge'))
+        asks = 'q2'
+        await change([{ ...one, questionId: 'q2' }])
+        await settle(500)
+        assert.ok(!button('Merge'), 'the confirm is closed')
+        assert.ok(button('Merge example/garden-app#42'), 'and the new question has its own button')
+        assert.deepEqual(sent(), [])
+        await press('Merge example/garden-app#42')
+        await press('Merge')
+        assert.deepEqual(sent(), ['q2'])
+      },
+      quality,
+      { merged: false, reason: 'HTTP 502' },
+      { details: () => ({ questionId: asks }) }
+    )
+  })
+)
+
+test(
+  'a line that calls a pull request ready and does not count is told of on the card, while it asks you',
+  inEnglish(async () => {
+    const uncounted = [
+      { number: 42, why: 'place' as const },
+      { number: 43, why: 'form' as const }
+    ]
+    const detail = { questionId: 'q1', uncounted }
+    for (const [item, told] of [
+      [ask(1), true],
+      [ask(1, { status: 'waiting', answeredAt: NOW }), false]
+    ] as const)
+      await panel(
+        [item],
+        [],
+        async ({ root, settle }) => {
+          root.all('button.item')[0]!.press()
+          await settle()
+          const lines = root.all('.not-ready li').map((line) => line.text.trim())
+          assert.equal(lines.length, told ? 2 : 0)
+          if (!told) return
+          assert.match(
+            lines[0]!,
+            /^#42 · No Merge button: its "Ready to merge" line stands in code, a quote or a comment$/
+          )
+          assert.match(
+            lines[1]!,
+            /^#43 · No Merge button: its "Ready to merge" line must hold its full GitHub address and nothing else$/
+          )
+        },
+        {},
+        {},
+        { details: () => detail }
+      )
+  })
+)
+
 /** The same pull request as GitHub says it stands after a change. */
 const readAs = (quality: Board['quality'], merge: object): Board['quality'] =>
   Object.fromEntries(
@@ -898,7 +1096,16 @@ test(
         assert.deepEqual(sent(), [])
         await press('Merge')
         assert.deepEqual(sent(), [
-          { number: 1, bot: BOT, server: null, repo: 'example/garden-app', pr: 42, head: 'ffff999', base: 'release' }
+          {
+            number: 1,
+            bot: BOT,
+            server: null,
+            asked: 'q1',
+            repo: 'example/garden-app',
+            pr: 42,
+            head: 'ffff999',
+            base: 'release'
+          }
         ])
       },
       now
@@ -2601,7 +2808,10 @@ test(
         say(unknown)
         await change(items)
         assert.deepEqual(rowsIn(root), [4])
-        assert.match(words(root, '.filter-bar')[0]!, /^1 of 10/)
+        assert.match(words(root, '.filter-bar')[0]!, /^0 of 10/, 'what is open stays, and is not ready')
+        // counted or not, its row is there: a press on the card's words leaves the keys to the card
+        const around = root.all('li.expanded .q')[0]!.closest('[tabindex]') ?? root.all('body')[0]
+        assert.ok(!around?.matches('.items-list'), 'the list does not take the keyboard')
       },
       quality,
       {},
@@ -2642,7 +2852,7 @@ test(
 )
 
 test(
-  'an item answered in the list stays there until it folds, and is counted as long as it is there',
+  'an item answered in the list stays there until it folds, and is counted where it belongs',
   inEnglish(() =>
     panel(
       [ask(1), ask(2), ask(3), ask(4)],
@@ -2653,7 +2863,7 @@ test(
         await pressItem(on, 3)
         await change([ask(1), ask(2), answered(3, { activityAt: NOW + 5 }), ask(4)])
         assert.deepEqual(rowsIn(root), [2, 3, 4], 'where it was, though it moved last')
-        assert.match(words(root, '.filter-bar')[0]!, /^3 of 3/)
+        assert.match(words(root, '.filter-bar')[0]!, /^2 of 3/)
         await pressItem(on, 3)
         assert.deepEqual(rowsIn(root), [2, 4])
         assert.match(words(root, '.filter-bar')[0]!, /^2 of 3/)
@@ -2814,7 +3024,7 @@ test(
         // past midnight nothing is of today: the card being read stays, and its filter with it
         await pass(13 * HOUR)
         assert.deepEqual(listed(root), [3])
-        assert.match(words(root, '.filter-bar')[0]!, /^1 of 4 ?Earlier today/)
+        assert.match(words(root, '.filter-bar')[0]!, /^0 of 4 ?Earlier today/)
         assert.match(inbox(), /Inbox\s*5/)
         await choose(on, /^\s*Show all/)
         await pressItem(on, 3)
@@ -4969,6 +5179,570 @@ test(
       assert.match(told(root)[0]!, /^4, Item 4: no longer snoozed$/)
       assert.match(told(root)[1]!, /^6, Item 6: snoozed until .* ?Undo$/)
     })
+  )
+)
+
+/** Types the text where the keyboard is, as a browser does: a field that is gone leaves the keys to the page. */
+const typeOn = async ({ root, key, type }: Panel, text: string) => {
+  for (const letter of text) {
+    const on = focused()?.isConnected ? focused() : root.all('body')[0]!
+    await key(letter, on)
+    if (['input', 'textarea'].includes(on.localName)) await type((on.attributes.value ?? '') + letter, on)
+  }
+}
+const ownField = (root: MountedNode) => root.all('li.expanded .own')[0]!
+/** What the keys of the panel did to an item. */
+const acted = (asked: Panel['asked']) =>
+  asked.filter(({ name }) => ['item.snooze', 'item.nudge', 'chat.open', 'thread.change'].includes(name))
+
+for (const pins of [[], [pin(1)]])
+  test(
+    `a slow read after an answer never takes the keyboard from a field typed in since, ${pins.length ? 'in a thread' : 'in the list'}`,
+    inEnglish(async () => {
+      let read: Promise<void> | undefined
+      let ends = () => {}
+      await panel(
+        six(),
+        pins,
+        async (on) => {
+          const { root, asked, press, settle } = on
+          read = new Promise((done) => (ends = done))
+          await press('Yes')
+          await settle(5_000)
+          assert.equal(sent(asked).length, 1, 'the answer left')
+          await pressItem(on, 4)
+          ownField(root).focus()
+          await typeOn(on, 'Please ')
+          ends()
+          await settle(200)
+          await typeOn(on, 'read rjk')
+          assert.deepEqual([allOpen(root), wrote(root)], [[4], 'Please read rjk'])
+          assert.deepEqual(acted(asked), [], 'no letter was a shortcut')
+        },
+        {},
+        {},
+        { width: 1585, opened: 1, details: none, boardRead: () => read }
+      )
+    })
+  )
+
+test(
+  'a press since the answer left keeps the keyboard where that press put it',
+  inEnglish(async () => {
+    let read: Promise<void> | undefined
+    let ends = () => {}
+    await panel(
+      six(),
+      [pin(1), pin(2)],
+      async (on) => {
+        const { root, press, settle, fire } = on
+        read = new Promise((done) => (ends = done))
+        await press('Yes')
+        root.all('.pending button')[0]!.focus()
+        await settle(5_000)
+        await fire('window pointerdown', { target: root })
+        root.all('body')[0]!.focus()
+        ends()
+        await settle(200)
+        assert.equal(focused().localName, 'body')
+      },
+      {},
+      {},
+      { width: 1585, opened: 1, details: none, boardRead: () => read }
+    )
+  })
+)
+
+const FILE_ONE = PLAN_DETAIL().files.attached[0]!
+for (const { what, attached, stays } of [
+  { what: 'the same file', attached: [FILE_ONE], stays: true },
+  { what: 'the file attached anew', attached: [{ ...FILE_ONE, id: 'f2' }], stays: true },
+  { what: 'no file', attached: [], stays: false },
+  { what: 'another file', attached: [{ ...FILE_ONE, id: 'f3', name: 'other.md' }], stays: false }
+])
+  test(
+    `a new question with ${what} ${stays ? 'keeps the open one' : 'closes the open one'} and leaves the keyboard in the field`,
+    inEnglish(async () => {
+      for (const begun of ['', 'My own ans']) {
+        let files = [FILE_ONE]
+        await panel(
+          [ask(1), ask(2)],
+          [],
+          async (on) => {
+            const { root, change, settle, asked } = on
+            root.all('li.expanded .file-open button')[0]!.press()
+            await settle()
+            const opened = root.all('.side .open-file')[0]!
+            assert.ok(focused() === opened, 'only the press gives it the keyboard')
+            ownField(root).focus()
+            await typeOn(on, begun)
+            files = attached
+            await change([asksNew(1), ask(2)])
+            await settle(200)
+            await typeOn(on, 'wer')
+            assert.equal(wrote(root), `${begun}wer`)
+            const now = root.all('.side .open-file')
+            assert.equal(now.length, stays ? 1 : 0)
+            if (stays) assert.ok(now[0] === opened, 'the same one, where it was read')
+            assert.deepEqual(acted(asked), [])
+          },
+          {},
+          {},
+          {
+            width: 1585,
+            opened: 1,
+            details: () => ({ files: { attached: files, names: [], on: null } }),
+            files: () => PLAN_PART
+          }
+        )
+      }
+    })
+  )
+
+test(
+  'a bot that asks nothing any more leaves the rest of a sentence without effect',
+  inEnglish(() =>
+    panel(
+      six(),
+      [],
+      async (on) => {
+        const { root, change, asked, fire } = on
+        ownField(root).focus()
+        await typeOn(on, 'My own ans')
+        await change(six().map((one) => (one.number === 1 ? ask(1, working) : one)))
+        assert.equal(root.all('li.expanded .own').length, 0)
+        await typeOn(on, 'wer jjr')
+        assert.deepEqual([allOpen(root), acted(asked)], [[1], []])
+        // the panel has its keys back with the next press
+        await fire('window pointerdown', { target: root })
+        await pressItem(on, 2)
+        root.all('li.expanded .item')[0]!.focus()
+        await typeOn(on, 'r')
+        assert.deepEqual(
+          acted(asked).map(({ name }) => name),
+          ['item.snooze']
+        )
+      },
+      {},
+      {},
+      { width: 1585, opened: 1, details: none }
+    )
+  )
+)
+
+test(
+  'the room that kept a pressed row in its place stays after the row is folded, until it is scrolled out of sight',
+  inEnglish(() =>
+    panel(
+      [ask(1), ask(2)],
+      [pin(1), pin(2)],
+      async (on) => {
+        const { root, fire, change, pass, settle } = on
+        const left = root.all('.left')[0]!
+        const page = document.documentElement
+        const room = () => parseFloat(left.style.paddingTop || '0')
+        const at = (top: () => number) => () => ({ ...root.getBoundingClientRect(), top: top() - page.scrollTop })
+        const pressed = root.all('button.item').find((row) => rowNumber(row) === 2)!
+        // the card of the first item is 200 px high and stands over the second
+        const second = at(() => room() + (allOpen(root).includes(1) ? 300 : 100))
+        for (let node = pressed; node !== left; node = node.parentNode!)
+          Object.assign(node, { getBoundingClientRect: second })
+        const pressSecond = async () => {
+          await fire('document click', { target: pressed })
+          await pressItem(on, 2)
+        }
+        await pressSecond()
+        assert.deepEqual([allOpen(root), room(), page.scrollTop], [[2], 200, 0])
+        await pressSecond()
+        await settle(1_000)
+        await pass(DAY / 24)
+        await change([ask(1), ask(2, { title: 'Another title' })])
+        assert.deepEqual([allOpen(root), room()], [[], 200], 'nothing moves by itself')
+        Object.assign(left, { getBoundingClientRect: at(() => 0) })
+        page.scrollTop = 120
+        await fire('document scrollend', {})
+        assert.deepEqual([room(), page.scrollTop], [80, 0], 'what was out of sight went, and nothing in view moved')
+        page.scrollTop = 90
+        await fire('document scrollend', {})
+        assert.deepEqual([room(), page.scrollTop], [0, 10])
+      },
+      {},
+      {},
+      { width: 1585, opened: 1, details: none }
+    )
+  )
+)
+
+test(
+  'an open card that joins a thread by itself keeps its place on the screen, its words and the keyboard',
+  inEnglish(() =>
+    panel(
+      six(),
+      [pin(1)],
+      async (on) => {
+        const { root, change } = on
+        const card = () => root.all('li.expanded')[0]!
+        const top = () => card().getBoundingClientRect().top - document.documentElement.scrollTop
+        ownField(root).focus()
+        await typeOn(on, 'half ')
+        const before = top()
+        const linked = { uid: 'u1', title: 'Item 1' } as BotItem['partOf']
+        await change(six().map((one) => (one.number === 4 ? { ...one, partOf: linked } : one)))
+        assert.ok(card().closest('.thread'), 'it is in the thread')
+        await typeOn(on, 'done')
+        assert.deepEqual([allOpen(root), wrote(root)], [[4], 'half done'])
+        assert.equal(top(), before)
+      },
+      {},
+      {},
+      { width: 1585, opened: 4, details: none }
+    )
+  )
+)
+
+test(
+  'a small picture pressed while a file is open shows the pictures, also with the details scrolled down before',
+  inEnglish(() =>
+    panel(
+      [ask(1)],
+      [],
+      async ({ root, settle }) => {
+        const details = root.all('.ev-body')[0]!
+        let scrolled = 84
+        // hidden, an element can't be scrolled
+        Object.defineProperty(details, 'scrollTop', {
+          get: () => scrolled,
+          set: (to: number) => void ('hidden' in details.attributes || (scrolled = to))
+        })
+        root.all('li.expanded .file-open button')[0]!.press()
+        await settle()
+        assert.ok('hidden' in details.attributes)
+        root.all('li.expanded .small-pictures button')[0]!.press()
+        await settle()
+        assert.deepEqual([root.all('.open-file').length, scrolled], [0, 0])
+      },
+      {},
+      {},
+      { width: 1585, opened: 1, details: PLAN_DETAIL, files: () => PLAN_PART }
+    )
+  )
+)
+
+for (const pins of [[], [pin(1)]])
+  test(
+    `a digit answers after a press on the text of the card, ${pins.length ? 'in a thread' : 'in the list'}`,
+    inEnglish(() =>
+      panel(
+        [ask(1), ask(2)],
+        pins,
+        async (on) => {
+          const { root, key, settle, asked } = on
+          // a press on text gives the keyboard to the nearest element around it that takes it, else to the page
+          const around = root.all('li.expanded .q')[0]!.closest('[tabindex]') ?? root.all('body')[0]!
+          around.focus()
+          await key('2')
+          await settle(5_000)
+          assert.match(JSON.stringify(sent(asked)), /"reply":"No"/)
+        },
+        {},
+        {},
+        { width: 1585, opened: 1, details: none }
+      )
+    )
+  )
+
+test(
+  'Enter sends the words typed right after a file was closed with Escape',
+  inEnglish(() =>
+    panel(
+      [ask(1)],
+      [],
+      async (on) => {
+        const { root, key, settle, asked } = on
+        root.all('li.expanded .file-open button')[0]!.press()
+        await settle()
+        await key('Escape', root.all('.side .open-file')[0]!)
+        ownField(root).focus()
+        await typeOn(on, 'By May')
+        await key('Enter')
+        await settle(5_000)
+        assert.match(JSON.stringify(sent(asked)), /"reply":"By May"/)
+      },
+      {},
+      {},
+      { width: 1585, opened: 1, details: PLAN_DETAIL, files: () => PLAN_PART }
+    )
+  )
+)
+
+for (const [from, to] of [
+  [1585, 800],
+  [800, 1585]
+] as const)
+  test(
+    `a file open at ${from} px closes for good as the panel gets ${to} px wide`,
+    inEnglish(() =>
+      panel(
+        [ask(1)],
+        [],
+        async ({ root, widen, settle }) => {
+          const shown = () => root.all('.open-file, dialog.large').length
+          root.all('li.expanded .file-open button')[0]!.press()
+          await settle()
+          assert.equal(shown(), 1)
+          for (const width of [to, from, to]) {
+            await widen(width)
+            assert.equal(shown(), 0, `at ${width} px`)
+          }
+        },
+        {},
+        {},
+        { width: from, opened: 1, details: PLAN_DETAIL, files: () => PLAN_PART }
+      )
+    )
+  )
+
+test(
+  'a snooze that fails says so in the bar for a folded row, and on the card for an open one',
+  inEnglish(() =>
+    panel(
+      six(),
+      [],
+      async (on) => {
+        const { root, point, click, key } = on
+        await point(4, 1)
+        await click()
+        assert.deepEqual(told(root), ['4, Item 4: not snoozed: The bot is locked'])
+        root.all('li.expanded .item')[0]!.focus()
+        await key('r')
+        assert.match(root.all('li.expanded')[0]!.text, /The bot is locked/)
+        assert.equal(told(root).length, 1)
+      },
+      {},
+      {},
+      { width: 1585, opened: 1, details: none, snoozeFails: 'The bot is locked' }
+    )
+  )
+)
+
+/** The text fields and menus the panel shows now, whatever they are for: a box to tick takes no text. */
+const FIELDS = 'input, textarea, select'
+const fieldsIn = (root: MountedNode) => root.all(FIELDS).filter((one) => one.attributes.type !== 'checkbox')
+const askSeveral = [
+  { question: 'Ask 1?', replies: REPLIES, multi: true },
+  { question: 'Which bed?', replies: REPLIES }
+]
+/** Three threads and a list with its menus: the first thread has its answer field and its name's field open. */
+const everyField = async (check: (on: Panel, at: number, name: string) => Promise<void>) => {
+  const seen = new Set<string>()
+  for (let [at, count] = [0, 1]; at < count; at++)
+    await panel(
+      [ask(1), ask(2), ...[3, 4, 5, 6].map((n) => ask(n, { bot: n > 4 ? 'Seed Keeper' : BOT }))],
+      [pin(1), pin(2)],
+      async (on) => {
+        await on.press('Edit thread Item 1')
+        await on.settle(200)
+        const fields = fieldsIn(on.root)
+        count = fields.length
+        const { localName, attributes } = fields[at]!
+        const name = attributes['data-field'] ?? `${localName} ${attributes['aria-label']}`
+        seen.add(localName)
+        fields[at]!.focus()
+        await check(on, at, name)
+      },
+      {},
+      {},
+      { width: 1585, opened: 1, details: (number) => (number === 1 ? { pictures: [], decisions: askSeveral } : none()) }
+    )
+  assert.deepEqual([...seen].sort(), ['input', 'select', 'textarea'], 'every kind of field was tried')
+}
+/** Asks again on item 1, which was with its bot, so that its thread changes sides and is drawn anew. */
+const drawnAnew = (items: BotItem[]) => items.map((one) => (one.number === 1 ? asksNew(1) : one))
+
+test(
+  'a field that goes while it has the keyboard gives it to no row, and the letters typed on do nothing, for every field',
+  inEnglish(() =>
+    everyField(async (on, _, name) => {
+      const { root, asked, change, fire, settle, pass } = on
+      await change([ask(7), ask(8)])
+      // a menu of the list stays, and so does the name of a thread whose item closed: taken away by hand
+      if (focused().isConnected) focused().parentNode!.removeChild(focused())
+      await settle(200)
+      assert.ok(!focused().isConnected, `${name}: the keyboard is on nothing`)
+      const before = acted(asked).length
+      await typeOn(on, 'wait jr')
+      await pass(5_000)
+      await typeOn(on, 'and just rjc read')
+      assert.deepEqual([allOpen(root), acted(asked).slice(before)], [[], []], name)
+      // a field taken away by hand comes back as the panel is drawn again, with the keyboard
+      assert.notEqual(focused().localName, 'button', `${name}: no letter moved the keyboard`)
+      await fire('window pointerdown', {})
+      root.all('body')[0]!.focus()
+      await typeOn(on, 'j')
+      assert.equal(focused().localName, 'button', `${name}: a press gives the panel its keys back`)
+    })
+  )
+)
+
+test(
+  'a bot that asks never moves the keyboard from any field to a row',
+  inEnglish(() =>
+    everyField(async (on, _, name) => {
+      const { asked, change } = on
+      const before = acted(asked).length
+      await typeOn(on, 'ab')
+      await change([ask(1, working), ask(2)])
+      await typeOn(on, 'r')
+      await change(drawnAnew([ask(1), ask(2)]))
+      await typeOn(on, 'rjr')
+      assert.notEqual(focused().localName, 'button', name)
+      assert.deepEqual(acted(asked).slice(before), [], name)
+    })
+  )
+)
+
+test(
+  'a field the panel does not know yet follows the same rule',
+  inEnglish(() =>
+    panel(
+      six(),
+      [pin(1)],
+      async (on) => {
+        const { root, change, asked } = on
+        const field = new MountedNode('input')
+        root.all('li.expanded')[0]!.appendChild(field)
+        field.focus()
+        await change(drawnAnew(six()))
+        field.parentNode?.removeChild(field)
+        await typeOn(on, 'rjr')
+        assert.ok(!focused().isConnected)
+        assert.deepEqual(acted(asked), [])
+      },
+      {},
+      {},
+      { width: 1585, opened: 1, details: none }
+    )
+  )
+)
+
+for (const width of [380, 800, 1585])
+  test(
+    `the name of a thread is typed on while its bot asks and the thread changes sides, at ${width} px`,
+    inEnglish(() =>
+      panel(
+        [ask(1, working), ask(2)],
+        [pin(1), pin(2)],
+        async (on) => {
+          const { root, press, change, asked, settle } = on
+          const name = () => root.all('.edit-name input')[0]!
+          await press('Edit thread Item 1')
+          await settle(200)
+          assert.ok(focused() === name())
+          const before = acted(asked).length
+          await typeOn(on, ' new')
+          const was = name()
+          await change(drawnAnew([ask(1), ask(2)]))
+          assert.ok(name() !== was, 'the field is drawn anew')
+          assert.ok(focused() === name(), 'and has the keyboard')
+          await typeOn(on, ' for roses')
+          assert.equal(name().attributes.value, 'Item 1 new for roses')
+          assert.deepEqual([allOpen(root), acted(asked).slice(before)], [[1], []])
+        },
+        {},
+        {},
+        { width, opened: 1, details: none }
+      )
+    )
+  )
+
+for (const freed of ['Tab', 'Escape', 'ArrowDown'])
+  test(
+    `once a field is gone, letters do nothing after any pause until ${freed} is pressed`,
+    inEnglish(() =>
+      panel(
+        six(),
+        [pin(1), pin(2)],
+        async (on) => {
+          const { root, change, key, asked, pass } = on
+          ownField(root).focus()
+          await typeOn(on, 'Please ')
+          await change(six().map((one) => (one.number === 1 ? ask(1, working) : one)))
+          await typeOn(on, 'wait ')
+          await pass(1_300)
+          await typeOn(on, 'and just read it')
+          assert.deepEqual([allOpen(root), acted(asked)], [[1], []])
+          assert.ok(!focused().isConnected)
+          await key(freed, root.all('body')[0]!)
+          await typeOn(on, 'j')
+          assert.equal(focused().localName, 'button')
+        },
+        {},
+        {},
+        { width: 1585, opened: 1, details: none }
+      )
+    )
+  )
+
+for (const width of [380, 800, 1585])
+  test(
+    `unpinning the open thread leaves the page where it is and gives the keyboard to the next thread, at ${width} px`,
+    inEnglish(() =>
+      panel(
+        six(),
+        [pin(1), pin(2)],
+        async (on) => {
+          const { root, press, settle } = on
+          const page = document.documentElement
+          page.scrollTop = 40
+          await press('Edit thread Item 1')
+          await settle(200)
+          const unpin = root.all('.edit-actions .small-button').at(-1)!
+          assert.match(unpin.text, /Unpin/)
+          unpin.focus()
+          unpin.press()
+          await settle(400)
+          assert.equal(page.scrollTop, 40)
+          assert.deepEqual([allOpen(root), rowNumber(focused())], [[], 2])
+          assert.ok(focused().closest('.thread'))
+        },
+        {},
+        {},
+        { width, opened: 1, details: none }
+      )
+    )
+  )
+
+test(
+  'after a name is saved with Enter the keyboard goes on to the button of its thread, also when the field was drawn anew by then',
+  inEnglish(() =>
+    panel(
+      [ask(1, working), ask(2)],
+      [pin(1), pin(2)],
+      async (on) => {
+        const { root, press, key, settle } = on
+        await press('Edit thread Item 1')
+        await settle(200)
+        const was = root.all('.edit-name input')[0]!
+        let anew = false
+        const { focus } = MountedNode.prototype
+        MountedNode.prototype.focus = function () {
+          anew ||= this !== was && this.localName === 'input'
+          focus.call(this)
+        }
+        try {
+          await typeOn(on, ' x')
+          await key('Enter')
+          await settle(400)
+        } finally {
+          MountedNode.prototype.focus = focus
+        }
+        assert.ok(anew, 'the field was drawn anew, as the name gives the card a head')
+        assert.equal(focused().attributes['aria-label'], 'Edit thread Item 1 x')
+      },
+      {},
+      {},
+      { width: 1585, opened: 1, details: none }
+    )
   )
 )
 

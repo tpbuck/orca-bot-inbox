@@ -298,6 +298,7 @@ export function DetailsBeside({
   room,
   state,
   file,
+  opened,
   onFileClosed,
   onLeave,
   colors,
@@ -307,6 +308,8 @@ export function DetailsBeside({
   room: string | null
   state: DetailState | undefined
   file: QuestionFile | null
+  /** Changes as the details are opened anew: they start at their top then, with their folds as asked. */
+  opened: string
   onFileClosed: () => void
   /** Escape: the keyboard goes back to the card. */
   onLeave: () => void
@@ -324,7 +327,7 @@ export function DetailsBeside({
         ? html`${detail.decisions.map(
             (ask, at) =>
               html`<${QuestionDetails}
-                key=${ask.question}
+                key=${`${detail.questionId} ${ask.question}`}
                 at=${at}
                 ask=${plainText(ask.question)}
                 part=${parts[at]!}
@@ -338,12 +341,22 @@ export function DetailsBeside({
               ? null
               : html`<section class="of-question whole">
                   <h3 class="of-question-h">${t().several.whole}</h3>
-                  <${Pictures} item=${item} detail=${whole} /><${Rest} item=${item} detail=${whole} ...${props} />
+                  <${Pictures} key=${`pictures ${detail.questionId}`} item=${item} detail=${whole} /><${Rest}
+                    key=${`rest ${detail.questionId}`}
+                    item=${item}
+                    detail=${whole}
+                    ...${props}
+                  />
                 </section>`
           }`
         : evidenceLabel(item, detail) === null
           ? html`<p class="muted">${t().turn.noDetails}</p>`
-          : html`<${Pictures} item=${item} detail=${detail} /><${Rest} item=${item} detail=${detail} ...${props} />`
+          : html`<${Pictures} key=${`pictures ${detail.questionId}`} item=${item} detail=${detail} /><${Rest}
+                key=${`rest ${detail.questionId}`}
+                item=${item}
+                detail=${detail}
+                ...${props}
+              />`
   return html`<section class="evidence" aria-label=${t().turn.details}>
     <div class="ev-head">
       <${ItemNumber} number=${item.number} /><${NamePill}
@@ -353,8 +366,9 @@ export function DetailsBeside({
       />
       <b class="clamp2">${item.title}</b>
     </div>
-    ${file ? html`<${FileBeside} key=${file.id} item=${item} file=${file} onClosed=${onFileClosed} />` : null}
+    ${file ? html`<${FileBeside} key=${`file ${file.name}`} item=${item} file=${file} onClosed=${onFileClosed} />` : null}
     <div
+      key=${opened}
       class="ev-body"
       tabindex="-1"
       hidden=${file !== null}

@@ -261,6 +261,8 @@ const en = {
       `Nothing was merged: the item can't be read again on ${server ?? 'this computer'} (${reason})`,
     notLinked: 'This pull request is no longer linked to the item',
     notSaidReady: (bot: string) => `Nothing was merged: ${bot} no longer says that it is ready to merge`,
+    askedSince: (bot: string) => `Nothing was merged: ${bot} has asked something else since`,
+    answeredFirst: (bot: string) => `Nothing was merged: your answer to ${bot} was sent, or is on its way`,
     /** Why a merge pressed for one commit and base is not made: the pull request is another one by now. */
     changed: {
       since: (pr: string) => `${pr} changed since you looked.`,
@@ -274,6 +276,7 @@ const en = {
       checking: 'Checking whether this can be merged…',
       closed: 'Not merged: it is already merged or closed',
       draft: 'Not ready yet: it is a draft',
+      commits: 'Not ready yet: there are new commits since the bot asked',
       conflict: 'Not ready yet: it conflicts with its base',
       unknown: 'Not ready yet: GitHub has not worked out whether it can merge',
       checks: 'Not ready yet: a check failed',
@@ -283,7 +286,12 @@ const en = {
       unread: 'Not ready yet: its checks or merge state could not be read'
     } as Record<NotReady | 'closed', string>,
     /** What the card says of one its bot still calls ready once it is over. */
-    over: { merged: 'Already merged', closed: 'Closed without a merge' }
+    over: { merged: 'Already merged', closed: 'Closed without a merge' },
+    /** Why a pull request a bot's line calls ready has no button: the line does not count where, or as, it is written. */
+    uncounted: {
+      place: 'No Merge button: its "Ready to merge" line stands in code, a quote or a comment',
+      form: 'No Merge button: its "Ready to merge" line must hold its full GitHub address and nothing else'
+    }
   },
   factory: {
     section: 'Factory checks',
@@ -489,7 +497,9 @@ const en = {
       `"${reply}" to ${item}, was sent to ${bot}. It stays in the list until ${bot} reads it.`,
     snoozed: (item: string, day: string) => `${item}: snoozed until ${day}`,
     awake: (item: string) => `${item}: no longer snoozed`,
-    undoSnooze: (item: string) => `Undo snoozing ${item}`
+    undoSnooze: (item: string) => `Undo snoozing ${item}`,
+    notSnoozed: (item: string, why: string) => `${item}: not snoozed: ${why}`,
+    notAwake: (item: string, why: string) => `${item}: still snoozed: ${why}`
   },
   several: {
     questions: (count: number) => `${count} questions`,
@@ -923,6 +933,8 @@ const fr: Strings = {
       `Rien n'a été fusionné : la carte ne peut pas être relue sur ${server ?? 'cet ordinateur'} (${reason})`,
     notLinked: "Cette PR n'est plus liée à la carte",
     notSaidReady: (bot) => `Rien n'a été fusionné : ${bot} ne dit plus qu'elle est prête à fusionner`,
+    askedSince: (bot) => `Rien n'a été fusionné : ${bot} a demandé autre chose depuis`,
+    answeredFirst: (bot) => `Rien n'a été fusionné : ta réponse à ${bot} est envoyée ou en route`,
     changed: {
       since: (pr) => `${pr} a changé depuis que tu l'as regardée.`,
       commits: 'Elle a de nouveaux commits.',
@@ -935,6 +947,7 @@ const fr: Strings = {
       checking: 'Vérification en cours : peut-elle être fusionnée ?',
       closed: 'Non fusionnée : elle est déjà fusionnée ou fermée',
       draft: "Pas encore prête : c'est un brouillon",
+      commits: 'Pas encore prête : il y a de nouveaux commits depuis la question du bot',
       conflict: 'Pas encore prête : elle est en conflit avec sa base',
       unknown: "Pas encore prête : GitHub n'a pas encore vu si elle peut fusionner",
       checks: 'Pas encore prête : une vérification a échoué',
@@ -943,7 +956,11 @@ const fr: Strings = {
       changes: 'Pas encore prête : une revue demande des changements',
       unread: "Pas encore prête : ses vérifications ou son état de fusion n'ont pas pu être lus"
     },
-    over: { merged: 'Déjà fusionnée', closed: 'Fermée sans fusion' }
+    over: { merged: 'Déjà fusionnée', closed: 'Fermée sans fusion' },
+    uncounted: {
+      place: 'Pas de bouton Fusionner : sa ligne « Ready to merge » est dans du code, une citation ou un commentaire',
+      form: 'Pas de bouton Fusionner : sa ligne « Ready to merge » doit contenir son adresse GitHub complète et rien d’autre'
+    }
   },
   factory: {
     section: 'Contrôles de la fabrique',
@@ -1142,7 +1159,9 @@ const fr: Strings = {
       `« ${reply} » pour ${item}, envoyé à ${bot}. La carte reste dans la liste jusqu'à ce qu'il la lise.`,
     snoozed: (item, day) => `${item} : reportée au ${day}`,
     awake: (item) => `${item} : n'est plus reportée`,
-    undoSnooze: (item) => `Annuler le report de ${item}`
+    undoSnooze: (item) => `Annuler le report de ${item}`,
+    notSnoozed: (item, why) => `${item} : pas reportée : ${why}`,
+    notAwake: (item, why) => `${item} : toujours reportée : ${why}`
   },
   several: {
     questions: (count) => `${count} questions`,
@@ -1566,6 +1585,8 @@ const ko: Strings = {
       `병합하지 않았습니다. ${server ?? '이 컴퓨터'}에서 항목을 다시 읽을 수 없습니다 (${reason}).`,
     notLinked: '이 풀 리퀘스트는 더 이상 항목에 연결되어 있지 않습니다',
     notSaidReady: (bot) => `아무것도 병합되지 않았습니다: ${bot}에서 더 이상 병합할 준비가 되었다고 하지 않습니다`,
+    askedSince: (bot) => `아무것도 병합되지 않았습니다: 그 뒤에 ${bot}에서 다른 질문을 했습니다`,
+    answeredFirst: (bot) => `아무것도 병합되지 않았습니다: ${bot}에게 보낸 답변이 전송되었거나 전송 중입니다`,
     changed: {
       since: (pr) => `확인한 뒤에 ${pr}이(가) 바뀌었습니다.`,
       commits: '새 커밋이 있습니다.',
@@ -1578,6 +1599,7 @@ const ko: Strings = {
       checking: '병합할 수 있는지 확인하는 중…',
       closed: '병합 안 됨: 이미 병합되었거나 닫혔습니다',
       draft: '아직 준비 안 됨: 초안입니다',
+      commits: '아직 준비 안 됨: 봇이 질문한 뒤에 새 커밋이 있습니다',
       conflict: '아직 준비 안 됨: 기준 브랜치와 충돌합니다',
       unknown: '아직 준비 안 됨: GitHub가 아직 병합 가능 여부를 확인하지 않았습니다',
       checks: '아직 준비 안 됨: 실패한 검사가 있습니다',
@@ -1586,7 +1608,11 @@ const ko: Strings = {
       changes: '아직 준비 안 됨: 리뷰에서 변경을 요청했습니다',
       unread: '아직 준비 안 됨: 검사나 병합 상태를 읽지 못했습니다'
     },
-    over: { merged: '이미 병합됨', closed: '병합 없이 닫힘' }
+    over: { merged: '이미 병합됨', closed: '병합 없이 닫힘' },
+    uncounted: {
+      place: '병합 버튼 없음: 「Ready to merge」 줄이 코드, 인용문 또는 주석 안에 있습니다',
+      form: '병합 버튼 없음: 「Ready to merge」 줄에는 전체 GitHub 주소만 있어야 합니다'
+    }
   },
   factory: {
     section: '팩토리 검사',
@@ -1778,7 +1804,9 @@ const ko: Strings = {
       `${item}: ${bot}에게 「${reply}」 답변을 보냈습니다. ${bot}에서 읽을 때까지 목록에 남습니다.`,
     snoozed: (item, day) => `${item}: ${day}까지 미룸`,
     awake: (item) => `${item}: 더 이상 미루지 않음`,
-    undoSnooze: (item) => `${item} 미루기 취소`
+    undoSnooze: (item) => `${item} 미루기 취소`,
+    notSnoozed: (item, why) => `${item}: 미루지 못했습니다: ${why}`,
+    notAwake: (item, why) => `${item}: 아직 미뤄져 있습니다: ${why}`
   },
   several: {
     questions: (count) => `질문 ${count}개`,

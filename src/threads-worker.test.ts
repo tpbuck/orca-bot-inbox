@@ -235,7 +235,8 @@ test('Orca takes every answer the worker gives, a refusal and what it could not 
   assert.equal((await ask('item.picture', { ...at, id: 'none', part: 0 })).state, 'unshown')
   assert.equal((await ask('item.nudge', at)).sent, false)
   assert.equal(
-    (await ask('pr.merge', { ...at, repo: 'example/garden', pr: 5, head: 'a1b2c3d', base: 'main' })).merged,
+    (await ask('pr.merge', { ...at, asked: 'ask-42', repo: 'example/garden', pr: 5, head: 'a1b2c3d', base: 'main' }))
+      .merged,
     false
   )
   assert.equal((await ask('chat.open', { chatId: 'none', bot: BOT })).opened, false)

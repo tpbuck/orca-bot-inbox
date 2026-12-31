@@ -216,6 +216,8 @@ export type ItemDetail = {
    * it is opened, the others its text names, by name, and the paired server they are on; null for this computer.
    */
   files: { attached: QuestionFile[]; names: string[]; on: string | null }
+  /** The pull requests its question calls ready to merge on a line that does not count, and why (src/ready-lines.ts). */
+  uncounted: { number: number; why: 'place' | 'form' }[]
 }
 
 /** A computer whose factory watchdog writes a status file: this laptop, or the NAS (read over ssh). */
@@ -312,8 +314,8 @@ export type MergeFacts = {
 
 /** A pull request as the person saw it when they pressed Merge: its last commit, and the branch it goes into. */
 export type SeenPr = Pick<MergeFacts, 'head' | 'base'>
-/** The merge of a linked pull request, as confirmed on its item's card. */
-export type MergeRequest = ItemAt & { repo: string; pr: number } & SeenPr
+/** The merge of a linked pull request, as confirmed on its item's card; `asked` is the question it was pressed on. */
+export type MergeRequest = ItemAt & { asked: string | null; repo: string; pr: number } & SeenPr
 /**
  * An item, as a request names it. `server` is the item's own: with it, nothing the panel sends can reach the item of
  * the same number on another computer. Without it, the board says where the bot lives, and what it can't say is refused.
@@ -335,8 +337,13 @@ export type PrQuality = {
   merge?: MergeFacts
   /** Its repo is not one of the Code health repos setting: read for its merge alone, with no quality to show. */
   mergeOnly?: true
-  /** GitHub is still working out whether it can be merged, and is asked again within seconds. */
+  /**
+   * GitHub is still working out whether it can be merged, and is asked again within seconds; or it was not read yet
+   * since its bot called it ready.
+   */
   checking?: true
+  /** Its last commit is not the one its bot called ready. */
+  newCommits?: true
 } & (
   | { state: 'measured'; head: string; metrics: QualityMetric[] }
   /** A draft runs no check. */
