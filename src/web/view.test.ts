@@ -78,6 +78,7 @@ const answeredItem = (number: number, fields: Partial<Parameters<typeof item>[0]
     yourAnswer: {
       at: Date.parse('2026-11-25T11:20:00'),
       answers: [{ question: 'Arroser les semis ?', reply: 'Oui, ce soir' }],
+      asked: 'q1',
       noReply: false
     },
     ...fields
@@ -112,6 +113,7 @@ test('an answered row says what you answered and when, in place of the question'
         { question: 'Arroser ?', reply: 'Oui' },
         { question: 'Quand ?', reply: 'Ce soir' }
       ],
+      asked: 'q1',
       noReply: false
     }
   })

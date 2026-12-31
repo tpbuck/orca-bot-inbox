@@ -6,7 +6,7 @@
 import { html } from '../vendor/preact.mjs'
 import type { BotItem, ItemDetail, MergeOutcome, MergeRequest, PrQuality } from '../protocol'
 import { prKey, type PrRef } from '../quality'
-import { changedSince, prRef, waitingPrs, type MergeablePr } from '../merge'
+import { changedSince, prRef, waitingPrs, type MergeablePr, type NotReady } from '../merge'
 import { t } from '../i18n'
 import { Icon } from './icon'
 
@@ -215,12 +215,16 @@ export function NotReadyLines({
   )
   if (!waiting.length && !uncounted.length) return null
   const strings = t().merge
+  const reason = (why: (typeof waiting)[number]['why']) => {
+    const { over, notReady } = strings
+    return why in over ? over[why as keyof typeof over] : notReady[why as NotReady]
+  }
   return html`<ul class="not-ready">
     ${waiting.map(
       ({ pr, why }) =>
         html`<li key=${prKey(pr)} aria-busy=${why === 'checking' ? 'true' : undefined}>
           <${Icon} name=${why === 'checking' ? 'refresh' : 'blocked'} size=${13} /><span
-            >${prRef(pr)} · ${why === 'merged' || why === 'closed' ? strings.over[why] : strings.notReady[why]}</span
+            >${prRef(pr)} · ${reason(why)}</span
           >
         </li>`
     )}

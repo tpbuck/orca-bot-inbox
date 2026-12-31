@@ -1,11 +1,14 @@
 // Keeps the open card where it is on screen while what stands over it comes, goes or changes height by itself: an
 // answer that left moves its row and sends its thread to the bots, and a press on its way to a reply must not land on
-// the one beside it. A row pressed open stays under the pointer too, whatever card folds over it.
+// the one beside it. A row pressed open stays under the pointer too, whatever card folds over it, and a question
+// box stays where it is as it folds, or comes into view when its top was over the panel.
 import { useEffect, useLayoutEffect, useRef } from '../vendor/preact.mjs'
 
 const CARD = '.left li.expanded'
 /** What a press is in: a thread, or a row of the list. */
-const ROWS = '.thread, .pile-rows > li'
+const ROWS = '.qb, .thread, .pile-rows > li'
+/** How far from the top of the panel a box that folded out of view is put. */
+const EDGE_PX = 8
 /** For how long what is drawn after a press or a key counts as done by it. */
 const BY_HAND_MS = 100
 
@@ -86,7 +89,9 @@ export function useSteadyCards(asked: { current: number }): () => void {
   }
   useLayoutEffect(() => {
     const now = document.querySelector<HTMLElement>(CARD)
-    const { id, top, cardTop, width } = before
+    const { id, cardTop, width } = before
+    // its choices were on screen, its top was not: folded, all of it would be out of view
+    const top = before.held?.matches('.qb.shut') ? Math.max(before.top, EDGE_PX) : before.top
     const left = document.querySelector<HTMLElement>('.left')
     if (!before.held || !left || width !== globalThis.innerWidth || (!byHand && now?.id !== id)) return
     // an open card that went to another place by itself, into a thread or out of it, is held as it was

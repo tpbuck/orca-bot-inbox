@@ -5,6 +5,7 @@ import { machineStallLabel, stalledCheck, unreadCheck, watchdogCheck } from '../
 import { projectStatus } from '../codehealth'
 import { statusOf, type StatusView } from '../status'
 import { needsYouNow } from '../focus'
+import type { Standing } from './drafts'
 import { t } from '../i18n'
 import type { Board, BotItem, LinkedPr, MachineStall } from '../protocol'
 
@@ -66,6 +67,13 @@ export function askOf(item: BotItem, now: number): string | null {
   if (merged) return merged
   return item.question ?? (item.waitsOn ? t().waitsOn(item.waitsOn) : null)
 }
+
+/** "1 of 3 answered, not sent" */
+export const standingLabel = ({ answered, of, unsent }: Standing): string =>
+  (unsent ? t().several.answeredNotSent : t().several.answered)(answered, of)
+/** The same with the first question left open. */
+export const standingText = (standing: Standing): string =>
+  [standingLabel(standing), standing.next && t().several.next(standing.next)].filter(Boolean).join(' · ')
 
 /** The questions a row asks past the one it shows; none while it shows your answer instead. */
 export const moreAsks = (item: BotItem): number => (hasYourAnswer(item) && item.yourAnswer ? 0 : item.moreQuestions)

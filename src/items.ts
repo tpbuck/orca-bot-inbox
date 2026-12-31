@@ -1,10 +1,12 @@
 // Pure logic shared by the worker (reading the CLI's JSON) and the panel (grouping and sorting).
 import type { Board, BotItem, ClosedItem, ItemStatus, LinkedPr } from './protocol'
-import type { PrRef } from './quality'
+import { prKey, type PrRef } from './quality.ts'
 import { language, t } from './i18n.ts'
 import { parseBrief } from './brief.ts'
 import { progressOf } from './stage.ts'
 import { checklistSteps, partOfRequest, requestStageOf } from './request-lines.ts'
+import { plainText, questionNames } from './detail.ts'
+import { questionsScope, questionTexts } from './question-parts.ts'
 import { prAt, readyLines, withoutReadyLines } from './ready-lines.ts'
 
 /** The statuses of an open item. */
@@ -96,6 +98,16 @@ const text = (value: unknown): string | null => (typeof value === 'string' && va
 
 /** The pull requests the question says can be merged now, by its own lines. */
 const saidReadyIn = (question: RawItem['question']) => readyLines(text(question?.text))
+/** Which of the questions asked each of those is about: the one whose heading its line alone surely stands under. */
+function readyForIn(question: RawItem['question'], asks: readonly string[]): Record<string, string> {
+  const found = questionTexts(text(question?.text) ?? '', asks.length)
+  if (!found) return {}
+  const places = [found.rest, ...found.under].map((part) => readyLines(part).map(prKey))
+  const alone = (key: string) => places.filter((keys) => keys.includes(key)).length === 1
+  return Object.fromEntries(
+    asks.flatMap((ask, at) => places[at + 1]!.filter(alone).map((key): [string, string] => [key, ask]))
+  )
+}
 
 /** The item's pull requests: those its bot linked, then any its question says can be merged and no link names. */
 export function itemPrs({ links, question }: Pick<RawItem, 'links' | 'question'>): LinkedPr[] {
@@ -135,6 +147,10 @@ const pictureCount = (images: unknown): number =>
     ? images.filter((image: { path?: unknown } | null) => typeof image?.path === 'string').length
     : 0
 
+/** The scope line of the decision brief the question is, or of the one that explains each of its questions by itself. */
+const scopeIn = (prose: string, asked: number): string | null =>
+  questionsScope(prose, asked) ?? parseBrief(prose)?.scope ?? null
+
 /** One row of `orca bot item list --json`, or null when it is closed or not an item. */
 export function toBotItem(bot: string, raw: RawItem, now = Date.now()): BotItem | null {
   const status = raw.status
@@ -144,6 +160,7 @@ export function toBotItem(bot: string, raw: RawItem, now = Date.now()): BotItem 
   const waitsOn = status === 'waiting' ? text(raw.wait?.text) : null
   const createdAt = typeof raw.createdAt === 'number' ? raw.createdAt : now
   const prose = text(raw.question?.text)
+  const asks = questions.length > 1 ? questionNames(questions) : []
   return {
     bot,
     // the worker sets it: the row does not say which computer it was read on
@@ -153,6 +170,10 @@ export function toBotItem(bot: string, raw: RawItem, now = Date.now()): BotItem 
     title,
     question: questions[0] ?? null,
     moreQuestions: Math.max(0, questions.length - 1),
+    asks,
+    // the worker sets both once your answers are applied
+    part: null,
+    noLongerAsked: [],
     pictures: status === 'needs_you' ? pictureCount(raw.question?.images) : 0,
     questionId: typeof raw.question?.eventId === 'string' ? raw.question.eventId : null,
     // the worker sets it
@@ -163,7 +184,7 @@ export function toBotItem(bot: string, raw: RawItem, now = Date.now()): BotItem 
     waitsOn,
     createdAt,
     activityAt: typeof raw.lastActivityAt === 'number' ? raw.lastActivityAt : createdAt,
-    scope: prose === null ? null : (parseBrief(prose)?.scope ?? null),
+    scope: prose === null ? null : scopeIn(prose, questions.length),
     progress: progressOf(raw.links),
     chatId: typeof raw.chat?.id === 'string' ? raw.chat.id : null,
     groupId: null,
@@ -171,6 +192,7 @@ export function toBotItem(bot: string, raw: RawItem, now = Date.now()): BotItem 
     // the worker sets it once your merges are applied
     merged: [],
     saidReady: saidReadyIn(raw.question).map(({ repo, number }) => `${repo}#${number}`),
+    readyFor: readyForIn(raw.question, asks),
     snoozedUntil: typeof raw.snoozedUntil === 'number' && raw.snoozedUntil > now ? raw.snoozedUntil : null,
     // the worker sets it once your answers and nudges are applied
     stalled: null,
@@ -235,6 +257,13 @@ export function findItem<T extends { bot: string; number: number }>(
 
 /** What the panel lists and counts as yours to act on: a question for you. */
 export const asksForYou = (item: Pick<BotItem, 'status'>) => item.status === 'needs_you'
+
+/** What the item asks, as an answer names each question. */
+export const asksOf = (item: Pick<BotItem, 'asks' | 'question'>): string[] =>
+  item.asks.length ? item.asks : item.question === null ? [] : [plainText(item.question)]
+
+/** Those of several questions the person has not answered yet; none of an item that asks only one. */
+export const openAsksOf = (item: Pick<BotItem, 'asks' | 'part'>): string[] => item.part?.open ?? item.asks
 
 /** Answered from this panel, and its bot has not read the answer yet: the bot's move, not yours. */
 export const hasYourAnswer = (item: BotItem) => item.answeredAt !== null

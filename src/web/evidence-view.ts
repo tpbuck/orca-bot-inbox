@@ -3,8 +3,10 @@
 // card by a press on a narrow one.
 import { html, useState } from '../vendor/preact.mjs'
 import type { BotItem, FocusRequest, ItemDetail, LinkedPr, PrQuality } from '../protocol'
-import { briefParts } from '../brief'
+import { briefParts, type Brief } from '../brief'
+import { plainText } from '../detail'
 import { language, t } from '../i18n'
+import type { QuestionPart } from '../question-parts'
 import { descriptionOpensFirst, type DetailState } from './details'
 import { BriefFirst, BriefLater, BriefScope, BriefWhy } from './brief-view'
 import type { QuestionFile } from '../files'
@@ -131,8 +133,51 @@ export function Why({
 }
 
 /** Draws a text of the brief with a button where a line only names a file the panel can open. */
-const withFiles = (item: BotItem, files: ItemDetail['files']['attached'], onOpen: OpenBeside) => (source: string) =>
-  html`<${TextWithFiles} source=${source} item=${item} files=${files} onOpen=${onOpen} />`
+export const withFiles =
+  (item: BotItem, files: ItemDetail['files']['attached'], onOpen: OpenBeside) => (source: string) =>
+    html`<${TextWithFiles} source=${source} item=${item} files=${files} onOpen=${onOpen} />`
+
+/** What one question is explained by, as a brief of its own. */
+export const briefOf = (part: QuestionPart): Brief => ({
+  scope: null,
+  decision: part.intro,
+  risk: part.risk ?? { rating: null, note: '', lines: [] },
+  situation: part.situation,
+  evidence: part.evidence
+})
+
+/** The item's explanation, less what belongs to one of its questions: what is said to all, and the pictures and files no question names. */
+export function wholeOf(detail: ItemDetail): ItemDetail {
+  if (!detail.parts) return detail
+  const { shared, brief, parts } = detail.parts
+  const named = new Set(parts.flatMap((part) => (part ? [...part.pictures, ...part.files] : [])))
+  return {
+    ...detail,
+    explanation: shared || null,
+    brief,
+    pictures: detail.pictures.filter((picture) => !named.has(picture.id)),
+    files: { ...detail.files, attached: detail.files.attached.filter((file) => !named.has(file.id)) }
+  }
+}
+
+/** What can wait of one question: how we'd notice and undo it, and its evidence. */
+export const PartLater = ({
+  item,
+  detail,
+  part,
+  onFile
+}: {
+  item: BotItem
+  detail: ItemDetail
+  part: QuestionPart
+  onFile: OpenBeside
+}) => html`<${BriefLater} brief=${briefOf(part)} draw=${withFiles(item, detail.files.attached, onFile)} />`
+
+/** The number of a question, the same wherever it is spoken of; a check once it is answered. */
+export const QuestionNumber = ({ at, done = false }: { at: number; done?: boolean }) =>
+  html`<span class=${`q-dot${done ? ' done' : ''}`} aria-hidden="true"
+    >${done ? html`<${Icon} name="check" size=${12} />` : at + 1}</span
+  >`
 
 type LaterProps = {
   item: BotItem
@@ -219,6 +264,35 @@ export function evidenceLabel(item: Pick<BotItem, 'prs'>, detail: ItemDetail): s
   return list[0]!.toUpperCase() + list.slice(1)
 }
 
+/** The details of one of several questions, under its number: its pictures, then what can wait of its explanation. */
+function QuestionDetails({
+  at,
+  ask,
+  part,
+  item,
+  detail,
+  onFile
+}: {
+  at: number
+  ask: string
+  part: QuestionPart
+  item: BotItem
+  detail: ItemDetail
+  onFile: OpenBeside
+}) {
+  const { later } = briefParts(briefOf(part))
+  const pictures = detail.pictures.filter(({ id }) => part.pictures.includes(id))
+  const nothing = !pictures.length && !later.lines.length && !later.evidence
+  return html`<section class="of-question" data-question=${at} tabindex="-1" aria-label=${ask}>
+    <h3 class="of-question-h"><${QuestionNumber} at=${at} /><span>${ask}</span></h3>
+    <div class="of-question-body">
+      ${nothing ? html`<p class="muted">${t().several.noDetails}</p>` : null}
+      ${pictures.length ? html`<${QuestionPictures} item=${item} pictures=${pictures} />` : null}
+      <${PartLater} item=${item} detail=${detail} part=${part} onFile=${onFile} />
+    </div>
+  </section>`
+}
+
 /** The details of the open item in their own column, with a scroll of its own; a file of it opens in their place. */
 export function DetailsBeside({
   item,
@@ -243,18 +317,48 @@ export function DetailsBeside({
   colors: Readonly<Record<string, Hue>>
 }) {
   const detail = state?.status === 'ready' ? state.detail : null
-  const body = !detail
-    ? state?.status === 'failed'
-      ? null
-      : html`<div class="skeleton small" role="status" aria-label=${t().panel.loadingItem}></div>`
-    : evidenceLabel(item, detail) === null
-      ? html`<p class="muted">${t().turn.noDetails}</p>`
-      : html`<${Pictures} key=${`pictures ${detail.questionId}`} item=${item} detail=${detail} /><${Rest}
-            key=${`rest ${detail.questionId}`}
-            item=${item}
-            detail=${detail}
-            ...${props}
-          />`
+  const parts = detail && detail.decisions.length > 1 ? detail.parts?.parts : undefined
+  const whole = detail && wholeOf(detail)
+  const body =
+    !detail || !whole
+      ? state?.status === 'failed'
+        ? null
+        : html`<div class="skeleton small" role="status" aria-label=${t().panel.loadingItem}></div>`
+      : parts
+        ? html`${detail.decisions.map(
+            (ask, at) =>
+              parts[at] &&
+              html`<${QuestionDetails}
+                key=${`${detail.questionId} ${ask.question}`}
+                at=${at}
+                ask=${plainText(ask.question)}
+                part=${parts[at]}
+                item=${item}
+                detail=${detail}
+                onFile=${props.onFile}
+              />`
+          )}
+          ${
+            evidenceLabel(item, whole) === null
+              ? null
+              : html`<section class="of-question whole">
+                  <h3 class="of-question-h">${t().several.whole}</h3>
+                  <${Pictures} key=${`pictures ${detail.questionId}`} item=${item} detail=${whole} /><${Rest}
+                    key=${`rest ${detail.questionId}`}
+                    item=${item}
+                    detail=${whole}
+                    ...${props}
+                  />
+                </section>`
+          }`
+        : evidenceLabel(item, detail) === null
+          ? html`<p class="muted">${t().turn.noDetails}</p>`
+          : html`<${Pictures} key=${`pictures ${detail.questionId}`} item=${item} detail=${detail} /><${Rest}
+                key=${`rest ${detail.questionId}`}
+                item=${item}
+                detail=${detail}
+                ...${props}
+              />`
   return html`<section class="evidence" aria-label=${t().turn.details}>
     <div class="ev-head">
       <${ItemNumber} number=${item.number} /><${NamePill}

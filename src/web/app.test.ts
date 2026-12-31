@@ -1,368 +1,43 @@
-// The whole panel on made-up boards: `App` with its effects, over the thread rules the worker applies,
-// on the few document calls it makes (mounted.ts). What it asks the worker is kept in `asked`.
-import { assert, mockHost, test } from 'orca/testing'
-import { html, render } from '../vendor/preact.mjs'
+// The whole panel on made-up boards (whole-panel.ts): `App` with its effects, over the thread rules the worker applies.
+import { assert, test } from 'orca/testing'
+import { html } from '../vendor/preact.mjs'
 import type { Board, BotItem, ItemDetail, PrQuality, ThreadChange } from '../protocol'
-import { DAY, inLanguage, item } from '../test-fixtures'
-import { changeThreads, withItems } from '../focus'
+import { DAY, item } from '../test-fixtures'
 import { itemKey } from '../items'
-import { carryPost, panelSide } from '../orca-bridge'
 import { parseBrief } from '../brief'
 import type { PicturePart } from '../pictures'
-import { App } from './app'
-import { elementAt, MountedNode } from './mounted'
+import { MountedNode } from './mounted'
+import {
+  NOW,
+  wait,
+  BOT,
+  ask,
+  REPLIES,
+  panel,
+  pin,
+  inEnglish,
+  sent,
+  words,
+  states,
+  shut,
+  openBox,
+  pickIn,
+  TWO,
+  SEEDS,
+  isOff,
+  pressLine,
+  openFirst,
+  repliesSent,
+  three,
+  THREE,
+  choice,
+  partly,
+  part,
+  type Panel,
+  type World
+} from './whole-panel'
 
-const NOW = Date.now()
-/** The panel's timers run this much faster, so no test waits out the seconds an answer can be undone. */
-const FASTER = 10
-const wait = globalThis.setTimeout
-const BOT = 'Garden Builder'
-const ask = (number: number, fields: Partial<BotItem> = {}) =>
-  item({
-    number,
-    bot: BOT,
-    uid: `u${number}`,
-    title: `Item ${number}`,
-    question: `Ask ${number}?`,
-    questionId: `q${number}`,
-    quickReply: { question: `Ask ${number}?`, label: 'Yes' },
-    createdAt: NOW - DAY + number,
-    activityAt: NOW - number * 1000,
-    ...fields
-  })
-
-const REPLIES = [
-  { label: 'Yes', recommended: true },
-  { label: 'No', recommended: false }
-]
-
-type Panel = {
-  root: MountedNode
-  asked: { name: string; input: unknown }[]
-  stored: Map<string, unknown>
-  /** The button with the label, or the words. */
-  button: (label: string) => MountedNode | undefined
-  press: (label: string) => Promise<void>
-  /** A key pressed on the element, as the page hears it once nothing around the element stopped it. */
-  key: (key: string, on?: MountedNode) => Promise<void>
-  cards: () => MountedNode[]
-  /** Lets what was asked, drawn and timed so far happen, and `ms` more pass. */
-  settle: (ms?: number) => Promise<void>
-  /** Puts other items on the board and tells the panel, unless it is to find out by itself. */
-  change: (items: BotItem[], told?: boolean) => Promise<void>
-  fire: (event: string, payload: unknown) => Promise<void>
-  hide: (hidden: boolean) => Promise<void>
-  /** Orca's sidebar dragged to another width: the same page, resized. */
-  widen: (width: number) => Promise<void>
-  /** Orca's sidebar collapsed and opened again: the page is gone without notice, timers too, and a new one starts. */
-  reopen: (width?: number) => Promise<void>
-  type: (words: string, field?: MountedNode) => Promise<void>
-  /** Time goes by with the panel open and the board not read again. */
-  pass: (ms: number) => Promise<void>
-  /** The pointer moved over a row of the list, on its nth button, `off` px from the middle of it. */
-  point: (number: number, nth: number, off?: number) => Promise<void>
-  /** The button pressed where the pointer is, whatever is under it by now; `count` as the browser counts a double press. */
-  click: (count?: number) => Promise<void>
-}
-type World = {
-  width?: number
-  /** The item of `BOT` whose card is pressed open first. */
-  opened?: number
-  /** What the plugin's store holds from before. */
-  stored?: [string, unknown][]
-  /** What `item.show` tells of an item beyond its one question. */
-  details?: (number: number, bot: string) => Partial<ItemDetail>
-  /** What a part of a file is answered with. */
-  files?: (id: string) => PicturePart
-  /** Until when the reads of an item take. */
-  itemsRead?: Promise<void>
-  /** Until when an answer takes to leave. */
-  answersTake?: Promise<void>
-  /** Until when a merge is under way. */
-  mergeTakes?: Promise<void>
-  /** Until when a read of the board takes. */
-  boardRead?: () => Promise<void> | undefined
-  /** Why an answer is refused; null when it is taken. */
-  refuses?: () => string | null
-  /** Why a snooze fails, when it does. */
-  snoozeFails?: string
-  /** The bots still being read. */
-  reading?: () => string[]
-  /** The time it is when the panel opens. */
-  at?: number
-  /** When the board was read, if not just now. */
-  readAt?: number
-  /** What a read of a picture gives. */
-  picture?: unknown
-}
-
-/** Mounts the panel on the items, with the threads those changes make, runs the check, and takes it down. */
-async function panel(
-  start: BotItem[],
-  changes: ThreadChange[],
-  check: (panel: Panel) => Promise<void>,
-  quality: Board['quality'] = {},
-  merged: Record<string, unknown> = { merged: true, told: true, answered: false },
-  {
-    width = 380,
-    opened,
-    stored: before = [],
-    details = () => ({}),
-    files = () => ({ state: 'waiting' }),
-    itemsRead,
-    answersTake,
-    mergeTakes,
-    boardRead,
-    refuses = () => null,
-    snoozeFails,
-    reading = () => [],
-    at,
-    readAt,
-    picture = { state: 'waiting' }
-  }: World = {}
-): Promise<void> {
-  let items = start
-  let threads: Board['threads'] = []
-  const apply = (change: ThreadChange) => {
-    threads = withItems(changeThreads(threads, change, items, NOW, `t${asked.length}-${threads.length}`), items, NOW)
-  }
-  const board = (): Board => ({
-    loadedAt: readAt ?? Date.now(),
-    failures: [],
-    unreached: [],
-    reading: reading(),
-    readAt: Object.fromEntries([BOT, ...items.map((one) => one.bot)].map((bot) => [bot, readAt ?? Date.now()])),
-    items,
-    groups: [],
-    avatars: {},
-    snoozedHere: [],
-    areas: {},
-    colors: {},
-    watchdogs: [],
-    codeHealth: [],
-    quality,
-    threads,
-    closed: []
-  })
-  const asked: Panel['asked'] = []
-  const stored = new Map<string, unknown>(before)
-  const heard = new Map<string, Set<(payload: unknown) => void>>()
-  const listen = (event: string, listener: (payload: never) => void) => {
-    const all = heard.get(event) ?? new Set()
-    heard.set(event, all.add(listener as never))
-    return { dispose: () => void all.delete(listener as never) }
-  }
-  changes.forEach(apply)
-  const realNow = Date.now
-  let ahead = at === undefined ? 0 : at - realNow()
-  const ticks = new Set<() => void>()
-  const root = new MountedNode('root')
-  const timers = new Set<ReturnType<typeof setTimeout>>()
-  const slow = new Set<ReturnType<typeof setTimeout>>()
-  const answerTo = (name: string, input: unknown): unknown => {
-    asked.push({ name, input })
-    if (name === 'thread.change') apply(input as ThreadChange)
-    if (name === 'item.answer') {
-      const reason = refuses()
-      return reason === null ? { sent: true } : { sent: false, reason }
-    }
-    if (name === 'item.snooze') {
-      const { number, bot, until } = input as { number: number; bot: string; until: number | null }
-      items = items.map((one) => (one.number === number && one.bot === bot ? { ...one, snoozedUntil: until } : one))
-    }
-    if (name === 'item.nudge') return { sent: true }
-    if (name === 'chat.open') return { opened: true }
-    if (name === 'pr.merge') return merged
-    if (name === 'item.picture') return picture
-    if (name === 'item.file') return files((input as { id: string }).id)
-    if (name === 'item.show') {
-      const { number, bot } = input as { number: number; bot: string }
-      const one = items.find((each) => each.number === number && each.bot === bot)
-      return {
-        questionId: one?.questionId ?? null,
-        decisions: one?.question ? [{ question: one.question, replies: REPLIES }] : [],
-        moreDecisions: 0,
-        explanation: null,
-        description: null,
-        history: [],
-        brief: null,
-        pictures: [{ id: 'p1', name: 'Bed map' }],
-        files: { attached: [], names: [], on: null },
-        uncounted: [],
-        ...details(number, bot)
-      }
-    }
-    return board()
-  }
-  const host = mockHost({
-    results: {
-      'plugin.request': async ({ name, input }: { name: string; input: unknown }) => {
-        if (name === 'item.show') await itemsRead
-        if (name === 'board.load') await boardRead?.()
-        if (name === 'item.snooze' && snoozeFails) throw new Error(snoozeFails)
-        const output = answerTo(name, input)
-        if (name === 'item.answer') await answersTake
-        if (name === 'pr.merge') await mergeTakes
-        return { output }
-      },
-      'storage.get': ({ key }: { key: string }) => ({ value: stored.get(key) ?? null }),
-      'storage.set': ({ key, value }: { key: string; value: unknown }) => (stored.set(key, value), { ok: true })
-    }
-  })
-  const orca = panelSide(host)
-  const fakes: Record<string, unknown> = {
-    document: {
-      visibilityState: 'visible',
-      activeElement: null,
-      createElement: (name: string) => new MountedNode(name),
-      createElementNS: (_: string, name: string) => new MountedNode(name),
-      createTextNode: (data: string) => new MountedNode('#text', data),
-      querySelector: (selector: string) => root.querySelector(selector),
-      querySelectorAll: (selector: string) => root.querySelectorAll(selector),
-      getElementById: () => null,
-      elementFromPoint: elementAt,
-      documentElement: { scrollTop: 0, scrollHeight: 100_000, clientHeight: 1_000 },
-      addEventListener: (type: string, listener: (event: never) => void) => listen(`document ${type}`, listener),
-      removeEventListener: (type: string, listener: never) => void heard.get(`document ${type}`)?.delete(listener)
-    },
-    innerWidth: width,
-    getComputedStyle: () => ({ paddingTop: '0px', paddingBottom: '0px' }),
-    addEventListener: (type: string, listener: (event: never) => void) => listen(`window ${type}`, listener),
-    removeEventListener: (type: string, listener: never) => void heard.get(`window ${type}`)?.delete(listener),
-    setTimeout: (run: () => void, ms = 0) => {
-      const timer = wait(run, ms / FASTER)
-      timers.add(timer)
-      if (ms >= 1_000) slow.add(timer)
-      return timer
-    },
-    // the panel reads the board again every few minutes, which no test waits for; its clock runs by `pass`
-    setInterval: (run: () => void, ms: number) => (ms <= 60_000 && ticks.add(run), run),
-    clearInterval: (run: () => void) => void ticks.delete(run),
-    CSS: { escape: (text: string) => text },
-    orca: { plugin: { on: listen, request: orca.request }, host: { call: orca.call } }
-  }
-  const own = Object.keys(fakes).map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const)
-  for (const [name, value] of Object.entries(fakes))
-    Object.defineProperty(globalThis, name, { value, configurable: true, writable: true })
-  Date.now = () => realNow() + ahead
-  const settle = (ms = 0) => new Promise<void>((done) => wait(done, 45 + ms / FASTER))
-  const tell = async (event: string, payload: unknown) => {
-    heard.get(event)?.forEach((listener) => listener(payload))
-    await settle()
-  }
-  const button = (label: string) =>
-    root
-      .all('button')
-      .find((one) => [one.attributes['aria-label'], one.text.trim(), one.all('.label')[0]?.text].includes(label))
-  // the rows of the list one under the other, each 30 px high, with a button every 30 px
-  const pointer = { clientX: 0, clientY: 0 }
-  const listRows = () => root.all('.pile-rows li')
-  const under = (x: number, y: number) => {
-    const row = listRows()[Math.floor(y / 30)]
-    return row?.all('.line-acts button, .row-undo')[Math.floor(x / 30)] ?? row ?? null
-  }
-  let page = root
-  const open = async () => {
-    page = root.appendChild(new MountedNode('body'))
-    render(html`<${App} />`, page as unknown as HTMLElement)
-    await settle()
-    // what opens by itself is read, then drawn
-    await settle()
-  }
-  try {
-    await open()
-    if (opened !== undefined) {
-      root.querySelector(`button.item[data-key="${BOT}#${opened}"]`)!.press()
-      await settle()
-      await settle()
-    }
-    await check({
-      root,
-      asked,
-      stored,
-      button,
-      settle,
-      press: async (label) => {
-        const found = button(label)
-        assert.ok(found, `no button "${label}"`)
-        found.press()
-        await settle()
-      },
-      key: async (key, on = document.activeElement as unknown as MountedNode) => {
-        const fields = { key, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, repeat: false }
-        const event = { ...fields, target: on, defaultPrevented: false, preventDefault: () => {} }
-        event.preventDefault = () => void (event.defaultPrevented = true)
-        // what listens on the window hears it first, and can keep it from all others
-        let kept = false
-        heard
-          .get('window keydown')
-          ?.forEach((hear) => hear({ ...event, stopPropagation: () => (kept = true) } as never))
-        if (kept) return settle()
-        if (on.send('keydown', fields)) await tell('document keydown', event)
-        else await settle()
-      },
-      cards: () => root.all('li.thread'),
-      change: async (next, told = true) => {
-        items = next
-        threads = withItems(threads, items, NOW)
-        if (told) await tell('board.changed', null)
-      },
-      fire: (event, payload) => {
-        // what the browser tells the page is not sent through Orca
-        if (!/^(document|window) /.test(event)) carryPost(event, payload)
-        return tell(event, payload)
-      },
-      hide: async (hidden) => {
-        Object.assign(document, { visibilityState: hidden ? 'hidden' : 'visible' })
-        await tell('document visibilitychange', {})
-      },
-      widen: async (to) => {
-        Object.assign(globalThis, { innerWidth: to })
-        await tell('window resize', {})
-      },
-      reopen: async (to = globalThis.innerWidth) => {
-        timers.forEach((timer) => clearTimeout(timer))
-        ticks.clear()
-        heard.clear()
-        root.removeChild(page)
-        Object.assign(document, { activeElement: null })
-        Object.assign(globalThis, { innerWidth: to })
-        await open()
-      },
-      type: async (words, field = root.all('.own')[0]!) => {
-        field.send('input', { target: { value: words } })
-        await settle()
-      },
-      pass: async (ms) => {
-        ahead += ms
-        ticks.forEach((tick) => tick())
-        await settle()
-      },
-      point: async (number, nth, off = 0) => {
-        Object.assign(document, { elementFromPoint: under })
-        const at = listRows().findIndex((row) => row.attributes.id === `item-${BOT}#${number}`)
-        Object.assign(pointer, { clientX: nth * 30 + 15 + off, clientY: at * 30 + 15 })
-        await tell('document pointermove', { ...pointer, target: under(pointer.clientX, pointer.clientY) })
-      },
-      click: async (count = 1) => {
-        under(pointer.clientX, pointer.clientY)?.send('click', { detail: count })
-        await settle()
-      }
-    })
-    assert.deepEqual(host.refusals, [], 'Orca takes all the panel sends')
-  } finally {
-    // an answer still on its way must not reach the next panel; what draws is left to end
-    slow.forEach((timer) => clearTimeout(timer))
-    render(null as never, page as unknown as HTMLElement)
-    Date.now = realNow
-    for (const [name, was] of own)
-      if (was) Object.defineProperty(globalThis, name, was)
-      else delete (globalThis as Record<string, unknown>)[name]
-  }
-}
 const STALLED: BotItem['stalled'] = { kind: 'quiet', at: NOW - DAY, nudgedAt: null, autoNudged: false }
-const pin = (number: number): ThreadChange => ({ do: 'pin', bot: BOT, number })
-const inEnglish = (check: () => Promise<void>) => () => inLanguage('en', check)
 const changesOf = (asked: Panel['asked']) => asked.filter((one) => one.name === 'thread.change').map((one) => one.input)
 
 test(
@@ -438,23 +113,22 @@ test(
   )
 )
 
-const sent = (asked: Panel['asked']) => asked.filter((one) => one.name === 'item.answer').map((one) => one.input)
 const answered = (number: number, fields: Partial<BotItem> = {}) =>
   ask(number, {
     status: 'waiting',
     answeredAt: Date.now(),
-    yourAnswer: { at: Date.now(), answers: [{ question: `Ask ${number}?`, reply: 'Yes' }], noReply: false },
+    yourAnswer: {
+      at: Date.now(),
+      answers: [{ question: `Ask ${number}?`, reply: 'Yes' }],
+      asked: 'q1',
+      noReply: false
+    },
     ...fields
   })
 /** The threads' lines and cards of one side, by its words. */
 const lines = (root: MountedNode, side: '.yours' | '.bots') =>
   root.all(`${side} .thread`).map((one) => one.text.replace(/\s+/g, ' ').trim())
 const link = (root: MountedNode, words: RegExp) => root.all('button').find((one) => words.test(one.text))
-const pressLine = async ({ cards, settle }: Panel, at: number) => {
-  cards()[at]!.all('.item')[0]!.press()
-  await settle()
-  await settle()
-}
 
 test(
   'an answer keeps its Undo while it leaves, once its thread is folded too; then the thread goes to the bots',
@@ -753,7 +427,7 @@ const mergedNow = (number: number) =>
   ask(number, {
     status: 'waiting',
     answeredAt: NOW,
-    yourAnswer: { at: NOW, answers: [YES], noReply: false },
+    yourAnswer: { at: NOW, answers: [YES], asked: 'q1', noReply: false },
     merged: ['example/garden-app#42']
   })
 
@@ -1119,13 +793,16 @@ test(
   })
 )
 
-/** Two questions of one item, as its bot asks them. */
-const TWO = ['Snap to the grid?', 'Wide paths?'].map((question) => ({ question, replies: REPLIES }))
 const two = (fields: Partial<BotItem> = {}) =>
-  ask(1, { question: TWO[0]!.question, moreQuestions: 1, quickReply: null, ...fields })
+  ask(1, {
+    question: TWO[0]!.question,
+    moreQuestions: 1,
+    asks: TWO.map((one) => one.question),
+    quickReply: null,
+    ...fields
+  })
 /** What the panel says of what was just done, line by line. */
 const told = (root: MountedNode) => words(root, '.announce')
-const words = (root: MountedNode, match: string) => root.all(match).map((one) => one.text.replace(/\s+/g, ' ').trim())
 
 for (const width of [380, 560, 1390, 2880])
   test(
@@ -1140,10 +817,10 @@ for (const width of [380, 560, 1390, 2880])
           await press('Yes')
           await type('Only by the pond', root.all('.own')[0])
           const kept = () => {
-            assert.deepEqual(words(root, '.answered .aq'), ['Snap to the grid?'])
-            assert.deepEqual(words(root, '.answered .ar'), ['Yes'])
-            assert.match(words(root, '.q')[0]!, /Wide paths\?/)
-            assert.equal(root.all('.own')[0]!.attributes.value, 'Only by the pond')
+            assert.match(words(root, '.q').join(' '), /Snap to the grid\?.*Wide paths\?/)
+            assert.equal(words(root, '.qb-short .said')[0], 'Yes')
+            assert.deepEqual(states(root), ['Picked, not sent', 'Picked, not sent'])
+            assert.ok(root.text.includes('Only by the pond') || wrote(root) === 'Only by the pond')
           }
           kept()
           await reopen()
@@ -1156,7 +833,7 @@ for (const width of [380, 560, 1390, 2880])
           kept()
           await settle(6_000)
           assert.deepEqual(sent(asked), [])
-          await press('Use this answer')
+          await press('Send all 2 answers')
           await settle(4_000)
           const answers = [
             { question: 'Snap to the grid?', reply: 'Yes' },
@@ -1204,26 +881,32 @@ test(
       [two()],
       [pin(1)],
       async (on) => {
-        const { root, asked, press, change, settle, type } = on
+        const { root, asked, press, change, settle, type, button } = on
         await pressLine(on, 0)
         await press('Yes')
         await type('Only by', root.all('.own')[0])
         decisions = [TWO[0]!, { question: 'Which colour?', replies: REPLIES }]
-        await change([two({ questionId: 'q1b' })])
+        await change([two({ questionId: 'q1b', asks: ['Snap to the grid?', 'Which colour?'] })])
         await settle()
-        assert.match(words(root, '.q')[0]!, /Wide paths\?/, 'the open question stays')
+        assert.match(words(root, '.q').join(' '), /Wide paths\?/, 'the open question stays')
         assert.equal(root.all('.own')[0]!.attributes.value, 'Only by')
         assert.match(
           root.text,
-          /Garden Builder asks something else now\. Nothing was sent\. 1 of your 1 answers still fits\./
+          /Garden Builder asks something else now\. Nothing was sent\. 1 of your 2 answers still fits\. What you wrote moves/
         )
-        // answering what was replaced sends nothing: it brings the new questions
-        await press('No')
-        assert.match(words(root, '.q')[0]!, /Which colour\?/)
-        assert.deepEqual(words(root, '.answered .ar'), ['Yes'], 'what still fits is kept')
+        assert.ok(isOff(button('Send all 2 answers')!), 'nothing is sent to what was replaced')
+        await press('Show the new questions')
+        assert.match(words(root, '.q').join(' '), /Snap to the grid\?.*Which colour\?/)
+        assert.deepEqual(
+          states(root),
+          ['Picked, not sent', 'Open'],
+          'what still fits is kept, words moved are no answer'
+        )
+        assert.equal(wrote(root), 'Only by')
         await settle(6_000)
         assert.deepEqual(sent(asked), [])
         await press('No')
+        await press('Send all 2 answers')
         await settle(4_000)
         const answers = [
           { question: 'Snap to the grid?', reply: 'Yes' },
@@ -1266,7 +949,7 @@ test(
 
 for (const width of [380, 1390, 2880])
   test(
-    `at ${width} px an answer can be changed before it leaves and after, and the others are kept`,
+    `at ${width} px a pick can be changed before it is sent and after, and the others are kept`,
     inEnglish(() =>
       panel(
         [two()],
@@ -1276,11 +959,12 @@ for (const width of [380, 1390, 2880])
           if (!root.all('li.expanded').length) await pressLine(on, 0)
           await press('Yes')
           await press('Yes')
-          await press('Change the answer to: Snap to the grid?')
+          await openBox(on, 0)
           await settle(6_000)
-          assert.deepEqual(sent(asked), [], 'nothing leaves while one is open')
+          assert.deepEqual(sent(asked), [], 'a pick sends nothing')
           await press('No')
-          assert.match(root.text, /No ?\(changed\)/)
+          assert.deepEqual(words(root, '.qb-short .said'), ['No', 'Yes'])
+          await press('Send all 2 answers')
           await settle(4_000)
           const answers = (first: string, second: string) => [
             { question: 'Snap to the grid?', reply: first },
@@ -1289,13 +973,16 @@ for (const width of [380, 1390, 2880])
           assert.deepEqual(sent(asked), [
             { number: 1, bot: BOT, server: null, answers: answers('No', 'Yes'), asked: 'q1' }
           ])
-          const yourAnswer = { at: Date.now(), answers: answers('No', 'Yes'), noReply: false }
+          const yourAnswer = { at: Date.now(), answers: answers('No', 'Yes'), asked: 'q1', noReply: false }
           await change([two({ status: 'waiting', answeredAt: Date.now(), yourAnswer })])
           await pressLine(on, 0)
-          root.all('.reply.dim')[1]!.press()
-          await settle()
+          assert.deepEqual(states(root), ['Sent', 'Sent'])
+          await openBox(on, 1)
+          await press('No')
+          assert.deepEqual(states(root), ['Sent', 'Changed, not sent'])
+          await press('Send this answer')
           await settle(4_000)
-          assert.deepEqual((sent(asked)[1] as { answers: unknown }).answers, answers('No', 'No'))
+          assert.deepEqual((sent(asked)[1] as { answers: unknown }).answers, [answers('No', 'No')[1]])
         },
         {},
         {},
@@ -1789,10 +1476,11 @@ test(
         ]
         await change([ask(1, { questionId: 'q9' })])
         await settle()
-        assert.match(words(root, '.replaced')[0]!, /asks something else now.*0 of your 1 answer.*What you wrote/)
+        assert.match(words(root, '.replaced')[0]!, /asks something else now.*0 of your 2 answer.*What you wrote/)
         await press('Show the new questions')
         assert.match(words(root, '.q')[0]!, /Snap to the grid\?/)
         assert.equal(wrote(root), 'Only by the pond')
+        assert.deepEqual(states(root), ['Open', 'Open'])
         await settle(5_000)
         assert.deepEqual(sent(asked), [])
       },
@@ -1825,7 +1513,7 @@ test(
   inEnglish(() => {
     let decisions = TWO
     return panel(
-      [ask(1), ask(2, { quickReply: { question: 'Ask 2?', label: 'Yes' } })],
+      [two(), ask(2)],
       [pin(1)],
       async (on) => {
         const { root, asked, press, type, settle, change, stored } = on
@@ -1834,16 +1522,18 @@ test(
             (stored.get('drafts') as Record<string, { typed: Record<string, string> }>)[key]?.typed ?? {}
           ).filter(Boolean)
         await press('Yes')
+        await press('Send 1 of 2 answers')
+        // written while the other answer leaves
         await type('Wide at the gate')
-        await press('Send this answer now')
         await settle(5_000)
-        assert.equal(sent(asked).length, 1)
+        assert.deepEqual(repliesSent(asked), [['Yes']])
         assert.deepEqual(typed(`${BOT}#1`), ['Wide at the gate'])
+        assert.equal(root.all('li.expanded').length, 1, 'the card stays for what is left')
         decisions = [{ question: 'And the gate?', replies: REPLIES }]
         await change([ask(1, { questionId: 'q8' }), ask(2)])
-        await pressLine(on, 0)
-        assert.equal(root.all('.replaced').length, 0, 'nothing is said to be unsent')
+        await press('Show the new questions')
         assert.equal(wrote(root), 'Wide at the gate')
+        assert.equal(sent(asked).length, 1)
       },
       {},
       {},
@@ -2109,11 +1799,12 @@ test(
       await panel(
         [ask(1)],
         [pin(1)],
-        async ({ root, press, type, change, reopen }) => {
+        async (on) => {
+          const { root, press, type, change, reopen } = on
           if (!changing) await type('Only by the pond')
           await press('Yes')
           if (changing) {
-            await press(`Change the answer to: ${TWO[0]!.question}`)
+            await openBox(on, 0)
             await type('Only by the pond')
           }
           decisions = [{ question: 'And the gate?', replies: REPLIES }]
@@ -2146,7 +1837,12 @@ The board is dry.
 
 ## Evidence and links
 - The bed list.`)!
-const said = { at: NOW - 60_000, answers: [{ question: 'Ask 1?', reply: 'Yes, by the gate' }], noReply: false }
+const said = {
+  at: NOW - 60_000,
+  answers: [{ question: 'Ask 1?', reply: 'Yes, by the gate' }],
+  asked: 'q1',
+  noReply: false
+}
 
 test(
   'an opened card shows the question, your answer to it and all its brief says, wherever the item stands',
@@ -2259,13 +1955,13 @@ test(
           }
           await opened()
           await press('Yes')
+          await press('Send 1 of 2 answers')
           await type(long)
-          await press('Send this answer now')
           await settle(5_000)
           decisions = [{ question: 'Delete the old map?', replies: REPLIES }]
           await change([ask(1, { questionId: 'q8' })])
           await opened()
-          await settle()
+          await press('Show the new questions')
           assert.equal(wrote(root), long)
           assert.match(words(root, '.moved')[0] ?? '', /You wrote this for an earlier question/)
           await type(`${long} and more`)
@@ -3006,30 +2702,23 @@ test(
   )
 )
 
-const SEEDS = {
-  question: 'Which seeds?',
-  replies: ['Beans', 'Peas', 'Kale', 'Leeks', 'Chard', 'Dill'].map((label) => ({
-    label,
-    recommended: label === 'Kale'
-  })),
-  several: true as const
-}
 /** Item 1 asks which seeds, several of them; no reply can be given from its row. */
 const seedsAsk = (fields: Partial<BotItem> = {}) => ask(1, { question: 'Which seeds?', quickReply: null, ...fields })
-const boxes = (root: MountedNode) => root.all('[type="checkbox"]')
+/** The boxes of the choices: on a card of one question each is a field, among several questions a button. */
+const boxes = (root: MountedNode) => root.all('[type="checkbox"], [role="checkbox"]')
+const labelOf = (box: MountedNode) => box.closest('.reply')!.all('.label')[0]!.text
 const ticked = (root: MountedNode) =>
-  boxes(root).flatMap((box) => (box.attributes.checked ? [box.closest('label')!.all('.label')[0]!.text] : []))
+  boxes(root).flatMap((box) =>
+    box.attributes.checked || box.attributes['aria-checked'] === 'true' ? [labelOf(box)] : []
+  )
 const sendButton = (root: MountedNode) => root.all('.send-picks')[0]!
-const isOff = (one: MountedNode) => one.attributes.disabled === 'true'
 /** Ticks or clears the box of the choice, as a press on it, its label or the space bar does. */
 const tick = async ({ root, settle }: Panel, label: string) => {
-  const box = boxes(root).find((one) => one.closest('label')!.all('.label')[0]!.text === label)
+  const box = boxes(root).find((one) => labelOf(one) === label)
   assert.ok(box, `no box "${label}"`)
-  box.send('change')
+  if (box.localName === 'button') box.press()
+  else box.send('change')
   await settle()
-}
-const openFirst = async (on: Panel) => {
-  if (!on.root.all('li.expanded').length) await pressLine(on, 0)
 }
 
 for (const width of [380, 1585, 2880])
@@ -3119,36 +2808,34 @@ test(
 )
 
 test(
-  'a card with both kinds: one press answers the one, boxes and a button the other, and all leave together',
+  'a card with both kinds: a choice folds its box, several ticks once they are done, and one press sends all',
   inEnglish(() => {
     const bed = { question: 'Which bed?', replies: REPLIES }
     return panel(
-      [seedsAsk()],
+      [seedsAsk({ asks: ['Which seeds?', 'Which bed?'] })],
       [pin(1)],
       async (on) => {
         const { root, asked, settle, press } = on
         await openFirst(on)
-        assert.equal(sendButton(root).text.trim(), 'Next question')
         await tick(on, 'Dill')
         await tick(on, 'Beans')
-        await press('Next question')
-        assert.equal(boxes(root).length, 0)
+        assert.deepEqual(shut(root), [false, false], 'more can be ticked')
+        await press('Done')
+        assert.deepEqual(shut(root), [true, false])
         assert.match(root.text, /Beans, Dill/)
-        await settle(5_000)
-        assert.deepEqual(sent(asked), [])
         // opened again, it shows what was picked
-        await press('Change the answer to: Which seeds?')
+        await openBox(on, 0)
         assert.deepEqual(ticked(root), ['Beans', 'Dill'])
         await tick(on, 'Dill')
-        await press('Keep my answer')
-        assert.match(root.text, /Beans, Dill/)
-        await press('Change the answer to: Which seeds?')
-        assert.deepEqual(ticked(root), ['Beans', 'Dill'], 'kept as it was')
-        await press('Keep my answer')
-        await press('Yes')
+        // a choice in another box: the person has gone on
+        await pickIn(on, 1, 'Yes')
+        assert.deepEqual(shut(root), [true, true])
+        await settle(5_000)
+        assert.deepEqual(sent(asked), [], 'the last pick sends nothing')
+        await press('Send all 2 answers')
         await settle(4_500)
         assert.deepEqual((sent(asked)[0] as { answers: unknown }).answers, [
-          { question: 'Which seeds?', reply: 'Beans, Dill' },
+          { question: 'Which seeds?', reply: 'Beans' },
           { question: 'Which bed?', reply: 'Yes' }
         ])
       },
@@ -3197,6 +2884,7 @@ test(
           yourAnswer: {
             at: Date.now(),
             answers: [{ question: 'Which seeds?', reply: 'Beans, Kale, and radish' }],
+            asked: 'q1',
             noReply: false
           }
         })
@@ -3234,25 +2922,26 @@ const DAY_ASK = {
   replies: ['Saturday', 'Sunday'].map((label) => ({ label, recommended: false }))
 }
 /** Both questions of item 1 answered, and the bot has not read it. */
-const stallsSent = () =>
+const stallsSent = ({ reply = 'Seed swap', ...fields }: Partial<BotItem> & { reply?: string } = {}) =>
   seedsAsk({
     question: 'Which stalls?',
+    asks: ['Which stalls?', 'Which day?'],
     status: 'waiting',
     answeredAt: Date.now(),
     yourAnswer: {
       at: Date.now(),
       answers: [
-        { question: 'Which stalls?', reply: 'Seed swap' },
+        { question: 'Which stalls?', reply },
         { question: 'Which day?', reply: 'Saturday' }
       ],
+      asked: 'q1',
       noReply: false
-    }
+    },
+    ...fields
   })
-const repliesSent = (asked: Panel['asked']) =>
-  sent(asked).map((one) => (one as { answers: { reply: string }[] }).answers.map((answer) => answer.reply))
 
 test(
-  'what was changed on a question of several leaves with an answer pressed on another one, and Undo brings it back',
+  'only what was changed on a sent card is sent again, and Undo brings it back',
   inEnglish(() =>
     panel(
       [stallsSent()],
@@ -3260,23 +2949,21 @@ test(
       async (on) => {
         const { root, asked, settle, press, type } = on
         await openFirst(on)
-        assert.ok(!/Not sent yet/.test(root.text))
+        await openBox(on, 0)
         await tick(on, 'Honey')
         await type('and the choir')
-        assert.match(root.text, /Not sent yet: it leaves with the next answer you give on this card/)
-        await press('Sunday')
-        assert.match(root.text, /Undo/)
+        await press('Send this answer')
         await press('Undo')
+        assert.deepEqual(words(root, '.qb-short .said')[0], 'Seed swap, Honey, and the choir')
+        await openBox(on, 0)
         assert.deepEqual(ticked(root), ['Seed swap', 'Honey'])
-        assert.equal(root.all('.own')[0]!.attributes.value, 'and the choir')
         await press('Refresh')
         assert.deepEqual(ticked(root), ['Seed swap', 'Honey'], 'kept as the list is read again')
-        assert.ok(!isOff(sendButton(root)))
         await settle(5_000)
         assert.deepEqual(sent(asked), [])
-        await press('Sunday')
+        await press('Send this answer')
         await settle(4_500)
-        assert.deepEqual(repliesSent(asked), [['Seed swap, Honey, and the choir', 'Sunday']])
+        assert.deepEqual(repliesSent(asked), [['Seed swap, Honey, and the choir']])
       },
       {},
       {},
@@ -3286,20 +2973,20 @@ test(
 )
 
 test(
-  'with nothing left ticked, the card says that the earlier answer stays',
+  'with nothing left ticked, the answer sent stands and there is nothing to send',
   inEnglish(() =>
     panel(
       [stallsSent()],
       [pin(1)],
       async (on) => {
-        const { root, asked, settle, press } = on
+        const { root, asked, settle } = on
         await openFirst(on)
+        await openBox(on, 0)
         await tick(on, 'Seed swap')
-        assert.ok(isOff(sendButton(root)))
-        assert.match(root.text, /Nothing is picked: your earlier answer stays/)
-        await press('Sunday')
+        assert.deepEqual(states(root), ['Sent', 'Sent'])
+        assert.equal(root.all('.send').length, 0)
         await settle(4_500)
-        assert.deepEqual(repliesSent(asked), [['Seed swap', 'Sunday']])
+        assert.deepEqual(sent(asked), [])
       },
       {},
       {},
@@ -3309,19 +2996,21 @@ test(
 )
 
 test(
-  'two questions of several changed on a sent card leave together, by the Send of either',
+  'one question of a sent card changed and another answered since leave together',
   inEnglish(() => {
-    const item = stallsSent()
+    const item = stallsSent({ status: 'needs_you', answeredAt: null, part: { answered: 1, of: 2, open: ['B'] } })
     item.yourAnswer!.answers = [{ question: 'Which stalls?', reply: 'Seed swap' }]
     return panel(
       [item],
       [pin(1)],
       async (on) => {
-        const { root, asked, settle } = on
+        const { root, asked, settle, press } = on
         await openFirst(on)
+        assert.deepEqual(states(root), ['Sent', 'Open'])
+        await openBox(on, 0)
         await tick(on, 'Honey')
         await tick(on, 'Peas')
-        root.all('.send-picks')[0]!.press()
+        await press('Send all 2 answers')
         await settle(4_500)
         assert.deepEqual(repliesSent(asked), [['Seed swap, Honey', 'Peas']])
       },
@@ -3333,7 +3022,7 @@ test(
 )
 
 test(
-  'a changed answer refused goes again with all that is on the card by then',
+  'a changed answer refused goes again with what is changed on the card by then',
   inEnglish(() => {
     let reason: string | null = 'The bot is away.'
     return panel(
@@ -3342,12 +3031,15 @@ test(
       async (on) => {
         const { root, asked, settle, press } = on
         await openFirst(on)
+        await openBox(on, 1)
         await press('Sunday')
+        await press('Send this answer')
         await settle(4_500)
         assert.match(root.text, /The bot is away/)
+        await openBox(on, 0)
         await tick(on, 'Honey')
         reason = null
-        await press('Send these 2 answers')
+        await press('Send all 2 answers')
         await settle(4_500)
         assert.deepEqual(repliesSent(asked).at(-1), ['Seed swap, Honey', 'Sunday'])
         await settle(1_000)
@@ -3360,55 +3052,49 @@ test(
 )
 
 test(
-  'a changed answer refused is still the one that leaves with the Send of another question',
+  'a changed answer refused stays on its card as changed, folded with what it says',
+  inEnglish(() =>
+    panel(
+      [stallsSent()],
+      [pin(1)],
+      async (on) => {
+        const { root, settle, press, reopen } = on
+        await openFirst(on)
+        await openBox(on, 1)
+        await press('Sunday')
+        await press('Send this answer')
+        await settle(4_500)
+        assert.deepEqual(states(root), ['Sent', 'Changed, not sent'])
+        await reopen()
+        assert.deepEqual(states(root), ['Sent', 'Changed, not sent'])
+        assert.deepEqual(words(root, '.qb-short .said')[1], 'Sunday')
+      },
+      {},
+      {},
+      { details: () => ({ decisions: [STALLS, DAY_ASK] }), refuses: () => 'The bot is away.' }
+    )
+  )
+)
+
+test(
+  'a part refused is said, stays picked, and goes with what is ticked since',
   inEnglish(() => {
     let reason: string | null = 'The bot is away.'
     return panel(
-      [stallsSent()],
+      [seedsAsk({ question: 'Which day?', asks: ['Which day?', 'Which stalls?'] })],
       [pin(1)],
       async (on) => {
         const { root, asked, settle, press } = on
         await openFirst(on)
         await press('Sunday')
-        await settle(4_500)
-        await tick(on, 'Honey')
-        reason = null
-        sendButton(root).press()
-        await settle(4_500)
-        assert.deepEqual(repliesSent(asked).at(-1), ['Seed swap, Honey', 'Sunday'])
-      },
-      {},
-      {},
-      { details: () => ({ decisions: [STALLS, DAY_ASK] }), refuses: () => reason }
-    )
-  })
-)
-
-test(
-  'an early part refused is not sent again without what is ticked on the open question',
-  inEnglish(() => {
-    let reason: string | null = 'The bot is away.'
-    return panel(
-      [seedsAsk({ question: 'Which day?' })],
-      [pin(1)],
-      async (on) => {
-        const { root, asked, settle, press, button, type } = on
-        await openFirst(on)
-        await press('Sunday')
-        await press('Send this answer now')
+        await press('Send 1 of 2 answers')
         await settle(4_500)
         assert.match(root.text, /The bot is away/)
-        assert.ok(button('Send again'))
+        assert.deepEqual(states(root), ['Picked, not sent', 'Open'])
         await tick(on, 'Honey')
-        assert.ok(!button('Send again'), 'what is ticked has its own Send')
         assert.match(root.text, /The bot is away/)
-        await press('Change the answer to: Which day?')
-        await type('Any day in May')
-        assert.ok(!button('Send again'), 'nor while an answer is being changed')
-        await press('Keep my answer')
-        assert.deepEqual(ticked(root), ['Honey'])
         reason = null
-        sendButton(root).press()
+        await press('Send all 2 answers')
         await settle(4_500)
         assert.deepEqual(repliesSent(asked).at(-1), ['Sunday', 'Honey'])
       },
@@ -3423,19 +3109,17 @@ test(
   'Keep my answer puts back the words of an answer of several, as it does the ticks',
   inEnglish(() =>
     panel(
-      [seedsAsk({ question: 'Which stalls?' })],
+      [stallsSent({ reply: 'Honey, and the choir' })],
       [pin(1)],
       async (on) => {
         const { root, press, type } = on
         await openFirst(on)
-        await tick(on, 'Honey')
-        await type('and the choir')
-        await press('Next question')
-        await press('Change the answer to: Which stalls?')
+        await openBox(on, 0)
         await tick(on, 'Seed swap')
         await type('and the brass band')
+        assert.deepEqual(states(root), ['Changed, not sent', 'Sent'])
         await press('Keep my answer')
-        await press('Change the answer to: Which stalls?')
+        assert.deepEqual(states(root), ['Sent', 'Sent'])
         assert.deepEqual(ticked(root), ['Honey'])
         assert.equal(root.all('.own')[0]!.attributes.value, 'and the choir')
       },
@@ -4600,20 +4284,19 @@ for (const width of [380, 1087, 2880])
   )
 
 test(
-  'with several questions the button of a file goes with the open one, and it stays once all are answered',
+  'with several questions a file no question names stands once over them, and stays once all are answered',
   inEnglish(async () => {
     const files = { attached: [PLAN], names: [], on: null }
     const under = (root: MountedNode) =>
-      root.all('.file-open').map((one) => one.closest('.ask-block')?.all('.q')[0]?.text.trim() ?? null)
+      root.all('.file-open').map((one) => one.closest('.ask-block, .qb')?.all('.q')[0]?.text.trim() ?? null)
     await panel(
       [two()],
       [],
       async (on) => {
         await pressItem(on, 1)
-        assert.deepEqual(under(on.root), ['Snap to the grid?'])
-        on.root.all('.ask-block.open .reply')[0]!.press()
-        await on.settle()
-        assert.deepEqual(under(on.root), ['Wide paths?'])
+        assert.deepEqual(under(on.root), [null])
+        await on.press('Yes')
+        assert.deepEqual(under(on.root), [null])
       },
       {},
       {},
@@ -5688,4 +5371,512 @@ test(
       { width: 1585, opened: 1, details: none }
     )
   )
+)
+
+test(
+  'every question stands in its own box, open, and a box folds by itself once its question is answered',
+  inEnglish(() =>
+    panel(
+      [three()],
+      [pin(1)],
+      async (on) => {
+        const { root, asked, settle, press, button, pressAt } = on
+        await openFirst(on)
+        assert.deepEqual(words(root, '.progress'), ['3 questions'])
+        assert.deepEqual(states(root), ['Open', 'Open', 'Open'])
+        assert.deepEqual(shut(root), [false, false, false])
+        assert.ok(isOff(button('Send answers')!))
+        // in any order
+        await pressAt(choice(root, 1, 'No'))
+        assert.deepEqual(shut(root), [false, true, false])
+        assert.match(words(root, '.qb-short')[0]!, /Your pick: ?No/)
+        assert.deepEqual(words(root, '.progress'), ['1 of 3 answered, not sent'])
+        assert.match(words(root, '.send-bar')[0]!, /1 answer is picked, not sent ?Questions 1 and 3 stay open/)
+        // opened again to change it, and changed it folds again
+        await pressAt(root.all('.qb')[1]!.all('.fold-q')[0]!)
+        assert.deepEqual(shut(root), [false, false, false])
+        await pressAt(choice(root, 1, 'Yes'))
+        assert.deepEqual(shut(root), [false, true, false])
+        assert.match(words(root, '.qb-short')[0]!, /Your pick: ?Yes/)
+        // an open question folded by hand says it is open, and stays folded
+        await pressAt(root.all('.qb')[0]!.all('.fold-q')[0]!)
+        assert.deepEqual([shut(root)[0], states(root)[0]], [true, 'Open'])
+        assert.match(words(root, '.qb-short')[0]!, /Recommended: ?Yes/)
+        await settle(6_000)
+        assert.deepEqual(sent(asked), [])
+        await press('Send 1 of 3 answers')
+        await settle(4_500)
+        assert.deepEqual(repliesSent(asked), [['Yes']])
+      },
+      {},
+      {},
+      { details: () => ({ decisions: THREE }) }
+    )
+  )
+)
+
+test(
+  'a second press on the same spot, fast or slow, picks nothing in the question that slid there',
+  inEnglish(() =>
+    panel(
+      [three()],
+      [pin(1)],
+      async (on) => {
+        const { root, asked, settle, pressAt } = on
+        await openFirst(on)
+        await pressAt(choice(root, 0, 'Yes'))
+        await pressAt(choice(root, 1, 'No'), { slid: true, count: 2 })
+        assert.deepEqual(states(root), ['Picked, not sent', 'Open', 'Open'])
+        await pressAt(choice(root, 1, 'No'), { slid: true })
+        await pressAt(choice(root, 2, 'Beans'), { slid: true })
+        await pressAt(root.all('.send')[0]!, { slid: true })
+        assert.deepEqual(states(root), ['Picked, not sent', 'Open', 'Open'])
+        await settle(5_000)
+        assert.deepEqual(sent(asked), [])
+        // moved there, the press counts
+        await pressAt(choice(root, 1, 'No'))
+        assert.deepEqual(states(root), ['Picked, not sent', 'Picked, not sent', 'Open'])
+      },
+      {},
+      {},
+      { details: () => ({ decisions: THREE }) }
+    )
+  )
+)
+
+test(
+  'a press for Undo that comes too late sends nothing more',
+  inEnglish(() =>
+    panel(
+      [three()],
+      [pin(1)],
+      async (on) => {
+        const { root, asked, settle, pressAt } = on
+        await openFirst(on)
+        await pressAt(choice(root, 0, 'Yes'))
+        await pressAt(root.all('.send')[0]!)
+        // picked while the first leaves
+        await pressAt(choice(root, 1, 'No'))
+        await pressAt(root.all('.send-bar')[0]!)
+        await settle(4_500)
+        assert.deepEqual(repliesSent(asked), [['Yes']])
+        await pressAt(root.all('.send')[0]!, { slid: true })
+        await settle(4_500)
+        assert.equal(sent(asked).length, 1)
+        assert.deepEqual(states(root), ['Sent', 'Picked, not sent', 'Open'])
+      },
+      {},
+      {},
+      { details: () => ({ decisions: THREE }) }
+    )
+  )
+)
+
+test(
+  'what is ticked or written folds when the person goes on to another question, never while they write',
+  inEnglish(() =>
+    panel(
+      [three()],
+      [pin(1)],
+      async (on) => {
+        const { root, type, pressAt, key, press } = on
+        await openFirst(on)
+        await type('Only by the pond', root.all('.qb')[0]!.all('.own')[0]!)
+        await type('Only by the pond, east', root.all('.qb')[0]!.all('.own')[0]!)
+        assert.deepEqual(shut(root), [false, false, false])
+        await pressAt(choice(root, 2, 'Beans'))
+        assert.deepEqual(shut(root), [true, false, false])
+        assert.match(words(root, '.qb-short')[0]!, /Only by the pond, east/)
+        await type('and chard', root.all('.qb')[2]!.all('.own')[0]!)
+        await pressAt(root.all('.qb')[1]!.all('.own')[0]!)
+        assert.deepEqual(shut(root), [true, false, true])
+        // Enter is Done
+        await type('No path', root.all('.qb')[1]!.all('.own')[0]!)
+        await key('Enter', root.all('.qb')[1]!.all('.own')[0]!)
+        assert.deepEqual(shut(root), [true, true, true])
+        await press('Send all 3 answers')
+        assert.match(root.text, /Undo/)
+      },
+      {},
+      {},
+      { details: () => ({ decisions: THREE }) }
+    )
+  )
+)
+
+test(
+  'a choice picked over words says they are not sent, and an answer can be taken back to open',
+  inEnglish(() =>
+    panel(
+      [three()],
+      [pin(1)],
+      async (on) => {
+        const { root, type, press } = on
+        await openFirst(on)
+        await type('Only by the pond', root.all('.qb')[0]!.all('.own')[0]!)
+        await pickIn(on, 0, 'No')
+        assert.match(words(root, '.qb-short')[0]!, /Your pick: ?No.*What you wrote is not sent/)
+        await openBox(on, 0)
+        assert.equal(wrote(root), 'Only by the pond')
+        await pickIn(on, 1, 'Yes')
+        await openBox(on, 1)
+        await press('Leave it open')
+        assert.equal(states(root)[1], 'Open')
+      },
+      {},
+      {},
+      { details: () => ({ decisions: THREE }) }
+    )
+  )
+)
+
+test(
+  'after a part is sent the card stays with what was sent, and asked again the open questions keep their picks',
+  inEnglish(() => {
+    let decisions: ItemDetail['decisions'] = THREE
+    return panel(
+      [three()],
+      [pin(1)],
+      async (on) => {
+        const { root, asked, settle, press, change } = on
+        await openFirst(on)
+        await pickIn(on, 0, 'Yes')
+        await press('Send 1 of 3 answers')
+        await tick(on, 'Peas')
+        await settle(4_500)
+        assert.equal(root.all('li.expanded').length, 1)
+        assert.deepEqual(states(root), ['Sent', 'Open', 'Picked, not sent'], 'before the board says so')
+        await change([three(partly([['Snap to the grid?', 'Yes']]))])
+        assert.deepEqual(states(root), ['Sent', 'Open', 'Picked, not sent'])
+        assert.deepEqual(words(root, '.progress'), ['2 of 3 answered, not sent'])
+        decisions = THREE.slice(1)
+        await change([three({ questionId: 'q2', asks: ['Wide paths?', 'Which seeds?'], moreQuestions: 1 })])
+        await settle()
+        assert.equal(root.all('.replaced').length, 0, 'nothing is lost, so nothing is asked')
+        assert.deepEqual(states(root), ['Open', 'Picked, not sent'])
+        await press('Send 1 of 2 answers')
+        await settle(4_500)
+        const last = sent(asked).at(-1) as { asked: string; answers: unknown }
+        assert.deepEqual([last.asked, last.answers], ['q2', [{ question: 'Which seeds?', reply: 'Peas' }]])
+      },
+      {},
+      {},
+      { details: () => ({ decisions }) }
+    )
+  })
+)
+
+test(
+  'a digit is for the question the keyboard is in, else the first one open; a second one picks nothing',
+  inEnglish(() =>
+    panel(
+      [three()],
+      [pin(1)],
+      async (on) => {
+        const { root, key } = on
+        await openFirst(on)
+        await key('2', root)
+        assert.deepEqual(states(root), ['Picked, not sent', 'Open', 'Open'])
+        assert.equal((document.activeElement as unknown as MountedNode).attributes.class, 'fold-q')
+        await key('2')
+        assert.deepEqual(states(root), ['Picked, not sent', 'Open', 'Open'], 'the keyboard is on the folded one')
+        await key('1', root.all('.qb')[2]!.all('.fold-q')[0]!)
+        assert.deepEqual(ticked(root), ['Beans'])
+        assert.deepEqual(states(root), ['Picked, not sent', 'Open', 'Picked, not sent'])
+      },
+      {},
+      {},
+      { details: () => ({ decisions: THREE }) }
+    )
+  )
+)
+
+test(
+  'each box has its own explanation and says what its bot left out; the details stand under the same numbers',
+  inEnglish(async () => {
+    const detail: Partial<ItemDetail> = {
+      decisions: THREE,
+      explanation: 'all of it',
+      parts: {
+        scope: 'Garden: open day',
+        shared: 'The day is March 20.',
+        brief: null,
+        parts: [
+          part({ pictures: ['p1'] }),
+          part({ risk: { ...part().risk!, rating: 'high' }, situation: 'Four signs.' }),
+          part({ risk: null, situation: '', evidence: '' })
+        ]
+      },
+      pictures: [
+        { id: 'p1', name: 'gate.png' },
+        { id: 'p2', name: 'map.png' }
+      ],
+      history: [{ at: NOW, who: 'bot', text: 'Asked' }]
+    }
+    for (const width of [380, 1585])
+      await panel(
+        [three()],
+        [pin(1)],
+        async (on) => {
+          const { root } = on
+          await openFirst(on)
+          assert.match(words(root, '.shared')[0]!, /Garden: open day ?The day is March 20\./)
+          assert.equal((root.text.match(/The day is March 20/g) ?? []).length, 1)
+          const box = (at: number) => root.all('.qb')[at]!
+          assert.match(box(0).text, /Dark after five/)
+          assert.deepEqual([words(box(0), '.badge'), words(box(1), '.badge')], [['Low'], ['High']])
+          assert.ok(!/Press Lift/.test(box(0).text), 'what can wait is not in the way')
+          assert.match(box(2).text, /did not explain the situation.*gave no risk/s)
+          assert.deepEqual(
+            root.all('.qb').map((one) => one.all('.small-pictures button').length),
+            [1, 0, 0]
+          )
+          await openBox(on, 1)
+          assert.match(words(root, '.qb-short')[0]!, /Risk ?High/)
+          await on.press("How we'd notice, undo and evidence for question 1" + (width === 380 ? '' : ' →'))
+          if (width === 380) assert.match(box(0).text, /Press Lift.*The lamp survey/s)
+          else {
+            const beside = root.all('.of-question')
+            assert.equal(beside.length, 4)
+            assert.match(beside[0]!.text, /1Snap to the grid\?.*Press Lift.*The lamp survey/s)
+            assert.match(beside[3]!.text, /The whole item.*Asked/s)
+            assert.ok((document.activeElement as unknown as MountedNode) === beside[0])
+          }
+        },
+        {},
+        {},
+        { width, details: () => detail }
+      )
+  })
+)
+
+test(
+  'one explanation for all questions stands once over the boxes and says so',
+  inEnglish(() =>
+    panel(
+      [three()],
+      [pin(1)],
+      async (on) => {
+        await openFirst(on)
+        assert.match(words(on.root, '.shared')[0]!, /wrote one explanation for all 3 questions\. ?The beds are drawn\./)
+        assert.equal((on.root.text.match(/The beds are drawn/g) ?? []).length, 1)
+      },
+      {},
+      {},
+      { details: () => ({ decisions: THREE, explanation: 'The beds are drawn.' }) }
+    )
+  )
+)
+
+test(
+  'a row says how many of its questions are answered and what is next, or which its bot no longer asks',
+  inEnglish(() =>
+    panel(
+      [
+        three(),
+        ask(2),
+        ask(3, {
+          noLongerAsked: ['Wide paths?', 'Which seeds?'],
+          status: 'in_progress',
+          question: null,
+          questionId: null,
+          quickReply: null
+        })
+      ],
+      [],
+      async (on) => {
+        const { root, press, change } = on
+        const under = (number: number) =>
+          words(
+            root.all('.pile-rows li').find((row) => row.attributes.id === `item-${BOT}#${number}`)!,
+            '.under'
+          )[0]
+        assert.equal(under(3), 'No longer asked: Wide paths? · Which seeds?')
+        await pressItem(on, 1)
+        await pickIn(on, 0, 'Yes')
+        await pressItem(on, 1)
+        assert.equal(under(1), '1 of 3 answered, not sent · Next: Wide paths?')
+        await change([
+          three({ ...partly([['Wide paths?', 'No']]), question: 'Snap to the grid?', moreQuestions: 1 }),
+          ask(2)
+        ])
+        assert.equal(under(1), '2 of 3 answered, not sent · Next: Which seeds?')
+        await pressItem(on, 1)
+        await openBox(on, 0)
+        await press('Leave it open')
+        await pressItem(on, 1)
+        assert.equal(under(1), '1 of 3 answered · Next: Snap to the grid?')
+      },
+      {},
+      {},
+      { details: () => ({ decisions: THREE }) }
+    )
+  )
+)
+
+test(
+  'the line of a thread says an answer is not sent and keeps the question of its other item',
+  inEnglish(() =>
+    panel(
+      [three(), ask(2)],
+      [pin(1), { do: 'add', thread: 't0-0', bot: BOT, number: 2 }],
+      async (on) => {
+        await openFirst(on)
+        await pickIn(on, 0, 'Yes')
+        await pressLine(on, 0)
+        assert.match(words(on.root, '.line-state')[0]!, /1 of 3 answered, not sent.*\+1 more question/)
+      },
+      {},
+      {},
+      { details: () => ({ decisions: THREE }) }
+    )
+  )
+)
+
+/** Three questions, of which the first is about a pull request that is ready to merge. */
+const threeToMerge = (fields: Partial<BotItem> = {}) => {
+  const { item: one, quality } = toMerge(1)
+  const readyFor = { 'example/garden-app#42': 'Snap to the grid?' }
+  return { item: three({ prs: one.prs, saidReady: one.saidReady, readyFor, ...fields }), quality }
+}
+
+test(
+  'while a merge runs the answers of several questions can be picked and written, not sent; one that fails gives Send back',
+  inEnglish(async () => {
+    const { item: one, quality } = threeToMerge()
+    let end = () => {}
+    await panel(
+      [one],
+      [pin(1)],
+      async (on) => {
+        const { root, asked, press, settle, type, button } = on
+        await openFirst(on)
+        await pickIn(on, 1, 'No')
+        await press('Merge example/garden-app#42')
+        await press('Merge')
+        assert.match(root.text, /Merging example\/garden-app#42/)
+        assert.ok(isOff(button('Send 1 of 3 answers')!))
+        root.all('.send')[0]!.press()
+        await type('Only by the pond', root.all('.qb')[0]!.all('.own')[0]!)
+        await settle(6_000)
+        assert.deepEqual(sent(asked), [])
+        end()
+        await settle(200)
+        assert.ok(!isOff(button('Send 2 of 3 answers')!))
+        await press('Send 2 of 3 answers')
+        await settle(5_000)
+        assert.deepEqual(repliesSent(asked), [['Only by the pond', 'No']])
+      },
+      quality,
+      { merged: false, reason: 'no' },
+      { details: () => ({ decisions: THREE }), mergeTakes: new Promise<void>((done) => (end = done)) }
+    )
+  })
+)
+
+test(
+  'a confirm closes as the questions are asked anew, and as the one about the merge is answered',
+  inEnglish(async () => {
+    const { item: one, quality } = threeToMerge()
+    const { item: again } = threeToMerge({ questionId: 'q2' })
+    const { item: no } = threeToMerge(partly([['Snap to the grid?', 'No']]))
+    for (const next of [again, no])
+      await panel(
+        [one],
+        [pin(1)],
+        async (on) => {
+          const { root, asked, press, change, button } = on
+          await openFirst(on)
+          await press('Merge example/garden-app#42')
+          assert.ok(button('Merge'))
+          await change([next])
+          assert.equal(button('Merge'), undefined)
+          assert.equal(asked.filter(({ name }) => name === 'pr.merge').length, 0)
+          if (next === no) {
+            assert.equal(button('Merge example/garden-app#42'), undefined)
+            assert.match(words(root, '.not-ready')[0]!, /garden-app#42 · No Merge button: you answered its question/)
+          } else assert.ok(button('Merge example/garden-app#42'))
+        },
+        quality,
+        {},
+        { details: () => ({ decisions: THREE }) }
+      )
+  })
+)
+
+test(
+  'the keyboard stays in the field of its question as the bot asks again in another order, and with that question alone',
+  inEnglish(async () => {
+    const [grid, paths, seeds] = THREE as [
+      ItemDetail['decisions'][0],
+      ItemDetail['decisions'][0],
+      ItemDetail['decisions'][0]
+    ]
+    for (const [what, next] of [
+      ['another order', [paths, seeds, grid]],
+      ['fewer', [seeds, paths]],
+      ['alone', [paths]]
+    ] as const) {
+      let decisions: ItemDetail['decisions'] = THREE
+      await panel(
+        [three()],
+        [pin(1)],
+        async (on) => {
+          const { root, asked, change, settle } = on
+          await openFirst(on)
+          root.all('.qb')[1]!.all('.own')[0]!.focus()
+          await typeOn(on, 'Not wi')
+          decisions = [...next]
+          const names = next.map(({ question }) => question)
+          const only = names.length === 1
+          await change([
+            three({ questionId: 'q2', question: names[0]!, asks: only ? [] : names, moreQuestions: names.length - 1 })
+          ])
+          await settle(200)
+          await typeOn(on, 'der')
+          const field = only
+            ? root.all('li.expanded .own')[0]!
+            : root
+                .all('.qb')
+                .find((box) => /Wide paths/.test(box.text))!
+                .all('.own')[0]!
+          assert.equal(field.attributes.value, 'Not wider', what)
+          assert.ok(focused() === field, what)
+          assert.deepEqual(acted(asked), [])
+        },
+        {},
+        {},
+        { details: () => ({ decisions }) }
+      )
+    }
+  })
+)
+
+test(
+  'words go on in their own field while the bot asks something else, until the person takes the new questions',
+  inEnglish(async () => {
+    let decisions: ItemDetail['decisions'] = THREE
+    await panel(
+      [three()],
+      [pin(1)],
+      async (on) => {
+        const { root, asked, change, settle } = on
+        await openFirst(on)
+        root.all('.qb')[1]!.all('.own')[0]!.focus()
+        await typeOn(on, 'Not wi')
+        decisions = [THREE[0]!, THREE[2]!]
+        await change([three({ questionId: 'q2', asks: ['Snap to the grid?', 'Which seeds?'], moreQuestions: 1 })])
+        await settle(200)
+        await typeOn(on, 'rjk')
+        assert.deepEqual(
+          root.all('.qb .own').map((field) => field.attributes.value ?? ''),
+          ['', 'Not wirjk', '']
+        )
+        assert.deepEqual([acted(asked), allOpen(root)], [[], [1]])
+      },
+      {},
+      {},
+      { details: () => ({ decisions }) }
+    )
+  })
 )

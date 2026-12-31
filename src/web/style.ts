@@ -240,6 +240,58 @@ pre.large-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px
 .other .reply { cursor: text; }
 .other .reply:focus-within { box-shadow: inset 0 0 0 2px var(--ring); border-radius: 0 0 8px 8px; }
 .other .small-button { margin-right: 8px; }
+/* several questions: each complete in a box of its own, folded to its question and answer once it has one */
+.several { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.shared { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.shared:empty { display: none; }
+.one-note, .missing { margin: 0; }
+.no-longer { margin: 0; color: var(--muted-fg); font-size: 12px; }
+.qb { display: flex; flex-direction: column; gap: 11px; min-width: 0; padding: 12px 12px 10px 13px; border: 1px solid var(--input); border-left: 4px solid var(--needs); border-radius: 10px; background: color-mix(in srgb, var(--muted) 30%, transparent); }
+.qb.picked { border-left-color: var(--fg); }
+.qb.has-sent { border-left-color: var(--input); }
+.qb-top { display: flex; align-items: flex-start; gap: 9px; cursor: pointer; }
+.qb-top .q { flex: 1; min-width: 0; max-width: none; padding-top: 1px; }
+.qb-state { flex: none; font-size: 12px; line-height: 22px; white-space: nowrap; color: var(--waiting-ink); }
+.qb.picked .qb-state { color: var(--fg); font-weight: 600; }
+.qb.has-sent .qb-state { color: var(--muted-fg); }
+.q-dot { flex: none; display: inline-grid; place-items: center; box-sizing: border-box; width: 22px; height: 22px; border: 1.5px solid var(--needs); border-radius: 50%; color: var(--waiting-ink); font-size: 12px; font-weight: 700; line-height: 1; }
+.q-dot.done { border-color: var(--fg); background: var(--fg); color: var(--surface); }
+.fold-q { flex: none; display: grid; place-items: center; width: 26px; height: 22px; padding: 0; border: 0; border-radius: 5px; background: none; color: var(--muted-fg); cursor: pointer; }
+.fold-q:hover { background: var(--hover); color: var(--fg); }
+.fold-q:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+.fold-q[aria-expanded="true"] svg { transform: rotate(90deg); }
+.qb.shut { gap: 4px; padding-bottom: 11px; cursor: pointer; }
+.qb-short { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 8px; margin: 0 0 0 31px; font-size: 12.5px; overflow-wrap: anywhere; }
+.risk-short { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.rec { display: inline-flex; flex: none; align-items: center; gap: 5px; color: var(--success-ink); }
+.pick-mark { flex: none; display: grid; place-items: center; box-sizing: border-box; width: 16px; height: 16px; border: 1.5px solid var(--muted-fg); border-radius: 50%; }
+.pick-mark.box { border-radius: 4px; }
+.pick-mark.none { visibility: hidden; }
+.chosen > .pick-mark { border-color: var(--fg); background: var(--fg); color: var(--surface); }
+.qb .reply.chosen { background: color-mix(in srgb, var(--fg) 13%, transparent); }
+.qb .pick-hint { margin: 0 0 5px; }
+.qb-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+.act.more { align-self: flex-start; }
+.send-bar { position: sticky; bottom: 8px; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; min-height: 58px; box-sizing: border-box; padding: 10px 13px; border: 1px solid var(--input); border-radius: 10px; background: var(--muted); font-size: 13px; }
+.send-bar p { flex: 1 1 200px; margin: 0; overflow-wrap: anywhere; }
+.send-bar b { font-weight: 600; }
+.send-bar p > span { display: block; color: var(--muted-fg); font-size: 12px; }
+.send-bar .answer { height: 34px; padding: 0 16px; font-size: 13px; }
+.send-bar .undo { height: 28px; margin-left: 10px; padding: 0 12px; font-size: 12px; }
+.progress { flex: none; margin-left: auto; color: var(--waiting-ink); font-size: 12px; font-weight: 600; white-space: nowrap; }
+/* the details beside the card, question by question under the same numbers */
+.of-question { display: flex; flex-direction: column; gap: 9px; min-width: 0; }
+.of-question + .of-question { padding-top: 14px; border-top: 1px solid var(--border); }
+.of-question:focus-visible { outline: 2px solid var(--ring); outline-offset: 4px; border-radius: 4px; }
+.of-question-h { display: flex; align-items: flex-start; gap: 9px; margin: 0; font-size: 13px; font-weight: 600; line-height: 22px; }
+.of-question-body { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding-left: 31px; font-size: 12px; }
+.whole > .fold:first-of-type { border-top: 0; padding-top: 0; }
+@media (max-width: 560px) {
+  .qb-top { flex-wrap: wrap; }
+  .qb-top .q { flex-basis: calc(100% - 75px); }
+  .qb-top .fold-q { order: 2; }
+  .qb-state { order: 3; flex-basis: 100%; margin: -6px 0 0 31px; line-height: 1.3; }
+}
 .own-line { display: flex; align-items: center; gap: 8px; }
 .k { display: inline-flex; align-items: center; justify-content: center; flex: none; min-width: 18px; height: 18px; padding: 0 4px; border: 1px solid transparent; border-radius: 4px; color: var(--muted-fg); font-size: 11px; line-height: 1; }
 .k.key { border-color: var(--border); }

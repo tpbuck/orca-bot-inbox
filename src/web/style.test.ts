@@ -182,3 +182,9 @@ test('what comes and goes as an answer leaves takes no room, so nothing on scree
   assert.match(block('.line-acts'), /opacity: 0; pointer-events: none;/)
   assert.match(STYLES, /\.line-acts, [^{]*\.row-undo \{ position: absolute;/)
 })
+
+test('no rule meant for something else reaches a question box by the name of its state', () => {
+  const states = [...new Set([...STYLES.matchAll(/\.qb\.([\w-]+)/g)].map((found) => found[1]!))]
+  assert.ok(states.length >= 3, states.join())
+  for (const state of states) assert.ok(!new RegExp(`(^|[,}]) *\\.${state} *[,{]`, 'm').test(STYLES), `.${state}`)
+})

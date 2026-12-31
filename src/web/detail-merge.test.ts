@@ -64,6 +64,7 @@ function card(
     description: 'Trays for the spring.',
     history: [],
     brief: null,
+    parts: null,
     pictures: [],
     uncounted: [],
     files: { attached: [], names: [], on: null },

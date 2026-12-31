@@ -7,11 +7,12 @@ import { stallLabel } from '../stall'
 import { t } from '../i18n'
 import type { BotItem } from '../protocol'
 import type { Hue } from '../topic'
+import { standingOf } from './drafts'
 import { Icon } from './icon'
 import { isOn, type Filter, type Listed } from './list'
 import { ItemNumber, NamePill, PictureMark } from './meta-view'
 import { ChipMenu } from './nav-view'
-import { askOf, moreAsks, moreAsksLabel } from './view'
+import { askOf, moreAsks, moreAsksLabel, standingText } from './view'
 
 /** That a filter is on, what it leaves, and the way out of it, in the opposite colour of the panel. */
 export function FilterBar({
@@ -143,6 +144,13 @@ export function ItemsList({
 function underOf(item: BotItem, group: GroupKind, unsent: string | null, now: number) {
   if (unsent) return { tone: 'need', text: unsent }
   if (item.stalled && group === 'stalled') return { tone: 'need', text: stallLabel(item.stalled, now) }
+  if (item.noLongerAsked.length)
+    return {
+      tone: '',
+      text: [askOf(item, now), t().several.noLongerAsked(item.noLongerAsked)].filter(Boolean).join(' · ')
+    }
+  const standing = item.part && standingOf(item, undefined)
+  if (standing) return { tone: 'need', text: standingText(standing) }
   const more = moreAsks(item)
   return { tone: '', text: [askOf(item, now), more ? moreAsksLabel(more) : null].filter(Boolean).join(' · ') }
 }

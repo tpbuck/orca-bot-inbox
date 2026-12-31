@@ -7,8 +7,10 @@ import { randomUUID } from 'node:crypto'
 import type { PluginRequests } from 'orca'
 import type { OrcaWorkerApi } from 'orca/worker'
 import {
+  asksOf,
   asOf,
   isItemKey,
+  openAsksOf,
   isOld,
   isSnoozed,
   itemKey,
@@ -20,8 +22,8 @@ import {
 } from './items.ts'
 import { questionFiles, withFilesNamed, type AttachedFile } from './files.ts'
 import { askedFrom, askedNow, endedByQuestions, snoozeEnd, type AskedAtSnooze } from './server/snoozes.ts'
-import { MAX_REPLY, plainText, toItemDetail, type RawShow } from './detail.ts'
-import { resolveLanguage, setLanguage, t } from './i18n.ts'
+import { MAX_REPLY, plainText, questionNames, toItemDetail, type RawShow } from './detail.ts'
+import { resolveLanguage, setLanguage, t, type AnswerNotes } from './i18n.ts'
 import type {
   Board,
   BotItem,
@@ -45,7 +47,7 @@ import { qualityReader } from './server/quality.ts'
 import { prKey, qualityByItem, qualityPrs, withPrsRead, type PrRef } from './quality.ts'
 import { mergePr } from './server/merge.ts'
 import { askedCommit, askedCommitsFrom, withCommits, withNewCommits, type AskedCommits } from './asked-commits.ts'
-import { mergeAnswer, prRef, saidReadyPrs, type Settled } from './merge.ts'
+import { isWordOver, mergeAnswer, prRef, saidReadyPrs, type Settled } from './merge.ts'
 import { questionPictures, type AttachedPicture, type PicturePart } from './pictures.ts'
 import { fileReader, pictureReader } from './server/pictures.ts'
 import { closedSince, threadStore } from './server/threads.ts'
@@ -220,15 +222,26 @@ export type Answer = { question: string; reply: string }
 // control characters would break the bot's reading of the message, or pass for a new line of it
 const clean = (text: string) => text.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '').trim()
 
-/** The message the bot reads in the item's chat: whose answer it is, to what, and what to do with it. */
+/**
+ * The message the bot reads in the item's chat: whose answer it is, to what, and what to do with it. `before` is
+ * the reply one of several answers replaces.
+ */
 export function answerBody(
   number: number,
   title: string,
-  answers: readonly Answer[],
-  replaces: string | null = null
+  answers: readonly (Answer & { before?: string })[],
+  notes: AnswerNotes = {}
 ): string {
-  return t().answerBody(number, title, answers, replaces)
+  return t().answerBody(number, title, answers, notes)
 }
+
+/** The questions of an item as `orca bot item show` gives it, as an answer names them. */
+const askedIn = (item: { question?: { decisions?: { question?: unknown }[] } | null }): string[] =>
+  questionNames(
+    (withFilesNamed(item).question?.decisions ?? []).flatMap(({ question }) =>
+      typeof question === 'string' && question.trim() ? [question.trim()] : []
+    )
+  ).map(clean)
 
 const sameReplies = (a: readonly Answer[], b: readonly Answer[]) =>
   a.length === b.length && a.every((answer, at) => answer.question === b[at]!.question && answer.reply === b[at]!.reply)
@@ -237,8 +250,9 @@ const sameReplies = (a: readonly Answer[], b: readonly Answer[]) =>
  * Sends the person's answer into the chat that owns the item, as Orca's mail between bots does: no
  * host or CLI call answers a question as the owner, so the bot reads it as a message and goes on.
  * The item is read again first, so an answer never lands on a question already settled. `earlier`
- * is the answer this panel sent last on the item: the same replies to the same question are not sent
- * twice, and other replies change it, the message saying they replace it. `asked` is the question the
+ * is what this panel sent last on the item: the same replies to the same question are not sent
+ * twice, and other replies change it, the message saying they replace it. Of several questions some may be
+ * answered: the message names those left `open`, and the answers returned are all those given so far. `asked` is the question the
  * replies are for, when the panel says it: a bot that asks something else since gets none of them.
  * A paired server that does not answer that read refuses it, by the name of `bot`: nothing is sent.
  */
@@ -250,7 +264,9 @@ export async function answerItem(
   environment: Environment = null,
   asked?: string,
   bot?: string
-): Promise<{ sent: true; question: string; bot: string; answers: Answer[] } | { sent: false; reason: string }> {
+): Promise<
+  { sent: true; question: string; bot: string; answers: Answer[]; open?: string[] } | { sent: false; reason: string }
+> {
   const given = answers
     .map((answer) => ({ question: clean(answer.question), reply: clean(answer.reply) }))
     .filter((answer) => answer.reply)
@@ -259,7 +275,12 @@ export async function answerItem(
   if (given.some((answer) => answer.reply.length > MAX_REPLY))
     return { sent: false, reason: t().answerTooLong(MAX_REPLY) }
   type Shown = {
-    item?: { status?: unknown; title?: unknown; owner?: { name?: unknown }; question?: { eventId?: unknown } | null }
+    item?: {
+      status?: unknown
+      title?: unknown
+      owner?: { name?: unknown }
+      question?: { eventId?: unknown; decisions?: { question?: unknown }[] } | null
+    }
   }
   let item: Shown['item']
   try {
@@ -273,13 +294,37 @@ export async function answerItem(
   const question = typeof item.question?.eventId === 'string' ? item.question.eventId : ''
   if (asked !== undefined && asked !== question) return { sent: false, reason: t().asksSomethingElse(owner) }
   const changes = question !== '' && question === earlier?.question
-  if (changes && sameReplies(given, earlier.answers)) return { sent: false, reason: t().alreadyAnswered(owner) }
   const title = typeof item.title === 'string' ? item.title : ''
+  const asks = askedIn(item)
+  if (asks.length > 1) {
+    // one answer that would reach no question of the item says the rest may not be meant for it either
+    if (given.some((answer) => !asks.includes(answer.question)))
+      return { sent: false, reason: t().asksSomethingElse(owner) }
+    const before = new Map((changes ? earlier.answers : []).map((answer) => [answer.question, answer.reply]))
+    const fresh = given.filter((answer) => before.get(answer.question) !== answer.reply)
+    if (!fresh.length) return { sent: false, reason: t().alreadyAnswered(owner) }
+    const replies = new Map([...before, ...given.map((answer) => [answer.question, answer.reply] as const)])
+    const open = asks.filter((ask) => !replies.has(ask))
+    const told = fresh.map((answer) => {
+      const was = before.get(answer.question)
+      return was === undefined ? answer : { ...answer, before: was }
+    })
+    await mailBot(
+      runner,
+      { number, bot: owner },
+      t().answerSubject(number),
+      answerBody(number, title, told, { open, all: !open.length && before.size ? asks.length : null }),
+      environment
+    )
+    const answered = asks.flatMap((ask) => (replies.has(ask) ? [{ question: ask, reply: replies.get(ask)! }] : []))
+    return { sent: true, question, bot: owner, answers: answered, open }
+  }
+  if (changes && sameReplies(given, earlier.answers)) return { sent: false, reason: t().alreadyAnswered(owner) }
   await mailBot(
     runner,
     { number, bot: owner },
     t().answerSubject(number),
-    answerBody(number, title, given, changes ? t().time(earlier.at) : null),
+    answerBody(number, title, given, { replaces: changes ? t().time(earlier.at) : null }),
     environment
   )
   return { sent: true, question, bot: owner, answers: given }
@@ -367,9 +412,13 @@ export function withSnoozes(board: Board, snoozes: Snoozes, now: number, asked: 
 
 /**
  * Answers sent from this panel, by item key (bot and number): the question they answered, when they left, the bot
- * whose item it is, and the replies, which only this record keeps (Orca lets only bots write on items).
+ * whose item it is, and the replies, which only this record keeps (Orca lets only bots write on items). Of
+ * several questions, `answers` are all those given so far, and `open` names the others.
  */
-export type Answered = Record<ItemKey, { question: string; at: number; bot: string; answers: Answer[] }>
+export type Answered = Record<
+  ItemKey,
+  { question: string; at: number; bot: string; answers: Answer[]; open?: string[] }
+>
 
 const isAnswer = (value: unknown): value is Answer =>
   !!value && typeof (value as Answer).question === 'string' && typeof (value as Answer).reply === 'string'
@@ -386,7 +435,8 @@ export function answeredFrom(stored: unknown): Answered {
         typeof entry.at === 'number' &&
         typeof entry.bot === 'string' &&
         Array.isArray(entry.answers) &&
-        entry.answers.every(isAnswer)
+        entry.answers.every(isAnswer) &&
+        (entry.open === undefined || (Array.isArray(entry.open) && entry.open.every((one) => typeof one === 'string')))
     )
   ) as Answered
 }
@@ -412,7 +462,8 @@ export function recordOpen<T extends { bot: string }>(
  * Each item answered from this panel carries that answer. While the question answered is still the
  * one asked, the item waits on its bot, not on you, and the answer is pending until the bot writes
  * on the item. An answer the bot has written nothing after on the item (no comment, move or new ask)
- * for `NO_REPLY_AFTER` is flagged as having no reply yet.
+ * for `NO_REPLY_AFTER` is flagged as having no reply yet. An item with questions left open still waits on
+ * you, for those; once its bot goes on without asking them, it carries which those were.
  */
 export function withAnswers(board: Board, answered: Answered, now: number): Board {
   // on items kept from an earlier read, a reply may have come since: only what was so by then is said
@@ -422,11 +473,26 @@ export function withAnswers(board: Board, answered: Answered, now: number): Boar
     if (!sent) return item
     const yourAnswer = {
       at: sent.at,
+      asked: sent.question,
       answers: sent.answers,
       noReply: item.activityAt <= sent.at && until(item.bot) - sent.at >= NO_REPLY_AFTER
     }
+    const asks = item.status === 'needs_you' ? asksOf(item).map(clean) : []
     if (item.status !== 'needs_you' || item.questionId === null || sent.question !== item.questionId)
-      return { ...item, yourAnswer }
+      return { ...item, yourAnswer, noLongerAsked: (sent.open ?? []).filter((ask) => !asks.includes(ask)) }
+    const open = item.asks.length ? asks.filter((ask) => !sent.answers.some((answer) => answer.question === ask)) : []
+    if (open.length)
+      return {
+        ...item,
+        yourAnswer,
+        question: open[0]!,
+        moreQuestions: open.length - 1,
+        part: {
+          answered: asks.length - open.length,
+          of: asks.length,
+          open: item.asks.filter((ask) => open.includes(clean(ask)))
+        }
+      }
     // the bot wrote on the item since: it has read the answer and the move is still its own
     if (item.activityAt > sent.at) return { ...item, status: 'waiting' as const, quickReply: null, yourAnswer }
     return {
@@ -585,7 +651,7 @@ async function answerOfMerge(
 export async function mergeAndTell(
   merge: Merge,
   runner: Runner,
-  item: Pick<BotItem, 'number' | 'bot' | 'prs' | 'questionId'> | null,
+  item: Pick<BotItem, 'number' | 'bot' | 'prs' | 'questionId' | 'asks' | 'part'> | null,
   pr: PrRef,
   environment: Environment,
   settled: (pr: PrRef) => Settled = () => 'open',
@@ -614,7 +680,7 @@ export async function mergeAndTell(
       runner,
       item,
       t().mergedSubject(item.number),
-      t().mergedBody(item.number, linked.url, answered?.answers[0], replaces),
+      t().mergedBody(item.number, linked.url, answered?.answers[0], replaces, openAsksOf(item).map(clean)),
       environment
     )
     return { merged: true, told: true, at, pr: linked, answered }
@@ -640,14 +706,16 @@ export async function autoNudge(
   const due = board.items.filter((item) => {
     const answer = item.yourAnswer
     if (isOld(board, item.bot, now) || board.due?.includes(item.bot)) return false
-    if (item.stalled?.kind !== 'no_reply' || !answer || now - answer.at < AUTO_NUDGE_AFTER) return false
+    // one with questions left open still needs the person, so it is no stalled item, but its bot may not have read the rest
+    const unread = item.stalled?.kind === 'no_reply' || (item.part !== null && answer?.noReply)
+    if (!unread || !answer || now - answer.at < AUTO_NUDGE_AFTER) return false
     const last = nudges[itemKey(item)]
     return !last || last.at < answer.at
   })
   const sent: Nudges = {}
   for (const item of due) {
     try {
-      await nudgeItem(runner, item, stallLabel(item.stalled!, now), await where(item))
+      await nudgeItem(runner, item, stallLabel({ kind: 'no_reply', at: item.yourAnswer!.at }, now), await where(item))
       sent[itemKey(item)] = { at: now, bot: item.bot, auto: true }
     } catch (error) {
       log(`automatic nudge of ${itemKey(item)} not sent: ${error instanceof Error ? error.message : String(error)}`)
@@ -1247,8 +1315,8 @@ export default function activate(orca: OrcaWorkerApi): void {
     )
     if (!result.sent) return result
     if (result.question) {
-      const { question, bot: itemBot, answers: replies } = result
-      const entry = { question, at, bot: itemBot, answers: replies }
+      const { question, bot: itemBot, answers: replies, open } = result
+      const entry = { question, at, bot: itemBot, answers: replies, ...(open?.length ? { open } : {}) }
       await keep(ANSWERS_KEY, answered, (kept) => recordOpen(kept, latestRead, number, entry))
       if (latestRead) await publish()
     }
@@ -1308,7 +1376,8 @@ export default function activate(orca: OrcaWorkerApi): void {
         const alone = { ...latestRead!, items: now ? [now] : [] }
         const [asking] = withAnswers(alone, await answered(), Date.now()).items
         const reason =
-          answersLeaving.has(leavingKey({ bot, number })) || (asking && asking.answeredAt !== null)
+          answersLeaving.has(leavingKey({ bot, number })) ||
+          (asking && (asking.answeredAt !== null || isWordOver(asking, { repo, number: pr })))
             ? t().merge.answeredFirst(bot)
             : !asking || !saidReadyPrs(asking).some((one) => prKey(one) === prKey({ repo, number: pr }))
               ? t().merge.notSaidReady(bot)

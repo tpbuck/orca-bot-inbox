@@ -4,6 +4,7 @@
 import type { Board, BotItem, ItemDetail } from '../protocol'
 import { plainText } from '../detail'
 import { hasYourAnswer, isItemKey, itemKey, wasRead, type ItemKey } from '../items'
+import type { QuestionPart } from '../question-parts'
 
 type Asks = ItemDetail['decisions']
 export type Answer = { question: string; reply: string }
@@ -24,6 +25,8 @@ export type Draft = {
   changed: string[]
   /** The question whose field holds words written for another one, until they are cleared. */
   moved?: string | null
+  /** The questions whose words are no answer: a choice picked over them was sent. They stay until they are used or cleared. */
+  unused?: string[]
   at: number
 }
 export type Drafts = Record<ItemKey, Draft>
@@ -45,12 +48,26 @@ export const startDraft = (question: string | null, asks: Asks, now: number): Dr
 export const asked = (ask: Asks[number]) => plainText(ask.question)
 
 /** Something was picked or written: only then is the draft kept, and its questions with it. */
-export const begun = (draft: Draft | undefined): draft is Draft =>
-  !!draft && (Object.values(draft.picked ?? {}).some((labels) => labels.length > 0) || said(draft))
+export const begun = (draft: Draft | undefined): draft is Draft => !!draft && (hasTicks(draft) || said(draft))
 
-/** An answer held or words written, which outlast the question: choices only ticked go with it. */
+/** The words typed there are no answer: written for another question, or left over beside a choice that was sent. */
+const isSetAside = (draft: Draft, question: string) => draft.moved === question || !!draft.unused?.includes(question)
+
+/** Something in it may still be sent: more than words left over beside a choice that was. */
+export const isAnswering = (draft: Draft | undefined): draft is Draft =>
+  begun(draft) &&
+  (hasTicks(draft) ||
+    Object.keys(draft.held).length > 0 ||
+    Object.entries(draft.typed).some(([question, words]) => words.trim() && !draft.unused?.includes(question)))
+
+const hasTicks = (draft: Draft) => Object.values(draft.picked ?? {}).some((labels) => labels.length > 0)
+
+/** An answer held or words written, which outlast the question: choices only ticked go with it, unless it is one of several. */
 const said = (draft: Draft | undefined): draft is Draft =>
-  !!draft && (Object.keys(draft.held).length > 0 || Object.values(draft.typed).some((words) => words.trim()))
+  !!draft &&
+  (Object.keys(draft.held).length > 0 ||
+    Object.values(draft.typed).some((words) => words.trim()) ||
+    (draft.asks.length > 1 && hasTicks(draft)))
 
 /** Whether the question takes several of the replies it offers. */
 export const isSeveral = (ask: Asks[number] | undefined): boolean => !!ask?.several && ask.replies.length > 0
@@ -78,6 +95,34 @@ export function picksOf(ask: Asks[number], reply: string): { picked: string[]; w
   return { picked, words }
 }
 
+/** The choices ticked of a question that takes several, also when they are kept as one answer. */
+export const ticksOf = (draft: Draft, ask: Asks[number]): string[] =>
+  draft.picked?.[asked(ask)] ?? picksOf(ask, draft.held[asked(ask)] ?? '').picked
+
+/**
+ * What one of several questions is answered with so far; undefined for nothing. A choice counts over words of
+ * one's own, and words set aside count only once they are used.
+ */
+export function replyIn(draft: Draft, ask: Asks[number]): string | undefined {
+  const name = asked(ask)
+  const words = isSetAside(draft, name) ? '' : (draft.typed[name] ?? '').trim()
+  if (isSeveral(ask) && draft.picked?.[name]) return picksText(ask, draft.picked[name], words) || undefined
+  return draft.held[name] ?? (words || undefined)
+}
+
+/** The answers begun on several questions, in the order they are asked. */
+export const repliesIn = (draft: Draft, asks: Asks): Answer[] =>
+  asks.flatMap((ask) => {
+    const reply = replyIn(draft, ask)
+    return reply === undefined ? [] : [{ question: asked(ask), reply }]
+  })
+
+/** Those of them still to send: all but the ones that say what was `sent` before. */
+export const unsentIn = (draft: Draft, asks: Asks, sent: readonly Answer[]): Answer[] =>
+  repliesIn(draft, asks).filter(
+    ({ question, reply }) => !sent.some((one) => one.question === question && one.reply === reply)
+  )
+
 /** The replies held, in the order of the questions. */
 export const answersOf = (draft: Draft, asks: Asks = draft.asks): Answer[] =>
   asks.flatMap((ask) => {
@@ -86,6 +131,23 @@ export const answersOf = (draft: Draft, asks: Asks = draft.asks): Answer[] =>
   })
 
 export const progressOf = (draft: Draft) => ({ answered: answersOf(draft).length, of: draft.asks.length })
+
+/** The same question with the same choices, word for word. */
+const isSame = (a: Asks[number], b: Asks[number]) =>
+  asked(a) === asked(b) && isSeveral(a) === isSeveral(b) && labelsOf(a).join('\n') === labelsOf(b).join('\n')
+
+/** One of several questions the draft was begun on is asked again, word for word: what was said to it stays. */
+const isAskedAgain = (draft: Draft, asks: Asks, question: string) =>
+  draft.asks.length > 1 && draft.asks.some((ask) => asked(ask) === question && asks.some((now) => isSame(ask, now)))
+
+/** Everything begun on several questions is asked again, but for words left beside a choice that was sent: there is nothing to tell before going on. */
+const isAllAskedAgain = (draft: Draft, asks: Asks) => {
+  const ticked = Object.entries(draft.picked ?? {}).filter(([, labels]) => labels.length)
+  const written = Object.entries(draft.typed).filter(([name, words]) => words.trim() && !draft.unused?.includes(name))
+  return [...Object.entries(draft.held), ...written, ...ticked].every(([question]) =>
+    isAskedAgain(draft, asks, question)
+  )
+}
 
 /**
  * What the card asks: the bot's questions as they are now, or those an answer was begun on when the bot
@@ -100,7 +162,8 @@ export function asksOn(
     said(draft) &&
     draft.question !== null &&
     draft.question !== now.questionId &&
-    draft.asks.length > 0
+    draft.asks.length > 0 &&
+    !isAllAskedAgain(draft, now.decisions)
   return replaced
     ? { asks: draft.asks, question: draft.question, replaced }
     : { asks: now.decisions, question: now.questionId, replaced }
@@ -119,6 +182,35 @@ export function draftOn(
     draft: replaced || draft.question === question ? draft : carried(draft, question, asks, now),
     asks,
     replaced
+  }
+}
+
+/** What explains one of the questions begun on, when the bot asks that very one again among others; else null. */
+function partOf(detail: ItemDetail, asks: Asks, ask: Asks[number]): QuestionPart | null {
+  // two questions in the same words are told apart by their place, which says nothing among others
+  const twice = `${asked(ask).replace(/ \(\d+\)$/, '')} (2)`
+  if ([...asks, ...detail.decisions].some((one) => asked(one) === twice)) return null
+  return detail.parts?.parts[detail.decisions.findIndex((one) => isSame(one, ask))] ?? null
+}
+
+/**
+ * The item as it may be told beside the questions on its card. Once the bot asks others, those begun on keep what is
+ * said of themselves alone: what explains the new ones would be read as theirs.
+ */
+export function detailFor(detail: ItemDetail, asks: Asks, replaced: boolean): ItemDetail {
+  if (!replaced || (asks.length < 2 && detail.decisions.length < 2)) return detail
+  const parts = asks.map((ask) => (asks.length > 1 ? partOf(detail, asks, ask) : null))
+  const isTheirs = ({ id }: { id: string }) =>
+    parts.some((part) => part && (part.pictures.includes(id) || part.files.includes(id)))
+  return {
+    ...detail,
+    decisions: asks,
+    moreDecisions: 0,
+    explanation: null,
+    brief: null,
+    parts: asks.length > 1 ? { scope: null, shared: '', brief: null, parts } : null,
+    pictures: detail.pictures.filter(isTheirs),
+    files: { ...detail.files, attached: detail.files.attached.filter(isTheirs), names: [] }
   }
 }
 
@@ -142,29 +234,47 @@ export function looseWords(draft: Draft, asks: Asks): string[] {
 
 /**
  * The draft on the bot's new questions. Kept: what was said to those it still asks, word for word, unless it
- * was a reply no longer offered, or one of several picks. Words that lost their question go to the field of the next one open, unsent.
+ * was a reply no longer offered, or several picks of a question that is not asked again as it was. Words that lost
+ * their question go to the field of one still open, unsent: one with nothing in it if there is, so that they take no
+ * answer from another.
  */
 export function carried(draft: Draft, question: string | null, asks: Asks, now: number): Draft {
   const still = new Set(asks.map(asked))
   const held = Object.fromEntries(
     Object.entries(draft.held).filter(
       ([text, reply]) =>
-        still.has(text) && !ofSeveral(draft, text) && (offers(asks, text, reply) || !offers(draft.asks, text, reply))
+        isAskedAgain(draft, asks, text) ||
+        (still.has(text) &&
+          !ofSeveral(draft, text) &&
+          // a choice among several questions stays only with the very choices it was made from
+          ((draft.asks.length < 2 && offers(asks, text, reply)) || !offers(draft.asks, text, reply)))
     )
+  )
+  const picked = Object.fromEntries(
+    Object.entries(draft.picked ?? {}).filter(([text]) => isAskedAgain(draft, asks, text))
   )
   const typed = Object.fromEntries(Object.entries(draft.typed).filter(([text]) => still.has(text)))
   const loose = looseWords(draft, asks)
-  const next = asks.map(asked).find((text) => !(text in held)) ?? asks.map(asked)[0]
+  const names = asks.map(asked)
+  const isFree = (text: string) => !typed[text]?.trim() && !picked[text]?.length
+  const next =
+    names.find((text) => !(text in held) && isFree(text)) ??
+    names.find(isFree) ??
+    names.find((text) => !(text in held)) ??
+    names[0]
   if (loose.length && next !== undefined) typed[next] = [typed[next]?.trim(), ...loose].filter(Boolean).join('\n')
   const moved = loose.length ? next : draft.moved && typed[draft.moved]?.trim() ? draft.moved : undefined
+  const unused = names.filter((text) => text !== moved && typed[text]?.trim() && isSetAside(draft, text))
   return {
     question,
     asks,
     held,
     typed,
+    ...(Object.keys(picked).length ? { picked } : {}),
     reopened: null,
     changed: draft.changed.filter((text) => text in held),
     ...(moved === undefined ? {} : { moved }),
+    ...(unused.length ? { unused } : {}),
     at: now
   }
 }
@@ -176,17 +286,91 @@ export function unsentWords(draft: Draft | undefined, sent: Answer[], now: numbe
   return typed.length ? { ...startDraft(null, [], now), typed: Object.fromEntries(typed) } : null
 }
 
-/** The drafts less those of items answered since, or closed as far as their bot was read; the same object when none goes. */
+const without = <T>(all: Record<string, T>, name: string): Record<string, T> =>
+  Object.fromEntries(Object.entries(all).filter(([one]) => one !== name))
+
+/** The words typed there are what was sent, or the part of it that is no choice. */
+function hasLeft(draft: Draft, ask: Asks[number], sent: string): boolean {
+  const name = asked(ask)
+  const words = (draft.typed[name] ?? '').trim()
+  if (words === sent) return true
+  if (isSetAside(draft, name)) return false
+  if (isSeveral(ask) && draft.picked?.[name]) return true
+  return isSeveral(ask) && picksOf(ask, draft.held[name] ?? '').words === words
+}
+
+/**
+ * The draft less what was sent, question by question; the same object when nothing goes. An answer that left goes
+ * whole, and words that were no part of it stay in their field as words. One changed since is still to send.
+ */
+function withoutSent(draft: Draft, sent: readonly Answer[]): Draft {
+  return draft.asks.reduce((left, ask) => {
+    const name = asked(ask)
+    const given = sent.find((one) => one.question === name)?.reply
+    if (given === undefined) return left
+    const reply = replyIn(left, ask)
+    const words = left.typed[name]?.trim()
+    const wordless = { ...left, typed: without(left.typed, name) }
+    // changed since: words sent before the change go, unless they are part of what is to send now
+    if (reply !== given) return words === given && replyIn(wordless, ask) === reply ? wordless : left
+    const isKept = !!words && !hasLeft(left, ask, given)
+    const unused = (left.unused ?? []).filter((one) => one !== name)
+    return {
+      ...(isKept ? left : wordless),
+      held: without(left.held, name),
+      picked: without(left.picked ?? {}, name),
+      ...(left.moved === name ? { moved: null } : {}),
+      unused: isKept ? [...unused, name] : unused
+    }
+  }, draft)
+}
+
+/** What is left of a draft on several questions once those answers are sent; null for nothing. */
+export function leftAfter(draft: Draft, sent: Answer[], now: number): Draft | null {
+  const left = { ...withoutSent(draft, sent), at: now }
+  return begun(left) ? left : null
+}
+
+/** The answers that left to the questions the item asks now; none when the last ones were to earlier questions. */
+export const sentOn = (item: Pick<BotItem, 'part' | 'answeredAt' | 'yourAnswer'>): Answer[] =>
+  item.part !== null || item.answeredAt !== null ? (item.yourAnswer?.answers ?? []) : []
+
+/** Where an item that asks several questions stands once some have an answer, sent or not. */
+export type Standing = { answered: number; of: number; unsent: boolean; next: string | null }
+export function standingOf(item: BotItem, draft: Draft | undefined): Standing | null {
+  if (item.asks.length < 2 || item.questionId === null) return null
+  const sent = sentOn(item)
+  const picked = draft?.question === item.questionId ? unsentIn(draft, draft.asks, sent) : []
+  const has = new Set([...sent, ...picked].map((answer) => answer.question))
+  const next = item.asks.find((ask) => !has.has(ask)) ?? null
+  return has.size ? { answered: has.size, of: item.asks.length, unsent: picked.length > 0, next } : null
+}
+
+/** The draft less what was sent to the very questions it answers: the panel may have closed before it heard so. */
+function unsentOf(draft: Draft, given: BotItem['yourAnswer']): Draft | null {
+  if (!given || given.asked !== draft.question) return draft
+  const left = withoutSent(draft, given.answers)
+  return left === draft || begun(left) ? left : null
+}
+
+/**
+ * The drafts less those of items answered since, or closed as far as their bot was read, and less what was sent; the
+ * same object when nothing goes.
+ */
 export function stillWanted(drafts: Drafts, board: Pick<Board, 'items' | 'failures' | 'reading' | 'readAt'>): Drafts {
   const items = new Map(board.items.map((item): [ItemKey, BotItem] => [itemKey(item), item]))
   const all = Object.entries(drafts)
-  const next = all.filter(([key, draft]) => {
+  const next = all.flatMap(([key, draft]): [ItemKey, Draft][] => {
     const item = items.get(key)
-    return item
-      ? !hasYourAnswer(item) || (item.yourAnswer?.at ?? 0) < draft.at
-      : !wasRead(board, key.slice(0, key.lastIndexOf('#')))
+    if (!item) return wasRead(board, key.slice(0, key.lastIndexOf('#'))) ? [] : [[key, draft]]
+    // begun since, it is to change the answer that stands
+    if (hasYourAnswer(item)) return (item.yourAnswer?.at ?? 0) < draft.at ? [[key, draft]] : []
+    const left = unsentOf(draft, item.yourAnswer)
+    return left ? [[key, left]] : []
   })
-  return next.length === all.length ? drafts : Object.fromEntries(next)
+  return next.length === all.length && next.every(([key, draft]) => drafts[key] === draft)
+    ? drafts
+    : Object.fromEntries(next)
 }
 
 const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length
@@ -225,6 +409,7 @@ const isDraft = (value: unknown): value is Draft => {
     Array.isArray(one.changed) &&
     one.changed.every(isText) &&
     (one.moved === undefined || one.moved === null || isText(one.moved)) &&
+    (one.unused === undefined || (Array.isArray(one.unused) && one.unused.every(isText))) &&
     typeof one.at === 'number'
   )
 }

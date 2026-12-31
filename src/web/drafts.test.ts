@@ -9,12 +9,15 @@ import {
   draftOn,
   draftsFrom,
   lastWins,
+  leftAfter,
   looseWords,
   picksOf,
   picksText,
   progressOf,
+  repliesIn,
   startDraft,
   stillWanted,
+  unsentIn,
   unsentWords,
   within,
   type Draft
@@ -64,9 +67,10 @@ test('a card draws the draft kept, a fresh one, or the one that lapsed moved to 
   const now = { questionId: 'q2', decisions: asks('Path?', 'Bench?') }
   assert.deepEqual(draftOn(undefined, now, NOW).draft, startDraft('q2', now.decisions, NOW))
   assert.deepEqual(draftOn(draft(), now, NOW).draft, startDraft('q2', now.decisions, NOW), 'nothing begun')
-  const half = draft({ held: { 'Path?': 'Yes' } })
+  const half = draft({ held: { 'Table?': 'Yes' } })
   assert.equal(draftOn(half, now, NOW).draft, half)
-  assert.deepEqual(draftOn({ ...half, question: null }, now, NOW).draft, {
+  const both = { ...draft({ held: { 'Path?': 'Yes', 'Table?': 'Yes' } }), question: null }
+  assert.deepEqual(draftOn(both, now, NOW).draft, {
     ...startDraft('q2', now.decisions, NOW),
     held: { 'Path?': 'Yes' }
   })
@@ -120,6 +124,7 @@ test('a draft goes once its item closed or its answer left, and stays while its 
   const sent = {
     at: NOW + 1,
     answers: [{ question: 'Path?', reply: 'Yes' }],
+    asked: 'q1',
     noReply: false
   }
   assert.deepEqual(
@@ -154,7 +159,7 @@ test('a bot that stopped asking and asks again later is not given what was begun
   const drafts = { 'Cofounder#7': half }
   assert.equal(stillWanted(drafts, board([asking({ status: 'in_progress', questionId: null })])), drafts)
   assert.deepEqual(asksOn(half, { questionId: null, decisions: [] }), { asks: [], question: null, replaced: false })
-  assert.equal(asksOn(half, { questionId: 'q2', decisions: asks('Path?') }).replaced, true)
+  assert.equal(asksOn(half, { questionId: 'q2', decisions: asks('Bench?') }).replaced, true)
 })
 
 test('an item of the same number on another computer keeps its own draft', () => {
@@ -256,7 +261,7 @@ test('picks make a draft, are kept in the store, and go once the bot asks someth
   })
 })
 
-test('an answer of several picks does not go on to other questions, nor its labels as words; words typed do', () => {
+test('several picks do not go on to other questions, nor their labels as words; words typed do, and asked again both stay', () => {
   const bed = asks('Bed?')[0]!
   const half = draft({
     asks: [SEEDS, bed],
@@ -269,5 +274,144 @@ test('an answer of several picks does not go on to other questions, nor its labe
   const next = carried(half, 'q2', asks('Tray?'), NOW)
   assert.deepEqual([next.held, next.typed, next.picked], [{}, { 'Tray?': 'and chard' }, undefined])
   const again = carried(half, 'q2', [SEEDS, bed], NOW)
-  assert.deepEqual([again.held, again.typed, again.picked], [{}, { 'Seeds?': 'and chard' }, undefined])
+  assert.deepEqual(
+    [again.held, again.typed, again.picked],
+    [half.held, { 'Seeds?': 'and chard' }, { 'Seeds?': ['Beans', 'Kale'] }]
+  )
+})
+
+const YES_NO = [
+  { label: 'Yes', recommended: true },
+  { label: 'No', recommended: false }
+]
+const PATH = { question: 'Path?', replies: YES_NO }
+const SIGNS = { question: 'Signs?', replies: YES_NO }
+const several = (fields: Partial<Draft> = {}): Draft => ({ ...startDraft('q1', [PATH, SIGNS, SEEDS], NOW), ...fields })
+
+test('of several questions, what is picked, ticked or written is the reply, in the order they are asked', () => {
+  const draft = several({ typed: { 'Path?': ' in May ' }, picked: { 'Seeds?': ['Kale', 'Beans'] } })
+  assert.deepEqual(repliesIn(draft, draft.asks), [
+    { question: 'Path?', reply: 'in May' },
+    { question: 'Seeds?', reply: 'Beans, Kale' }
+  ])
+  // a choice picked over words of one's own is the reply, and the words stay
+  assert.deepEqual(repliesIn(several({ held: { 'Path?': 'No' }, typed: { 'Path?': 'in May' } }), [PATH]), [
+    { question: 'Path?', reply: 'No' }
+  ])
+  // words written for another question are no reply until they are used
+  assert.deepEqual(repliesIn(several({ typed: { 'Path?': 'x' }, moved: 'Path?' }), [PATH]), [])
+  assert.deepEqual(repliesIn(several({ picked: { 'Seeds?': [] }, typed: { 'Path?': ' ' } }), draft.asks), [])
+  // ticks kept as one answer by a card that asked one question at a time
+  assert.deepEqual(repliesIn(several({ held: { 'Seeds?': 'Beans' } }), [SEEDS]), [
+    { question: 'Seeds?', reply: 'Beans' }
+  ])
+})
+
+test('what is still to send is what differs from the answer sent before', () => {
+  const draft = several({ held: { 'Path?': 'Yes', 'Signs?': 'No' } })
+  assert.deepEqual(
+    unsentIn(draft, draft.asks, [
+      { question: 'Path?', reply: 'Yes' },
+      { question: 'Signs?', reply: 'Yes' }
+    ]),
+    [{ question: 'Signs?', reply: 'No' }]
+  )
+})
+
+test('the questions left open, asked again in the same words with the same choices, keep every pick and word', () => {
+  const draft = several({ held: { 'Signs?': 'No' }, picked: { 'Seeds?': ['Beans'] }, typed: { 'Seeds?': 'and chard' } })
+  const now = { questionId: 'q2', decisions: [SIGNS, SEEDS] }
+  const next = draftOn(draft, now, NOW + 5)
+  assert.equal(next.replaced, false, 'nothing is lost, so nothing is asked')
+  assert.deepEqual(next.draft, {
+    ...startDraft('q2', now.decisions, NOW + 5),
+    held: { 'Signs?': 'No' },
+    picked: { 'Seeds?': ['Beans'] },
+    typed: { 'Seeds?': 'and chard' }
+  })
+  // also when one alone is left
+  const one = draftOn(several({ picked: { 'Seeds?': ['Beans'] } }), { questionId: 'q3', decisions: [SEEDS] }, NOW)
+  assert.deepEqual([one.replaced, one.draft.picked], [false, { 'Seeds?': ['Beans'] }])
+})
+
+test('another choice offered drops the pick, never the words, and the person is told first', () => {
+  const other = { ...SIGNS, replies: [...YES_NO, { label: 'Later', recommended: false }] }
+  const draft = several({ held: { 'Signs?': 'No' }, typed: { 'Signs?': 'ask the painter' } })
+  const now = { questionId: 'q2', decisions: [other, SEEDS] }
+  assert.equal(draftOn(draft, now, NOW).replaced, true)
+  const next = carried(draft, 'q2', now.decisions, NOW)
+  assert.deepEqual([next.held, next.typed], [{}, { 'Signs?': 'ask the painter' }])
+  // an answer in one's own words is no choice: it stays with its question
+  assert.deepEqual(carried(several({ held: { 'Signs?': 'Ask May' } }), 'q2', now.decisions, NOW).held, {
+    'Signs?': 'Ask May'
+  })
+})
+
+test('once some answers are sent, the others stay picked and written, and so do words a choice was picked over', () => {
+  const draft = several({
+    held: { 'Path?': 'Yes', 'Signs?': 'No' },
+    typed: { 'Path?': 'in May' },
+    picked: { 'Seeds?': ['Beans'] }
+  })
+  const left = leftAfter(draft, [{ question: 'Signs?', reply: 'No' }], NOW + 5)!
+  assert.deepEqual(
+    [left.held, left.typed, left.picked],
+    [{ 'Path?': 'Yes' }, { 'Path?': 'in May' }, { 'Seeds?': ['Beans'] }]
+  )
+  assert.deepEqual([left.question, left.at], ['q1', NOW + 5])
+  const sent = [{ question: 'Path?', reply: 'Yes' }]
+  const kept = leftAfter(draft, sent, NOW)!
+  assert.equal(kept.typed['Path?'], 'in May')
+  assert.deepEqual(
+    unsentIn(kept, kept.asks, sent).map((one) => one.question),
+    ['Signs?', 'Seeds?']
+  )
+  assert.equal(leftAfter(several({ held: { 'Path?': 'Yes' } }), sent, NOW), null)
+})
+
+test('a reply changed while the one before it was leaving is still to send', () => {
+  const draft = several({ held: { 'Path?': 'No' }, typed: { 'Signs?': 'boards, painted' } })
+  const left = leftAfter(
+    draft,
+    [
+      { question: 'Path?', reply: 'Yes' },
+      { question: 'Signs?', reply: 'boards' }
+    ],
+    NOW
+  )!
+  assert.deepEqual([left.held, left.typed], [{ 'Path?': 'No' }, { 'Signs?': 'boards, painted' }])
+})
+
+test('a draft stays while the item is answered in part', () => {
+  const drafts = { 'Cofounder#7': several({ held: { 'Path?': 'Yes' } }) }
+  const sent = { at: NOW + 1, answers: [{ question: 'Signs?', reply: 'No' }], asked: 'q1', noReply: false }
+  assert.equal(
+    stillWanted(drafts, board([asking({ part: { answered: 1, of: 3, open: ['B', 'C'] }, yourAnswer: sent })])),
+    drafts
+  )
+})
+
+test('what was sent goes from the draft, question by question, whatever the bot asks by now', () => {
+  const sent = {
+    at: NOW - 1,
+    asked: 'q1',
+    answers: [
+      { question: 'Path?', reply: 'in May' },
+      { question: 'Signs?', reply: 'No' }
+    ],
+    noReply: false
+  }
+  const draft = several({ typed: { 'Path?': 'in May' }, held: { 'Signs?': 'Yes' }, picked: { 'Seeds?': ['Beans'] } })
+  for (const questionId of ['q1', 'q2']) {
+    const left = stillWanted({ 'Cofounder#7': draft }, board([asking({ questionId, yourAnswer: sent })]))[
+      'Cofounder#7'
+    ]!
+    assert.deepEqual([left.typed, left.held, left.picked], [{}, { 'Signs?': 'Yes' }, { 'Seeds?': ['Beans'] }])
+    assert.equal(left.at, draft.at)
+  }
+  const all = several({ typed: { 'Path?': 'in May' }, held: { 'Signs?': 'No' } })
+  assert.deepEqual(stillWanted({ 'Cofounder#7': all }, board([asking({ questionId: 'q2', yourAnswer: sent })])), {})
+  // the same said again to a later question is a new answer
+  const again = { 'Cofounder#7': { ...all, question: 'q2' } }
+  assert.equal(stillWanted(again, board([asking({ questionId: 'q2', yourAnswer: sent })])), again)
 })

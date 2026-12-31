@@ -107,6 +107,7 @@ test('more than five questions keep five and count the rest; a question with no 
     description: null,
     history: [],
     brief: null,
+    parts: null,
     pictures: [],
     files: { attached: [], names: [], on: null },
     uncounted: []

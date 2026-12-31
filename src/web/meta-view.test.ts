@@ -188,6 +188,7 @@ test('a new question shows what you said before it, with its time', async () => 
     YouSaid({
       answer: {
         at: Date.parse('2026-11-25T11:20:00'),
+        asked: 'q1',
         noReply: false,
         answers: [
           { question: 'Arroser ?', reply: 'Oui' },
@@ -217,6 +218,7 @@ test('what you said draws a URL you wrote as a link', () => {
     YouSaid({
       answer: {
         at: NOW,
+        asked: 'q1',
         noReply: false,
         answers: [{ question: 'Quel modèle ?', reply: 'Celui de https://example.com/m' }]
       },

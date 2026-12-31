@@ -14,41 +14,29 @@ import {
   asked,
   begun,
   carried,
+  detailFor,
   draftOn,
   isSeveral,
   looseWords,
   picksOf,
   picksText,
+  repliesIn,
   startDraft,
   unsentWords,
   type Answer,
   type Draft
 } from './drafts'
 import type { QuestionFile } from '../files'
-import { evidenceLabel, Later, Why } from './evidence-view'
+import { evidenceLabel, Later, wholeOf, Why } from './evidence-view'
 import { withoutFileLines } from './files-view'
 import { SmallPictures } from './pictures-view'
 import { Icon } from './icon'
-import { isTypedIn } from './keys'
+import { hasKeys, inView, isTypedIn } from './keys'
+import { MAX_REPLIES, Questions, shownReplies } from './questions-view'
 import { InlineOrTable, LinkedText } from './markdown-view'
 import { isMerging, MergeButtons, NotReadyLines, type MergeEntry, type MergeStep } from './merge-view'
 import { NamePill, SentReplies, YouSaid } from './meta-view'
 import { snoozeChoices } from './view'
-
-/** The replies a question lists before it points to the chat for the rest. */
-const MAX_REPLIES = 5
-/**
- * The replies a question shows, the recommended first, as Orca orders them; the others keep the bot's order. One
- * that takes several answers shows them all in the bot's order, which is the order they are sent in.
- */
-function shownReplies(ask: ItemDetail['decisions'][number]): ItemDetail['decisions'][number]['replies'] {
-  const { replies } = ask
-  if (isSeveral(ask)) return replies
-  return [...replies.filter((reply) => reply.recommended), ...replies.filter((reply) => !reply.recommended)].slice(
-    0,
-    MAX_REPLIES
-  )
-}
 
 /** An answer given from the panel: waiting out its undo delay, under way, gone, or refused with why. */
 export type QuickState = 'pending' | 'sending' | 'sent' | { error: string }
@@ -65,6 +53,8 @@ export type EvidenceHere =
       onPictures: () => void
       /** The keyboard goes there. */
       onGo: () => void
+      /** Brings the details of that question into view, by where it stands among several, with the keyboard. */
+      onQuestion: (index: number) => void
     }
   | { beside: false; open: boolean; onToggle: () => void }
 
@@ -157,24 +147,6 @@ function Snooze({
   </span>`
 }
 
-/** Whether the middle of the element can be seen: on screen, and with nothing over it. */
-function inView(element: Element | null | undefined): boolean {
-  if (!element) return false
-  const { left, top, width, height } = element.getBoundingClientRect()
-  return element.contains(document.elementFromPoint(left + width / 2, top + height / 2))
-}
-
-/**
- * Whether a key pressed on `target` is for that open question, never one out of sight: the keyboard is in its
- * card or on nothing.
- */
-function hasKeys(block: HTMLElement, target: HTMLElement): boolean {
-  if (!inView(block.querySelector('.q'))) return false
-  const card = target.closest('li.expanded')
-  if (card) return card.contains(block)
-  return !target.closest('button, a, summary, [tabindex]')
-}
-
 export function Detail({
   item,
   room,
@@ -186,6 +158,7 @@ export function Detail({
   onDraft,
   onAnswer,
   onUndo,
+  onFold,
   evidence,
   snoozedHere = false,
   onSnooze,
@@ -209,6 +182,8 @@ export function Detail({
   /** The answers, and the question of the bot they are for. */
   onAnswer: (answers: Answer[], question: string | null) => void
   onUndo: () => void
+  /** Something on the card is about to fold or open. */
+  onFold: () => void
   evidence: EvidenceHere
   /** Set aside from this panel, which can bring it back. */
   snoozedHere?: boolean
@@ -232,9 +207,21 @@ export function Detail({
   // the answer, once given, belongs to the panel: it leaves after the undo delay even if this card folds
   const given = quick !== undefined && typeof quick === 'string'
   const failed = quick !== undefined && typeof quick !== 'string' ? quick.error : null
-  const canAnswer = item.status === 'needs_you' && asks.length > 0 && !given
+  // several questions stand in boxes of their own while they can be answered, or an answer to them changed
+  const inBoxes = asks.length > 1 && (item.status === 'needs_you' || item.answeredAt !== null)
+  const canAnswer = item.status === 'needs_you' && asks.length > 0 && !given && !inBoxes
   // your answer its bot has not read: marked among the replies, where another pick changes it
-  const sentHere = item.answeredAt !== null && !given ? item.yourAnswer : null
+  const sentHere = item.answeredAt !== null && !given && !inBoxes ? item.yourAnswer : null
+  // what left to these very questions: the board may not say so yet of the answer that just did
+  const isSentBefore = replaced && item.yourAnswer?.asked === draft.question
+  const isTheirs =
+    isSentBefore || ((item.answeredAt !== null || item.part !== null) && detail?.questionId === item.questionId)
+  const sentInBoxes = [
+    ...((isTheirs && item.yourAnswer?.answers) || []).filter(
+      ({ question }) => quick !== 'sent' || !answers?.some((one) => one.question === question)
+    ),
+    ...((quick === 'sent' && answers) || [])
+  ]
   const textAt = (index: number) => asked(asks[index]!)
   const heldAt = (index: number): string | undefined => draft.held[textAt(index)]
   const replyAt = (index: number) =>
@@ -245,7 +232,7 @@ export function Detail({
     return next
   }
 
-  // one question at a time, as Orca steps them: the first without a reply, or the one reopened to change it
+  // the question without a reply, or the one reopened to change it
   const next = asks.findIndex((_, index) => heldAt(index) === undefined)
   const reopened = draft.reopened === null ? -1 : asks.findIndex((ask) => asked(ask) === draft.reopened)
   const open = canAnswer ? (reopened >= 0 ? reopened : next) : -1
@@ -350,6 +337,7 @@ export function Detail({
       class=${className}
       data-own=${index}
       data-field=${`answer ${index} of ${itemKey(item)}`}
+      data-question=${`${textAt(index)} of ${itemKey(item)}`}
       rows="1"
       maxlength=${MAX_REPLY}
       aria-label=${label}
@@ -427,7 +415,7 @@ export function Detail({
                 ${sentHere ? html`<button class="small-button" onClick=${() => onDraft(unsentWords(draft, sentHere.answers, now))}>${turn.keepAnswer}</button>` : null}
               </p>`
             : null
-  const actions = submit ? html`<div class="actions">${submit}</div>` : null
+  const actions = submit && !inBoxes ? html`<div class="actions">${submit}</div>` : null
   if (!detail)
     return html`<div class="detail">
       ${
@@ -440,6 +428,8 @@ export function Detail({
       ${given ? actions : null}
     </div>`
 
+  // what explains the questions on the card, which the bot may have replaced since
+  const shown = detailFor(detail, asks, replaced)
   const asksNow = asks.length > 0
   const several = asks.length > 1
   // with a merge to make that a reply only reports, the button is the press to make: the replies stay plain
@@ -478,8 +468,10 @@ export function Detail({
           ${t().merge.iMerged}
         </button>`
       : null
-  const fits = replaced ? answersOf(carried(draft, detail.questionId, detail.decisions, now)).length : 0
-  const label = asksNow || evidence.beside ? evidenceLabel(item, detail) : null
+  const begunOn = inBoxes ? repliesIn(draft, asks) : held
+  const goesOn = replaced ? carried(draft, detail.questionId, detail.decisions, now) : null
+  const fits = goesOn ? (inBoxes ? repliesIn(goesOn, detail.decisions) : answersOf(goesOn)).length : 0
+  const label = asksNow || evidence.beside ? evidenceLabel(item, inBoxes ? wholeOf(shown) : shown) : null
   const later = !evidence.beside && (evidence.open || !asksNow)
   const onFile = evidence.beside ? evidence.onFile : null
   // in the card, the evidence opens under the replies: the picture pressed comes into view
@@ -490,22 +482,16 @@ export function Detail({
   }
   // always here, whatever stands beside: the card keeps its height. What the brief says of questions not on the card
   // yet is said with the rest of it, marked as about those
-  const reasons = html`<${Why} item=${item} detail=${detail} newer=${replaced} onFile=${onFile} /> ${
-      label && detail.pictures.length
+  const reasons = html`<${Why} item=${item} detail=${shown} newer=${replaced} onFile=${onFile} /> ${
+      label && shown.pictures.length
         ? html`<${SmallPictures}
             item=${item}
-            pictures=${detail.pictures}
+            pictures=${shown.pictures}
             shown=${evidence.beside || evidence.open}
             onShow=${showPicture}
           />`
         : null
     }`
-  const sendNow =
-    canAnswer && !picking && !failed && !replaced && several && held.length > 0 && openIndex !== null && reopened < 0
-      ? html`<button class="act" disabled=${resting} onClick=${() => leave(draft)}>
-          <${Icon} name="send" size=${13} />${turn.sendNow(held.length)}
-        </button>`
-      : null
 
   const answeredRow = (index: number, reply: string) => {
     const question = textAt(index)
@@ -533,16 +519,6 @@ export function Detail({
     const ask = asks[index]!
     const question = textAt(index)
     const reply = picksText(ask, pickedAt(index), wordsAt(index))
-    // on a card already answered, any answer given sends all of it: said before the press
-    const goesAlong =
-      !sentHere || !several || reply === sentReply(index)
-        ? null
-        : reply
-          ? turn.leavesWithNext
-          : sentReply(index)
-            ? turn.earlierStays
-            : null
-    const last = !!sentHere || asks.every((_, at) => at === index || heldAt(at) !== undefined)
     return html`<div role="group" aria-label=${`${question} ${turn.pickSeveral}`}>
         <p class="muted small pick-hint">${turn.pickSeveral}</p>
         <ol class="replies">
@@ -575,22 +551,19 @@ export function Detail({
           disabled=${!reply || replaced || resting || reply === sentReply(index)}
           onClick=${() => (sentHere ? changeSent : hold)(index, reply)}
         >
-          ${last ? turn.sendPicks : turn.nextQuestion}
+          ${turn.sendPicks}
         </button>
-        ${goesAlong ? html`<span class="muted small" role="status">${goesAlong}</span>` : null}
       </div>`
   }
   /** The question less the names of its files, whose buttons stand under it, unless it is only those. */
-  const shownAsk = (question: string) => withoutFileLines(question, detail.files.attached) || question
+  const shownAsk = (question: string) => withoutFileLines(question, shown.files.attached) || question
   const openBlock = (index: number) => {
     const ask = asks[index]!
     const changing = reopened >= 0
     const before = heldAt(index)
     const replies = shownReplies(ask)
     return html`<div class="ask-block open" key=${textAt(index)}>
-      <p class="q-at">
-        ${changing ? turn.changing(index + 1, asks.length) : several ? turn.questionOf(index + 1, asks.length) : null}
-      </p>
+      <p class="q-at">${changing ? turn.changing(index + 1, asks.length) : null}</p>
       <div class="q"><${InlineOrTable} source=${shownAsk(ask.question)} /></div>
       ${reasons}
       ${
@@ -663,68 +636,85 @@ export function Detail({
   }
   const saidTo = (index: number) => item.yourAnswer?.answers.filter((one) => one.question === textAt(index)) ?? []
   // your last answer, less what is said at its own question below
-  const saidBefore = canAnswer
-    ? (item.yourAnswer?.answers ?? [])
-    : (item.yourAnswer?.answers.filter((one) => !asks.some((ask) => asked(ask) === one.question)) ?? [])
-  const questions = sentHere
-    ? asks.map(
-        (ask, index) =>
-          html`<div class="ask-block" key=${asked(ask)}>
-            <div class="q">
-              ${several ? html`<span class="q-n tabular">${index + 1}.</span>` : null}<${InlineOrTable}
-                source=${ask.question}
-              />
-            </div>
-            ${
-              isSeveral(ask)
-                ? html`${saidTo(index).length ? html`<${YouSaid} answer=${{ at: sentHere.at, answers: saidTo(index) }} now=${now} underQuestion />` : null}
-                  ${picksForm(index)}`
-                : html`<${SentReplies}
-                    replies=${shownReplies(ask)}
-                    sent=${sentReply(index)}
-                    at=${sentHere.at}
-                    now=${now}
-                    disabled=${resting}
-                    onPick=${(reply: string) => changeSent(index, reply)}
-                  />`
-            }
-          </div>`
-      )
-    : asks.map((ask, index) => {
-        if (index === openIndex) return openBlock(index)
-        const reply = replyAt(index)
-        if (reply !== undefined) return answeredRow(index, reply)
-        // nothing to answer here now: what is asked is still said, with your answer to it
-        if (!canAnswer)
-          return html`<div class="ask-block" key=${asked(ask)}>
-            <div class="q">
-              ${several ? html`<span class="q-n tabular">${index + 1}.</span>` : null}<${InlineOrTable}
-                source=${ask.question}
-              />
-            </div>
-            ${saidTo(index).length ? html`<${YouSaid} answer=${{ at: item.yourAnswer!.at, answers: saidTo(index) }} now=${now} underQuestion />` : null}
-          </div>`
-        // the question left to change an earlier answer; the others to come are only counted
-        return reopened >= 0 && index === next
-          ? html`<p class="answered here" key=${asked(ask)}>
-              <span class="q-n tabular">${index + 1}</span><span class="aq">${asked(ask)}</span
-              ><span class="muted">${turn.youWereHere}</span>
-            </p>`
-          : null
-      })
+  const saidBefore =
+    canAnswer || (inBoxes && !isTheirs)
+      ? (item.yourAnswer?.answers ?? [])
+      : (item.yourAnswer?.answers.filter((one) => !asks.some((ask) => asked(ask) === one.question)) ?? [])
+  const questions = inBoxes
+    ? html`<${Questions}
+        item=${item}
+        detail=${shown}
+        asks=${asks}
+        draft=${draft}
+        sent=${sentInBoxes}
+        leaving=${(quick === 'pending' || quick === 'sending') && answers ? answers : []}
+        sending=${quick === 'sending'}
+        replaced=${replaced}
+        resting=${resting}
+        plain=${(reply: string) => readyPrs(item, quality).length > 0 && saysMerged(reply)}
+        here=${evidence.beside ? { beside: true, onGo: evidence.onQuestion } : { beside: false }}
+        onFile=${onFile}
+        onPictures=${showPicture}
+        picturesShown=${evidence.beside || evidence.open}
+        onDraft=${(change: Partial<Draft>) => save({ asks, ...change })}
+        onSend=${(given: Answer[]) => onAnswer(given, draft.question)}
+        onUndo=${onUndo}
+        onFold=${onFold}
+      />`
+    : sentHere
+      ? asks.map(
+          (ask, index) =>
+            html`<div class="ask-block" key=${asked(ask)}>
+              <div class="q">
+                ${several ? html`<span class="q-n tabular">${index + 1}.</span>` : null}<${InlineOrTable}
+                  source=${ask.question}
+                />
+              </div>
+              ${
+                isSeveral(ask)
+                  ? html`${saidTo(index).length ? html`<${YouSaid} answer=${{ at: sentHere.at, answers: saidTo(index) }} now=${now} underQuestion />` : null}
+                    ${picksForm(index)}`
+                  : html`<${SentReplies}
+                      replies=${shownReplies(ask)}
+                      sent=${sentReply(index)}
+                      at=${sentHere.at}
+                      now=${now}
+                      disabled=${resting}
+                      onPick=${(reply: string) => changeSent(index, reply)}
+                    />`
+              }
+            </div>`
+        )
+      : asks.map((ask, index) => {
+          if (index === openIndex) return openBlock(index)
+          const reply = replyAt(index)
+          if (reply !== undefined) return answeredRow(index, reply)
+          // nothing to answer here now: what is asked is still said, with your answer to it
+          if (!canAnswer)
+            return html`<div class="ask-block" key=${asked(ask)}>
+              <div class="q">
+                ${several ? html`<span class="q-n tabular">${index + 1}.</span>` : null}<${InlineOrTable}
+                  source=${ask.question}
+                />
+              </div>
+              ${saidTo(index).length ? html`<${YouSaid} answer=${{ at: item.yourAnswer!.at, answers: saidTo(index) }} now=${now} underQuestion />` : null}
+            </div>`
+          return null
+        })
 
   return html`<div class="detail" ref=${rootRef}>
     <p class="visually-hidden" role="status" aria-live="polite">
       ${quick === 'pending' ? leaves : quick === 'sent' ? strings.sentTo(item.bot) : ''}
     </p>
     ${saidBefore.length ? html`<${YouSaid} answer=${{ at: item.yourAnswer!.at, answers: saidBefore }} now=${now} />` : null}
+    ${item.noLongerAsked.length ? html`<p class="no-longer">${t().several.noLongerAsked(item.noLongerAsked)}</p>` : null}
     <section class="decision" aria-label=${asksNow ? strings.botAsks : strings.itemStands}>
       ${mergeButtons}
       ${
         replaced
           ? html`<div class="replaced" role="status">
               <p>
-                ${turn.replaced(item.bot)}${held.length ? ` ${turn.stillFit(fits, held.length)}` : null}${looseWords(draft, detail.decisions).length ? ` ${turn.wordsMove}` : null}
+                ${(isSentBefore ? turn.replacedSince : turn.replaced)(item.bot)}${begunOn.length ? ` ${turn.stillFit(fits, begunOn.length)}` : null}${looseWords(draft, detail.decisions).length ? ` ${turn.wordsMove}` : null}
               </p>
               <button class="small-button" onClick=${() => goOn(draft)}>${turn.showNew}</button>
             </div>`
@@ -732,7 +722,7 @@ export function Detail({
       }
       ${asksNow ? questions : item.waitsOn ? html`<p class="q waits"><${LinkedText} text=${item.waitsOn} /></p>` : null}
       ${sentHere && asks.some((ask) => !isSeveral(ask)) ? html`<p class="muted small">${strings.changeAnswer}</p>` : null}
-      ${detail.moreDecisions ? html`<p class="muted small">${strings.moreQuestions(detail.moreDecisions)}</p>` : null}
+      ${shown.moreDecisions && !inBoxes ? html`<p class="muted small">${strings.moreQuestions(shown.moreDecisions)}</p>` : null}
       ${actions}
       ${
         quick === 'sent'
@@ -742,17 +732,16 @@ export function Detail({
             : null
       }
       ${openNote ? html`<p class="note error" role="status">${openNote}</p>` : null} ${mergedReply}
-      ${/* under what was answered and its Undo, which leave in seconds */ openIndex === null ? reasons : null}
+      ${/* under what was answered and its Undo, which leave in seconds */ openIndex === null && !inBoxes ? reasons : null}
     </section>
     <div class="acts">
-      ${sendNow}
       ${
         // setting aside is for what waits on you, and not once it is answered
-        (item.status === 'needs_you' || isSnoozed(item, now)) && !given
+        (item.status === 'needs_you' || isSnoozed(item, now)) && (!given || (inBoxes && quick === 'sent'))
           ? html`<${Snooze}
               key=${itemKey(item)}
               item=${item}
-              questions=${asks.length + (asksNow ? detail.moreDecisions : 0)}
+              questions=${(inBoxes ? asks.length - sentInBoxes.length : asks.length) + (asksNow ? detail.moreDecisions : 0)}
               local=${snoozedHere}
               onSnooze=${onSnooze}
             />`
@@ -780,7 +769,7 @@ export function Detail({
       }
       ${foot}
     </div>
-    ${later ? html`<${Later} item=${item} detail=${detail} quality=${quality} folds=${folds} onFile=${onFile} />` : null}
+    ${later ? html`<${Later} item=${item} detail=${inBoxes ? wholeOf(shown) : shown} quality=${quality} folds=${folds} onFile=${onFile} />` : null}
     ${
       later && label
         ? html`<div class="to-replies">

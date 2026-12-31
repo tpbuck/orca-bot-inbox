@@ -6,7 +6,7 @@ import { t } from '../i18n'
 import { InlineOrTable, LinkedText, Markdown } from './markdown-view'
 
 /** How far the ask reaches, above the question. */
-export function BriefScope({ brief }: { brief: Brief }) {
+export function BriefScope({ brief }: { brief: Pick<Brief, 'scope'> }) {
   return brief.scope
     ? html`<p class="scope">
         <span class="scope-label">${t().panel.brief.scope}:</span> <${LinkedText} text=${brief.scope} />

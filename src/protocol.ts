@@ -3,6 +3,7 @@ import type { Brief } from './brief'
 import type { Hue } from './topic'
 import type { QuestionFile } from './files'
 import type { Picture, PicturePart } from './pictures'
+import type { QuestionParts } from './question-parts'
 
 export type ItemStatus = 'needs_you' | 'in_progress' | 'waiting' | 'planned'
 
@@ -18,6 +19,15 @@ export type BotItem = {
   question: string | null
   /** How many more questions it asks after that one. */
   moreQuestions: number
+  /** The questions as an answer names them, when it asks several; empty for one alone. */
+  asks: string[]
+  /**
+   * Set while some of its questions were answered from this panel and others not: it still needs the person, and
+   * `question` and `moreQuestions` are those left. The worker sets it.
+   */
+  part: { answered: number; of: number; open: string[] } | null
+  /** The questions the person had left open when they answered the others, and its bot no longer asks. The worker sets it. */
+  noLongerAsked: string[]
   /** How many pictures the bot attached to its question; one it posts in a comment of its own is not in Orca's list. */
   pictures: number
   /** What the item waits on, when it waits. */
@@ -52,6 +62,11 @@ export type BotItem = {
    * now (src/ready-lines.ts). Its word alone: src/merge.ts says which are ready.
    */
   saidReady: string[]
+  /**
+   * Of an item that asks several questions, the one each of `saidReady` is about, by `prKey`: that under whose heading
+   * its line stands. One whose line stands elsewhere, at the end of the comment or in several places, is left out.
+   */
+  readyFor: Record<string, string>
   /** Set aside until then, in Orca or in this panel; null when it is not. */
   snoozedUntil: number | null
   /** Why the item looks stuck, by the rules of src/stall.ts; null while its work moves. */
@@ -136,6 +151,8 @@ export type Stalled = Stall & {
  */
 export type YourAnswer = {
   at: number
+  /** The event of the question it was given to. */
+  asked: string
   answers: { question: string; reply: string }[]
   /** Answered long enough ago, and the bot has written nothing on the item since. */
   noReply: boolean
@@ -197,6 +214,8 @@ export type ItemDetail = {
   history: { at: number; who: 'owner' | 'bot'; text: string }[]
   /** The explanation read as a decision brief, when it has the four sections; else null. */
   brief: Brief | null
+  /** The explanation read question by question, when each has a "Question N" heading of its own; else null. */
+  parts: QuestionParts | null
   /** The pictures of the question asked now, without their content: each is read once its card is open. */
   pictures: Picture[]
   /**

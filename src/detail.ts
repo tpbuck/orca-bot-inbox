@@ -6,6 +6,7 @@ import { t } from './i18n.ts'
 import { parseBrief } from './brief.ts'
 import { filesIn, questionFiles, withFilesNamed } from './files.ts'
 import { questionPictures } from './pictures.ts'
+import { questionParts } from './question-parts.ts'
 import { uncountedLines, withoutReadyLines } from './ready-lines.ts'
 
 /** Lists in the detail view stop at five, as the owner's reading style asks. */
@@ -102,11 +103,15 @@ function eventText(event: RawEvent): string | null {
 const sameText = (a: string, b: string) => a.replace(/\s+/g, ' ').trim() === b.replace(/\s+/g, ' ').trim()
 
 /** An answer names its question by its words: one asked again in the same words says which it is. */
-const toldApart = (decisions: ItemDetail['decisions']): ItemDetail['decisions'] =>
+const toldApart = <T extends { question: string }>(decisions: T[]): T[] =>
   decisions.map((decision, at) => {
     const same = decisions.slice(0, at).filter((one) => plainText(one.question) === plainText(decision.question)).length
     return same ? { ...decision, question: `${decision.question} (${same + 1})` } : decision
   })
+
+/** The questions as an answer names them, all of them, in the order they are asked. */
+export const questionNames = (questions: readonly string[]): string[] =>
+  toldApart(questions.map((question) => ({ question }))).map(({ question }) => plainText(question))
 
 /**
  * The item with its question, and the comment that asks it, less the lines that say what can be merged: the card
@@ -161,6 +166,8 @@ export function toItemDetail(given: RawShow, on: string | null = null): ItemDeta
   const briefSource = askedText ? prose : explanation
 
   const attached = questionFiles(given).map(({ id, name, type }) => ({ id, name, type }))
+  const pictures = questionPictures(raw).map(({ id, name }) => ({ id, name }))
+  const split = briefSource ? questionParts(briefSource, decisions.length, pictures, attached) : null
   const named = filesIn([given.item?.question?.text, given.item?.description, shown?.data?.text])
 
   const history = events
@@ -198,17 +205,20 @@ export function toItemDetail(given: RawShow, on: string | null = null): ItemDeta
     explanation,
     description: str(item.description),
     history: history.slice(0, MAX_HISTORY),
-    // a brief is read from the whole question, since its decision may restate the ask
-    brief: briefSource
-      ? parseBrief(
-          briefSource,
-          decisions[0] && {
-            question: decisions[0].question,
-            replies: decisions[0].replies.map((reply) => reply.label)
-          }
-        )
-      : null,
-    pictures: questionPictures(raw).map(({ id, name }) => ({ id, name })),
+    // a brief is read from the whole question, since its decision may restate the ask; one that explains each
+    // question by itself is none, even when its parts cannot be told apart: it is shown as written
+    brief:
+      briefSource && !split
+        ? parseBrief(
+            briefSource,
+            decisions[0] && {
+              question: decisions[0].question,
+              replies: decisions[0].replies.map((reply) => reply.label)
+            }
+          )
+        : null,
+    parts: split === 'misnumbered' ? null : split,
+    pictures,
     files: { attached, names: named.filter((name) => !attached.some((file) => file.name === name)), on },
     uncounted: uncountedLines(str(given.item?.question?.text))
   }

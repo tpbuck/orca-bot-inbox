@@ -6,6 +6,52 @@ import type { NotReady } from './merge'
 
 export type Language = 'en' | 'fr' | 'ko'
 
+/** "1, 3 and 4", as the language lists them. */
+const inWords = (numbers: readonly number[], locale: string) =>
+  new Intl.ListFormat(locale === 'en' ? 'en-GB' : locale, { type: 'conjunction' }).format(numbers.map(String))
+
+/** An answer as its message tells it: `before` is the reply it replaces, among several questions. */
+type GivenAnswer = { question: string; reply: string; before?: string }
+
+/** What a message says past its answers: when the one it replaces left, or how things stand among several questions. */
+export type AnswerNotes = {
+  replaces?: string | null
+  /** The questions the person has not decided. */
+  open?: readonly string[]
+  /** How many questions there are, when this message answers the last of them after an earlier one. */
+  all?: number | null
+}
+
+/** The lines of a message that say what was answered, and what was not. */
+function answersTold(
+  answers: readonly GivenAnswer[],
+  { replaces = null, open = [], all = null }: AnswerNotes,
+  words: {
+    question: string
+    answer: string
+    before: string
+    replaces: (time: string) => string
+    open: string
+    askAgain: string
+    all: (count: number) => string
+  }
+): string[] {
+  const alone = answers.length === 1 && !open.length && all === null && answers[0]!.before === undefined
+  return [
+    ...answers.map(({ question, reply, before }) =>
+      alone
+        ? `${words.question}${question}\n${words.answer}${reply}`
+        : [`- ${question}`, `${words.answer}${reply}`, ...(before === undefined ? [] : [words.before + before])].join(
+            '\n  '
+          )
+    ),
+    '',
+    ...(replaces === null ? [] : [words.replaces(replaces), '']),
+    ...(all === null ? [] : [words.all(all), '']),
+    ...(open.length ? [words.open, ...open.map((question) => `- ${question}`), '', words.askAgain, ''] : [])
+  ]
+}
+
 type Host = {
   document?: unknown
   navigator?: { language?: string }
@@ -240,7 +286,12 @@ const en = {
       unread: 'Not ready yet: its checks or merge state could not be read'
     } as Record<NotReady | 'closed', string>,
     /** What the card says of one its bot still calls ready once it is over. */
-    over: { merged: 'Already merged', closed: 'Closed without a merge' },
+    over: {
+      merged: 'Already merged',
+      closed: 'Closed without a merge',
+      answered: 'No Merge button: you answered its question',
+      unclear: 'No Merge button: you answered some of the questions, and the bot did not say which one is about it'
+    },
     /** Why a pull request a bot's line calls ready has no button: the line does not count where, or as, it is written. */
     uncounted: {
       place: 'No Merge button: its "Ready to merge" line stands in code, a quote or a comment',
@@ -322,22 +373,20 @@ const en = {
   },
 
   cutAt: (count: number) => `cut off at ${count} items`,
-  answerBody: (
-    number: number,
-    title: string,
-    answers: readonly { question: string; reply: string }[],
-    replaces: string | null = null
-  ) =>
+  answerBody: (number: number, title: string, answers: readonly GivenAnswer[], notes: AnswerNotes = {}) =>
     [
       `Answer from your owner to item ${number} "${title}", sent from the Bot Inbox panel.`,
       '',
-      ...answers.map((answer) =>
-        answers.length > 1
-          ? `- ${answer.question}\n  Answer: ${answer.reply}`
-          : `Question: ${answer.question}\nAnswer: ${answer.reply}`
-      ),
-      '',
-      ...(replaces ? [`This replaces the answer sent at ${replaces}.`, ''] : []),
+      ...answersTold(answers, notes, {
+        question: 'Question: ',
+        answer: 'Answer: ',
+        before: "This replaces your owner's earlier answer: ",
+        replaces: (time) => `This replaces the answer sent at ${time}.`,
+        open: 'Your owner has not decided these questions yet:',
+        askAgain:
+          'Do not act on them, and never take silence as a yes. Do what the answers above allow by themselves. In the same step ask the open questions again, word for word with the same choices, and leave the item in Needs you. Do not ask again what is answered.',
+        all: (count) => `With the answers sent earlier, all ${count} questions are answered.`
+      }),
       `Carry on accordingly, then reply in this chat or update item ${number} with orca bot item comment or set.`
     ].join('\n'),
   answerSubject: (number: number) => `Your answer to item ${number}`,
@@ -352,7 +401,9 @@ const en = {
     number: number,
     url: string,
     answer: { question: string; reply: string } | null = null,
-    replaces: string | null = null
+    replaces: string | null = null,
+    /** The questions of an item that asks several which this leaves open. */
+    open: readonly string[] = []
   ) =>
     [
       `Your owner merged ${url} from Bot Inbox.`,
@@ -361,6 +412,15 @@ const en = {
         ? [`This answers your question on item ${number}.`, `Question: ${answer.question}\nAnswer: ${answer.reply}`, '']
         : []),
       ...(replaces ? [`This replaces the answer sent at ${replaces}.`, ''] : []),
+      ...(open.length
+        ? [
+            'Your owner has not answered these questions yet:',
+            ...open.map((question) => `- ${question}`),
+            '',
+            'The merge is no answer to them: do not act on them, and never take silence as a yes. Unless the merge itself settles one, ask them again, word for word with the same choices, and leave the item in Needs you.',
+            ''
+          ]
+        : []),
       `Carry on with what follows the merge, then update item ${number} with orca bot item comment or set.`
     ].join('\n'),
   nudgeSubject: (number: number) => `Nudge on item ${number}`,
@@ -457,6 +517,53 @@ const en = {
     notSnoozed: (item: string, why: string) => `${item}: not snoozed: ${why}`,
     notAwake: (item: string, why: string) => `${item}: still snoozed: ${why}`
   },
+  several: {
+    questions: (count: number) => `${count} questions`,
+    question: (at: number, of: number) => `Question ${at} of ${of}`,
+    /** How far the answers are, on the card, in its row and in its thread. */
+    answered: (count: number, of: number) => `${count} of ${of} answered`,
+    answeredNotSent: (count: number, of: number) => `${count} of ${of} answered, not sent`,
+    next: (question: string) => `Next: ${question}`,
+    noLongerAsked: (questions: readonly string[]) => `No longer asked: ${questions.join(' · ')}`,
+    countNoLongerAsked: (count: number) =>
+      count === 1 ? '1 question is no longer asked' : `${count} questions are no longer asked`,
+    oneForAll: (bot: string, count: number) => `${bot} wrote one explanation for all ${count} questions.`,
+    noSituation: (bot: string) => `${bot} did not explain the situation of this question.`,
+    noRisk: (bot: string) => `${bot} gave no risk for this question.`,
+    open: 'Open',
+    picked: 'Picked, not sent',
+    changed: 'Changed, not sent',
+    leaving: 'Leaves in a few seconds',
+    sent: 'Sent',
+    yourPick: 'Your pick',
+    youSaid: 'You answered',
+    fold: (at: number) => `Fold question ${at}`,
+    unfold: (at: number) => `Open question ${at}`,
+    done: 'Done',
+    leaveOpen: 'Leave it open',
+    wordsStay: 'What you wrote is not sent: your choice is.',
+    toDetails: (at: number) => `How we'd notice, undo and evidence for question ${at}`,
+    noDetails: 'No pictures, links or evidence for this question.',
+    whole: 'The whole item',
+    nothing: 'Nothing picked yet',
+    howToSend: 'A press on a choice only marks it. This button sends.',
+    pickedCount: (count: number) =>
+      count === 1 ? '1 answer is picked, not sent' : `${count} answers are picked, not sent`,
+    sentCount: (count: number, of: number) => `${count} of ${of} answers sent`,
+    allSent: (of: number) => `All ${of} answers are sent`,
+    canChange: 'You can still change each one.',
+    canChangeSent: 'Open a question to change its answer.',
+    /** `elsewhere` are the questions past those on the card, which are answered in the chat. */
+    staying: (numbers: readonly number[], elsewhere: number) =>
+      numbers.length === 1 && !elsewhere
+        ? `Question ${numbers[0]} stays open. You can send it later.`
+        : numbers.length
+          ? `Questions ${inWords(numbers, 'en')} stay open. You can send them later.`
+          : `${elsewhere} more in the chat ${plural(elsewhere, 'stays', 'stay')} open.`,
+    send: (count: number, of: number) =>
+      count < of ? `Send ${count} of ${of} answers` : count === 1 ? 'Send this answer' : `Send all ${count} answers`,
+    sendNone: 'Send answers'
+  },
   turn: {
     yours: 'Your turn',
     next: 'Next, also needs you',
@@ -481,9 +588,7 @@ const en = {
     name: 'Name of this thread, only here in Focus',
     addItem: 'Add an item',
     takeOut: 'Take out',
-    questionOf: (at: number, of: number) => (of === 1 ? '1 question' : `Question ${at} of ${of}`),
     changing: (at: number, of: number) => (of === 1 ? 'Changing your answer' : `Question ${at}, changing your answer`),
-    youWereHere: 'You were here',
     keepAnswer: 'Keep my answer',
     notWhileOpen: 'Nothing is sent while this is open. Your other answers are kept.',
     changed: '(changed)',
@@ -495,15 +600,13 @@ const en = {
     pickSeveral: 'You can pick several answers.',
     addWords: 'Add something in your own words',
     sendPicks: 'Send',
-    nextQuestion: 'Next question',
-    leavesWithNext: 'Not sent yet: it leaves with the next answer you give on this card.',
-    earlierStays: 'Nothing is picked: your earlier answer stays.',
     useThis: 'Use this answer',
-    sendNow: (count: number) => plural(count, 'Send this answer now', `Send these ${count} answers now`),
     send: (count: number) => plural(count, 'Send this answer', `Send these ${count} answers`),
     closedBefore: (count: number) =>
       plural(count, 'Your answer has not been sent.', `Your ${count} answers have not been sent.`),
     replaced: (bot: string) => `${bot} asks something else now. Nothing was sent.`,
+    replacedSince: (bot: string) =>
+      `${bot} asks something else now. What you began since your last answer was not sent.`,
     stillFit: (count: number, of: number) => `${count} of your ${of} answers still ${plural(count, 'fits', 'fit')}.`,
     wordsMove: 'What you wrote moves to the answer field of the new question.',
     movedHere: 'You wrote this for an earlier question. It is not sent until you use it.',
@@ -873,7 +976,13 @@ const fr: Strings = {
       changes: 'Pas encore prête : une revue demande des changements',
       unread: "Pas encore prête : ses vérifications ou son état de fusion n'ont pas pu être lus"
     },
-    over: { merged: 'Déjà fusionnée', closed: 'Fermée sans fusion' },
+    over: {
+      merged: 'Déjà fusionnée',
+      closed: 'Fermée sans fusion',
+      answered: 'Pas de bouton Fusionner : tu as répondu à sa question',
+      unclear:
+        "Pas de bouton Fusionner : tu as répondu à une partie des questions, et le bot n'a pas dit laquelle la concerne"
+    },
     uncounted: {
       place: 'Pas de bouton Fusionner : sa ligne « Ready to merge » est dans du code, une citation ou un commentaire',
       form: 'Pas de bouton Fusionner : sa ligne « Ready to merge » doit contenir son adresse GitHub complète et rien d’autre'
@@ -954,17 +1063,20 @@ const fr: Strings = {
   },
 
   cutAt: (count) => `coupé à ${count} cartes`,
-  answerBody: (number, title, answers, replaces = null) =>
+  answerBody: (number, title, answers, notes = {}) =>
     [
       `Réponse de ton propriétaire à la carte ${number} « ${title} », envoyée depuis le panneau Bot Inbox.`,
       '',
-      ...answers.map((answer) =>
-        answers.length > 1
-          ? `- ${answer.question}\n  Réponse : ${answer.reply}`
-          : `Question : ${answer.question}\nRéponse : ${answer.reply}`
-      ),
-      '',
-      ...(replaces ? [`Elle remplace celle envoyée à ${replaces}.`, ''] : []),
+      ...answersTold(answers, notes, {
+        question: 'Question : ',
+        answer: 'Réponse : ',
+        before: 'Remplace la réponse précédente de ton propriétaire : ',
+        replaces: (time) => `Elle remplace celle envoyée à ${time}.`,
+        open: "Ton propriétaire n'a pas encore tranché ces questions :",
+        askAgain:
+          "N'agis pas dessus, et ne prends jamais un silence pour un oui. Fais ce que les réponses ci-dessus permettent à elles seules. Dans la même étape, repose les questions ouvertes, mot pour mot et avec les mêmes choix, et laisse la carte en attente de réponse. Ne repose pas ce qui a sa réponse.",
+        all: (count) => `Avec les réponses déjà envoyées, les ${count} questions ont leur réponse.`
+      }),
       `Continue en conséquence, puis réponds dans ce chat ou mets la carte ${number} à jour avec orca bot item comment ou set.`
     ].join('\n'),
   answerSubject: (number) => `Ta réponse à la carte ${number}`,
@@ -975,7 +1087,7 @@ const fr: Strings = {
       'Fais le point sur le travail et reprends-le, ou dis sur la carte pourquoi elle attend, avec orca bot item comment ou set.'
     ].join('\n'),
   mergedSubject: (number) => `PR fusionnée sur la carte ${number}`,
-  mergedBody: (number, url, answer = null, replaces = null) =>
+  mergedBody: (number, url, answer = null, replaces = null, open = []) =>
     [
       `Ton propriétaire a fusionné ${url} depuis Bot Inbox.`,
       '',
@@ -987,6 +1099,15 @@ const fr: Strings = {
           ]
         : []),
       ...(replaces ? [`Cette réponse remplace celle envoyée à ${replaces}.`, ''] : []),
+      ...(open.length
+        ? [
+            "Ton propriétaire n'a pas encore répondu à ces questions :",
+            ...open.map((question) => `- ${question}`),
+            '',
+            "La fusion n'y répond pas : n'agis pas dessus, et ne prends jamais un silence pour un oui. Sauf celle que la fusion règle à elle seule, repose-les mot pour mot, avec les mêmes choix, et laisse la carte en attente de réponse.",
+            ''
+          ]
+        : []),
       `Continue avec ce qui suit la fusion, puis mets la carte ${number} à jour avec orca bot item comment ou set.`
     ].join('\n'),
   nudgeSubject: (number) => `Relance de la carte ${number}`,
@@ -1077,6 +1198,55 @@ const fr: Strings = {
     notSnoozed: (item, why) => `${item} : pas reportée : ${why}`,
     notAwake: (item, why) => `${item} : toujours reportée : ${why}`
   },
+  several: {
+    questions: (count) => `${count} questions`,
+    question: (at, of) => `Question ${at} sur ${of}`,
+    answered: (count, of) => `${count} sur ${of} avec réponse`,
+    answeredNotSent: (count, of) => `${count} sur ${of} avec réponse, pas envoyé`,
+    next: (question) => `Ensuite : ${question}`,
+    noLongerAsked: (questions) => `N’est plus demandé : ${questions.join(' · ')}`,
+    countNoLongerAsked: (count) =>
+      count === 1 ? '1 question n’est plus posée' : `${count} questions ne sont plus posées`,
+    oneForAll: (bot, count) => `${bot} a écrit une seule explication pour les ${count} questions.`,
+    noSituation: (bot) => `${bot} n'a pas expliqué la situation de cette question.`,
+    noRisk: (bot) => `${bot} n'a pas donné de risque pour cette question.`,
+    open: 'Ouverte',
+    picked: 'Choisie, pas envoyée',
+    changed: 'Changée, pas envoyée',
+    leaving: 'Part dans quelques secondes',
+    sent: 'Envoyée',
+    yourPick: 'Ton choix',
+    youSaid: 'Tu as répondu',
+    fold: (at) => `Replier la question ${at}`,
+    unfold: (at) => `Ouvrir la question ${at}`,
+    done: 'Terminé',
+    leaveOpen: 'Laisser ouverte',
+    wordsStay: "Ce que tu as écrit n'est pas envoyé : ton choix l'est.",
+    toDetails: (at) => `Comment on le verrait, retour en arrière et preuves de la question ${at}`,
+    noDetails: 'Ni image, ni lien, ni preuve pour cette question.',
+    whole: 'Toute la carte',
+    nothing: "Rien n'est encore choisi",
+    howToSend: 'Appuyer sur un choix ne fait que le marquer. Ce bouton envoie.',
+    pickedCount: (count) =>
+      count === 1 ? '1 réponse choisie, pas envoyée' : `${count} réponses choisies, pas envoyées`,
+    sentCount: (count, of) => `${count} ${plural(count, 'réponse envoyée', 'réponses envoyées')} sur ${of}`,
+    allSent: (of) => `Les ${of} réponses sont envoyées`,
+    canChange: 'Tu peux encore changer chacune.',
+    canChangeSent: 'Ouvre une question pour changer sa réponse.',
+    staying: (numbers, elsewhere) =>
+      numbers.length === 1 && !elsewhere
+        ? `La question ${numbers[0]} reste ouverte. Tu peux l'envoyer plus tard.`
+        : numbers.length
+          ? `Les questions ${inWords(numbers, 'fr')} restent ouvertes. Tu peux les envoyer plus tard.`
+          : `${elsewhere} de plus dans le chat ${plural(elsewhere, 'reste ouverte', 'restent ouvertes')}.`,
+    send: (count, of) =>
+      count < of
+        ? `Envoyer ${count} ${plural(count, 'réponse', 'réponses')} sur ${of}`
+        : count === 1
+          ? 'Envoyer cette réponse'
+          : `Envoyer les ${count} réponses`,
+    sendNone: 'Envoyer les réponses'
+  },
   turn: {
     yours: 'À toi',
     next: "Ensuite, t'attend aussi",
@@ -1102,9 +1272,7 @@ const fr: Strings = {
     name: 'Nom de ce fil, ici dans Focus seulement',
     addItem: 'Ajouter une carte',
     takeOut: 'Sortir',
-    questionOf: (at, of) => (of === 1 ? '1 question' : `Question ${at} sur ${of}`),
     changing: (at, of) => (of === 1 ? 'Tu changes ta réponse' : `Question ${at}, tu changes ta réponse`),
-    youWereHere: 'Tu en étais là',
     keepAnswer: 'Garder ma réponse',
     notWhileOpen: "Rien n'est envoyé tant que c'est ouvert. Tes autres réponses sont gardées.",
     changed: '(changée)',
@@ -1116,15 +1284,13 @@ const fr: Strings = {
     pickSeveral: 'Tu peux choisir plusieurs réponses.',
     addWords: 'Ajouter quelque chose avec tes mots',
     sendPicks: 'Envoyer',
-    nextQuestion: 'Question suivante',
-    leavesWithNext: 'Pas encore envoyé : ça part avec la prochaine réponse donnée sur cette carte.',
-    earlierStays: 'Rien de choisi : ta réponse précédente reste.',
     useThis: 'Prendre cette réponse',
-    sendNow: (count) => plural(count, 'Envoyer cette réponse maintenant', `Envoyer ces ${count} réponses maintenant`),
     send: (count) => plural(count, 'Envoyer cette réponse', `Envoyer ces ${count} réponses`),
     closedBefore: (count) =>
       plural(count, "Ta réponse n'a pas été envoyée.", `Tes ${count} réponses n'ont pas été envoyées.`),
     replaced: (bot) => `${bot} demande autre chose maintenant. Rien n'a été envoyé.`,
+    replacedSince: (bot) =>
+      `${bot} demande autre chose maintenant. Ce que tu as commencé depuis ta dernière réponse n'a pas été envoyé.`,
     stillFit: (count, of) => `${count} de tes ${of} réponses ${plural(count, 'convient', 'conviennent')} encore.`,
     wordsMove: 'Ce que tu as écrit passe dans le champ de réponse de la nouvelle question.',
     movedHere: "Tu as écrit ceci pour une question précédente. Rien ne part tant que tu ne l'utilises pas.",
@@ -1481,7 +1647,12 @@ const ko: Strings = {
       changes: '아직 준비 안 됨: 리뷰에서 변경을 요청했습니다',
       unread: '아직 준비 안 됨: 검사나 병합 상태를 읽지 못했습니다'
     },
-    over: { merged: '이미 병합됨', closed: '병합 없이 닫힘' },
+    over: {
+      merged: '이미 병합됨',
+      closed: '병합 없이 닫힘',
+      answered: '병합 버튼 없음: 관련 질문에 이미 답했습니다',
+      unclear: '병합 버튼 없음: 질문 일부에 답했고, 어느 질문이 이것에 관한 것인지 봇이 밝히지 않았습니다'
+    },
     uncounted: {
       place: '병합 버튼 없음: 「Ready to merge」 줄이 코드, 인용문 또는 주석 안에 있습니다',
       form: '병합 버튼 없음: 「Ready to merge」 줄에는 전체 GitHub 주소만 있어야 합니다'
@@ -1562,17 +1733,20 @@ const ko: Strings = {
   },
 
   cutAt: (count) => `${count}개까지만 표시`,
-  answerBody: (number, title, answers, replaces = null) =>
+  answerBody: (number, title, answers, notes = {}) =>
     [
       `항목 ${number} 「${title}」에 대한 소유자의 답변입니다. 봇 받은편지함 패널에서 보냈습니다.`,
       '',
-      ...answers.map((answer) =>
-        answers.length > 1
-          ? `- ${answer.question}\n  답변: ${answer.reply}`
-          : `질문: ${answer.question}\n답변: ${answer.reply}`
-      ),
-      '',
-      ...(replaces ? [`${replaces}에 보낸 답변을 대신합니다.`, ''] : []),
+      ...answersTold(answers, notes, {
+        question: '질문: ',
+        answer: '답변: ',
+        before: '소유자의 이전 답변을 대신합니다: ',
+        replaces: (time) => `${time}에 보낸 답변을 대신합니다.`,
+        open: '소유자가 아직 결정하지 않은 질문입니다:',
+        askAgain:
+          '이 질문에 대해서는 진행하지 말고, 침묵을 동의로 받아들이지 마세요. 위의 답변만으로 할 수 있는 일을 하세요. 같은 단계에서 남은 질문을 같은 문구와 같은 선택지로 다시 묻고, 항목을 답변 필요 상태로 두세요. 이미 답변한 질문은 다시 묻지 마세요.',
+        all: (count) => `앞서 보낸 답변과 함께 질문 ${count}개에 모두 답했습니다.`
+      }),
       `답변에 따라 진행한 뒤 이 채팅에 회신하거나 orca bot item comment 또는 set 명령으로 ${number}번 항목을 업데이트하세요.`
     ].join('\n'),
   answerSubject: (number) => `항목 ${number}에 대한 답변`,
@@ -1583,7 +1757,7 @@ const ko: Strings = {
       '작업 상황을 확인하고 다시 시작하거나, 왜 기다리는지 orca bot item comment 또는 set 명령으로 항목에 남기세요.'
     ].join('\n'),
   mergedSubject: (number) => `항목 ${number}의 풀 리퀘스트 병합됨`,
-  mergedBody: (number, url, answer = null, replaces = null) =>
+  mergedBody: (number, url, answer = null, replaces = null, open = []) =>
     [
       `소유자가 봇 받은편지함에서 ${url}을(를) 병합했습니다.`,
       '',
@@ -1591,6 +1765,15 @@ const ko: Strings = {
         ? [`${number}번 항목의 질문에 대한 답변입니다.`, `질문: ${answer.question}\n답변: ${answer.reply}`, '']
         : []),
       ...(replaces ? [`이 답변은 ${replaces}에 보낸 답변을 대체합니다.`, ''] : []),
+      ...(open.length
+        ? [
+            '소유자가 아직 답하지 않은 질문입니다:',
+            ...open.map((question) => `- ${question}`),
+            '',
+            '병합은 이 질문에 대한 답이 아닙니다. 이에 대해서는 진행하지 말고, 침묵을 동의로 받아들이지 마세요. 병합만으로 해결된 질문을 빼고는 같은 문구와 같은 선택지로 다시 묻고, 항목을 답변 필요 상태로 두세요.',
+            ''
+          ]
+        : []),
       `병합 다음 작업을 이어서 진행한 뒤 orca bot item comment 또는 set 명령으로 ${number}번 항목을 업데이트하세요.`
     ].join('\n'),
   nudgeSubject: (number) => `항목 ${number} 재촉`,
@@ -1678,6 +1861,46 @@ const ko: Strings = {
     notSnoozed: (item, why) => `${item}: 미루지 못했습니다: ${why}`,
     notAwake: (item, why) => `${item}: 아직 미뤄져 있습니다: ${why}`
   },
+  several: {
+    questions: (count) => `질문 ${count}개`,
+    question: (at, of) => `질문 ${of}개 중 ${at}번`,
+    answered: (count, of) => `${of}개 중 ${count}개 답변함`,
+    answeredNotSent: (count, of) => `${of}개 중 ${count}개 답변함, 보내지 않음`,
+    next: (question) => `다음: ${question}`,
+    noLongerAsked: (questions) => `더 이상 묻지 않는 질문: ${questions.join(' · ')}`,
+    countNoLongerAsked: (count) => `질문 ${count}개는 더 이상 묻지 않습니다`,
+    oneForAll: (bot, count) => `${bot}이(가) 질문 ${count}개에 대해 하나의 설명을 썼습니다.`,
+    noSituation: (bot) => `${bot}이(가) 이 질문의 상황을 설명하지 않았습니다.`,
+    noRisk: (bot) => `${bot}이(가) 이 질문의 위험을 알리지 않았습니다.`,
+    open: '열림',
+    picked: '선택함, 보내지 않음',
+    changed: '변경함, 보내지 않음',
+    leaving: '몇 초 후 전송',
+    sent: '보냄',
+    yourPick: '내 선택',
+    youSaid: '내 답변',
+    fold: (at) => `질문 ${at} 접기`,
+    unfold: (at) => `질문 ${at} 열기`,
+    done: '완료',
+    leaveOpen: '답하지 않고 두기',
+    wordsStay: '직접 쓴 내용은 보내지 않고 선택한 답변을 보냅니다.',
+    toDetails: (at) => `질문 ${at}의 확인 방법, 되돌리기, 근거`,
+    noDetails: '이 질문에는 사진, 링크, 근거가 없습니다.',
+    whole: '항목 전체',
+    nothing: '아직 선택한 답변이 없습니다',
+    howToSend: '선택지를 누르면 표시만 됩니다. 이 버튼이 전송합니다.',
+    pickedCount: (count) => `답변 ${count}개 선택함, 보내지 않음`,
+    sentCount: (count, of) => `답변 ${of}개 중 ${count}개 보냄`,
+    allSent: (of) => `답변 ${of}개를 모두 보냈습니다`,
+    canChange: '아직 각각 바꿀 수 있습니다.',
+    canChangeSent: '질문을 열어 답변을 바꿀 수 있습니다.',
+    staying: (numbers, elsewhere) =>
+      numbers.length
+        ? `질문 ${inWords(numbers, 'ko')}은 열린 상태로 남습니다. 나중에 보낼 수 있습니다.`
+        : `채팅의 질문 ${elsewhere}개는 열린 상태로 남습니다.`,
+    send: (count, of) => (count < of ? `답변 ${of}개 중 ${count}개 보내기` : `답변 ${count}개 보내기`),
+    sendNone: '답변 보내기'
+  },
   turn: {
     yours: '내 차례',
     next: '다음, 역시 답변 필요',
@@ -1700,9 +1923,7 @@ const ko: Strings = {
     name: '이 스레드의 이름, 집중에서만 사용',
     addItem: '항목 추가',
     takeOut: '빼기',
-    questionOf: (at, of) => (of === 1 ? '질문 1개' : `질문 ${of}개 중 ${at}번째`),
     changing: (at, of) => (of === 1 ? '답변 바꾸는 중' : `질문 ${at}, 답변 바꾸는 중`),
-    youWereHere: '여기까지 했습니다',
     keepAnswer: '내 답변 유지',
     notWhileOpen: '열려 있는 동안에는 아무것도 보내지 않습니다. 다른 답변은 그대로 유지됩니다.',
     changed: '(바꿈)',
@@ -1714,14 +1935,11 @@ const ko: Strings = {
     pickSeveral: '여러 답변을 고를 수 있습니다.',
     addWords: '직접 덧붙이기',
     sendPicks: '보내기',
-    nextQuestion: '다음 질문',
-    leavesWithNext: '아직 보내지 않았습니다. 이 카드에서 다음 답변을 할 때 함께 보냅니다.',
-    earlierStays: '고른 것이 없어 이전 답변이 그대로 유지됩니다.',
     useThis: '이 답변 사용',
-    sendNow: (count) => (count === 1 ? '이 답변 지금 보내기' : `답변 ${count}개 지금 보내기`),
     send: (count) => (count === 1 ? '이 답변 보내기' : `답변 ${count}개 보내기`),
     closedBefore: (count) => (count === 1 ? '답변을 보내지 않았습니다.' : `답변 ${count}개를 보내지 않았습니다.`),
     replaced: (bot) => `${bot}에서 이제 다른 질문을 합니다. 아무것도 보내지 않았습니다.`,
+    replacedSince: (bot) => `${bot}에서 이제 다른 질문을 합니다. 마지막 답변 이후에 시작한 내용은 보내지 않았습니다.`,
     stillFit: (count, of) => `답변 ${of}개 중 ${count}개는 그대로 쓸 수 있습니다.`,
     wordsMove: '직접 쓴 내용은 새 질문의 답변란으로 옮겨집니다.',
     movedHere: '이전 질문에 쓴 내용입니다. 사용하기 전에는 전송되지 않습니다.',
