@@ -712,6 +712,9 @@ kbd { font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px;
   .thread.yours.open.parts { padding-left: 4px; }
   .thread-head, .parts > .stray, .thread-items { margin-inline: 10px; }
   .parts .rows > li { padding: 12px 10px; border-width: 1px 0; border-radius: 0; }
+  /* nothing under the sheet: it ends the card */
+  .thread.open.parts:has(> .rows:last-child) { padding-bottom: 0; }
+  .parts > .rows:last-child > li { border-bottom: 0; border-radius: 0 0 9px 9px; }
   .parts .thread-facts .line-state { margin-left: auto; }
   .parts .bar { display: none; }
   .parts .item { flex-wrap: wrap; }
