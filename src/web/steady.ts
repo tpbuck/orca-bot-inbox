@@ -32,8 +32,11 @@ export const unseen = (room: number, outOfSight: number): number => Math.max(0, 
 const topOf = (element: Element) => element.getBoundingClientRect().top
 type Added = { side: 'paddingTop' | 'paddingBottom'; own: number; px: number }
 
-/** Holds the open card; the function it returns says that what is drawn next is not done by the last press. */
-export function useSteadyCards(): () => void {
+/**
+ * Holds the open card; the function it returns says that what is drawn next is not done by the last press. `asked` counts
+ * the changes a press asked for that are not drawn yet: a card they put elsewhere did not move by itself.
+ */
+export function useSteadyCards(asked: { current: number }): () => void {
   const pressed = useRef<{ on: Element | null; at: number }>({ on: null, at: -BY_HAND_MS })
   const added = useRef(new Map<HTMLElement, Added>())
   const roomIn = (to: HTMLElement) => added.current.get(to)?.px ?? 0
@@ -87,7 +90,7 @@ export function useSteadyCards(): () => void {
     const left = document.querySelector<HTMLElement>('.left')
     if (!before.held || !left || width !== globalThis.innerWidth || (!byHand && now?.id !== id)) return
     // an open card that went to another place by itself, into a thread or out of it, is held as it was
-    const moved = now !== card && now?.id === id && (!byHand || !before.held.isConnected)
+    const moved = !asked.current && now !== card && now?.id === id && (!byHand || !before.held.isConnected)
     const held = moved ? now : before.held
     if (!held || !left.contains(held)) return
     const by = topOf(held) - (moved ? cardTop : top)

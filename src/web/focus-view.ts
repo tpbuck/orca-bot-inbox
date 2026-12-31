@@ -448,6 +448,7 @@ export function EditThread({
       <span class="muted small">${t().turn.name}</span>
       <input
         class="own"
+        data-field=${`name of ${view.id}`}
         type="text"
         maxlength=${MAX_NAME}
         value=${typed}
