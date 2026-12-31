@@ -11,10 +11,9 @@ export class MountedNode {
   parentNode: MountedNode | null = null
   attributes: Record<string, string> = {}
   style: Record<string, string> = {}
-  /** Preact asks an element for these to learn that a click is heard as `click`, a key, typing and a dialog's close and a frame's load likewise. */
+  /** Preact asks an element for these to learn that a click is heard as `click`, a key, typing and a dialog's close likewise. */
   onclick = null
   onclose = null
-  onload = null
   onkeydown = null
   oninput = null
   onchange = null

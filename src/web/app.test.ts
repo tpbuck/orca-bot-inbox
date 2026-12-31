@@ -244,6 +244,12 @@ async function panel(
         const fields = { key, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, repeat: false }
         const event = { ...fields, target: on, defaultPrevented: false, preventDefault: () => {} }
         event.preventDefault = () => void (event.defaultPrevented = true)
+        // what listens on the window hears it first, and can keep it from all others
+        let kept = false
+        heard
+          .get('window keydown')
+          ?.forEach((hear) => hear({ ...event, stopPropagation: () => (kept = true) } as never))
+        if (kept) return settle()
         if (on.send('keydown', fields)) await tell('document keydown', event)
         else await settle()
       },
@@ -2084,38 +2090,72 @@ test(
 )
 
 test(
-  'a page that takes the keyboard as it opens gives it back, so Escape closes it; later it is the page’s',
-  inEnglish(() =>
-    panel(
-      [ask(1)],
-      [pin(1)],
-      async (on) => {
-        const { root, press, key, fire, settle } = on
-        if (!on.cards()[0]!.all('li.expanded').length) await pressLine(on, 0)
-        await press('Open pages.html')
-        const [frame] = root.all('dialog.large iframe')
-        const [close] = root.all('dialog.large .large-button')
-        const takes = async () => {
-          frame!.focus()
-          await fire('window blur', null)
+  'no key typed for an open file, or right after it closed by one, answers, snoozes or moves anything in the panel',
+  inEnglish(async () => {
+    const stays = ['item.show', 'item.file', 'item.picture', 'board.load', 'board.latest']
+    /** Types it where the keyboard is, a space or Enter pressing the button that has it, as in a browser. */
+    const type = async ({ key }: Panel, text: readonly string[]) => {
+      for (const one of text) {
+        const on = focused()
+        await key(one, on)
+        if ((one === ' ' || one === 'Enter') && on.localName === 'button') on.press()
+      }
+    }
+    const TYPED = [...'bed 1', ...'bed row', 'Enter', 'j', 'k', 'c', '2', 'ArrowLeft', 'ArrowDown', '?']
+    for (const { opened, copied, before } of [
+      { opened: 'as it opened', copied: true, before: async () => {} },
+      { opened: 'after Try again', copied: false, before: ({ press }: Panel) => press('Try again') },
+      // a press on an empty place can leave the keyboard to the page around the dialog
+      { opened: 'with the keyboard nowhere', copied: true, before: async ({ root }: Panel) => root.focus() }
+    ]) {
+      let there = copied
+      await panel(
+        [ask(1)],
+        [pin(1)],
+        async (on) => {
+          const { root, asked, cards, settle, key, pass } = on
+          if (!cards()[0]!.all('li.expanded').length) await pressLine(on, 0)
+          await on.press('Open pages.html')
+          there = true
+          await before(on)
+          // what is open over the panel is drawn from inside the card
+          const cardText = () => cards()[0]!.text.replace(root.all('dialog.large')[0]?.text ?? '', '')
+          const card = cardText()
+          const done = () => asked.map((one) => one.name).filter((name) => !stays.includes(name))
+          const already = done()
+          const nothingDone = async (when: string) => {
+            // an answer leaves only once it can no longer be taken back
+            await settle(5_000)
+            assert.deepEqual(done(), already, `${opened}, ${when}`)
+            assert.equal(cardText(), card, `${opened}, ${when}`)
+          }
+          const had = focused()
+          await type(on, TYPED)
+          assert.equal(root.all('dialog.large').length, 1, `${opened}: typing leaves it open`)
+          assert.ok(focused() === had)
+          await nothingDone('while it is open')
+          await key('Escape', root.all('dialog.large')[0]!)
+          assert.equal(root.all('dialog.large').length, 0)
+          const [button] = cards()[0]!.all('.file-open button')
+          button!.focus()
+          await type(on, ['Escape', ...TYPED.filter((one) => one !== ' ' && one !== 'Enter')])
+          await nothingDone('right after it closed')
+          // the panel has its keys back once nothing was typed for a moment
+          await pass(2_000)
+          assert.ok(focused() === button)
+          await key('1', button)
+          await settle(5_000)
+          assert.ok(done().includes('item.answer'), opened)
+        },
+        {},
+        {},
+        {
+          details: () => ({ files: { attached: [PAGES], names: [], on: null } }),
+          files: () => (there ? fileRead('<input autofocus>') : { state: 'waiting' })
         }
-        await takes()
-        assert.ok(focused() === close, 'while it loads')
-        frame!.send('load')
-        await takes()
-        assert.ok(focused() === close, 'and as its own scripts start')
-        await settle(1_000)
-        await takes()
-        assert.ok(focused() === frame, 'a press in the page then leaves the keyboard there')
-        close!.focus()
-        await key('Escape')
-        assert.equal(root.all('dialog.large').length, 0)
-      },
-      {},
-      {},
-      { details: () => ({ files: { attached: [PAGES], names: [], on: null } }), files: () => fileRead('<h1>Beds</h1>') }
-    )
-  )
+      )
+    }
+  })
 )
 
 test(
@@ -2135,7 +2175,7 @@ test(
         await on.press('Try again')
         assert.match(on.root.all('dialog.large .md')[0]!.text, /The north bed/)
         // the button pressed is gone: the keyboard would fall to the panel behind
-        assert.ok(focused() === on.root.all('dialog.large .large-button')[0])
+        assert.ok(focused() === on.root.all('dialog.large')[0])
       },
       {},
       {},

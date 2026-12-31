@@ -244,6 +244,7 @@ li.expanded .item .title { font-size: 13px; font-weight: 600; }
 :is(.picture-why, .file-why, .file-open) .link { padding: 0; }
 /* a picture opened large: over the whole panel, fitted, or at its own size and scrolled */
 .large { width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 8px; border: 0; background: var(--surface); color: var(--fg); }
+.large:focus { outline: none; }
 .large[open] { display: flex; flex-direction: column; gap: 8px; }
 .large-head, .large-step { flex: none; display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 11.5px; }
 .large-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }

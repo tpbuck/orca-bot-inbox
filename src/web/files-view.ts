@@ -1,6 +1,6 @@
 // The files of the question a card asks that are no pictures: a button for each, which reads the file and shows it over
 // the panel. Markdown and text are drawn as text, never as HTML; a web page is drawn sealed in a frame.
-import { html, useEffect, useRef, useState } from '../vendor/preact.mjs'
+import { html, useEffect, useState } from '../vendor/preact.mjs'
 import type { BotItem } from '../protocol'
 import { maxFileBytes, type QuestionFile } from '../files'
 import { t } from '../i18n'
@@ -43,14 +43,11 @@ export const FileButtons = ({
 export function FileContent({
   file,
   state,
-  onRetry,
-  onLoaded
+  onRetry
 }: {
   file: QuestionFile
   state: FileState | undefined
-  onRetry: () => void
-  /** A web page is there whole. */
-  onLoaded?: () => void
+  onRetry: (event: MouseEvent) => void
 }) {
   const strings = t().picture
   if (state === undefined) return html`<p class="muted file-why" aria-busy="true">${strings.loading(file.name)}</p>`
@@ -69,7 +66,6 @@ export function FileContent({
         sandbox=${PAGE_SANDBOX}
         referrerpolicy="no-referrer"
         srcdoc=${sealedPage(state.text)}
-        onLoad=${onLoaded}
       ></iframe>`
     case 'text/markdown':
       return html`<div class="large-stage">
@@ -79,9 +75,6 @@ export function FileContent({
       return html`<div class="large-stage"><pre class="large-text">${inWrittenOrder(state.text)}</pre></div>`
   }
 }
-
-/** How long after it loaded a page still counts as opening: its own scripts start then. */
-const OPENING_MS = 1_000
 
 /** One file over the panel, read when it opens and forgotten when it closes. */
 function OpenFile({
@@ -95,17 +88,6 @@ function OpenFile({
 }) {
   const [state, setState] = useState<FileState | undefined>(undefined)
   const [tries, setTries] = useState(0)
-  const closeButton = useRef<HTMLButtonElement | null>(null)
-  const opening = useRef(true)
-  const keepKeyboard = () => closeButton.current?.focus()
-  // Orca's browser lets a page take the keyboard with no press in it, and Escape would then go to the page. What the
-  // panel sees is the same for a press, so only a page that is still opening gives it back.
-  useEffect(() => {
-    const taken = () =>
-      setTimeout(() => opening.current && document.activeElement?.localName === 'iframe' && keepKeyboard())
-    globalThis.addEventListener('blur', taken)
-    return () => globalThis.removeEventListener('blur', taken)
-  }, [])
   useEffect(() => {
     let open = true
     setState(undefined)
@@ -128,17 +110,16 @@ function OpenFile({
       html`<div class="large-head">
           <span class="large-name">${file.name}</span>
           ${file.type === 'text/html' ? html`<span class="muted large-note">${t().file.sealed}</span>` : null}
-          <button class="large-button" ref=${closeButton} onClick=${close}>${t().picture.close}</button>
+          <button class="large-button" onClick=${close}>${t().picture.close}</button>
         </div>
         <${FileContent}
           file=${file}
           state=${state}
-          onRetry=${() => {
-            // the button pressed goes, and would leave the keyboard to the panel behind
-            keepKeyboard()
+          onRetry=${(event: MouseEvent) => {
+            // the button pressed goes, and would take the keyboard out of the dialog
+            ;(event.target as HTMLElement).closest('dialog')?.focus()
             setTries(tries + 1)
           }}
-          onLoaded=${() => setTimeout(() => (opening.current = false), OPENING_MS)}
         />`}
   <//>`
 }
