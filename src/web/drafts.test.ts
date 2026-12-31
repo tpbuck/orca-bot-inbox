@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import type { BotItem, ItemDetail } from '../protocol'
+import type { Board, BotItem, ItemDetail } from '../protocol'
 import { NOW, item } from '../test-fixtures'
 import {
   answersOf,
@@ -27,7 +27,11 @@ const draft = (fields: Partial<Draft> = {}): Draft => ({
   ...fields
 })
 const asking = (fields: Partial<BotItem> = {}) => item({ number: 7, questionId: 'q1', question: 'Path?', ...fields })
-const board = (items: BotItem[], failures: { bot: string; reason: string }[] = []) => ({ items, failures })
+/** A board that says which bots were read: both, unless told otherwise. */
+const board = (
+  items: BotItem[],
+  { failures = [], read = ['Cofounder', 'Lighthouse'] }: Partial<Pick<Board, 'failures'>> & { read?: string[] } = {}
+) => ({ items, failures, readAt: Object.fromEntries(read.map((bot) => [bot, NOW])) })
 
 test('the answers held are told in the order they are asked, with how many of how many', () => {
   const some = draft({ held: { 'Signs?': 'Paint', 'Path?': 'Yes' } })
@@ -112,7 +116,7 @@ test('a draft goes once its item closed or its answer left, and stays while its 
   const drafts = { 'Cofounder#7': half }
   assert.equal(stillWanted(drafts, board([asking()])), drafts, 'nothing to write again')
   assert.deepEqual(stillWanted(drafts, board([])), {})
-  assert.equal(stillWanted(drafts, board([], [{ bot: 'Cofounder', reason: 'locked' }])), drafts)
+  assert.equal(stillWanted(drafts, board([], { failures: [{ bot: 'Cofounder', reason: 'locked' }] })), drafts)
   const sent = {
     at: NOW + 1,
     answers: [{ question: 'Path?', reply: 'Yes' }],
@@ -130,6 +134,21 @@ test('a draft goes once its item closed or its answer left, and stays while its 
   )
 })
 
+test('a draft stays while its bot is missing from the board, or is listed but was not read', () => {
+  const drafts = { 'Cofounder#7': draft({ typed: { 'Path?': 'Wait for May' }, picked: { 'Table?': ['Yes'] } }) }
+  const other = asking({ bot: 'Lighthouse', number: 8 })
+  // its computer did not answer when the bots were listed: nothing on the board names it
+  assert.equal(stillWanted(drafts, board([other], { read: ['Lighthouse'] })), drafts)
+  // nothing was read yet, or the board does not say
+  assert.equal(stillWanted(drafts, board([], { read: [] })), drafts)
+  assert.equal(stillWanted(drafts, { items: [], failures: [] }), drafts)
+  // listed, and its first read is under way, also when another bot of its name was read
+  for (const read of [['Lighthouse'], ['Cofounder', 'Lighthouse']])
+    assert.equal(stillWanted(drafts, { ...board([other], { read }), reading: ['Cofounder'] }), drafts)
+  // read once it is back: the item is really gone
+  assert.deepEqual(stillWanted(drafts, board([other])), {})
+})
+
 test('a bot that stopped asking and asks again later is not given what was begun before', () => {
   const half = draft({ held: { 'Path?': 'Yes' } })
   const drafts = { 'Cofounder#7': half }
@@ -143,6 +162,7 @@ test('an item of the same number on another computer keeps its own draft', () =>
     'Cofounder#7': draft({ held: { 'Path?': 'Yes' } }),
     'Lighthouse#7': draft({ typed: { 'Path?': 'x' } })
   }
+  // both bots were read: the item of one is open, that of the other is gone
   assert.deepEqual(Object.keys(stillWanted(drafts, board([asking({ bot: 'Lighthouse' })]))), ['Lighthouse#7'])
 })
 

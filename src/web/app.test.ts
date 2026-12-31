@@ -65,6 +65,8 @@ type World = {
   stored?: [string, unknown][]
   /** What `item.show` tells of an item beyond its one question. */
   details?: (number: number, bot: string) => Partial<ItemDetail>
+  /** Until when the reads of an item take. */
+  itemsRead?: Promise<void>
   /** Why an answer is refused; null when it is taken. */
   refuses?: () => string | null
   /** The bots still being read. */
@@ -86,6 +88,7 @@ async function panel(
     width = 380,
     stored: before = [],
     details = () => ({}),
+    itemsRead,
     refuses = () => null,
     reading = () => [],
     at,
@@ -102,6 +105,7 @@ async function panel(
     failures: [],
     unreached: [],
     reading: reading(),
+    readAt: Object.fromEntries([BOT, ...items.map((one) => one.bot)].map((bot) => [bot, readAt ?? Date.now()])),
     items,
     groups: [],
     avatars: {},
@@ -159,7 +163,10 @@ async function panel(
   }
   const host = mockHost({
     results: {
-      'plugin.request': ({ name, input }: { name: string; input: unknown }) => ({ output: answerTo(name, input) }),
+      'plugin.request': async ({ name, input }: { name: string; input: unknown }) => {
+        if (name === 'item.show') await itemsRead
+        return { output: answerTo(name, input) }
+      },
       'storage.get': ({ key }: { key: string }) => ({ value: stored.get(key) ?? null }),
       'storage.set': ({ key, value }: { key: string; value: unknown }) => (stored.set(key, value), { ok: true })
     }
@@ -1049,10 +1056,9 @@ for (const width of [380, 560, 1390, 2880])
             const seen = (match: string) => root.all(match).length === 1 && words(root, match)[0]!
             assert.match(seen('.brief-risk') || '', /Medium.*yes ?the beds line up\..*wait ?they stay as drawn\./)
             assert.match(seen('.brief-situation') || '', /Two testers dragged beds over each other\./)
-            const beside = pinned && width >= 1000
-            assert.equal(root.all('.evidence .brief-situation').length, beside ? 1 : 0)
+            assert.equal(root.all('.evidence .brief-situation').length, 0, 'said in the card, never beside it')
             const card = root.all('.ask-block')[0]!.childNodes.map((one) => one.attributes.class?.split(' ')[0])
-            if (!beside) assert.ok(card.indexOf('why-first') < card.indexOf('replies') && card.includes('why-first'))
+            assert.ok(card.indexOf('why-first') < card.indexOf('replies') && card.includes('why-first'))
             assert.equal(root.text.includes('The test log.'), width >= 1000, 'the rest waits on a narrow panel')
           },
           {},
@@ -1103,7 +1109,7 @@ test(
         assert.match(lines(root, '.bots')[0]!, /Item 2 ?Stalled/)
         await pressLine(on, 1)
         assert.equal(root.all('li.expanded').length, 2, 'yours stays open')
-        assert.match(root.all('.yours')[0]!.text, /Two testers dragged/, 'what is read first moves into the card')
+        assert.match(root.all('.yours')[0]!.text, /Two testers dragged/)
         await press('Nudge')
         assert.ok(asked.some((one) => one.name === 'item.nudge'))
         await widen(2880)
@@ -1502,7 +1508,7 @@ test(
 )
 
 test(
-  'the evidence is that of the question on the card: while an answer leaves, and marked when the bot has new ones',
+  'the explanation is that of the question on the card: marked when the bot has new ones',
   inEnglish(() => {
     let of = 'the old map'
     return panel(
@@ -1513,7 +1519,7 @@ test(
         of = 'the new map'
         await change([ask(1, { questionId: 'q7' }), ask(2)])
         await settle()
-        assert.match(words(root, '.evidence')[0]!, /This is about the new questions\. ?.*the new map/)
+        assert.match(words(root, '.yours .detail')[0]!, /This is about the new questions\. ?.*the new map/)
       },
       {},
       {},
@@ -1918,6 +1924,34 @@ test(
         { width, details: () => ({ decisions }) }
       )
     }
+  })
+)
+
+test(
+  'words begun for a bot that is missing when the panel opens stay in the store; those of an item gone from a bot that was read do not',
+  inEnglish(() => {
+    const begunOn = (question: string) => ({
+      question,
+      asks: [{ question: 'Path?', replies: REPLIES }],
+      held: {},
+      typed: { 'Path?': 'Wait for May' },
+      picked: { 'Path?': ['Yes'] },
+      reopened: null,
+      changed: [],
+      at: NOW
+    })
+    const away = begunOn('far')
+    return panel(
+      [ask(1)],
+      [pin(1)],
+      async ({ stored, settle }) => {
+        await settle(1_500)
+        assert.deepEqual(stored.get('drafts'), { 'Far Keeper#9': away })
+      },
+      {},
+      {},
+      { stored: [['drafts', { 'Far Keeper#9': away, [`${BOT}#8`]: begunOn('q8') }]] }
+    )
   })
 )
 
@@ -3291,4 +3325,135 @@ test(
       }
     })
   )
+)
+
+const LONG_AGO = Array.from({ length: 6 }, (_, at) => ({ at: NOW - at * DAY, who: 'bot' as const, text: `Step ${at}` }))
+for (const width of [380, 1585, 2880])
+  test(
+    `an open card stays as it is while a list, a row of it or a thread of the bots opens and closes, at ${width} px`,
+    inEnglish(() =>
+      panel(
+        [ask(1), ask(3, working), ask(4), ask(5)],
+        [pin(1), pin(3)],
+        async (on) => {
+          const { root, settle } = on
+          if (!isUnfolded(root, 1)) await pressItem(on, 1)
+          const card = () => {
+            const [open] = root.all('.yours .thread.open')
+            assert.ok(open)
+            // the link to what stands beside says whether it is open, without changing its words
+            return [
+              open.text,
+              open.all('*').map((one) => `${one.localName} ${one.attributes.class ?? ''}`.replace(' on', ''))
+            ]
+          }
+          const before = card()
+          assert.match(String(before[0]), /Medium.*Two testers dragged beds over each other/s)
+          const steps: [string, () => Promise<void>][] = [
+            ['a list opened', () => openList(on, '.np-all')],
+            ['a row of it opened', () => pressItem(on, 4)],
+            ['and closed', () => pressItem(on, 4)],
+            ['the list closed', () => openList(on, '.np-all')]
+          ]
+          // on a narrow panel one card is open at a time
+          if (width > 1000)
+            steps.push(
+              [
+                "the bots' threads back",
+                async () => {
+                  if (root.all('.bots-line').length) await on.press('Show')
+                }
+              ],
+              ['a thread of the bots opened', () => pressItem(on, 3)],
+              ['and closed', () => pressItem(on, 3)]
+            )
+          for (const [what, step] of steps) {
+            await step()
+            await settle()
+            assert.deepEqual(card(), before, what)
+          }
+        },
+        {},
+        {},
+        { width, details: () => ({ brief: BRIEF, history: LONG_AGO }) }
+      )
+    )
+  )
+
+test(
+  'nothing stands beside a question that has only its explanation, which its card holds',
+  inEnglish(() =>
+    panel(
+      [ask(1)],
+      [pin(1)],
+      async ({ root }) => {
+        assert.equal(root.all('.evidence').length, 0)
+        assert.match(root.all('.yours')[0]!.text, /The gate squeaks/)
+      },
+      {},
+      {},
+      { width: 1585, details: () => ({ explanation: 'The gate squeaks.', pictures: [] }) }
+    )
+  )
+)
+
+test(
+  'nothing stands beside a card while it is read, then its evidence does if it has any',
+  inEnglish(async () => {
+    for (const pictures of [[], [{ id: 'p1', name: 'Bed map' }]]) {
+      let read = () => {}
+      const itemsRead = new Promise<void>((done) => (read = done))
+      await panel(
+        [ask(1)],
+        [pin(1)],
+        async ({ root, settle }) => {
+          assert.equal(root.all('.yours .detail .skeleton').length, 1, 'the card says it is being read')
+          assert.equal(root.all('.evidence').length, 0)
+          read()
+          await settle()
+          assert.equal(root.all('.evidence').length, pictures.length)
+        },
+        {},
+        {},
+        { width: 1585, itemsRead, details: () => ({ pictures }) }
+      )
+    }
+  })
+)
+
+test(
+  'a folded row says its question has pictures: in a thread, in a list, and beside the reply given in one press',
+  inEnglish(async () => {
+    const shown = (root: MountedNode, match: string) => root.all(`${match} .has-pictures`).map((one) => one.text.trim())
+    // of a thread, whichever of its items asks with one
+    await panel(
+      [ask(1), ask(2, { pictures: 3 }), ask(4, { pictures: 1 }), ask(5)],
+      [pin(1), { do: 'add', thread: 't0-0', bot: BOT, number: 2 }],
+      async (on) => {
+        const { root } = on
+        assert.deepEqual(shown(root, '.thread .line-state'), ['3 pictures with the question'], 'beside what it asks')
+        await openList(on, '.np-all')
+        assert.deepEqual(shown(root, '.np-list button.item'), ['1 picture with the question'])
+        await pressItem(on, 1)
+        assert.deepEqual(shown(root, '.thread'), [], 'an open card shows them')
+      }
+    )
+    await panel([ask(1, { pictures: 1 }), ask(2)], [], async ({ root, settle }) => {
+      const bars = root.all('.quickbar')
+      const marked = bars.map((bar) =>
+        bar.childNodes.map((one) => one.attributes.class?.split(' ')[0] ?? one.localName)
+      )
+      const at = marked.findIndex((bar) => bar.includes('has-pictures'))
+      assert.equal(marked.filter((bar) => bar.includes('has-pictures')).length, 1)
+      assert.equal(
+        marked[at]!.indexOf('has-pictures') + 1,
+        bars[at]!.childNodes.findIndex((one) => one.attributes.class?.includes('send'))
+      )
+      const send = bars[at]!.all('.send')[0]!
+      assert.equal(send.attributes['aria-label'], 'Reply Yes to Garden Builder, 1 picture with the question')
+      send.press()
+      await settle(5_000)
+      assert.equal(root.all('.quickbar .has-pictures').length, 0, 'gone once answered')
+    })
+  })
 )

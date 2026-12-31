@@ -387,7 +387,7 @@ function drawnThread(
     onNudge: no,
     draft: undefined,
     onDraft: no,
-    evidence: { beside: false, open: false, why: true, onToggle: no },
+    evidence: { beside: false, open: false, onToggle: no },
     ...row
   }
   const card = {

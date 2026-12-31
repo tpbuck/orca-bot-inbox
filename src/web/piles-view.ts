@@ -2,14 +2,14 @@
 // list a button opens. Stateless: the panel keeps which list is open.
 import { html } from '../vendor/preact.mjs'
 import { PILES, countOf, recentPart, type PileKind, type Piles } from '../focus'
-import { asksForYou, whenLabel } from '../items'
+import { asksForYou, picturesToSee, whenLabel } from '../items'
 import { t } from '../i18n'
 import type { BotItem } from '../protocol'
 import type { Hue } from '../topic'
 import type { QuickState } from './card-view'
 import { Icon } from './icon'
 import type { ListKind } from './layout'
-import { ItemNumber, NamePill } from './meta-view'
+import { ItemNumber, NamePill, PictureMark } from './meta-view'
 import { moreAsksLabel } from './view'
 
 /** Whether the questions stand beside another pile: they are the other ones then. */
@@ -168,5 +168,5 @@ export function PileLine({
     <span class="title">${item.title}</span>
     ${expanded ? null : html`<span class="when tabular">${whenLabel(item.activityAt, now)}</span>`}
     <span class=${`row-arrow chevron${expanded ? ' up' : ''}`}><${Icon} name="chevron" size=${12} /></span>
-    ${under?.text && !expanded ? html`<span class=${`under ${under.tone}`}>${under.text}</span>` : null}`
+    ${under?.text && !expanded ? html`<span class=${`under ${under.tone}`}><${PictureMark} count=${picturesToSee(item)} />${under.text}</span>` : null}`
 }

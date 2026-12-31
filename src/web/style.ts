@@ -150,7 +150,8 @@ main { padding: 10px 8px 16px; display: flex; flex-direction: column; gap: 12px;
 .item .ask { grid-column: 3 / 5; margin: 1px 0 0; font-size: 11.5px; color: var(--muted-fg); line-height: 1.4; }
 .item .meta { grid-column: 3 / 5; display: flex; flex-wrap: wrap; align-items: center; gap: 3px 6px; margin-top: 3px; font-size: 11px; color: var(--muted-fg); }
 .item .meta > span { overflow-wrap: anywhere; }
-.due.overdue { color: var(--danger-ink); font-weight: 500; }
+.has-pictures { display: inline-flex; vertical-align: -2px; color: var(--fg); }
+:is(.ask, .under) > .has-pictures { margin-right: 5px; }
 /* the row's one factory marker: a check failed or a count got worse */
 .factory-marker { color: var(--waiting-ink); font-weight: 500; }
 .item .more-asks { grid-column: 3 / 5; font-size: 11px; color: color-mix(in srgb, var(--muted-fg) 75%, transparent); }
@@ -300,7 +301,8 @@ li.expanded .item .title { font-size: 13px; font-weight: 600; }
 .evidence-link { color: var(--fg); }
 .evidence-link .chevron { transition: transform .12s; }
 .evidence-link.on .chevron { transform: rotate(90deg); }
-.wide .evidence-link.on { padding: 0 6px; margin: 0 -6px; background: var(--muted); }
+.wide .evidence-link { padding: 0 6px; margin: 0 -6px; }
+.wide .evidence-link.on { background: var(--muted); }
 .chevron.up { transform: rotate(-90deg); }
 .pending { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0; font-size: 14px; }
 .own { width: 100%; height: 30px; padding: 0 9px; border: 1px solid var(--input); border-radius: 6px; background: transparent; color: var(--fg); font: inherit; font-size: 14px; }
@@ -454,6 +456,8 @@ li.triage { border-radius: 8px; }
 /* hover actions sit over the end of the row, as in Gmail or Linear: the row never changes height */
 /* hover actions take the trailing column's place, never the title's: the title always stops before it (Primer's trailing actions) */
 .item .age { margin-right: var(--acts, 0px); }
+li.triage .age { min-width: 54px; text-align: right; }
+li.triage:has(.quickbar > .has-pictures) .age { min-width: 62px; }
 /* snoozed items stay out of the list, behind one line under it */
 .snoozed { display: flex; flex-direction: column; border-top: 1px solid var(--border); padding-top: 6px; }
 .snoozed-head { display: flex; align-items: center; gap: 6px; align-self: flex-start; padding: 4px 6px; border: 0; border-radius: 6px; background: transparent; color: var(--muted-fg); font-size: 11.5px; cursor: pointer; }
@@ -464,7 +468,7 @@ li.triage { border-radius: 8px; }
 .icon-button.static { cursor: default; }
 .menu.end { left: auto; right: 0; }
 .menu button span { white-space: nowrap; }
-.quickbar { position: absolute; top: 6px; right: calc(6px + var(--acts, 0px)); width: 62px; display: flex; justify-content: flex-end; align-items: center; gap: 2px; background: var(--hover-solid); opacity: 0; pointer-events: none; }
+.quickbar { position: absolute; top: 6px; right: calc(6px + var(--acts, 0px)); min-width: 62px; display: flex; justify-content: flex-end; align-items: center; gap: 2px; background: var(--hover-solid); opacity: 0; pointer-events: none; }
 li.triage:hover .quickbar, li.triage:focus-within .quickbar, li.triage.selected .quickbar, .quickbar.active { opacity: 1; pointer-events: auto; }
 li.triage:hover .item, li.triage:focus-within .item, li.triage.selected .item { background: var(--hover-solid); }
 li.selected { box-shadow: inset 2px 0 0 var(--fresh); }
@@ -630,10 +634,10 @@ kbd { font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px;
 .ev-pictures { min-width: 0; }
 .ev-pictures .brief-h { margin-bottom: 6px; }
 .ev-hint { font-weight: 400; }
-.evidence > .skeleton { margin: 14px; }
 @media (min-width: 1000px) {
   main.wide { width: 100%; max-width: 2276px; margin: 0 auto; padding: 12px 16px 20px; }
-  .turns { display: grid; grid-template-columns: minmax(0, 720px) minmax(0, 500px); grid-template-rows: auto 1fr; gap: 26px 44px; }
+  /* the questions' part is as wide whatever stands beside it: nothing on a card moves when that opens or closes */
+  .turns { display: grid; grid-template-columns: min(720px, 54%) minmax(0, 1fr); grid-template-rows: auto 1fr; gap: 26px 32px; }
   .yours { grid-area: 1 / 1; min-width: 0; }
   .rest { grid-area: 2 / 1; }
   .side { grid-area: 1 / 2 / 3 / 3; min-width: 0; }
@@ -645,7 +649,7 @@ kbd { font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px;
   .pile-rows .row-arrow { grid-column: 6; }
   .pile-rows .detail, .pile-rows .stallbar { grid-column: 4 / -1; margin: 0; padding: 4px 8px 12px 0; }
   .pile-rows li > .small-button { grid-column: 4; justify-self: start; margin: 0 0 6px; }
-  .wide.two .turns.beside { grid-template-columns: min(720px, 54%) minmax(0, 1fr); column-gap: 32px; }
+  .bots { max-width: 500px; }
 }
 @media (min-width: 2300px) {
   .wide .turns { grid-template-columns: 720px 1040px 420px; column-gap: 32px; }

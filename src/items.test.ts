@@ -5,8 +5,6 @@ import {
   whenLabel,
   applyFilters,
   choices,
-  dateMention,
-  deadlineOf,
   shorten,
   needsYou,
   findItem,
@@ -15,35 +13,6 @@ import {
   toClosedItem
 } from './items'
 import { DAY, NOW, inLanguage, item } from './test-fixtures'
-
-test('a deadline is a date still to come or announced as one, never a past event', () => {
-  const mention = (...texts: (string | null)[]) => dateMention(NOW, ...texts)
-  assert.equal(mention('mon rappel du 27/11 à 10h vérifie sa mise en ligne'), 'Le 27/11')
-  assert.equal(mention('le 1er décembre'), 'Le 1er décembre')
-  assert.equal(mention('livrer avant le 2026-11-20'), 'Dépassée le 2026-11-20')
-  assert.equal(mention('à rendre au plus tard le 25/11'), "Aujourd'hui")
-  assert.equal(mention('reprise le 05/01'), 'Le 05/01')
-  assert.equal(mention(null, 'à rendre vendredi'), 'Vendredi')
-  assert.equal(mention("Revue de l'incident du 25/11 : décider"), null)
-  assert.equal(mention('Secrets à changer après le 12/11'), null)
-  assert.equal(mention('lancer la mise à jour 3.4.1', 'étape 2/13', '3/40 des tests'), null)
-  assert.equal(mention('ouverte depuis 13 jours', 'dimanches', 'mardigras'), null)
-})
-
-test('an overdue deadline says so, and a relative word expires with its card', () => {
-  assert.deepEqual(deadlineOf(NOW, NOW, 'à livrer avant le 20/11'), {
-    label: 'Dépassée le 20/11',
-    at: new Date(2026, 10, 20).getTime(),
-    overdue: true
-  })
-  assert.equal(deadlineOf(NOW, NOW - DAY, 'je regarde ça demain')?.label, 'Demain')
-  assert.equal(deadlineOf(NOW, NOW - 5 * DAY, 'je regarde ça demain'), null)
-  assert.equal(deadlineOf(NOW, NOW, 'Deux ont une échéance'), null)
-  assert.equal(deadlineOf(NOW, NOW, "l'échéance du 2026-11-20")?.label, 'Dépassée le 2026-11-20')
-  const today = new Date(new Date(NOW).toDateString()).getTime()
-  assert.equal(deadlineOf(NOW, NOW, 'je regarde ça demain')?.at, today + DAY)
-  assert.equal(deadlineOf(NOW, NOW, 'à rendre vendredi')?.at, today + 2 * DAY)
-})
 
 test('a CLI row keeps what the item shows and drops closed items', () => {
   const raw = {
@@ -75,7 +44,7 @@ test('a CLI row keeps what the item shows and drops closed items', () => {
     progress: { prs: [], workerRunning: false, pageLinked: false, wakesAt: [] },
     chatId: 'chat-9',
     groupId: null,
-    deadline: null,
+    pictures: 0,
     prs: [],
     merged: [],
     snoozedUntil: null,
@@ -102,7 +71,6 @@ test('a CLI row keeps what the item shows and drops closed items', () => {
     NOW
   )
   assert.equal(waiting?.waitsOn, 'rappel du 02/12')
-  assert.equal(waiting?.deadline?.label, 'Le 02/12')
   assert.equal(toBotItem('Bot Father', { ...raw, question: { gist: 'Une seule ligne' } })?.question, 'Une seule ligne')
 })
 
@@ -308,7 +276,7 @@ test('a single question with a recommended reply is offered on the row, several 
   assert.equal(toBotItem('Cofounder', raw([{ ...one[0], multi: true }]), NOW)?.quickReply, null)
 })
 
-test('with several questions, the row keeps the first in full and counts the others; a deadline in any of them is found', () => {
+test('with several questions, the row keeps the first in full and counts the others', () => {
   const several = toBotItem(
     'Cofounder',
     {
@@ -328,13 +296,40 @@ test('with several questions, the row keeps the first in full and counts the oth
   )
   assert.equal(several?.question, 'Je fusionne la PR 70 · la mise à jour du parseur ?')
   assert.equal(several?.moreQuestions, 2)
-  assert.equal(several?.deadline?.at === null, false)
   const gist = toBotItem(
     'Cofounder',
     { number: 8, status: 'needs_you', title: 'T', question: { gist: 'Une ligne' } },
     NOW
   )
   assert.equal(gist?.moreQuestions, 0)
+})
+
+test('a date in the words of an item is only words: its row holds no date Orca did not record', () => {
+  const words = 'Pay before Dec 1, due today, overdue since 11/20, échéance vendredi'
+  for (const status of ['needs_you', 'waiting', 'in_progress', 'planned']) {
+    const row = (said: string) =>
+      toBotItem(
+        'Seed Keeper',
+        { number: 1, status, title: said, createdAt: NOW - 86_400_000, question: { text: said }, wait: { text: said } },
+        NOW
+      )
+    // the same row but for the words themselves
+    const plain = JSON.stringify(row('Pay')).replaceAll('"Pay"', JSON.stringify(words))
+    assert.equal(JSON.stringify(row(words)), plain)
+  }
+})
+
+test('a row counts the pictures on its question while it asks, whatever the CLI sends, and holds nothing else of them', () => {
+  const row = (question: object | null, status = 'needs_you') =>
+    toBotItem('Seed Keeper', { number: 1, status, title: 'Labels', createdAt: NOW, question }, NOW)
+  const image = { path: '/store/label.png', name: 'label.png', bytes: 9 }
+  assert.equal(row({ text: 'Which one?', images: [image, image] })?.pictures, 2)
+  assert.ok(!JSON.stringify(row({ text: 'Which one?', images: [image] })).includes('label.png'))
+  // one without a path is not on its card either
+  assert.equal(row({ text: 'Which one?', images: [image, null, { name: 'x' }] })?.pictures, 1)
+  assert.equal(row({ text: 'Which one?', images: [image] }, 'in_progress')?.pictures, 0)
+  for (const images of [undefined, null, 'none', {}]) assert.equal(row({ text: 'Which one?', images })?.pictures, 0)
+  assert.equal(row(null)?.pictures, 0)
 })
 
 test('English ages and dates', async () => {
@@ -346,49 +341,12 @@ test('English ages and dates', async () => {
   })
 })
 
-test('an English deadline is found, and so is a French one, labelled in English', async () => {
-  await inLanguage('en', () => {
-    const mention = (...texts: (string | null)[]) => dateMention(NOW, ...texts)
-    assert.equal(mention('ship it by Friday'), 'Friday')
-    assert.equal(mention('merge before Dec 1'), 'Dec 1')
-    assert.equal(mention('due tomorrow'), 'Tomorrow')
-    assert.equal(mention('the launch on December 1st'), 'Dec 1')
-    assert.equal(mention('renew the key no later than 3 Jan'), 'Jan 3')
-    assert.equal(mention('answer today'), 'Today')
-    assert.equal(mention('à rendre vendredi'), 'Friday')
-    assert.equal(mention('mon rappel du 27/11'), 'Nov 27')
-    assert.equal(mention('12/01 release'), 'Jan 12')
-    assert.equal(mention('the outage of Nov 20: decide'), null)
-    assert.equal(mention('nearby 25/11'), null)
-    assert.equal(mention('it may take 2 days', 'Mondays are busy'), null)
-  })
-})
-
-test('an overdue English deadline says so, and an English date reads as a French day in French', async () => {
-  await inLanguage('en', () => {
-    assert.deepEqual(deadlineOf(NOW, NOW, 'due by Nov 20'), {
-      label: 'Overdue since Nov 20',
-      at: new Date(2026, 10, 20).getTime(),
-      overdue: true
-    })
-    assert.equal(deadlineOf(NOW, NOW, 'à livrer avant le 20/11')?.label, 'Overdue since Nov 20')
-    assert.equal(deadlineOf(NOW, NOW, 'until Nov 25')?.label, 'Today')
-    assert.equal(deadlineOf(NOW, NOW - 5 * DAY, "I'll look at it tomorrow"), null)
-  })
-  assert.equal(dateMention(NOW, 'merge before Dec 1'), 'Le 01/12')
-  assert.equal(dateMention(NOW, 'due by Nov 20'), 'Dépassée le 20/11')
-  assert.equal(dateMention(NOW, 'ship it by Friday'), 'Vendredi')
-})
-
 test('Korean ages and dates', async () => {
   await inLanguage('ko', () => {
     assert.equal(ageLabel(NOW - 10_000, NOW), '1분')
     assert.equal(ageLabel(NOW - 3 * 3_600_000, NOW), '3시간')
     assert.equal(whenLabel(NOW - 2 * DAY, NOW), '2일')
     assert.equal(whenLabel(NOW - 12 * DAY, NOW), '11월 13일')
-    assert.equal(dateMention(NOW, 'merge before Dec 1'), '12월 1일')
-    assert.equal(dateMention(NOW, 'due by Nov 20'), '11월 20일 기한 지남')
-    assert.equal(dateMention(NOW, 'ship it by Friday'), '금요일')
   })
 })
 

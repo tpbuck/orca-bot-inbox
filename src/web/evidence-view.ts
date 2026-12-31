@@ -1,5 +1,5 @@
-// The evidence of a question: what is read before deciding, always in full, then what can wait (pictures, pull
-// requests, how to undo it, history). On a wide panel it stands beside the question, else in the card itself.
+// The evidence of a question: what is read before deciding, always in full and in the card itself, and what can wait
+// (pictures, pull requests, how to undo it, history), which on a wide panel stands beside the question.
 import { html, useState } from '../vendor/preact.mjs'
 import type { BotItem, FocusRequest, ItemDetail, LinkedPr, PrQuality } from '../protocol'
 import { briefParts } from '../brief'
@@ -183,22 +183,14 @@ function Rest({ item, detail, quality, folds = [] }: LaterProps) {
 export const Later = (props: LaterProps) =>
   html`<div class="later"><${Pictures} ...${props} /><${Rest} ...${props} /></div>`
 
-/** Whether a question has what is read before deciding, or pictures: a wide panel then opens its evidence by itself. */
-export const opensByItself = (detail: ItemDetail) =>
-  detail.brief !== null || detail.explanation !== null || detail.pictures.length > 0 || detail.files.names.length > 0
-
-/**
- * What the evidence holds, by name: "4 pictures, 1 pull request, risk and history"; null when there is
- * none. `beside` counts the risk too, which a card that has it inline shows already.
- */
-export function evidenceLabel(item: Pick<BotItem, 'prs'>, detail: ItemDetail, beside: boolean): string | null {
+/** What the evidence holds, by name: "4 pictures, 1 pull request and history"; null when there is none. */
+export function evidenceLabel(item: Pick<BotItem, 'prs'>, detail: ItemDetail): string | null {
   const strings = t().turn
   const later = detail.brief && briefParts(detail.brief).later
   const parts = [
     detail.pictures.length ? strings.pictures(detail.pictures.length) : null,
     item.prs.length ? strings.pullRequests(item.prs.length) : null,
-    beside && detail.brief ? strings.risk : null,
-    (beside && !detail.brief && detail.explanation) || later?.lines.length || later?.evidence ? strings.links : null,
+    later?.lines.length || later?.evidence ? strings.links : null,
     detail.history.length || detail.description ? strings.history : null
   ].filter((part) => part !== null)
   if (!parts.length) return null
@@ -206,40 +198,34 @@ export function evidenceLabel(item: Pick<BotItem, 'prs'>, detail: ItemDetail, be
   return list[0]!.toUpperCase() + list.slice(1)
 }
 
+/** Whether a wide panel opens the evidence by itself: its question is explained or has pictures, and there is some. */
+export const opensByItself = (item: Pick<BotItem, 'prs'>, detail: ItemDetail) =>
+  (detail.brief !== null || detail.explanation !== null || detail.pictures.length > 0) &&
+  evidenceLabel(item, detail) !== null
+
 /** The evidence beside its question, with its own scroll: text and pictures next to each other where there is room. */
 export function EvidencePane({
   onClose,
   split,
   detail,
-  newer,
   ...props
-}: Omit<LaterProps, 'detail'> & {
-  /** Null while it is read. */
-  detail: ItemDetail | null
-  newer: boolean
+}: LaterProps & {
   /** Room for the pictures beside the text, all of them at once. */
   split: boolean
   onClose: () => void
 }) {
   const strings = t().turn
   const { item } = props
-  const beside = split && !!detail?.pictures.length
-  const pictures = detail && html`<${Pictures} item=${item} detail=${detail} layout=${beside ? 'all' : 'one'} />`
+  const beside = split && detail.pictures.length > 0
+  const pictures = html`<${Pictures} item=${item} detail=${detail} layout=${beside ? 'all' : 'one'} />`
   return html`<section class="evidence" aria-label=${strings.evidence}>
     <div class="ev-head">
       <b>${strings.evidence}</b><span class="muted">${strings.evidenceFor(item.bot)}</span
       ><button class="link" onClick=${onClose}>${strings.close}</button>
     </div>
-    ${
-      detail
-        ? html`<div class=${`ev-body${beside ? ' split' : ''}`}>
-            <div class="ev-text">
-              <${Why} detail=${detail} newer=${newer} />
-              ${beside ? null : pictures}<${Rest} ...${props} detail=${detail} />
-            </div>
-            ${beside ? pictures : null}
-          </div>`
-        : html`<div class="skeleton small" role="status" aria-label=${t().panel.loadingItem}></div>`
-    }
+    <div class=${`ev-body${beside ? ' split' : ''}`}>
+      <div class="ev-text">${beside ? null : pictures}<${Rest} ...${props} detail=${detail} /></div>
+      ${beside ? pictures : null}
+    </div>
   </section>`
 }

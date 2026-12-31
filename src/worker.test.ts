@@ -620,6 +620,7 @@ test('answering records the replies, the bot and when it left; records of closed
   const { recordOpen } = await import('./worker')
   const read = {
     ...answerBoard([item({ number: 7, bot: 'Seed Keeper' }), item({ number: 8, bot: 'Weeder' })]),
+    readAt: { 'Seed Keeper': NOW, Weeder: NOW, Pruner: NOW - 1 },
     failures: [{ bot: 'Pruner', reason: 'hors ligne' }]
   }
   const stored: Answered = {
@@ -633,6 +634,17 @@ test('answering records the replies, the bot and when it left; records of closed
     // a bot that could not be read keeps its records until it can
     'Pruner#10': record({ bot: 'Pruner' })
   })
+})
+
+test('what was sent from here is kept while its bot is missing from the board, or before anything was read', async () => {
+  const { recordOpen } = await import('./worker')
+  const [mine, away, gone] = [record({ at: NOW }), record({ bot: 'Composter' }), record({ bot: 'Seed Keeper' })]
+  const stored: Answered = { 'Composter#10': away, 'Seed Keeper#9': gone }
+  // a computer that does not answer has its bots left out of the list
+  const read = { ...answerBoard([item({ number: 7, bot: 'Seed Keeper' })]), readAt: { 'Seed Keeper': NOW } }
+  assert.deepEqual(recordOpen(stored, read, 7, mine), { 'Composter#10': away, 'Seed Keeper#7': mine })
+  assert.deepEqual(recordOpen(stored, { ...read, reading: ['Composter'] }, 7, mine)['Composter#10'], away)
+  assert.deepEqual(recordOpen(stored, null, 7, mine), { ...stored, 'Seed Keeper#7': mine })
 })
 
 const HOUR = 60 * MINUTE

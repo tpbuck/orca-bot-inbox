@@ -1,6 +1,6 @@
 // Pure logic shared by the worker (reading the CLI's JSON) and the panel (grouping and sorting).
-import type { Board, BotItem, ClosedItem, Deadline, ItemStatus, LinkedPr } from './protocol'
-import { language, t, type RelativeDay } from './i18n.ts'
+import type { Board, BotItem, ClosedItem, ItemStatus, LinkedPr } from './protocol'
+import { language, t } from './i18n.ts'
 import { parseBrief } from './brief.ts'
 import { progressOf } from './stage.ts'
 import { checklistSteps, partOfRequest, requestStageOf } from './request-lines.ts'
@@ -10,151 +10,6 @@ const OPEN = new Set<string>(['needs_you', 'in_progress', 'waiting', 'planned'] 
 
 /** Set aside and not back yet: out of what waits on you until its day comes. */
 export const isSnoozed = (item: BotItem, now: number) => item.snoozedUntil !== null && item.snoozedUntil > now
-
-const MONTH_NAMES = [
-  'janvier',
-  'février|fevrier',
-  'mars',
-  'avril',
-  'mai',
-  'juin',
-  'juillet',
-  'août|aout',
-  'septembre',
-  'octobre',
-  'novembre',
-  'décembre|decembre'
-]
-const MONTHS = MONTH_NAMES.join('|')
-const ENGLISH_MONTH_NAMES = [
-  'january|jan',
-  'february|feb',
-  'march|mar',
-  'april|apr',
-  'may',
-  'june|jun',
-  'july|jul',
-  'august|aug',
-  'september|sept|sep',
-  'october|oct',
-  'november|nov',
-  'december|dec'
-]
-const ENGLISH_MONTHS = ENGLISH_MONTH_NAMES.join('|')
-const ORDINAL = '(?:st|nd|rd|th)?'
-
-/** The day each relative word names, French or English: bots write either, whatever the panel speaks. */
-const RELATIVE_WORDS = new Map<string, RelativeDay>([
-  ["aujourd'hui", 'today'],
-  ['ce soir', 'tonight'],
-  ['demain', 'tomorrow'],
-  ['today', 'today'],
-  ['tonight', 'tonight'],
-  ['tomorrow', 'tomorrow'],
-  ...['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'].map(
-    (day, index) => [day, index as RelativeDay] as const
-  ),
-  ...['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'].map(
-    (day, index) => [day, index as RelativeDay] as const
-  )
-])
-/** Words that set a deadline on their own, whatever date follows or not. */
-const DEADLINE_WORDS = ['échéance', 'echeance', 'deadline', 'due', ...RELATIVE_WORDS.keys()].join('|')
-/** What turns a date already past or today into a deadline rather than an event ("l'incident du 25/11"). */
-const DEADLINE_CUE = /(?:avant|au plus tard|d'ici|pour|échéance|echeance|deadline)(?:\s+(?:le|au|du))?\s*$/iu
-/** The same in English ("before Dec 1", "due by the 20/11"), as whole words: "nearby 25/11" is no cue. */
-const ENGLISH_CUE = /(?<![\p{L}])(?:by|before|due|no later than|until|deadline)(?:\s+(?:on|the))?\s*$/iu
-
-/**
- * `27/11`, `02/12/2026`, `2026-12-01`, `1er décembre`, `Dec 1`, `December 1st`, `1 Dec`, or a deadline
- * word; never a version (`3.4.1`) or a ratio beyond a day and month (`2/13`). A numeric date is always
- * day first: `12/01` is the 12th of January, never December the 1st.
- */
-const DATE_PATTERN = new RegExp(
-  [
-    String.raw`(?<!\d)(?<d>0?[1-9]|[12]\d|3[01])/(?<m>0?[1-9]|1[0-2])(?:/(?<y>\d{2,4}))?(?![\d/])`,
-    String.raw`(?<!\d)(?<iy>\d{4})-(?<im>\d{2})-(?<id>\d{2})(?!\d)`,
-    String.raw`(?<!\d)(?<nd>\d{1,2})(?:er)?\s+(?<nm>${MONTHS})(?![\p{L}])`,
-    String.raw`(?<![\p{L}])(?<em>${ENGLISH_MONTHS})\.?\s+(?<ed>\d{1,2})${ORDINAL}(?![\d\p{L}])(?:,?\s+(?<ey>\d{4})(?!\d))?`,
-    String.raw`(?<!\d)(?<fd>\d{1,2})${ORDINAL}\s+(?:of\s+)?(?<fm>${ENGLISH_MONTHS})(?![\p{L}])`,
-    String.raw`(?<![\p{L}])(?<word>${DEADLINE_WORDS})(?![\p{L}])`
-  ].join('|'),
-  'giu'
-)
-
-const monthOf = (months: readonly string[], name: string) =>
-  months.findIndex((names) => names.split('|').includes(name.toLowerCase())) + 1
-
-const DAY_MS = 86_400_000
-
-/** The calendar day a date token names; a year left out is this year's, or next year's when that is half a year past. */
-function dayOf(groups: Record<string, string | undefined>, now: number): number | null {
-  const today = new Date(now)
-  let day: number, month: number, year: number | null
-  if (groups.d) [day, month, year] = [Number(groups.d), Number(groups.m), groups.y ? Number(groups.y) : null]
-  else if (groups.iy) [day, month, year] = [Number(groups.id), Number(groups.im), Number(groups.iy)]
-  else if (groups.nd) [day, month, year] = [Number(groups.nd), monthOf(MONTH_NAMES, groups.nm!), null]
-  else if (groups.ed)
-    [day, month, year] = [
-      Number(groups.ed),
-      monthOf(ENGLISH_MONTH_NAMES, groups.em!),
-      groups.ey ? Number(groups.ey) : null
-    ]
-  else if (groups.fd) [day, month, year] = [Number(groups.fd), monthOf(ENGLISH_MONTH_NAMES, groups.fm!), null]
-  else return null
-  if (day < 1 || day > 31) return null
-  if (year !== null && year < 100) year += 2000
-  let at = new Date(year ?? today.getFullYear(), month - 1, day).getTime()
-  if (year === null && at < now - 180 * DAY_MS) at = new Date(today.getFullYear() + 1, month - 1, day).getTime()
-  return at
-}
-
-/** The day a relative word names: today, tomorrow, or a weekday's next occurrence. */
-function relativeDay(day: RelativeDay, startOfToday: number): number {
-  if (day === 'today' || day === 'tonight') return startOfToday
-  if (day === 'tomorrow') return startOfToday + DAY_MS
-  return startOfToday + ((day - new Date(startOfToday).getDay() + 7) % 7) * DAY_MS
-}
-
-/** Relative words only mean something near the day they were written: "demain" in a three-week-old card is long gone. */
-const RELATIVE_FOR_MS = 2 * DAY_MS
-
-/**
- * The first deadline the texts name. A date counts when it is still to come, or when a word such as
- * "avant" or "échéance" announces it, and is overdue when so announced and already past; a date
- * today or past with no such word is an event ("l'incident du 25/11") and is left out. A relative
- * word ("demain", "vendredi") counts only on a card raised in the last two days.
- */
-export function deadlineOf(now: number, createdAt: number, ...texts: (string | null)[]): Deadline | null {
-  const startOfToday = new Date(new Date(now).toDateString()).getTime()
-  for (const text of texts) {
-    if (text === null) continue
-    for (const found of text.matchAll(DATE_PATTERN)) {
-      const groups = found.groups ?? {}
-      if (groups.word) {
-        const day = RELATIVE_WORDS.get(groups.word.toLowerCase())
-        // "échéance" with no day says a deadline exists somewhere, not when: a chip could only say "Échéance"
-        if (day === undefined || now - createdAt > RELATIVE_FOR_MS) continue
-        return { label: t().relativeDay(day), at: relativeDay(day, startOfToday), overdue: false }
-      }
-      const at = dayOf(groups, now)
-      if (at === null) continue
-      const before = text.slice(Math.max(0, found.index! - 30), found.index)
-      const cued = DEADLINE_CUE.test(before) || ENGLISH_CUE.test(before)
-      if (at >= startOfToday + DAY_MS) return { label: t().deadlineOn(found[0], at), at, overdue: false }
-      if (cued)
-        return at < startOfToday
-          ? { label: t().overdueSince(found[0], at), at, overdue: true }
-          : { label: t().dueToday, at, overdue: false }
-    }
-  }
-  return null
-}
-
-/** The label of `deadlineOf` for a card raised now. */
-export function dateMention(now: number, ...texts: (string | null)[]): string | null {
-  return deadlineOf(now, now, ...texts)?.label ?? null
-}
 
 /** A word that reads as a name: capitalised (`Kinkslap`, `CRM`) or a slug (`youinv-web`, `v2`). */
 
@@ -178,7 +33,7 @@ type RawItem = {
   title?: unknown
   createdAt?: unknown
   lastActivityAt?: unknown
-  question?: { eventId?: unknown; text?: unknown; gist?: unknown; decisions?: unknown } | null
+  question?: { eventId?: unknown; text?: unknown; gist?: unknown; decisions?: unknown; images?: unknown } | null
   wait?: { text?: unknown } | null
   chat?: { id?: unknown } | null
   links?: unknown
@@ -252,6 +107,12 @@ function questionsOf(raw: RawItem['question']): string[] {
   return alone === null ? [] : [alone]
 }
 
+/** How many pictures came with the question; only those with a path are on its card. */
+const pictureCount = (images: unknown): number =>
+  Array.isArray(images)
+    ? images.filter((image: { path?: unknown } | null) => typeof image?.path === 'string').length
+    : 0
+
 /** One row of `orca bot item list --json`, or null when it is closed or not an item. */
 export function toBotItem(bot: string, raw: RawItem, now = Date.now()): BotItem | null {
   const status = raw.status
@@ -270,6 +131,7 @@ export function toBotItem(bot: string, raw: RawItem, now = Date.now()): BotItem 
     title,
     question: questions[0] ?? null,
     moreQuestions: Math.max(0, questions.length - 1),
+    pictures: status === 'needs_you' ? pictureCount(raw.question?.images) : 0,
     questionId: typeof raw.question?.eventId === 'string' ? raw.question.eventId : null,
     // the worker sets it
     questionHash: null,
@@ -283,7 +145,6 @@ export function toBotItem(bot: string, raw: RawItem, now = Date.now()): BotItem 
     progress: progressOf(raw.links),
     chatId: typeof raw.chat?.id === 'string' ? raw.chat.id : null,
     groupId: null,
-    deadline: deadlineOf(now, createdAt, title, ...questions, waitsOn),
     prs: linkedPrs(raw.links),
     // the worker sets it once your merges are applied
     merged: [],
@@ -362,6 +223,9 @@ export const asksForYou = (item: BotItem) => item.status === 'needs_you'
 /** Answered from this panel, and its bot has not read the answer yet: the bot's move, not yours. */
 export const hasYourAnswer = (item: BotItem) => item.answeredAt !== null
 
+/** The pictures to see before answering its question: none once it is answered. */
+export const picturesToSee = (item: BotItem) => (hasYourAnswer(item) ? 0 : item.pictures)
+
 /** How many ask for you, and the one opened longest ago. */
 export function needsYou(items: readonly BotItem[]): { count: number; oldest: BotItem | null } {
   const waiting = items.filter(asksForYou)
@@ -410,6 +274,13 @@ type Reads = Pick<Board, 'failures' | 'reading'>
 /** The bots that may hold more than the board shows: nothing is taken for closed on its word. */
 export const unreadBots = (board: Reads): Set<string> =>
   new Set([...board.failures.map((failure) => failure.bot), ...(board.reading ?? [])])
+
+/**
+ * The board lists every open item of the bot: only then does one it lacks count as closed or gone. A bot can also be
+ * missing altogether: Orca leaves out those of a server that does not answer.
+ */
+export const wasRead = (board: Reads & Pick<Board, 'readAt'>, bot: string): boolean =>
+  board.readAt?.[bot] !== undefined && !unreadBots(board).has(bot)
 
 /** A bot is read every 45 seconds: items read longer ago than this are from before a sleep, or from a computer that is away. */
 export const OLD_AFTER_MS = 2 * 60_000
