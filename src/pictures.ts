@@ -71,11 +71,27 @@ function picturesOf(event: RawEvent): AttachedPicture[] {
  */
 export function questionComments(raw: RawPictures): RawEvent[] {
   if (raw.item?.status !== 'needs_you') return []
-  const events = (raw.events ?? [])
-    .filter((event) => typeof event.at === 'number')
-    .sort((a, b) => (a.at as number) - (b.at as number))
+  const events = inTime(raw)
   const asked = raw.item.question?.eventId
-  const at = asked ? events.findIndex((event) => event.id === asked) : lastWhere(events, botComment)
+  return commentsAt(events, asked ? events.findIndex((event) => event.id === asked) : lastWhere(events, botComment))
+}
+
+/** The comments of the last question of an item that asks nothing now, up to where that was over. */
+export function lastQuestionComments(raw: RawPictures): RawEvent[] {
+  const events = inTime(raw)
+  const at = lastWhere(events, (event) => botComment(event) && Boolean(event.data?.ask))
+  const over = events.findIndex((event, index) => index > at && endsQuestion(event))
+  return commentsAt(over < 0 ? events : events.slice(0, over), at)
+}
+
+/** The latest comment of the bot, in a list of its own; none when it has written none. */
+export const latestComment = (raw: RawPictures): RawEvent[] => inTime(raw).filter(botComment).slice(-1)
+
+const inTime = (raw: RawPictures) =>
+  (raw.events ?? []).filter((event) => typeof event.at === 'number').sort((a, b) => (a.at as number) - (b.at as number))
+
+/** The bot's comments of the question that event asks, that one first; none without one. */
+function commentsAt(events: RawEvent[], at: number): RawEvent[] {
   if (at < 0) return []
   const question = events[at]!
   const earlierEnd = lastWhere(events.slice(0, at), endsQuestion)

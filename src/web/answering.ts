@@ -5,6 +5,6 @@ import type { ItemKey } from '../items'
  * An answer sent from an open card folds it and reads the board again, so the item takes the
  * place the list now gives it and the counts follow; one sent from a folded row leaves the list as it is.
  */
-export const afterAnswer = (open: readonly ItemKey[], key: ItemKey): { readBoard: boolean } => ({
-  readBoard: open.includes(key)
+export const afterAnswer = (open: ItemKey | null, key: ItemKey): { readBoard: boolean } => ({
+  readBoard: open === key
 })

@@ -32,20 +32,25 @@ const Lines = ({ lines }: { lines: RiskLines }) =>
       </dl>`
     : null
 
-const Section = ({ name, label, source }: { name: string; label: string; source: string }) =>
+/** How a text of the brief is drawn: a line of it that names a file can be the button that opens it. */
+type Draw = (source: string) => unknown
+const asMarkdown: Draw = (source) => html`<${Markdown} source=${source} />`
+
+const Section = ({ name, label, source, draw }: { name: string; label: string; source: string; draw: Draw }) =>
   source
     ? html`<section class=${`brief-section brief-${name}`} aria-label=${label}>
         <h3 class="brief-h">${label}</h3>
-        <${Markdown} source=${source} />
+        ${draw(source)}
       </section>`
     : null
 
-/** What is read before deciding, in full: the risk with its rating, what yes and no lead to, then the situation. */
-export function BriefFirst({ brief }: { brief: Brief }) {
+/** What is read before deciding, in full: the situation, then the risk with its rating and what yes and no lead to. */
+export function BriefFirst({ brief, draw = asMarkdown }: { brief: Brief; draw?: Draw }) {
   const strings = t().panel.brief
   const { first } = briefParts(brief)
   const risk = first.rating || first.note || first.lines.length
-  return html`${
+  return html`<${Section} name="situation" label=${strings.situation} source=${first.situation} draw=${draw} />
+    ${
       risk
         ? html`<section class="brief-section brief-risk" aria-label=${strings.risk}>
             <h3 class="brief-h">
@@ -56,13 +61,12 @@ export function BriefFirst({ brief }: { brief: Brief }) {
           </section>`
         : null
     }
-    <${Section} name="situation" label=${strings.situation} source=${first.situation} />
-    <${Section} name="evidence" label=${strings.evidence} source=${first.evidence} />`
+    <${Section} name="evidence" label=${strings.evidence} source=${first.evidence} draw=${draw} />`
 }
 
 /** What can wait: how we'd notice and undo it, then the evidence with its links open. */
-export function BriefLater({ brief }: { brief: Brief }) {
+export function BriefLater({ brief, draw = asMarkdown }: { brief: Brief; draw?: Draw }) {
   const { later } = briefParts(brief)
   return html`${later.lines.length ? html`<section class="brief-section"><${Lines} lines=${later.lines} /></section>` : null}
-    <${Section} name="evidence" label=${t().panel.brief.evidence} source=${later.evidence} />`
+    <${Section} name="evidence" label=${t().panel.brief.evidence} source=${later.evidence} draw=${draw} />`
 }

@@ -76,12 +76,6 @@ export function readyPrs(item: Pick<BotItem, 'prs' | 'merged'>, qualities: reado
   return mergeablePrs(item.prs, qualities).filter((pr) => !merged.has(prRef(pr).toLowerCase()))
 }
 
-/** One of the item's pull requests is neither ready nor known not to be: GitHub works it out, or its read failed. */
-export const undecided = (item: Pick<BotItem, 'prs' | 'merged'>, qualities: readonly PrQuality[] = []) =>
-  waitingPrs(item.prs, qualities).some(
-    ({ pr, why }) => !item.merged.includes(prRef(pr)) && (why === 'checking' || why === 'unknown' || why === 'unread')
-  )
-
 /** A pull request as people and `gh` name it: `owner/repo#12`. */
 export const prRef = (pr: PrRef) => `${pr.repo}#${pr.number}`
 

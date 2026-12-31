@@ -13,10 +13,10 @@ export type Details = Record<ItemKey, DetailState>
 
 /**
  * The details once the board is read again: each card's detail is read again when it next unfolds,
- * except the cards open now, which keep what they show while their own read runs.
+ * except the one open now, which keeps what it shows while its own read runs.
  */
-export function detailsAfterBoardRead(details: Details, items: BotItem[], open: readonly ItemKey[]): Details {
-  const kept = items.map(itemKey).filter((key) => open.includes(key) && details[key])
+export function detailsAfterBoardRead(details: Details, items: BotItem[], open: ItemKey | null): Details {
+  const kept = items.map(itemKey).filter((key) => key === open && details[key])
   return Object.fromEntries(kept.map((key) => [key, details[key]!]))
 }
 

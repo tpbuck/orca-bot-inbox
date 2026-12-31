@@ -1,0 +1,262 @@
+// What the list of what is not pinned looks like: its head with the filters, which turns into a solid bar while one is
+// on, and one line per item. Stateless: the panel keeps the filter and what is open.
+import { html } from '../vendor/preact.mjs'
+import type { FilterKind, GroupKind } from '../focus'
+import { asksForYou, picturesToSee, whenLabel } from '../items'
+import { stallLabel } from '../stall'
+import { t } from '../i18n'
+import type { BotItem } from '../protocol'
+import type { Hue } from '../topic'
+import { Icon } from './icon'
+import { isOn, type Filter, type Listed } from './list'
+import { ItemNumber, NamePill, PictureMark } from './meta-view'
+import { ChipMenu } from './nav-view'
+import { askOf, moreAsks, moreAsksLabel } from './view'
+
+/** That a filter is on, what it leaves, and the way out of it, in the opposite colour of the panel. */
+export function FilterBar({
+  listed,
+  name,
+  fresh,
+  onClear
+}: {
+  listed: Pick<Listed, 'shown' | 'all' | 'hidden'>
+  /** What is on, in words. */
+  name: string
+  /** How many of those it hides that wait on the person were not opened yet. */
+  fresh: number
+  onClear: () => void
+}) {
+  const strings = t().list
+  const { shown, all, hidden } = listed
+  return html`<div class="filter-on">
+    <div class="filter-bar">
+      <b class="tabular">${strings.of(shown, all)}</b><span>${name}</span
+      ><button onClick=${onClear}><${Icon} name="cross" size=${12} />${strings.showAll(all)}</button>
+    </div>
+    <p class=${hidden.length ? 'filter-hides need' : 'filter-hides'} role="status">
+      ${hidden.length ? strings.hides(hidden.length, fresh) : strings.hidesNone}
+    </p>
+  </div>`
+}
+
+/** The filters: one of five, one topic and one bot or group. One that would show nothing keeps its place, in grey. */
+function Filters({ listed, filter, onFilter }: { listed: Listed; filter: Filter; onFilter: (filter: Filter) => void }) {
+  const strings = t().list
+  const { filterByTopic, filterByBot, anyBotChip, groups, bots } = t().panel
+  const pick = (kind: FilterKind) => onFilter({ ...filter, kind: filter.kind === kind ? null : kind })
+  const named = (all: { name: string; count: number }[]) =>
+    all.map(({ name, count }) => ({ value: name, label: name, count }))
+  const byBot = 'bot:'
+  const byGroup = 'group:'
+  const team = filter.group && listed.teams.find(({ id }) => id === filter.group!.id)
+  const pickBot = (value: string) => {
+    const id = value.slice(byGroup.length)
+    const group = value.startsWith(byGroup) ? listed.teams.find((one) => one.id === id) : undefined
+    onFilter({
+      ...filter,
+      bot: value.startsWith(byBot) ? value.slice(byBot.length) : null,
+      group: group ? { id, name: group.name } : null
+    })
+  }
+  return html`<div class="filters" role="group" aria-label=${strings.filters}>
+    ${listed.kinds.map(
+      ({ kind, count }) =>
+        html`<button
+          key=${kind}
+          class=${`chip${count || filter.kind === kind ? '' : ' none'}`}
+          aria-pressed=${filter.kind === kind}
+          onClick=${() => pick(kind)}
+        >
+          ${strings.kinds[kind]}<span class="n tabular">${count}</span>
+        </button>`
+    )}
+    <${ChipMenu}
+      label=${filterByTopic}
+      any=${strings.anyTopic}
+      value=${filter.topic ?? ''}
+      shown=${filter.topic}
+      options=${[{ label: null, options: named(listed.topics) }]}
+      onPick=${(topic: string) => onFilter({ ...filter, topic: topic || null })}
+    />
+    <${ChipMenu}
+      label=${filterByBot}
+      any=${anyBotChip}
+      value=${filter.group ? byGroup + filter.group.id : filter.bot === null ? '' : byBot + filter.bot}
+      shown=${team?.name ?? filter.bot}
+      options=${[
+        {
+          label: groups,
+          options: listed.teams.map(({ id, name, count }) => ({ value: byGroup + id, label: name, count }))
+        },
+        { label: bots, options: named(listed.bots).map((one) => ({ ...one, value: byBot + one.value })) }
+      ]}
+      onPick=${pickBot}
+    />
+  </div>`
+}
+
+/** The list with its head: always there, so what narrows it is always said. */
+export function ItemsList({
+  listed,
+  filter,
+  name,
+  bar,
+  onFilter,
+  children
+}: {
+  listed: Listed
+  filter: Filter
+  name: string
+  /** What says so while one is on. */
+  bar: unknown
+  onFilter: (filter: Filter) => void
+  children: unknown
+}) {
+  const strings = t().list
+  const on = isOn(filter)
+  const { all, pinned, pinnedToo, shown } = listed
+  // it takes the keyboard only for want of a row: a press on a card's text would give it the keys of that card
+  return html`<section
+    class=${`items-list${on ? ' filtered' : ''}`}
+    aria-label=${strings.all}
+    tabindex=${shown ? undefined : '-1'}
+  >
+    ${
+      on
+        ? bar
+        : html`<div class="list-head">
+            <b>${strings.all}</b><span class="muted tabular">${all}</span>
+            ${pinned ? html`<span class="muted list-pinned">${strings.pinnedAbove(pinned)}</span>` : null}
+          </div>`
+    }
+    <${Filters} listed=${listed} filter=${filter} onFilter=${onFilter} />
+    <div class="list-body">
+      ${children}
+      ${on && !shown ? html`<p class="empty"><strong>${strings.noMatch(name)}</strong><span class="muted">${strings.staysOn}</span></p>` : null}
+      ${on && pinnedToo ? html`<p class="muted small">${strings.pinnedToo(pinnedToo)}</p>` : null}
+    </div>
+  </section>`
+}
+
+/** What stands under a folded row: an answer that did not leave, what is asked, or what else it waits on. */
+function underOf(item: BotItem, group: GroupKind, ready: boolean, unsent: string | null, now: number) {
+  if (unsent) return { tone: 'need', text: unsent }
+  if (item.stalled && group === 'stalled') return { tone: 'need', text: stallLabel(item.stalled, now) }
+  if (ready && !asksForYou(item)) return group === 'ready' ? null : { tone: 'go', text: t().turn.ready }
+  const more = moreAsks(item)
+  return { tone: '', text: [askOf(item, now), more ? moreAsksLabel(more) : null].filter(Boolean).join(' · ') }
+}
+
+/** One item in the list: its number, its bot, its title and when it last moved; its question under it. */
+export function ListLine({
+  item,
+  group,
+  ready,
+  fresh,
+  expanded,
+  unsent,
+  failed,
+  room,
+  now,
+  colors
+}: {
+  item: BotItem
+  /** The group it stands in. */
+  group: GroupKind
+  /** It has a pull request to merge. */
+  ready: boolean
+  fresh: boolean
+  expanded: boolean
+  /** That an answer given to it did not leave, and why. */
+  unsent: string | null
+  /** The checks that failed on its pull requests, in words. */
+  failed: string | null
+  /** The group whose room the item was raised in, by name. */
+  room: string | null
+  now: number
+  colors: Readonly<Record<string, Hue>>
+}) {
+  const strings = t().panel
+  const under = expanded ? null : underOf(item, group, ready, unsent, now)
+  const when = group === 'snoozed' && item.snoozedUntil ? strings.snoozedUntil(t().dayLabel(item.snoozedUntil)) : null
+  return html`<span class=${fresh ? 'unread on' : 'unread'} title=${fresh ? strings.newSince : undefined}
+      >${fresh ? html`<span class="visually-hidden">${strings.newPrefix}</span>` : null}</span
+    ><${ItemNumber} number=${item.number} /><${NamePill}
+      name=${item.bot}
+      label=${room ? strings.inGroup(item.bot, room) : item.bot}
+      colors=${colors}
+    />
+    <span class="title">${item.title}</span>
+    ${expanded ? null : html`<span class="when tabular">${when ?? whenLabel(item.activityAt, now)}</span>`}
+    <span class=${`row-arrow chevron${expanded ? ' up' : ''}`}><${Icon} name="chevron" size=${12} /></span>
+    ${
+      !expanded && (under?.text || failed)
+        ? html`<span class=${`under ${under?.tone ?? ''}`}
+            ><${PictureMark} count=${picturesToSee(item)} />${
+              failed ? html`<span class="check-failed" title=${failed}>${t().factory.marker}</span>` : null
+            }${under?.text}</span
+          >`
+        : null
+    }`
+}
+
+/** What a folded row of the list does in one press, once the pointer or the keyboard is on it. */
+export function LineActs({
+  item,
+  replies,
+  choosing,
+  onReply,
+  onSnooze,
+  onPin
+}: {
+  item: BotItem
+  /** The recommended reply can be given from here. */
+  replies: boolean
+  /** The thread to replace is being asked; null when a press pins at once. */
+  choosing: boolean | null
+  onReply: (event: MouseEvent) => void
+  /** None for what does not wait on the person. */
+  onSnooze: ((event: MouseEvent) => void) | null
+  onPin: (event: MouseEvent) => void
+}) {
+  const strings = t().panel
+  const reply = replies ? item.quickReply?.label : undefined
+  /** The reply is given without seeing them. */
+  const withPictures = (words: string) => (item.pictures ? `${words}, ${strings.withPictures(item.pictures)}` : words)
+  return html`<span class="line-acts" data-asks=${item.questionId ?? undefined}>
+    ${
+      reply
+        ? html`<button
+            class="icon-button small send"
+            onClick=${onReply}
+            data-tip=${withPictures(strings.replyTip(reply, item.bot))}
+            aria-label=${withPictures(strings.replyLabel(reply, item.bot))}
+          >
+            <${Icon} name="check" size=${14} />
+          </button>`
+        : null
+    }
+    ${
+      onSnooze
+        ? html`<button
+            class="icon-button small"
+            onClick=${onSnooze}
+            title=${strings.snoozeTomorrowKey}
+            aria-label=${strings.snoozeTomorrow}
+          >
+            <${Icon} name="clock" size=${14} />
+          </button>`
+        : null
+    }
+    <button
+      class="icon-button small"
+      onClick=${onPin}
+      title=${t().focus.pin}
+      aria-label=${t().focus.pinItem(item.title)}
+      aria-expanded=${choosing ?? undefined}
+    >
+      <${Icon} name="pin" size=${13} />
+    </button>
+  </span>`
+}

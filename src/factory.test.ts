@@ -1,7 +1,7 @@
 import { assert, test } from 'orca/testing'
 import { inLanguage, item } from './test-fixtures'
 import type { LinkedPr, PrCheck, PrQuality, QualityMetric } from './protocol'
-import { factoryMarker, factoryPrs, factoryWords } from './factory'
+import { factoryPrs, factoryWords, failedChecks } from './factory'
 
 const pr = (number: number, fields: Partial<LinkedPr> = {}): LinkedPr => ({
   repo: 'example/garden-app',
@@ -109,28 +109,6 @@ test('a pull request whose quality was read, worse counts first in amber, comes 
   })
 })
 
-test('the row carries one small marker, only when a check failed or a count got worse', async () => {
-  await inLanguage('en', () => {
-    const calm = item({ number: 7, prs: [pr(42, { checks: 'success' })] })
-    assert.equal(factoryMarker(calm, [measured(42, [metric('duplication:lines', 812, 800)])]), null)
-    assert.equal(factoryMarker(calm, [measured(42, [], [check('build', 'running')])]), null)
-    assert.deepEqual(factoryMarker(calm, [measured(42, [metric('design:errors', 141, 147)])]), {
-      label: 'quality ↑',
-      title: '#42: design errors up 6'
-    })
-    assert.deepEqual(factoryMarker(calm, [measured(42, [metric('design:errors', 141, 147)], [check('e2e', 'fail')])]), {
-      label: 'check failed',
-      title: '#42: 1 check failed (e2e), design errors up 6'
-    })
-    // a failure Orca saw on a pull request whose checks are not read by name
-    const failing = item({
-      number: 8,
-      prs: [pr(43, { checks: 'failure' }), pr(44, { state: 'merged', checks: 'failure' })]
-    })
-    assert.deepEqual(factoryMarker(failing, []), { label: 'check failed', title: '#43: checks failed' })
-  })
-})
-
 test('what an item’s pull requests failed or made worse adds up in words, for its request', async () => {
   await inLanguage('en', () => {
     const one = item({ number: 7, prs: [pr(42), pr(43, { checks: 'failure' })] })
@@ -190,4 +168,19 @@ test('a pull request read for its merge alone names its checks, with no quality 
       String(read([pr(7)], [{ repo, number, mergeOnly: true, state: 'none', checks: [check('lint', 'fail')] }])[0]![1]),
       /lint/
     )
+  }))
+
+test('a row says which open pull requests of its item failed a check, and nothing of a count that got worse', () =>
+  inLanguage('en', () => {
+    const one = item({
+      number: 1,
+      prs: [pr(42), pr(43, { state: 'merged', checks: 'failure' }), pr(44, { checks: 'failure' })]
+    })
+    const worse = [metric('designErrors', 1, 3)]
+    assert.equal(failedChecks(one, [measured(42, worse, [check('lint', 'pass')])]), '#44: checks failed')
+    assert.equal(
+      failedChecks(one, [measured(42, worse, [check('e2e', 'fail')])]),
+      '#42: 1 check failed (e2e) · #44: checks failed'
+    )
+    assert.equal(failedChecks(item({ number: 1, prs: [pr(42)] }), [measured(42, worse)]), null)
   }))

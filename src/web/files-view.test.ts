@@ -21,7 +21,9 @@ const content = (of: QuestionFile, state: FileState | undefined) => {
 test('each file is a button that says it opens', () =>
   inLanguage('en', () => {
     const opened: string[] = []
-    const nodes = draw(FileButtons({ files: [PLAN, { ...NOTES, id: 'e1-f1' }], onOpen: (one) => opened.push(one.id) }))
+    const nodes = draw(
+      FileButtons({ files: [PLAN, { ...NOTES, id: 'e1-f1' }], onOpen: (one) => opened.push(one.id), over: true })
+    )
     const buttons = findAll(nodes, (node) => node.type === 'button')
     assert.deepEqual(
       buttons.map((one) => [textOf([one]).trim(), one.props['aria-haspopup']]),
@@ -32,6 +34,9 @@ test('each file is a button that says it opens', () =>
     )
     ;(buttons[1]!.props.onClick as () => void)()
     assert.deepEqual(opened, ['e1-f1'])
+    // beside the card it is no dialog
+    const beside = draw(FileButtons({ files: [PLAN], onOpen: () => {}, over: false }))
+    assert.equal(findAll(beside, (node) => 'aria-haspopup' in node.props && !!node.props['aria-haspopup']).length, 0)
   }))
 
 test("Markdown is drawn by the panel's own renderer, and what is HTML in it stays text", () => {

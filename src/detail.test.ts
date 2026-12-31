@@ -223,7 +223,11 @@ test('a file attached to the question is named in its text and told of apart, wi
   assert.deepEqual(asking.files, { attached: [], names: ['plan.md'], on: 'NAS' })
   const told = toItemDetail({ item: {}, events: [said(`The plan: @${path}/plan.md`)] })
   assert.equal(told.explanation, 'The plan: plan.md')
-  assert.deepEqual(told.files, { attached: [], names: ['plan.md'], on: null })
+  assert.deepEqual(
+    told.files,
+    { attached: [{ id: 'e1-f0', name: 'plan.md', type: 'text/markdown' }], names: [], on: null },
+    'one that asks nothing keeps the file its card names'
+  )
 })
 
 test('a question that takes several answers keeps the mark Orca puts on it, the others have none', () => {

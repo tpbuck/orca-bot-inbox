@@ -2,9 +2,9 @@
 // when it is not the bot's own. Names are plain tints; stages keep bolder badges.
 import { html } from '../vendor/preact.mjs'
 import type { BotItem, LinkedPr, PrQuality, Stalled, YourAnswer as Answered } from '../protocol'
-import { factoryMarker, factoryPrs } from '../factory'
-import { stageOf, type Stage } from '../stage'
-import { nameHue, sameName, type Hue } from '../topic'
+import { factoryPrs } from '../factory'
+import { stageOf, type Stage as StageShown } from '../stage'
+import { nameHue, type Hue } from '../topic'
 import { isSnoozed } from '../items'
 import { clock, nudgedLabel, stallLabel } from '../stall'
 import { t } from '../i18n'
@@ -13,7 +13,7 @@ import { LinkedText } from './markdown-view'
 import { plainText } from '../detail'
 
 /** Where the item's work stands, coloured by what it asks of you: red broke, green can merge, blue moves, grey waits. */
-export function StageBadge({ stage }: { stage: Stage }) {
+export function StageBadge({ stage }: { stage: StageShown }) {
   const strings = t()
   const label = stage.kind === 'waiting' && stage.note ? strings.waitingOn(stage.note) : strings.stage[stage.kind]
   return html`<span class=${`stage ${stage.kind}`}>${label}</span>`
@@ -54,41 +54,11 @@ export const PictureMark = ({ count }: { count: number }) =>
       >`
     : null
 
-export function RowMeta({
-  item,
-  topic,
-  room,
-  showStatus,
-  now,
-  colors,
-  quality = []
-}: {
-  item: BotItem
-  topic: string
-  /** The group whose room the item was raised in, by name. */
-  room: string | null
-  /** Its status beside the stage, in Other work, where statuses mix. */
-  showStatus: boolean
-  now: number
-  colors: Readonly<Record<string, Hue>>
-  /** What the item's pull requests do to the code health counts, and their checks, as the board holds it by item key. */
-  quality?: readonly PrQuality[]
-}) {
-  const strings = t()
-  const stage = stageOf(item)
-  const marker = factoryMarker(item, quality)
-  return html`<span class="meta">
-    <${NamePill} name=${item.bot} label=${room ? strings.panel.inGroup(item.bot, room) : item.bot} colors=${colors} />
-    ${
-      isSnoozed(item, now)
-        ? html`<span class="stage snoozed">${strings.panel.snoozedUntil(strings.dayLabel(item.snoozedUntil!))}</span>`
-        : html`<${StageBadge} stage=${stage} />`
-    }
-    ${showStatus && stage.kind !== 'waiting' ? html`<span class="status">${strings.status[item.status]}</span>` : null}
-    ${marker ? html`<span class="factory-marker" title=${marker.title}>${marker.label}</span>` : null}
-    ${sameName(topic, item.bot) ? null : html`<${NamePill} name=${topic} colors=${colors} />`}
-  </span>`
-}
+/** Where an item stands: until when it is set aside, else how far its work is. */
+export const Stage = ({ item, now }: { item: BotItem; now: number }) =>
+  isSnoozed(item, now)
+    ? html`<span class="stage snoozed">${t().panel.snoozedUntil(t().dayLabel(item.snoozedUntil!))}</span>`
+    : html`<${StageBadge} stage=${stageOf(item)} />`
 
 /**
  * The card's Factory checks, beside its pull requests: each open one's checks (by name when read) and

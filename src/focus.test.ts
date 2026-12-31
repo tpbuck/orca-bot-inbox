@@ -3,11 +3,10 @@ import type { Board, BotItem, Thread } from './protocol'
 import {
   changeThreads,
   MAX_THREADS,
+  inOrder,
   missingItems,
-  needsYouNow,
-  PILES,
-  countOf,
-  pilesOf,
+  byGroup,
+  groupOf,
   restOf,
   threadsFrom,
   threadView,
@@ -15,9 +14,8 @@ import {
   withItems,
   itemOnCard,
   isYourTurn,
-  openByItself,
-  stillYours,
-  turnsOf
+  turnsOf,
+  type GroupKind
 } from './focus'
 import { itemKey } from './items'
 import { DAY, item, NOW } from './test-fixtures'
@@ -263,20 +261,23 @@ test('the threads are yours or the bots’, each in the order pinned; an open on
   assert.deepEqual([yours.map((one) => one.id), bots.map((one) => one.id)], [['t2', 't3'], ['t1']])
 })
 
-test('the card open by itself is the first of yours, and stays while it is yours, whoever asks before it', () => {
-  const items = [garden(1, working), garden(2), garden(3)]
-  const threads = pinned(...items)
-  const yours = (now: BotItem[]) => {
-    const all = board(now, threads)
-    return turnsOf(threads.map((thread) => threadView(thread, all))).yours
-  }
-  assert.equal(openByItself(yours(items)), itemKey(items[1]!))
-  const earlier = [garden(1), garden(2), garden(3)]
-  assert.equal(stillYours(yours(earlier), itemKey(items[1]!)), itemKey(items[1]!), 'never swapped')
-  const answeredNow = [garden(1), garden(2, working), garden(3)]
-  assert.equal(stillYours(yours(answeredNow), itemKey(items[1]!)), null)
-  assert.equal(openByItself(yours(answeredNow)), itemKey(items[0]!))
-  assert.equal(openByItself([]), null)
+test('the items of a thread go by what they need: you, a merge, the bots at work, what waits, then the last closed', () => {
+  const at = (number: number, minutes: number, fields: Partial<BotItem> = {}) =>
+    garden(number, { activityAt: NOW - minutes * 60_000, createdAt: NOW - minutes * 60_000, ...fields })
+  const items = [
+    at(1, 5, { ...working, status: 'planned' }),
+    at(2, 5, { ...working, status: 'waiting', waitsOn: 'a price' }),
+    at(3, 9, working),
+    at(4, 5, working),
+    at(5, 5),
+    at(6, 50),
+    at(7, 5, { snoozedUntil: NOW + DAY })
+  ]
+  const [thread] = threadOf([...items, at(8, 1), at(9, 1), at(10, 1)])
+  const closed = new Map([8, 9].map((number) => [number, { status: 'done' as const, at: NOW - number * 1000 }]))
+  const held = { ...thread!, items: thread!.items.map((one) => ({ ...one, closed: closed.get(one.number) ?? null })) }
+  const order = inOrder(threadView(held, board(items, [held])).entries).map((one) => one.number)
+  assert.deepEqual(order, [6, 5, 4, 3, 2, 1, 7, 10, 8, 9])
 })
 
 test('a snoozed item does not ask, and says so only when nothing else goes on', () => {
@@ -367,88 +368,65 @@ test('no open item is ever missing from both Focus and the folded list', () => {
 const MINUTE = 60_000
 /** Thirty minutes past a local midnight. */
 const JUST_AFTER_MIDNIGHT = new Date(new Date(NOW).toDateString()).getTime() + 30 * MINUTE
-/** The pile of an item that last moved then: a part of the recent one says which. */
-const pileAt = (activityAt: number, now: number, fields: Partial<BotItem> = {}) => {
+/** The group of an item that last moved then. */
+const groupAt = (activityAt: number, now: number, fields: Partial<BotItem> = {}) => {
   const one = garden(2, { activityAt, ...fields })
-  const piles = pilesOf(board([garden(1), one], pinned(garden(1)), fields.prs ? readyFor(one) : {}), now)
-  const found = PILES.filter((kind) => piles[kind].length)
-  assert.ok(found.length <= 1 && countOf(piles) === found.length, 'in one pile at most')
-  if (found[0] === 'recent') return piles.lastHour ? 'last hour' : 'earlier today'
-  return found[0] ?? null
+  return groupOf(one, board([one], [], fields.prs ? readyFor(one) : {}), now)
 }
 
-test('an item is in the pile of its age: the last hour, earlier today, quiet for 5 days, or the other questions', () => {
+test('a question is in the group of its age: the last hour, earlier today, quiet for 5 days, or the other questions', () => {
   const midday = new Date(new Date(NOW).toDateString()).getTime() + 12 * 60 * MINUTE
   const ages: [number, string][] = [
-    [0, 'last hour'],
-    [59, 'last hour'],
-    [60, 'last hour'],
-    [61, 'earlier today'],
-    [12 * 60, 'earlier today'],
+    [0, 'lastHour'],
+    [60, 'lastHour'],
+    [61, 'earlier'],
+    [12 * 60, 'earlier'],
     [12 * 60 + 1, 'questions'],
     [5 * 24 * 60 - 1, 'questions'],
     [5 * 24 * 60, 'quiet'],
     [90 * 24 * 60, 'quiet']
   ]
-  for (const [minutes, pile] of ages) assert.equal(pileAt(midday - minutes * MINUTE, midday), pile, `${minutes} min`)
+  for (const [minutes, group] of ages) assert.equal(groupAt(midday - minutes * MINUTE, midday), group, `${minutes} min`)
   // a computer whose clock is ahead
-  assert.equal(pileAt(midday + MINUTE, midday), 'last hour')
+  assert.equal(groupAt(midday + MINUTE, midday), 'lastHour')
 })
 
 test('just after midnight the last hour reaches into yesterday, and earlier today does not', () => {
-  assert.equal(pileAt(JUST_AFTER_MIDNIGHT - 59 * MINUTE, JUST_AFTER_MIDNIGHT), 'last hour')
-  assert.equal(pileAt(JUST_AFTER_MIDNIGHT - 61 * MINUTE, JUST_AFTER_MIDNIGHT), 'questions')
+  assert.equal(groupAt(JUST_AFTER_MIDNIGHT - 59 * MINUTE, JUST_AFTER_MIDNIGHT), 'lastHour')
+  assert.equal(groupAt(JUST_AFTER_MIDNIGHT - 61 * MINUTE, JUST_AFTER_MIDNIGHT), 'questions')
 })
 
-test('ready to merge comes before any age', () => {
+test('ready to merge comes before any age, and what is set aside before both', () => {
   const withPr = { ...working, prs: linked() }
-  for (const age of [MINUTE, 2 * DAY, 6 * DAY]) assert.equal(pileAt(NOW - age, NOW, withPr), 'ready')
-  assert.equal(pileAt(NOW - 2 * DAY, NOW), 'questions')
-  assert.equal(pileAt(NOW - 6 * DAY, NOW, working), null)
-  for (const age of [MINUTE, 2 * DAY, 6 * DAY])
-    assert.equal(pileAt(NOW - age, NOW, { snoozedUntil: NOW + DAY }), null, 'set aside')
+  for (const age of [MINUTE, 2 * DAY, 6 * DAY]) {
+    assert.equal(groupAt(NOW - age, NOW, withPr), 'ready')
+    assert.equal(groupAt(NOW - age, NOW, { prs: linked() }), 'ready', 'a question on it is still one item')
+    assert.equal(groupAt(NOW - age, NOW, { ...withPr, snoozedUntil: NOW + DAY }), 'snoozed')
+  }
+  assert.equal(groupAt(NOW, NOW + 2 * DAY, { snoozedUntil: NOW + DAY }), 'questions', 'the snooze ended since')
 })
 
-test('each item not pinned that waits on you is counted once, the latest first but the quiet ones oldest first', () => {
-  const withPr = { prs: linked() }
+test('what waits on a bot is stalled, worked on, waiting or not started; an answer not read yet waits', () => {
+  const answered = { status: 'waiting' as const, answeredAt: NOW }
+  const stalled = { stalled: { kind: 'quiet' as const, at: NOW - DAY, nudgedAt: null, autoNudged: false } }
+  assert.equal(groupAt(NOW, NOW, { ...working, ...stalled }), 'stalled')
+  assert.equal(groupAt(NOW, NOW, working), 'working')
+  assert.equal(groupAt(NOW, NOW, { status: 'waiting', waitsOn: 'rain' }), 'waiting')
+  assert.equal(groupAt(NOW, NOW, answered), 'waiting')
+  assert.equal(groupAt(NOW, NOW, { status: 'planned' }), 'planned')
+})
+
+test('a group lists the latest first, but the quiet ones and the snoozed ones the longest and the soonest first', () => {
+  const order = (kind: GroupKind, items: BotItem[]) =>
+    [...items].sort((a, b) => byGroup(kind, a, b)).map((one) => one.number)
   const items = [
-    garden(1),
-    garden(2, { activityAt: NOW - 6 * DAY }),
-    garden(3, { activityAt: NOW - 9 * DAY }),
-    garden(4, { activityAt: NOW - 2 * MINUTE }),
-    garden(5, { activityAt: NOW - MINUTE }),
-    garden(6, { activityAt: NOW - 3 * DAY }),
-    garden(7, { activityAt: NOW - 2 * DAY }),
-    garden(8, { ...withPr, activityAt: NOW - 8 * DAY }),
-    // a question on a ready one is still one item
-    garden(9, { ...working, ...withPr, activityAt: NOW }),
-    garden(10, { ...working, activityAt: NOW }),
-    garden(11, { activityAt: NOW, snoozedUntil: NOW + DAY })
+    garden(1, { activityAt: NOW - DAY, snoozedUntil: NOW + 3 * DAY }),
+    garden(2, { activityAt: NOW, snoozedUntil: NOW + 2 * DAY }),
+    garden(3, { activityAt: NOW, snoozedUntil: NOW + 5 * DAY })
   ]
-  const all = board(items, pinned(items[0]!), readyFor(items[7]!, items[8]!))
-  const piles = pilesOf(all, NOW)
-  const numbers = PILES.map((kind) => [kind, ...piles[kind].map((one) => one.number)])
-  assert.deepEqual(numbers, [
-    ['ready', 9, 8],
-    ['recent', 5, 4],
-    ['quiet', 3, 2],
-    ['questions', 7, 6]
-  ])
-  assert.deepEqual([piles.lastHour, piles.earlier], [2, 0])
-  assert.equal(countOf(piles), restOf(all).items.filter((one) => needsYouNow(one, all)).length)
-})
-
-test('a board read long ago is counted by the time it is now, snoozes included', () => {
-  const asks = garden(2, { activityAt: NOW - MINUTE })
-  const snoozed = garden(3, { activityAt: NOW - MINUTE, snoozedUntil: NOW + DAY })
-  const old = board([garden(1), asks, snoozed], pinned(garden(1)))
-  assert.deepEqual(
-    pilesOf(old, NOW).recent.map((one) => one.number),
-    [2]
-  )
-  const later = pilesOf(old, NOW + 6 * DAY)
-  assert.deepEqual(later.quiet.map((one) => one.number).sort(), [2, 3])
-  assert.equal(countOf(later), 2)
+  assert.deepEqual(order('ready', items), [3, 2, 1])
+  assert.deepEqual(order('quiet', items), [1, 3, 2])
+  assert.deepEqual(order('snoozed', items), [2, 1, 3])
 })
 
 test('threads read back from storage keep only well-formed ones', () => {
@@ -523,14 +501,14 @@ test('an item of another request is not offered as new to a thread; one of the s
   assert.equal(strays(garden(8, { createdAt: NOW + 1 })), 1)
 })
 
-test('a card shows the item whose answer can be taken back before the one unfolded in it', () => {
+test('a card shows the item unfolded in it, else one whose answer can be taken back', () => {
   const items = [garden(1), garden(2)]
   const threads = threadOf(items)
   const view = threadView(threads[0]!, board(items, threads))
   const shown = (leaving: number, expanded: string | null) =>
     itemOnCard(view, (one) => one.number === leaving, expanded)?.number
   assert.deepEqual(
-    [shown(2, itemKey(items[0]!)), shown(0, itemKey(items[1]!)), shown(0, null)],
-    [2, 2, view.shown!.number]
+    [shown(2, itemKey(items[0]!)), shown(2, null), shown(0, itemKey(items[1]!)), shown(0, null)],
+    [1, 2, 2, view.shown!.number]
   )
 })

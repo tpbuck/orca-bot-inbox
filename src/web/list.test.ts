@@ -1,0 +1,171 @@
+import { assert, test } from 'orca/testing'
+import { changeThreads } from '../focus'
+import type { Board, BotItem } from '../protocol'
+import { DAY, NOW, inLanguage, item } from '../test-fixtures'
+import { NO_FILTER, filterFrom, filterName, isOn, listOf, type Filter, type Listed } from './list'
+
+const one = (number: number, fields: Partial<BotItem> = {}) =>
+  item({ number, bot: 'Tool Shed', activityAt: NOW - 2 * DAY, ...fields })
+const working = { status: 'in_progress' as const, question: null }
+const ITEMS = [
+  one(1),
+  one(2, { activityAt: NOW - 10_000 }),
+  one(3, { bot: 'Seed Keeper', activityAt: NOW - 9 * DAY }),
+  one(4, { bot: 'Seed Keeper', ...working }),
+  one(5, { ...working, snoozedUntil: NOW + DAY }),
+  one(6, { bot: 'Seed Keeper', status: 'planned' })
+]
+const board = (items = ITEMS, more: Partial<Board> = {}): Board => ({
+  items,
+  closed: [],
+  failures: [],
+  unreached: [],
+  loadedAt: NOW,
+  groups: [],
+  avatars: {},
+  snoozedHere: [],
+  areas: {},
+  colors: {},
+  watchdogs: [],
+  codeHealth: [],
+  quality: {},
+  threads: [],
+  ...more
+})
+const list = (filter: Partial<Filter> = {}, on = board(), open: Parameters<typeof listOf>[3] = null) =>
+  listOf(on, { ...NO_FILTER, ...filter }, NOW, open)
+const rows = ({ groups }: Listed) => groups.map(({ kind, items }) => [kind, ...items.map((each) => each.number)])
+const kindCounts = (listed: Listed) => listed.kinds.map(({ count }) => count)
+
+test('the list holds every open item not pinned, in its groups, and its count is that of its rows', () => {
+  const threads = changeThreads([], { do: 'pin', bot: 'Tool Shed', number: 1 }, ITEMS, NOW, 't1')
+  const listed = list({}, board(ITEMS, { threads }))
+  assert.deepEqual(rows(listed), [
+    ['lastHour', 2],
+    ['quiet', 3],
+    ['working', 4],
+    ['planned', 6],
+    ['snoozed', 5]
+  ])
+  assert.deepEqual([listed.shown, listed.all, listed.pinned], [5, 5, 1])
+  assert.equal(listed.groups.flatMap(({ items }) => items).length, listed.shown)
+})
+
+test('one of the five, one topic and one bot can be on together, and an item has to fit all', () => {
+  assert.deepEqual(rows(list({ kind: 'questions' })), [['questions', 1]])
+  assert.deepEqual(rows(list({ bot: 'Seed Keeper' })), [
+    ['quiet', 3],
+    ['working', 4],
+    ['planned', 6]
+  ])
+  assert.deepEqual(rows(list({ kind: 'questions', bot: 'Seed Keeper' })), [])
+  const topical = board([one(1, { scope: 'Paths' }), one(2)])
+  assert.deepEqual(rows(list({ topic: 'Paths' }, topical)), [['questions', 1]])
+  assert.deepEqual(list({ topic: 'Paths' }, topical).topics, [
+    { name: 'Paths', count: 1 },
+    { name: 'Tool Shed', count: 1 }
+  ])
+  const members = ['Seed Keeper']
+  const groups = [{ id: 'g1', name: 'Garden Group', members }] as Board['groups']
+  assert.equal(list({ group: { id: 'g1', name: 'Garden' } }, board(ITEMS, { groups })).shown, 3)
+})
+
+test('each count follows the other filters, never its own', () => {
+  assert.deepEqual(kindCounts(list()), [0, 1, 0, 1, 1])
+  assert.deepEqual(kindCounts(list({ kind: 'quiet' })), [0, 1, 0, 1, 1])
+  assert.deepEqual(kindCounts(list({ bot: 'Tool Shed' })), [0, 1, 0, 0, 1])
+  const bots = (listed: Listed) => listed.bots.map(({ name, count }) => [name, count])
+  assert.deepEqual(bots(list({ kind: 'quiet', bot: 'Tool Shed' })), [
+    ['Seed Keeper', 1],
+    ['Tool Shed', 0]
+  ])
+})
+
+test('a filter says what it hides that waits on you, and what it fits among the pinned', () => {
+  const threads = changeThreads([], { do: 'pin', bot: 'Tool Shed', number: 1 }, ITEMS, NOW, 't1')
+  const listed = list({ kind: 'questions' }, board([...ITEMS, one(7)], { threads }))
+  assert.deepEqual(rows(listed), [['questions', 7]])
+  assert.deepEqual(
+    listed.hidden.map((each) => each.number),
+    [2, 3],
+    'not the pinned one, which is in sight'
+  )
+  assert.equal(listed.pinnedToo, 1)
+  assert.deepEqual(list().hidden, [])
+})
+
+test('a filter whose bot, group or topic is gone stays on, matches nothing, and stays in its menu', () => {
+  for (const filter of [{ bot: 'Gone' }, { topic: 'Gone' }, { group: { id: 'g9', name: 'Gone' } }]) {
+    const listed = list(filter)
+    assert.equal(listed.shown, 0)
+    assert.equal(listed.hidden.length, 3)
+    assert.equal(filterName({ ...NO_FILTER, ...filter }, board()), 'Gone')
+  }
+  assert.deepEqual(
+    list({ bot: 'Gone' }).bots.find(({ name }) => name === 'Gone'),
+    { name: 'Gone', count: 0 }
+  )
+  assert.deepEqual(
+    list({ topic: 'Gone' }).topics.find(({ name }) => name === 'Gone'),
+    { name: 'Gone', count: 0 }
+  )
+  assert.deepEqual(list({ group: { id: 'g9', name: 'Gone' } }).teams, [{ id: 'g9', name: 'Gone', count: 0 }])
+})
+
+test('the open item keeps its group and its row, whatever became of it, and is counted there', () => {
+  const answered = one(1, { status: 'waiting', answeredAt: NOW })
+  const items = [answered, ...ITEMS.slice(1)]
+  const open = { key: 'Tool Shed#1', spot: { kind: 'questions' as const, at: NOW } }
+  assert.deepEqual(rows(list({ kind: 'questions' }, board(items), open)), [['questions', 1]])
+  assert.deepEqual(kindCounts(list({}, board(items), open)), [0, 1, 0, 1, 1])
+  assert.deepEqual(rows(list({ kind: 'questions' }, board(items))), [], 'folded, it goes where it belongs')
+  // what moves it since does not take it to the top of its group either
+  const later = [answered, one(7, { activityAt: NOW - 2 * DAY })].map((each) => ({
+    ...each,
+    status: 'needs_you' as const
+  }))
+  const at = { kind: 'questions' as const, at: NOW - 3 * DAY }
+  const kept = { key: 'Tool Shed#1', spot: at }
+  assert.deepEqual(rows(list({ kind: 'questions' }, board([{ ...later[0]!, activityAt: NOW }, later[1]!]), kept)), [
+    ['questions', 7, 1]
+  ])
+  // opened by a link while a filter hides it, it shows all the same and the count says so
+  const linked = list({ kind: 'quiet' }, board(), { key: 'Tool Shed#1', spot: null })
+  assert.deepEqual(rows(linked), [
+    ['quiet', 3],
+    ['questions', 1]
+  ])
+  assert.equal(linked.shown, 2)
+})
+
+test('the ages go by the time it is now, not when the board was read', () => {
+  assert.deepEqual(rows(listOf(board([one(2, { activityAt: NOW })]), NO_FILTER, NOW + 6 * DAY, null)), [['quiet', 2]])
+})
+
+test('a filter is named by all that is on, and a group by its name today', async () => {
+  await inLanguage('en', () => {
+    const groups = [{ id: 'g1', name: 'Garden Group', members: [] }] as unknown as Board['groups']
+    const filter: Filter = { kind: 'lastHour', topic: 'Paths', bot: null, group: { id: 'g1', name: 'Old' } }
+    assert.equal(filterName(filter, board([], { groups })), 'Last hour, Paths, Garden Group')
+    assert.ok(isOn(filter) && !isOn(NO_FILTER))
+  })
+})
+
+test('a filter is read back from the store, less what is not in its shape', () => {
+  const filter: Filter = { kind: 'quiet', topic: 'Paths', bot: 'Tool Shed', group: null }
+  assert.deepEqual(filterFrom(JSON.parse(JSON.stringify(filter))), filter)
+  const team: Filter = { ...NO_FILTER, group: { id: 'g1', name: 'Garden' } }
+  assert.deepEqual(filterFrom(JSON.parse(JSON.stringify(team))), team)
+  for (const odd of [null, 3, [], { kind: 'stalled', topic: 4, bot: {}, group: { id: 1 } }])
+    assert.deepEqual(filterFrom(odd), NO_FILTER)
+})
+
+test('an item answered in the list keeps its place there, also under a filter it does not fit any more', () => {
+  const answered = one(1, { ...working, activityAt: NOW })
+  const on = board([one(7, { activityAt: NOW - DAY }), answered, one(8, { activityAt: NOW - 3 * DAY })])
+  const held = new Map([['Tool Shed#1', { kind: 'questions' as const, at: NOW - 2 * DAY }]])
+  const before = board([one(7, { activityAt: NOW - DAY }), one(1), one(8, { activityAt: NOW - 3 * DAY })])
+  for (const filter of [NO_FILTER, { ...NO_FILTER, kind: 'questions' as const }])
+    assert.deepEqual(rows(listOf(on, filter, NOW, null, held)), rows(listOf(before, filter, NOW, null)))
+  assert.notDeepEqual(rows(listOf(on, NO_FILTER, NOW, null)), rows(listOf(before, NO_FILTER, NOW, null)))
+})
