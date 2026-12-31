@@ -61,6 +61,8 @@ type Panel = {
 }
 type World = {
   width?: number
+  /** The item of `BOT` whose card is pressed open first. */
+  opened?: number
   /** What the plugin's store holds from before. */
   stored?: [string, unknown][]
   /** What `item.show` tells of an item beyond its one question. */
@@ -86,6 +88,7 @@ async function panel(
   merged: Record<string, unknown> = { merged: true, told: true, answered: false },
   {
     width = 380,
+    opened,
     stored: before = [],
     details = () => ({}),
     itemsRead,
@@ -223,6 +226,11 @@ async function panel(
   }
   try {
     await open()
+    if (opened !== undefined) {
+      root.querySelector(`button.item[data-key="${BOT}#${opened}"]`)!.press()
+      await settle()
+      await settle()
+    }
     await check({
       root,
       asked,
@@ -402,26 +410,28 @@ test(
   )
 )
 
-test(
-  'where there is room, the next question opens once an answer has left',
-  inEnglish(() =>
-    panel(
-      [ask(1), ask(2)],
-      [pin(1), pin(2)],
-      async ({ root, press, settle, change }) => {
-        assert.match(lines(root, '.yours')[0]!, /Ask 1\?/, 'open by itself')
-        await press('Yes')
-        await settle(4_000)
-        await change([answered(1), ask(2)])
-        await settle(2_000)
-        assert.match(lines(root, '.yours')[0]!, /Ask 2\?/)
-      },
-      {},
-      {},
-      { width: 1390 }
+for (const width of [380, 1390, 2880])
+  test(
+    `once an answer has left no other card opens, and the keyboard goes on with the next thread of yours, at ${width} px`,
+    inEnglish(() =>
+      panel(
+        [ask(1), ask(2)],
+        [pin(1), pin(2)],
+        async ({ root, press, settle, change }) => {
+          await press('Yes')
+          root.all('.yours .thread.open .item')[0]!.focus()
+          await change([answered(1), ask(2)], false)
+          await settle(6_000)
+          assert.equal(root.all('li.expanded').length, 0)
+          assert.equal((document.activeElement as unknown as MountedNode).attributes['data-key'], `${BOT}#2`)
+          assert.match(lines(root, '.yours')[0]!, /Item 2 ?New question|Item 2 ?1 question/)
+        },
+        {},
+        {},
+        { width, opened: 1 }
+      )
     )
   )
-)
 
 test(
   'R, C and Enter act on the item they are pressed on; Enter on a thread opens it and never answers blind',
@@ -1091,7 +1101,7 @@ test(
       },
       {},
       {},
-      { width: 1390, details: () => ({ brief: BRIEF }) }
+      { width: 1390, opened: 1, details: () => ({ brief: BRIEF }) }
     )
   )
 )
@@ -1129,7 +1139,7 @@ test(
       },
       {},
       {},
-      { width: 1390, details: (number) => (number === 1 ? { brief: BRIEF } : {}) }
+      { width: 1390, opened: 1, details: (number) => (number === 1 ? { brief: BRIEF } : {}) }
     )
   )
 )
@@ -1169,7 +1179,7 @@ for (const width of [380, 560, 1390, 2880])
         },
         quality,
         {},
-        { width }
+        { width, opened: 1 }
       )
     })
   )
@@ -1234,7 +1244,7 @@ test(
       },
       {},
       {},
-      { width: 1390 }
+      { width: 1390, opened: 3 }
     )
   )
 )
@@ -1348,7 +1358,7 @@ test(
       },
       {},
       {},
-      twoOn(1390, { details })
+      twoOn(1390, { details, opened: 1 })
     )
   })
 )
@@ -1406,7 +1416,7 @@ test(
       },
       {},
       {},
-      { width: 1390, details: () => ({ decisions }) }
+      { width: 1390, opened: 1, details: () => ({ decisions }) }
     )
   })
 )
@@ -1449,13 +1459,13 @@ test(
         assert.deepEqual(typed(`${BOT}#1`), ['Wide at the gate'])
         decisions = [{ question: 'And the gate?', replies: REPLIES }]
         await change([ask(1, { questionId: 'q8' }), ask(2)])
-        await settle()
+        await pressLine(on, 0)
         assert.equal(root.all('.replaced').length, 0, 'nothing is said to be unsent')
         assert.equal(wrote(root), 'Wide at the gate')
       },
       {},
       {},
-      { width: 1390, details: () => ({ decisions }) }
+      { width: 1390, opened: 1, details: () => ({ decisions }) }
     )
   })
 )
@@ -1491,8 +1501,7 @@ test(
       [ask(1), ask(2, { snoozedUntil: Date.now() + DAY })],
       [pin(1), pin(2)],
       async (on) => {
-        const { root, cards, widen, press } = on
-        await press('Show')
+        const { root, cards, widen } = on
         await pressLine(
           on,
           cards().findIndex((one) => /Item 2/.test(one.text))
@@ -1523,7 +1532,7 @@ test(
       },
       {},
       {},
-      { width: 1390, details: () => ({ explanation: `Why: ${of}` }) }
+      { width: 1390, opened: 1, details: () => ({ explanation: `Why: ${of}` }) }
     )
   })
 )
@@ -1598,7 +1607,7 @@ test(
       },
       {},
       {},
-      { width: 1390, ...ahead, refuses: () => 'The bot asks something else' }
+      { width: 1390, opened: 1, ...ahead, refuses: () => 'The bot asks something else' }
     )
   )
 )
@@ -1620,7 +1629,7 @@ test(
       },
       {},
       {},
-      { width: 1390, refuses: () => 'The bot asks something else' }
+      { width: 1390, opened: 1, refuses: () => 'The bot asks something else' }
     )
   )
 )
@@ -1645,7 +1654,7 @@ test(
       },
       quality,
       { merged: true, told: true, answered: false },
-      { width: 1390, ...ahead }
+      { width: 1390, opened: 1, ...ahead }
     )
   })
 )
@@ -1732,7 +1741,7 @@ test(
       },
       {},
       {},
-      { width: 2880 }
+      { width: 2880, opened: 1 }
     )
   })
 )
@@ -1762,7 +1771,7 @@ test(
         },
         {},
         {},
-        { width: 1390, details: () => ({ decisions }) }
+        { width: 1390, opened: 1, details: () => ({ decisions }) }
       )
     }
   })
@@ -3061,57 +3070,100 @@ for (const [what, act] of [
         },
         {},
         {},
-        { width: 1585 }
+        { width: 1585, opened: 1 }
+      )
+    )
+  )
+
+for (const width of [380, 1585, 2880])
+  test(
+    `no card opens without a press, whatever its bot does and wherever the panel is, at ${width} px`,
+    inEnglish(() =>
+      panel(
+        garden(),
+        [pin(1), pin(2), pin(3)],
+        async (on) => {
+          const { root, change, reopen, widen, press, settle, pass } = on
+          const news: [string, () => Promise<void>][] = [
+            ['the start', async () => {}],
+            ['a new question', () => change([ask(1, { questionId: 'q1b' }), ask(2), ask(3, working)])],
+            ['the turn of a thread of the bots', () => change([ask(1), ask(2), ask(3)])],
+            ['a thread gone to the bots', () => change([ask(1, working), ask(2), ask(3)])],
+            ['a thread not read', () => change([ask(2), ask(3)])],
+            ['and read again', () => change([ask(1), ask(2), ask(3)])],
+            ['a thread set aside', () => change([ask(1, { snoozedUntil: Date.now() + 60_000 }), ask(2), ask(3)])],
+            ['the end of that', () => pass(120_000)],
+            ['the panel closed and opened', () => reopen()],
+            ['another width', () => widen(width === 380 ? 1585 : 380)],
+            ['and back', () => widen(width)]
+          ]
+          for (const [what, happen] of news) {
+            await happen()
+            await settle()
+            assert.equal(root.all('li.expanded').length, 0, what)
+          }
+          await pressItem(on, 1)
+          await press('Edit thread Item 1')
+          await press('Unpin Item 1')
+          await settle(1_000)
+          assert.equal(root.all('li.expanded').length, 0, 'the open thread unpinned')
+        },
+        {},
+        {},
+        { width }
+      )
+    )
+  )
+
+for (const width of [380, 1585, 2880])
+  test(
+    `a card left open is open again later, and a question asked in it meanwhile is new until it is used, at ${width} px`,
+    inEnglish(() =>
+      panel(
+        [ask(1), ask(2)],
+        [pin(1), pin(2)],
+        async (on) => {
+          const { root, change, reopen, type, stored } = on
+          const seen = () => JSON.stringify(stored.get('seen'))
+          await change([asksNew(1), ask(2)], false)
+          await reopen()
+          assert.deepEqual(openCards(root), [1])
+          assert.match(root.all('.yours')[0]!.text, /And 1\?/)
+          assert.ok(!seen()?.includes('q1b'), 'nobody has been there yet')
+          await type('Not')
+          assert.ok(seen().includes('q1b'))
+          await change([ask(1, { questionId: 'q1c' }), ask(2)])
+          await on.settle()
+          assert.ok(!seen().includes('q1c'))
+          await pressItem(on, 1)
+          assert.ok(seen().includes('q1c'), 'closing it is having read it')
+        },
+        {},
+        {},
+        { width, opened: 1 }
       )
     )
   )
 
 test(
-  'a card closed by hand opens by itself again only once its bot asks something new, whatever else was answered',
+  'a card that gave its place to another does not open again as that one closes',
   inEnglish(() =>
     panel(
-      garden(),
-      [pin(1), pin(2), pin(3)],
-      async (on) => {
-        const { root, change, settle, press } = on
-        await pressItem(on, 1)
-        await pressItem(on, 2)
-        await press('Yes')
-        await settle(4_500)
-        assert.ok(!isUnfolded(root, 1), 'the answer to another thread does not open it')
-        await change([ask(1), ask(2, working), ask(3, working)])
-        await settle()
-        assert.ok(!isUnfolded(root, 1))
-        await change([ask(1, { questionId: 'q1b', question: 'And the paths?' }), ask(2, working), ask(3, working)])
-        await settle()
-        assert.ok(isUnfolded(root, 1))
-      },
-      {},
-      {},
-      { width: 1585 }
-    )
-  )
-)
-
-test(
-  'a thread your answer moved to the bots does not keep the next card from being closed',
-  inEnglish(() =>
-    panel(
-      garden(),
+      [ask(1), ask(2, working), ask(3, working)],
       [pin(1), pin(2), pin(3)],
       async (on) => {
         const { root, change } = on
         await pressItem(on, 2)
-        await change([ask(1), ask(2, working), ask(3, working), ask(4)])
-        assert.ok(isUnfolded(root, 1), 'the next one opens by itself')
-        await pressItem(on, 1)
-        assert.ok(!isUnfolded(root, 1))
+        await change([ask(1, working), ask(2, working), ask(3, working)])
+        assert.deepEqual(openCards(root), [2], 'one of the bots at a time')
         await pressItem(on, 2)
-        assert.ok(!isUnfolded(root, 1))
+        assert.deepEqual(openCards(root), [])
+        await change([ask(1), ask(2, working), ask(3, working)])
+        assert.deepEqual(openCards(root), [])
       },
       {},
       {},
-      { width: 1585 }
+      { width: 2880, opened: 1, details: none }
     )
   )
 )
@@ -3179,33 +3231,6 @@ const asksNew = (number: number) => ask(number, { questionId: `q${number}b`, que
 
 for (const width of [1390, 1585, 2880]) {
   test(
-    `a thread of the bots opened and closed is not a card closed for good, at ${width} px`,
-    inEnglish(async () => {
-      const merge = toMerge(3, { status: 'in_progress', question: null, questionId: null, quickReply: null })
-      for (const next of [merge.item, asksNew(3)])
-        await panel(
-          [ask(1), ask(3, working)],
-          [pin(1), pin(3)],
-          async (on) => {
-            const { root, change } = on
-            assert.deepEqual(openCards(root), [1])
-            await pressItem(on, 3)
-            assert.deepEqual(openCards(root), [1, 3])
-            await pressItem(on, 3)
-            assert.deepEqual(openCards(root), [1])
-            await change([ask(1), next])
-            assert.deepEqual(openCards(root), [1], 'the card being read stays')
-            await on.reopen()
-            assert.deepEqual(openCards(root), [1], 'also once the panel was closed')
-          },
-          next === merge.item ? merge.quality : {},
-          {},
-          { width, details: none }
-        )
-    })
-  )
-
-  test(
     `a closed card whose bot asks something new says so on its row, and opens neither over another nor as that closes, at ${width} px`,
     inEnglish(() =>
       panel(
@@ -3260,7 +3285,7 @@ for (const width of [1390, 1585, 2880]) {
         },
         {},
         {},
-        { width, details: none }
+        { width, opened: 1, details: none }
       )
     )
   )
@@ -3273,8 +3298,6 @@ for (const width of [1390, 1585, 2880]) {
         [pin(1), pin(3)],
         async (on) => {
           const { root, widen } = on
-          await pressItem(on, 1)
-          await pressItem(on, 1)
           await pressItem(on, 3)
           assert.deepEqual(openCards(root), [1, 3])
           await widen(380)
@@ -3286,7 +3309,7 @@ for (const width of [1390, 1585, 2880]) {
         },
         {},
         {},
-        { width, details: none }
+        { width, opened: 1, details: none }
       )
     )
   )
@@ -3392,7 +3415,7 @@ test(
       },
       {},
       {},
-      { width: 1585, details: () => ({ explanation: 'The gate squeaks.', pictures: [] }) }
+      { width: 1585, opened: 1, details: () => ({ explanation: 'The gate squeaks.', pictures: [] }) }
     )
   )
 )
@@ -3415,7 +3438,7 @@ test(
         },
         {},
         {},
-        { width: 1585, itemsRead, details: () => ({ pictures }) }
+        { width: 1585, opened: 1, itemsRead, details: () => ({ pictures }) }
       )
     }
   })

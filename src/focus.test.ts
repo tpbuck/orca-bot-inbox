@@ -15,8 +15,6 @@ import {
   withItems,
   itemOnCard,
   isYourTurn,
-  openByItself,
-  stillYours,
   turnsOf
 } from './focus'
 import { itemKey } from './items'
@@ -261,22 +259,6 @@ test('the threads are yours or the bots’, each in the order pinned; an open on
   const all = board(items, threads)
   const { yours, bots } = turnsOf(threads.map((thread) => threadView(thread, all)))
   assert.deepEqual([yours.map((one) => one.id), bots.map((one) => one.id)], [['t2', 't3'], ['t1']])
-})
-
-test('the card open by itself is the first of yours, and stays while it is yours, whoever asks before it', () => {
-  const items = [garden(1, working), garden(2), garden(3)]
-  const threads = pinned(...items)
-  const yours = (now: BotItem[]) => {
-    const all = board(now, threads)
-    return turnsOf(threads.map((thread) => threadView(thread, all))).yours
-  }
-  assert.equal(openByItself(yours(items)), itemKey(items[1]!))
-  const earlier = [garden(1), garden(2), garden(3)]
-  assert.equal(stillYours(yours(earlier), itemKey(items[1]!)), itemKey(items[1]!), 'never swapped')
-  const answeredNow = [garden(1), garden(2, working), garden(3)]
-  assert.equal(stillYours(yours(answeredNow), itemKey(items[1]!)), null)
-  assert.equal(openByItself(yours(answeredNow)), itemKey(items[0]!))
-  assert.equal(openByItself([]), null)
 })
 
 test('a snoozed item does not ask, and says so only when nothing else goes on', () => {

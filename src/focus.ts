@@ -290,14 +290,6 @@ export const turnsOf = (views: readonly ThreadView[]) => ({
   bots: views.filter((view) => !isYourTurn(view))
 })
 
-/** The item whose card is open while it waits on the person, so that nothing is swapped under them; else null. */
-export const stillYours = (yours: readonly ThreadView[], key: ItemKey | null): ItemKey | null =>
-  yours.some((view) => view.entries.some((one) => isYourTurn(one) && itemKey(one) === key)) ? key : null
-
-/** The item open by itself where there is room for one: that of the first thread of yours. */
-export const openByItself = ([first]: readonly ThreadView[]): ItemKey | null =>
-  first?.shown ? itemKey(first.shown) : null
-
 /**
  * The item a card shows: one whose answer can still be taken back, for its Undo, else the one unfolded
  * in it, else the one that matters most.

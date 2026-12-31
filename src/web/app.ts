@@ -22,18 +22,7 @@ import {
   type Drafts
 } from './drafts'
 import { EvidencePane, opensByItself } from './evidence-view'
-import {
-  NO_PLACE,
-  cardsOpen,
-  mayOpen,
-  placeFrom,
-  roomOf,
-  withClosed,
-  withEvidence,
-  withOpened,
-  type ListKind,
-  type Place
-} from './layout'
+import { NO_PLACE, cardsOpen, placeFrom, roomOf, withEvidence, type ListKind, type Place } from './layout'
 import { ListPane, NotPinned, PileLine, listName, recentHeading } from './piles-view'
 import { ItemNumber, PictureMark, RowMeta, StallLine, type NudgeState } from './meta-view'
 import { StatusLine, StatusPanel } from './status-view'
@@ -50,7 +39,6 @@ import {
   MAX_THREADS,
   isYourTurn,
   itemOnCard,
-  openByItself,
   needsYouNow,
   PILES,
   countOf,
@@ -58,7 +46,6 @@ import {
   pileOrder,
   readyOn,
   restOf,
-  stillYours,
   threadView,
   turnsOf,
   type PileKind,
@@ -680,17 +667,17 @@ export function App() {
   const threads = live ? live.threads.map((thread) => threadView(thread, live, answering)) : []
   const { yours, bots } = turnsOf(threads)
   const open = cardsOpen(
-    { ...place, reading: stillYours(yours, place.reading) },
+    place,
     threads.map((view) => ({ state: view.state, keys: view.entries.map(itemKey) })),
     // with threads pinned, an item in none of them opens in the list, beside whatever is open here
     new Set(pinned ? board!.threads.flatMap((thread) => thread.items.map(itemKey)) : board?.items.map(itemKey)),
-    pinned ? room : 'narrow',
-    placeRead ? openByItself(mayOpen(place.closed, yours)) : null
+    pinned ? room : 'narrow'
   )
-  // the thread open by itself stays the same one while it waits on the person, also once the panel was closed
+  // a card that gave its place to another is let go, so that it does not open again by itself once that one closes
   useEffect(() => {
-    if (board && placeRead && pinned && room !== 'narrow' && place.reading !== open.main) moveTo({ reading: open.main })
-  }, [board, placeRead, pinned, room, place.reading, open.main])
+    if (board && placeRead && pinned && room !== 'narrow' && (place.chosen !== open.main || place.aside !== open.aside))
+      moveTo({ chosen: open.main, aside: open.aside })
+  }, [board, placeRead, pinned, room, place.chosen, place.aside, open.main, open.aside])
   const rest = board && pinned ? restOf(board).items : []
   /** The item open in the list of what is not pinned. */
   const listItem = place.list ? (rest.find((item) => itemKey(item) === place.item) ?? null) : null
@@ -745,19 +732,14 @@ export function App() {
     )
   }
   const threadOf = (key: ItemKey) => threads.find((one) => one.entries.some((each) => itemKey(each) === key))
-  /** Folds the card if it is open: one folded by hand stays so, one that is done with gives way to the next. */
-  const fold = (key: ItemKey, byHand = false) =>
-    setPlace((now) => {
-      const next = {
-        ...now,
-        chosen: now.chosen === key ? null : now.chosen,
-        // where one card shows at a time, the one it hid stays away once it is closed
-        aside: now.aside === key || (byHand && room === 'narrow') ? null : now.aside,
-        item: now.item === key ? null : now.item
-      }
-      const view = byHand ? threadOf(key) : undefined
-      return view && isYourTurn(view) ? withClosed(next, threads, view) : next
-    })
+  /** Folds the card if it is open. Where one card shows at a time, the one it hid stays away too. */
+  const fold = (key: ItemKey) =>
+    setPlace((now) => ({
+      ...now,
+      chosen: now.chosen === key ? null : now.chosen,
+      aside: now.aside === key || (now.chosen === key && room === 'narrow') ? null : now.aside,
+      item: now.item === key ? null : now.item
+    }))
   const [details, setDetails] = useState<Record<ItemKey, DetailState>>({})
   const [openNote, setOpenNote] = useState<{ key: ItemKey; text: string } | null>(null)
 
@@ -936,7 +918,7 @@ export function App() {
       sentTimers.current[itemKey(item)] = setTimeout(() => stopAnswering(item), SENT_SHOWN_MS)
       const wasOpen = goOnAfter(item)
       if (rows[at]?.closest('.thread')) {
-        // the keyboard goes on with the thread open now, once the board says whose turn each is
+        // the keyboard goes on with the first thread of yours, once the board says whose turn each is
         await wasOpen
         if (hadFocus) focusSoon(nextOfYours)
         return
@@ -957,9 +939,7 @@ export function App() {
     fold(itemKey(item))
     return refresh()
   }
-  const nextOfYours = () =>
-    document.querySelector<HTMLElement>('.yours .thread.open .item') ??
-    document.querySelector<HTMLElement>('.yours .item, .np-all')
+  const nextOfYours = () => document.querySelector<HTMLElement>('.yours .item, .np-all')
 
   // a card opened while it needed you stays in Needs you until folded, so an answer does not move it out of sight
   const [openedFromNeedsYou, setOpenedFromNeedsYou] = useState<ItemKey | null>(null)
@@ -967,15 +947,15 @@ export function App() {
   const keep = openInView !== null && openInView === openedFromNeedsYou ? openInView : null
   async function toggleItem(item: BotItem): Promise<void> {
     const key = itemKey(item)
-    if (isOpen(item)) return fold(key, true)
     markSeen(item)
+    if (isOpen(item)) return fold(key)
+    delete readFor.current[key]
     const view = threadOf(key)
     // an item not pinned opens in the list, whatever the threads show; a thread of the bots beside yours
     if (pinned && !view) moveTo({ item: key, list: place.list ?? listOf(item) })
     else
       setPlace((now) => ({
         ...now,
-        closed: view ? withOpened(now.closed, threads, view) : now.closed,
         ...(room !== 'narrow' && view && !isYourTurn(view)
           ? { aside: key }
           : { chosen: key, ...(room === 'narrow' ? { aside: null } : {}) })
@@ -984,7 +964,8 @@ export function App() {
     setOpenNote(null)
     if (details[key]?.status !== 'ready') await readDetail(item)
   }
-  // a card that opened by itself is read as one opened by hand, and one whose bot asks something else is read again
+  // a card found open is read as one just opened, and one whose bot asks something else is read again. That question
+  // is seen once the person does something with it: the card may have been left open with nobody there
   const readFor = useRef<Record<ItemKey, string | null>>({})
   useEffect(() => {
     for (const item of board?.items ?? []) {
@@ -997,13 +978,13 @@ export function App() {
         state.detail.questionId !== item.questionId &&
         readFor.current[key] !== item.questionId
       if (state && !stale) {
-        // what the card read before the board did is not news once the board catches up
-        const read = state.status === 'ready' && state.detail.questionId === item.questionId
+        // what a press showed before the board had it is not news once the board catches up
+        const read =
+          state.status === 'ready' && state.detail.questionId === item.questionId && !(key in readFor.current)
         if (read && isFresh(item) && document.visibilityState === 'visible') markSeen(item)
         continue
       }
       readFor.current[key] = item.questionId
-      if (document.visibilityState === 'visible') markSeen(item)
       void readDetail(item)
     }
   }, [board, details, openKeys.join(' ')])
@@ -1177,13 +1158,7 @@ export function App() {
   async function addItem(item: BotItem, thread: { id: string; name: string }, fromCard = false): Promise<void> {
     const rows = [...document.querySelectorAll<HTMLButtonElement>('button.item[data-key]')]
     const at = rows.findIndex((row) => row.dataset.key === itemKey(item))
-    const { bot, number, title, questionId } = item
-    // the person has just seen what it asks: a card they closed does not open for it
-    if (questionId)
-      setPlace((now) => {
-        const asks = now.closed[thread.id]
-        return asks ? { ...now, closed: { ...now.closed, [thread.id]: [...asks, questionId] } } : now
-      })
+    const { bot, number, title } = item
     if (!isPinned(await changeThread({ do: 'add', thread: thread.id, bot, number }), item)) return
     say(t().focus.added(title, thread.name))
     fold(itemKey(item))
@@ -1261,7 +1236,8 @@ export function App() {
       setTimeout(() => rowButton(item)?.focus(), 100)
       return
     }
-    if (!isOpen(item)) void toggleItem(item)
+    if (isOpen(item)) markSeen(item)
+    else void toggleItem(item)
     setTimeout(() => document.getElementById(`item-${itemKey(item)}`)?.scrollIntoView({ block: 'start' }), 100)
   }, [focus, board, placeRead])
 
@@ -1470,8 +1446,7 @@ export function App() {
     draft: (item: BotItem) => drafts[itemKey(item)],
     onDraft: (item: BotItem, draft: Draft | null) => {
       setDraft(item, draft)
-      // answering a card that opened by itself is choosing it: it is the one to find again
-      if (itemKey(item) === open.main) moveTo({ chosen: open.main })
+      if (isFresh(item)) markSeen(item)
     },
     evidence: evidenceHere,
     details,
@@ -1509,7 +1484,7 @@ export function App() {
             onPress=${() => editThread(thread)}
           />${
             itemKey(item) === open.aside
-              ? html`<button class="act" onClick=${() => fold(open.aside!, true)}>${t().turn.close}</button>`
+              ? html`<button class="act" onClick=${() => void toggleItem(item)}>${t().turn.close}</button>`
               : null
           }${editForm(thread)}`
       }
@@ -1558,7 +1533,10 @@ export function App() {
     open=${statusOpen}
     onToggle=${() => setStatusOpen(!statusOpen)}
   />`
-  const openAt = yours.findIndex((view) => view.entries.some((one) => itemKey(one) === open.main))
+  const openAt = yours.findIndex((view) => {
+    const item = shownIn(view)
+    return item !== null && isOpen(item)
+  })
   const snoozedShown = view.snoozed.filter((item) => snoozedOpen || itemKey(item) === openInView)
   // the list: everything, or with threads pinned what is in none of them
   const allItems = html`<div class="filters">
@@ -1760,7 +1738,7 @@ export function App() {
                       <span>${t().turn.yours}</span>
                       ${
                         room === 'narrow' && openAt >= 0
-                          ? html`<button class="act" onClick=${() => fold(open.main!, true)}>
+                          ? html`<button class="act" onClick=${() => void toggleItem(shownIn(yours[openAt]!)!)}>
                               <span class="chevron up"><${Icon} name="chevron" size=${12} /></span>${t().turn.fold}
                             </button>`
                           : null
