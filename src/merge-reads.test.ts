@@ -137,7 +137,7 @@ async function readAgain(minutes: number): Promise<Board> {
 }
 
 for (const [what, move] of [
-  ['its status', { status: 'in_progress', question: null }],
+  ['its status', { status: 'waiting' }],
   ['its question', { question: { ...row(1).question, eventId: 'ask-1b' } }]
 ] as const)
   test(`an item that changes ${what} has its own pull requests read again at once, the others’ not`, async () => {

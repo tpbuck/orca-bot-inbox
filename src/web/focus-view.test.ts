@@ -143,6 +143,25 @@ test('a line says Ready to merge in green, and counts what is asked beside the m
     assert.deepEqual(line([merging, bin]), ['need: 1 question', 'go: Ready to merge'])
   }))
 
+test('in the list of its items one says Ready to merge, unless it is snoozed', () =>
+  inLanguage('en', () => {
+    const pr = { repo: 'example/garden-app', number: 7 }
+    const merge = { base: 'main', head: 'abc', mergeable: 'MERGEABLE' as const, changesRequested: false }
+    const quality = { [itemKey(beds)]: [{ ...pr, state: 'none' as const, checks: [], merge }] }
+    const state = (fields: Partial<BotItem>) => {
+      const one = { ...beds, prs: [{ ...pr, url: '', title: null, state: 'open' as const, checks: null }], ...fields }
+      const thread = threadOf(one)
+      const view = threadView(thread, board([one], [thread], { quality }))
+      const drawn = findAll(draw(ItemList({ view, now: NOW, onOpenItem: no })), withClass('thread-item-state'))
+      return { text: textOf(drawn).trim(), green: findAll(drawn, withClass('is-merge')).length > 0 }
+    }
+    const saidReady = ['example/garden-app#7']
+    assert.deepEqual(state({ saidReady }), { text: 'Ready to merge', green: true })
+    assert.deepEqual(state({}), { text: 'Needs your answer', green: false })
+    const snoozed = state({ saidReady, snoozedUntil: NOW + DAY })
+    assert.ok(!snoozed.green && !snoozed.text.includes('Ready'), JSON.stringify(snoozed))
+  }))
+
 test('a line of the bots says what would wait on a look first: a new item, a stall; else what they do', () =>
   inLanguage('en', () => {
     assert.deepEqual(lineOf([working]), ['Working'])
