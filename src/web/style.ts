@@ -421,7 +421,11 @@ a:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; border-ra
    presses on its place for as long as it is there */
 .told { position: sticky; top: 6px; z-index: 5; height: 0; margin-bottom: -12px; }
 .announce { display: flex; align-items: center; gap: 8px; height: 28px; margin: 0; padding: 0 10px; border: 1px solid var(--input); border-radius: 9px; background: var(--surface); font-size: 12px; color: var(--sent-ink); }
-.announce .small-button { margin-left: auto; }
+.announce .small-button { flex: none; margin-left: auto; }
+.said { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* narrow, the words take two lines, and every line of the bar has room for them: no Undo moves as another line changes */
+main:not(.wide) .announce { height: 44px; }
+main:not(.wide) .said { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 16px; white-space: normal; overflow-wrap: anywhere; }
 kbd { font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px; border: 1px solid var(--border); border-radius: 3px; color: inherit; opacity: .6; }
 .keys { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: -4px 4px 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--muted); font-size: 11.5px; }
 .keys dt { white-space: nowrap; }
@@ -613,7 +617,13 @@ kbd { font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px;
 .line-acts { display: flex; gap: 2px; padding-left: 4px; border-radius: 6px; background: var(--hover-solid); opacity: 0; pointer-events: none; }
 .pile-rows li:not(.expanded):not(:has(.under)):is(:hover, :focus-within) :is(.when, .row-arrow) { visibility: hidden; }
 .pile-rows li:is(:hover, :focus-within) > .line-acts { opacity: 1; pointer-events: auto; }
+/* a mouse shows them before it presses them; just after a row slid under it they are not shown yet, and the press must not go through them to the row */
+@media (hover: hover) { .line-acts { pointer-events: auto; } }
 .pile-rows li:not(.expanded) > .row-undo { min-width: 64px; justify-content: center; margin: 0; background: var(--surface); }
+/* a row that slid under the pointer: its buttons take no press until the pointer moves (at-hand.ts) */
+li:hover:not([data-at-hand]) > :is(.row-undo:not(.gone), .line-acts) { cursor: default; }
+li:hover:not([data-at-hand]) > .row-undo:not(.gone, :focus-visible), li:hover:not([data-at-hand]) > .line-acts > .icon-button:not(:focus-visible) { opacity: .35; cursor: default; }
+li:hover:not([data-at-hand]) > .line-acts > .icon-button:not(:focus-visible)::after { display: none; }
 .row-undo.gone { border-color: transparent; color: var(--sent-ink); cursor: default; }
 .row-undo.gone:hover { background: var(--surface); }
 .icon-button.send { position: relative; color: var(--fg); }

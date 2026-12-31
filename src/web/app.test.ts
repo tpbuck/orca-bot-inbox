@@ -59,6 +59,10 @@ type Panel = {
   type: (words: string, field?: MountedNode) => Promise<void>
   /** Time goes by with the panel open and the board not read again. */
   pass: (ms: number) => Promise<void>
+  /** The pointer moved over a row of the list, on its nth button, `off` px from the middle of it. */
+  point: (number: number, nth: number, off?: number) => Promise<void>
+  /** The button pressed where the pointer is, whatever is under it by now; `count` as the browser counts a double press. */
+  click: (count?: number) => Promise<void>
 }
 type World = {
   width?: number
@@ -142,12 +146,17 @@ async function panel(
   const ticks = new Set<() => void>()
   const root = new MountedNode('root')
   const timers = new Set<ReturnType<typeof setTimeout>>()
+  const slow = new Set<ReturnType<typeof setTimeout>>()
   const answerTo = (name: string, input: unknown): unknown => {
     asked.push({ name, input })
     if (name === 'thread.change') apply(input as ThreadChange)
     if (name === 'item.answer') {
       const reason = refuses()
       return reason === null ? { sent: true } : { sent: false, reason }
+    }
+    if (name === 'item.snooze') {
+      const { number, bot, until } = input as { number: number; bot: string; until: number | null }
+      items = items.map((one) => (one.number === number && one.bot === bot ? { ...one, snoozedUntil: until } : one))
     }
     if (name === 'item.nudge') return { sent: true }
     if (name === 'chat.open') return { opened: true }
@@ -203,6 +212,7 @@ async function panel(
     setTimeout: (run: () => void, ms = 0) => {
       const timer = wait(run, ms / FASTER)
       timers.add(timer)
+      if (ms >= 1_000) slow.add(timer)
       return timer
     },
     // the panel reads the board again every few minutes, which no test waits for; its clock runs by `pass`
@@ -224,6 +234,13 @@ async function panel(
     root
       .all('button')
       .find((one) => [one.attributes['aria-label'], one.text.trim(), one.all('.label')[0]?.text].includes(label))
+  // the rows of the list one under the other, each 30 px high, with a button every 30 px
+  const pointer = { clientX: 0, clientY: 0 }
+  const listRows = () => root.all('.pile-rows li')
+  const under = (x: number, y: number) => {
+    const row = listRows()[Math.floor(y / 30)]
+    return row?.all('.line-acts button, .row-undo')[Math.floor(x / 30)] ?? row ?? null
+  }
   let page = root
   const open = async () => {
     page = root.appendChild(new MountedNode('body'))
@@ -299,10 +316,22 @@ async function panel(
         ahead += ms
         ticks.forEach((tick) => tick())
         await settle()
+      },
+      point: async (number, nth, off = 0) => {
+        Object.assign(document, { elementFromPoint: under })
+        const at = listRows().findIndex((row) => row.attributes.id === `item-${BOT}#${number}`)
+        Object.assign(pointer, { clientX: nth * 30 + 15 + off, clientY: at * 30 + 15 })
+        await tell('document pointermove', { ...pointer, target: under(pointer.clientX, pointer.clientY) })
+      },
+      click: async (count = 1) => {
+        under(pointer.clientX, pointer.clientY)?.send('click', { detail: count })
+        await settle()
       }
     })
     assert.deepEqual(host.refusals, [], 'Orca takes all the panel sends')
   } finally {
+    // an answer still on its way must not reach the next panel; what draws is left to end
+    slow.forEach((timer) => clearTimeout(timer))
     render(null as never, page as unknown as HTMLElement)
     Date.now = realNow
     for (const [name, was] of own)
@@ -734,7 +763,7 @@ for (const pinned of [false, true])
           const merging = press('Merge')
           await change([mergedNow(1), ask(2)])
           await merging
-          assert.match(root.text, /Merged example\/garden-app#42\. Garden Builder has your answer\./)
+          assert.match(root.text, /Merged example\/garden-app#42 for 1, Item 1\. Garden Builder has your answer\./)
           assert.equal(root.all('li.expanded').length, 0, 'the card folds, as after an answer')
           const place = pinned
             ? root.all('.bots .thread')[0]!
@@ -3800,13 +3829,16 @@ for (const width of [380, 1087, 2880]) {
             await settle(200)
             assert.deepEqual(openCards(root), [2])
             assert.match(root.all('.thread-items .here')[0]!.text, /Item 2/)
-            assert.match(told(root)[0]!, /^item 1 ?"Yes" leaves in a few seconds ?Undo$/)
+            assert.match(told(root)[0]!, /^"Yes" to 1, Item 1, leaves in a few seconds ?Undo$/)
             assert.ok(button('Undo sending Yes'))
             if (undone) await press('Undo sending Yes')
             await settle(4_500)
             assert.deepEqual(openCards(root), [2], 'the card stays as it was')
             assert.equal(root.all('.told button').length, 0)
-            assert.match(told(root)[0]!, undone ? /^"Yes" was taken back$/ : /^"Yes" sent to Garden Builder/)
+            assert.match(
+              told(root)[0]!,
+              undone ? /^"Yes" to 1, Item 1, was taken back$/ : /^"Yes" to 1, Item 1, was sent to Garden Builder/
+            )
             assert.deepEqual(
               sent(asked),
               undone
@@ -4060,7 +4092,7 @@ for (const width of [380, 1087, 2880])
           assert.deepEqual(bar(), [], 'its own card says it')
           await choose(on, /^\s*Quiet 5\+ days/)
           assert.deepEqual(rowsIn(root), [4])
-          assert.match(bar()[0]!, /^item 2 ?"Yes" leaves in a few seconds ?Undo$/)
+          assert.match(bar()[0]!, /^"Yes" to 2, Item 2, leaves in a few seconds ?Undo$/)
           await press('Undo sending Yes')
           assert.deepEqual(bar(), [])
           await choose(on, /^\s*Show all/)
@@ -4108,13 +4140,13 @@ for (const width of [380, 1087, 2880]) {
           await press('Yes')
           await go(3)
           assert.deepEqual(
-            told(root).map((line) => line.replace(/ ?"Yes".*seconds ?/, ' ')),
-            ['item 1 Undo', 'item 2 Undo']
+            told(root).map((line) => line.replace(/^"Yes" to |, leaves.*seconds ?/g, ' ').trim()),
+            ['1, Item 1 Undo', '2, Item 2 Undo']
           )
           await settle(1_500)
           assert.equal(sent(asked).length, 1)
-          assert.match(told(root)[0]!, /^"Yes" sent to Garden Builder/)
-          assert.match(told(root)[1]!, /^item 2.*Undo$/, 'in the place it had')
+          assert.match(told(root)[0]!, /^"Yes" to 1, Item 1, was sent to Garden Builder/)
+          assert.match(told(root)[1]!, /^"Yes" to 2, Item 2.*Undo$/, 'in the place it had')
           await settle(3_500)
           assert.equal(sent(asked).length, 2)
           assert.equal(root.all('.told button').length, 0)
@@ -4213,7 +4245,7 @@ for (const width of [380, 1087, 2880]) {
           undo.press()
           await settle(4_500)
           assert.deepEqual(sent(asked), [])
-          assert.match(told(root)[0]!, /^"Yes" was taken back$/)
+          assert.match(told(root)[0]!, /^"Yes" to \d, Item \d, was taken back$/)
           assert.ok(!lineOf(root, 2).includes('not sent'), 'nothing is left of it')
           await press('Reply Yes to Garden Builder')
           await settle(4_100)
@@ -4237,10 +4269,6 @@ for (const width of [380, 1087, 2880]) {
           assert.deepEqual(rowsIn(root), order, 'the rows stay where they are')
           await settle(5_000)
           assert.notDeepEqual(rowsIn(root), order)
-          // what slid under the pointer a moment ago is not answered
-          await press('Reply Yes to Garden Builder')
-          await settle(4_500)
-          assert.equal(sent(asked).length, 1)
         },
         {},
         {},
@@ -4295,6 +4323,7 @@ for (const width of [380, 1087, 2880]) {
           assert.deepEqual(acts(5), ['Pin Item 5 as a new thread'], 'it does not wait on the person')
           await press('Snooze until tomorrow, 9 AM')
           assert.equal(asked.filter((one) => one.name === 'item.snooze').length, 1)
+          await press('Undo snoozing 2, Item 2')
           for (const number of [2, 3]) await press(`Pin Item ${number} as a new thread`)
           assert.equal(root.all('li.thread').length, 3)
           await press('Pin Item 4 as a new thread')
@@ -4415,6 +4444,310 @@ test(
       {},
       {},
       { details: () => ({ decisions: [], explanation: 'Planted.\n\nplan.md', files }) }
+    )
+  })
+)
+
+/** What a press on a row did, by item: its answer on its way, its snooze or its pin. */
+const didTo = ({ root, asked }: Panel) => [
+  ...[
+    ...new Set([
+      ...root.all('.pile-rows .row-undo').map((undo) => rowNumber(undo.closest('li')!.all('.item')[0]!)),
+      ...sent(asked).map((one) => (one as { number: number }).number)
+    ])
+  ].map((number) => `reply ${number}`),
+  ...asked.flatMap(({ name, input }) => {
+    const { do: what, number, until } = (input ?? {}) as { do?: string; number: number; until?: number | null }
+    if (name === 'item.snooze') return [`${until === null ? 'wake' : 'snooze'} ${number}`]
+    return name === 'thread.change' && what === 'pin' ? [`pin ${number}`] : []
+  })
+]
+const PRESSES = ['reply', 'snooze', 'pin']
+const six = () => [1, 2, 3, 4, 5, 6].map((n) => ask(n))
+/** What bots do to the rows above item 4, or to item 4 itself. */
+const MOVED: [string, () => BotItem[]][] = [
+  ['a new row above', () => [...six(), ask(9, { activityAt: Date.now() })]],
+  ['a row gone above', () => six().filter(({ number }) => number !== 2)],
+  ['a row above moved to another group', () => six().map((one) => (one.number === 2 ? ask(2, working) : one))],
+  ['its own row moved to another group', () => six().map((one) => (one.number === 4 ? ask(4, working) : one))]
+]
+
+for (const [what, after] of MOVED)
+  test(
+    `a press on a row button does nothing once ${what} put another row under the pointer, until the pointer moves`,
+    inEnglish(async () => {
+      for (const [nth, act] of PRESSES.entries())
+        await panel(six(), [], async (on) => {
+          const { root, point, click, change, settle } = on
+          await point(4, nth)
+          await change(after())
+          await click()
+          assert.deepEqual(didTo(on), [], `${act}: nothing at once`)
+          await settle(10_000)
+          await click()
+          assert.deepEqual(didTo(on), [], `${act}: nor ten seconds later`)
+          assert.equal(root.all('li[data-at-hand]').length, 1, 'only the row the pointer moved on is ready')
+          // a hand that trembles has not moved to the row
+          const now = rowsIn(root)[six().findIndex(({ number }) => number === 4)]!
+          await point(now, nth, 3)
+          await click()
+          assert.deepEqual(didTo(on), [], `${act}: nothing for 3 px`)
+          await point(now, nth, 9)
+          await click()
+          assert.deepEqual(didTo(on), [`${act} ${now}`], 'the pointer moved: the first press works')
+        })
+    })
+  )
+
+test(
+  'a press on a row button works at once on the row the pointer moved to, and when the rows come back under it',
+  inEnglish(async () => {
+    for (const [nth, act] of PRESSES.entries())
+      await panel(six(), [], async (on) => {
+        await on.point(2, nth)
+        await on.point(4, nth)
+        await on.change([...six(), ask(9, { activityAt: Date.now() })])
+        await on.change(six())
+        await on.click()
+        assert.deepEqual(didTo(on), [`${act} 4`])
+      })
+  })
+)
+
+test(
+  'a second press where the row was does nothing to the next one, for each button of a row',
+  inEnglish(async () => {
+    for (const [nth, act] of PRESSES.entries())
+      await panel(six(), [], async (on) => {
+        await on.point(4, nth)
+        await on.click()
+        await on.click()
+        await on.settle(10_000)
+        await on.click()
+        const other = didTo(on).filter((one) => !one.endsWith(' 4'))
+        assert.deepEqual(other, [], act)
+      })
+    await panel(six(), [], async (on) => {
+      await on.point(4, 0)
+      await on.click()
+      await on.click(2)
+      assert.deepEqual(didTo(on), ['reply 4'], 'a double press gives the reply, and does not take it back')
+    })
+  })
+)
+
+test(
+  'the check answers no question that came in the place of the one the pointer was moved to',
+  inEnglish(() =>
+    panel(six(), [], async (on) => {
+      await on.point(4, 0)
+      await on.change(six().map((one) => (one.number === 4 ? asksNew(4) : one)))
+      await on.click()
+      assert.deepEqual(didTo(on), [])
+      await on.point(4, 0, 9)
+      await on.click()
+      assert.deepEqual(didTo(on), ['reply 4'])
+    })
+  )
+)
+
+test(
+  'the Undo of a row works without moving the pointer, and never takes back the answer of another row',
+  inEnglish(() =>
+    panel(six(), [], async (on) => {
+      const { root, asked, point, click, change, settle } = on
+      await point(4, 0)
+      await click()
+      await click()
+      assert.deepEqual(didTo(on), [], 'taken back')
+      await click()
+      await point(3, 0)
+      await click()
+      await point(4, 0)
+      await change([...six(), ask(9, { activityAt: Date.now() })])
+      await click()
+      await settle(4_500)
+      assert.deepEqual(
+        sent(asked)
+          .map((one) => (one as { number: number }).number)
+          .sort(),
+        [3, 4]
+      )
+      assert.equal(root.all('.told button').length, 0)
+    })
+  )
+)
+
+test(
+  'keys act on the row they are on, wherever the pointer rests and whatever moved',
+  inEnglish(() =>
+    panel(six(), [], async (on) => {
+      const { root, point, change, key } = on
+      await point(2, 0)
+      const check = root.querySelector(`li[id="item-${BOT}#4"]`)!.all('.send')[0]!
+      check.focus()
+      await change([...six(), ask(9, { activityAt: Date.now() })])
+      // Enter on a button is a click that no pointer made
+      check.send('click', { detail: 0 })
+      await on.settle()
+      assert.deepEqual(didTo(on), ['reply 4'])
+      root.querySelector(`button.item[data-key="${BOT}#5"]`)!.focus()
+      await change(six())
+      await key('r')
+      assert.deepEqual(didTo(on), ['reply 4', 'snooze 5'])
+    })
+  )
+)
+
+test(
+  'a snooze is said with the number and the title, and can be taken back for four seconds',
+  inEnglish(() =>
+    panel(six(), [], async (on) => {
+      const { root, press, point, click, settle } = on
+      await point(4, 1)
+      await click()
+      assert.match(told(root)[0]!, /^4, Item 4: snoozed until .* ?Undo$/)
+      await press('Undo snoozing 4, Item 4')
+      assert.deepEqual(didTo(on), ['snooze 4', 'wake 4'])
+      assert.ok(rowsIn(root).includes(4))
+      assert.deepEqual(told(root), [])
+      await point(5, 1)
+      await click()
+      await settle(4_200)
+      assert.match(told(root)[0]!, /^5, Item 5: snoozed until/)
+      assert.equal(root.all('.told button').length, 0)
+      await settle(3_000)
+      assert.deepEqual(told(root), [])
+    })
+  )
+)
+
+test(
+  'the bar names the item with its number and title, a long one cut short, whatever it says of it',
+  inEnglish(() =>
+    panel(
+      [ask(1), ask(2), ask(3, { title: 'Fix the hose by the pond before the first frost comes' })],
+      [],
+      async (on) => {
+        const { root, press, settle } = on
+        const hose = '3, Fix the hose by the pond before the fir…'
+        await on.point(3, 0)
+        await on.click()
+        assert.match(told(root)[0]!, /^"Yes" to 3, Fix the hose/)
+        assert.ok(told(root)[0]!.startsWith(`"Yes" to ${hose}, leaves in a few seconds`), told(root)[0])
+        await settle(4_500)
+        assert.ok(told(root)[0]!.startsWith(`${hose}: Answered, not sent: the NAS is away`), told(root)[0])
+        await press('Pin Item 1 as a new thread')
+        await pressItem(on, 2)
+        await press('Add to a thread')
+        assert.ok(told(root).includes('2, Item 2 added to Item 1'), told(root).join())
+      },
+      {},
+      {},
+      { details: none, refuses: () => 'the NAS is away' }
+    )
+  )
+)
+
+test(
+  'a one-press reply that is taken back leaves the question new; one that was sent does not',
+  inEnglish(() =>
+    panel(
+      six(),
+      [],
+      async (on) => {
+        const { root, press, point, click, settle } = on
+        const isNew = () => root.querySelector(`li[id="item-${BOT}#4"]`)!.all('.unread.on').length === 1
+        assert.ok(isNew())
+        await point(4, 0)
+        await click()
+        await press('Undo sending Yes')
+        assert.ok(isNew())
+        await click()
+        await settle(4_500)
+        assert.equal(sent(on.asked).length, 1)
+        assert.ok(!isNew())
+      },
+      {},
+      {},
+      { details: none, stored: [['seen', {}]] }
+    )
+  )
+)
+
+test(
+  'a new question that was snoozed unopened is new when it comes back; one that was opened is not',
+  inEnglish(() =>
+    panel(
+      six(),
+      [],
+      async (on) => {
+        const { root, point, click, pass, press } = on
+        const isNew = (number: number) =>
+          root.querySelector(`li[id="item-${BOT}#${number}"]`)!.all('.unread.on').length === 1
+        await point(4, 1)
+        await click()
+        await pressItem(on, 5)
+        await press('Snooze until…')
+        root
+          .all('button')
+          .find((one) => /^\s*Tomorrow/.test(one.text))!
+          .press()
+        await on.settle()
+        assert.deepEqual(didTo(on), ['snooze 4', 'snooze 5'])
+        await pass(2 * DAY)
+        assert.ok(isNew(4))
+        assert.ok(!isNew(5))
+      },
+      {},
+      {},
+      { details: none, stored: [['seen', {}]] }
+    )
+  )
+)
+
+for (const pins of [[], [pin(4)]])
+  test(
+    `an item that closed while its card was open does not open by itself once it is asked again, ${pins.length ? 'in a thread' : 'in the list'}`,
+    inEnglish(async () => {
+      for (const collapsed of [false, true])
+        await panel(
+          six(),
+          pins,
+          async (on) => {
+            const { root, change, reopen } = on
+            assert.deepEqual(allOpen(root), [4])
+            await change(six().filter(({ number }) => number !== 4))
+            if (collapsed) await reopen()
+            await change(six().map((one) => (one.number === 4 ? asksNew(4) : one)))
+            assert.deepEqual(allOpen(root), [])
+            if (collapsed) await reopen()
+            assert.deepEqual(allOpen(root), [])
+          },
+          {},
+          {},
+          { opened: 4, details: none }
+        )
+    })
+  )
+
+test(
+  'a card stays open while its bot is still being read, whose items may be missing until then',
+  inEnglish(() => {
+    let reading: string[] = []
+    return panel(
+      six(),
+      [],
+      async (on) => {
+        reading = [BOT]
+        await on.change(six().filter(({ number }) => number !== 4))
+        reading = []
+        await on.change(six())
+        assert.deepEqual(allOpen(on.root), [4])
+      },
+      {},
+      {},
+      { opened: 4, details: none, reading: () => reading }
     )
   })
 )

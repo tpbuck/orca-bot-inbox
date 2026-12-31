@@ -226,16 +226,16 @@ export function LineActs({
   replies: boolean
   /** The thread to replace is being asked; null when a press pins at once. */
   choosing: boolean | null
-  onReply: () => void
+  onReply: (event: MouseEvent) => void
   /** None for what does not wait on the person. */
-  onSnooze: (() => void) | null
-  onPin: () => void
+  onSnooze: ((event: MouseEvent) => void) | null
+  onPin: (event: MouseEvent) => void
 }) {
   const strings = t().panel
   const reply = replies ? item.quickReply?.label : undefined
   /** The reply is given without seeing them. */
   const withPictures = (words: string) => (item.pictures ? `${words}, ${strings.withPictures(item.pictures)}` : words)
-  return html`<span class="line-acts">
+  return html`<span class="line-acts" data-asks=${item.questionId ?? undefined}>
     ${
       reply
         ? html`<button

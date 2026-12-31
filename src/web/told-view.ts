@@ -3,31 +3,31 @@
 // few seconds after: a press meant for Undo that comes too late lands on words, not on what is under them.
 import { html } from '../vendor/preact.mjs'
 import { t } from '../i18n'
-import type { BotItem } from '../protocol'
-import { ItemNumber } from './meta-view'
 
+/** The most of a title, and of a reply, the bar has room for. */
+const LONGEST = 40
+export const cut = (words: string) => (words.length > LONGEST ? `${words.slice(0, LONGEST - 1).trimEnd()}…` : words)
+/** The item as the bar names it. */
+export const named = ({ number, title }: { number: number; title: string }) => `${number}, ${cut(title)}`
+
+export type Undo = { label: string; act: () => void }
 export type Told = {
   /** The item it is about, by key; empty for anything else. */
   id: string
   text: string
-  /** The answer it speaks of, while that can be taken back here: its own row or card is not in sight. */
-  leaving: { item: BotItem; reply: string } | null
+  /** What takes it back, while that can be done here: the row or the card of an answer has its own in sight. */
+  undo: Undo | null
 }
 
-export function ToldBar({ told, onUndo }: { told: readonly Told[]; onUndo: (item: BotItem) => void }) {
-  const strings = t().panel
+export function ToldBar({ told }: { told: readonly Told[] }) {
   return html`<div class="told" role="status" aria-live="polite">
     ${told.map(
-      ({ id, text, leaving }) =>
+      ({ id, text, undo }) =>
         html`<p key=${id} class="announce" title=${text}>
-          ${leaving ? html`<${ItemNumber} number=${leaving.item.number} />` : null}<span class="clamp1">${text}</span>${
-            leaving
-              ? html`<button
-                  class="small-button"
-                  aria-label=${strings.undoLabel(leaving.reply)}
-                  onClick=${() => onUndo(leaving.item)}
-                >
-                  ${strings.undo}
+          <span class="said">${text}</span>${
+            undo
+              ? html`<button class="small-button" aria-label=${undo.label} onClick=${undo.act}>
+                  ${t().panel.undo}
                 </button>`
               : null
           }

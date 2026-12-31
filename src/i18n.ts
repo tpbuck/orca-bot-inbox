@@ -204,7 +204,7 @@ const en = {
     cancel: 'Cancel',
     merging: (pr: string) => `Merging ${pr}…`,
     merged: (pr: string) => `Merged ${pr}`,
-    answered: (pr: string, bot: string) => `Merged ${pr}. ${bot} has your answer.`,
+    answered: (pr: string, item: string, bot: string) => `Merged ${pr} for ${item}. ${bot} has your answer.`,
     /** The reply one press gives when the merge may not be all the question asks. */
     iMerged: 'I merged it',
     iMergedTip: (question: string) => `Answer "I merged it" to: ${question}`,
@@ -432,6 +432,15 @@ const en = {
     backInList: (title: string) => `${title} is back in the list`,
     notSaved: 'Focus could not be changed'
   },
+  /** What the bar over the threads says; `item` is a number and a title. */
+  told: {
+    leaves: (reply: string, item: string) => `"${reply}" to ${item}, leaves in a few seconds`,
+    takenBack: (reply: string, item: string) => `"${reply}" to ${item}, was taken back`,
+    sent: (reply: string, item: string, bot: string) =>
+      `"${reply}" to ${item}, was sent to ${bot}. It stays in the list until ${bot} reads it.`,
+    snoozed: (item: string, day: string) => `${item}: snoozed until ${day}`,
+    undoSnooze: (item: string) => `Undo snoozing ${item}`
+  },
   turn: {
     yours: 'Your turn',
     next: 'Next, also needs you',
@@ -617,7 +626,6 @@ const en = {
     undoLabel: (reply: string) => `Undo sending ${reply}`,
     undo: 'Undo',
     undoTitle: (reply: string) => `Undo sending "${reply}" (4s)`,
-    takenBack: (reply: string) => `"${reply}" was taken back`,
     sendingNow: 'Sending',
     sentHere: 'Sent',
     sentShort: (bot: string) => `Sent to ${bot}`,
@@ -632,8 +640,6 @@ const en = {
     answerLeaves: (reply: string) => `"${reply}" leaves in a few seconds`,
     withPictures: (count: number) => `${count} ${plural(count, 'picture', 'pictures')} with the question`,
     itemWord: 'item',
-    quickSent: (reply: string, bot: string, number: number) =>
-      `"${reply}" sent to ${bot}. Item ${number} stays in the list until ${bot} reads it.`,
     chatNotOpened: 'The chat could not be opened',
     refresh: 'Refresh',
     readFailed: 'The items could not be read.',
@@ -819,7 +825,7 @@ const fr: Strings = {
     cancel: 'Annuler',
     merging: (pr) => `Fusion de ${pr}…`,
     merged: (pr) => `${pr} fusionnée`,
-    answered: (pr, bot) => `${pr} fusionnée. ${bot} a ta réponse.`,
+    answered: (pr, item, bot) => `${pr} fusionnée pour ${item}. ${bot} a ta réponse.`,
     iMerged: "Je l'ai fusionnée",
     iMergedTip: (question) => `Répondre « Je l'ai fusionnée » à : ${question}`,
     notTold: (bot, reason) => `${bot} n'a pas été prévenu : ${reason}`,
@@ -1034,6 +1040,14 @@ const fr: Strings = {
     backInList: (title) => `${title} : de retour dans la liste`,
     notSaved: "Focus n'a pas pu être modifié"
   },
+  told: {
+    leaves: (reply, item) => `« ${reply} » pour ${item}, part dans quelques secondes`,
+    takenBack: (reply, item) => `« ${reply} » pour ${item}, n'est pas parti`,
+    sent: (reply, item, bot) =>
+      `« ${reply} » pour ${item}, envoyé à ${bot}. La carte reste dans la liste jusqu'à ce qu'il la lise.`,
+    snoozed: (item, day) => `${item} : reportée au ${day}`,
+    undoSnooze: (item) => `Annuler le report de ${item}`
+  },
   turn: {
     yours: 'À toi',
     next: "Ensuite, t'attend aussi",
@@ -1215,7 +1229,6 @@ const fr: Strings = {
     undoLabel: (reply) => `Annuler l'envoi de ${reply}`,
     undo: 'Annuler',
     undoTitle: (reply) => `Annuler l'envoi de « ${reply} » (4 s)`,
-    takenBack: (reply) => `« ${reply} » n'est pas parti`,
     sendingNow: 'Envoi en cours',
     sentHere: 'Envoyée',
     sentShort: (bot) => `Envoyée à ${bot}`,
@@ -1230,8 +1243,6 @@ const fr: Strings = {
     answerLeaves: (reply) => `« ${reply} » part dans quelques secondes`,
     withPictures: (count) => `${count} ${plural(count, 'image', 'images')} avec la question`,
     itemWord: 'carte',
-    quickSent: (reply, bot, number) =>
-      `« ${reply} » envoyé à ${bot}. La carte ${number} reste dans la liste jusqu'à ce qu'il la lise.`,
     chatNotOpened: "Le chat n'a pas pu être ouvert",
     refresh: 'Rafraîchir',
     readFailed: "Les cartes n'ont pas pu être lues.",
@@ -1409,7 +1420,7 @@ const ko: Strings = {
     cancel: '취소',
     merging: (pr) => `${pr} 병합 중…`,
     merged: (pr) => `${pr} 병합됨`,
-    answered: (pr, bot) => `${pr} 병합됨. ${bot}에게 답변을 보냈습니다.`,
+    answered: (pr, item, bot) => `${item}: ${pr} 병합됨. ${bot}에게 답변을 보냈습니다.`,
     iMerged: '병합했습니다',
     iMergedTip: (question) => `「병합했습니다」로 답변: ${question}`,
     notTold: (bot, reason) => `${bot}에게 알리지 못했습니다: ${reason}`,
@@ -1617,6 +1628,14 @@ const ko: Strings = {
     backInList: (title) => `${title} 항목이 목록으로 돌아감`,
     notSaved: '집중을 변경하지 못했습니다'
   },
+  told: {
+    leaves: (reply, item) => `${item}: 「${reply}」 답변이 몇 초 뒤 전송됩니다.`,
+    takenBack: (reply, item) => `${item}: 「${reply}」 답변을 보내지 않았습니다.`,
+    sent: (reply, item, bot) =>
+      `${item}: ${bot}에게 「${reply}」 답변을 보냈습니다. ${bot}에서 읽을 때까지 목록에 남습니다.`,
+    snoozed: (item, day) => `${item}: ${day}까지 미룸`,
+    undoSnooze: (item) => `${item} 미루기 취소`
+  },
   turn: {
     yours: '내 차례',
     next: '다음, 역시 답변 필요',
@@ -1784,7 +1803,6 @@ const ko: Strings = {
     undoLabel: (reply) => `「${reply}」 전송 취소`,
     undo: '취소',
     undoTitle: (reply) => `「${reply}」 전송 취소 (4초)`,
-    takenBack: (reply) => `「${reply}」 답변을 보내지 않았습니다.`,
     sendingNow: '전송 중',
     sentHere: '전송됨',
     sentShort: (bot) => `${bot}에게 전송됨`,
@@ -1799,8 +1817,6 @@ const ko: Strings = {
     answerLeaves: (reply) => `「${reply}」 답변이 몇 초 뒤 전송됩니다.`,
     withPictures: (count) => `질문에 그림 ${count}개`,
     itemWord: '항목',
-    quickSent: (reply, bot, number) =>
-      `${bot}에게 「${reply}」 답변을 보냈습니다. ${bot}에서 읽을 때까지 ${number}번 항목이 목록에 남습니다.`,
     chatNotOpened: '채팅을 열지 못했습니다.',
     refresh: '새로 고침',
     readFailed: '항목을 읽지 못했습니다.',

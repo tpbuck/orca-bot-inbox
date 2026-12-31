@@ -55,6 +55,9 @@ export class MountedNode {
   setAttribute(name: string, value: unknown) {
     this.attributes[name] = String(value)
   }
+  getAttribute(name: string) {
+    return this.attributes[name] ?? null
+  }
   removeAttribute(name: string) {
     delete this.attributes[name]
   }

@@ -64,3 +64,10 @@ test('a place stored by an earlier version is read: its cards are open, and no f
   const before = { ...kept, aside: 'C#1', evidence: { 'A#1:q1': true }, list: 'recent', closed: { t1: ['q1'] } }
   assert.deepEqual(placeFrom(before), { ...NO_PLACE, ...kept })
 })
+
+test('the item of a list that 0.4.8 had hidden is not open after the update', () => {
+  // as 0.4.8 stored it: an item opened in the list of all items, then the evidence of the pinned card in its place
+  const hidden =
+    '{"chosen":null,"aside":null,"reading":"A#1","closed":{},"evidence":{},"list":null,"item":"D#9","editing":null}'
+  assert.deepEqual(placeFrom(JSON.parse(hidden)), NO_PLACE)
+})

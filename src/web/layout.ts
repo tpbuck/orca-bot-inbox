@@ -68,9 +68,11 @@ export function placeFrom(stored: unknown): Place {
   const itemIn = one.itemIn as Partial<Spot> | null | undefined
   const kind = GROUPS.find((each) => each === itemIn?.kind)
   const editing = one.editing as Partial<NonNullable<Place['editing']>> | null | undefined
+  // 0.4.8 kept the item open in a list it had closed since, and showed none
+  const hidden = (one as { list?: unknown }).list === null
   return {
     chosen: textOr(one.chosen, null),
-    item: textOr(one.item, null),
+    item: hidden ? null : textOr(one.item, null),
     itemIn: kind && typeof itemIn?.at === 'number' ? { kind, at: itemIn.at } : null,
     evidence: Array.isArray(one.evidence) ? one.evidence.filter((key) => typeof key === 'string') : [],
     filter: filterFrom(one.filter),
