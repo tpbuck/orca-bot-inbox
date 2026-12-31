@@ -47,6 +47,7 @@ test('a CLI row keeps what the item shows and drops closed items', () => {
     pictures: 0,
     prs: [],
     merged: [],
+    saidReady: [],
     snoozedUntil: null,
     questionId: null,
     questionHash: null,
@@ -380,4 +381,23 @@ test('the laptop and the NAS each count items from 1: an item is found by its bo
   assert.equal(findItem(items, { number: 70 }, servers), here)
   assert.equal(findItem([there], { number: 70 }, servers), there)
   assert.equal(findItem(items, { number: 71 }, servers), undefined)
+})
+
+test('an item keeps what its question says can be merged, linked or not, and never reads that line as the question', () => {
+  const line = 'Ready to merge: https://github.com/acme/app/pull/42'
+  const raw = { number: 90, status: 'needs_you', title: 'Bed map', createdAt: NOW }
+  const links = [{ kind: 'pr', ref: 'Acme/App#42', pr: { state: 'open', title: 'Map' } }]
+  const linked = toBotItem('Seed Keeper', { ...raw, links, question: { text: `Drawn.\n${line}`, gist: 'Merge it?' } })!
+  assert.deepEqual(linked.saidReady, ['acme/app#42'])
+  assert.deepEqual(
+    linked.prs.map((pr) => [pr.repo, pr.title]),
+    [['Acme/App', 'Map']]
+  )
+  const alone = toBotItem('Seed Keeper', { ...raw, question: { text: `${line}\n\nMerge the bed map?` } })!
+  assert.equal(alone.question, 'Merge the bed map?')
+  assert.deepEqual(alone.prs, [
+    { repo: 'acme/app', number: 42, url: 'https://github.com/acme/app/pull/42', title: null, state: null, checks: null }
+  ])
+  assert.equal(toBotItem('Seed Keeper', { ...raw, question: { text: line, gist: line } })!.question, line)
+  assert.deepEqual(toBotItem('Seed Keeper', { ...raw, description: line, question: { text: 'Go?' } })!.saidReady, [])
 })

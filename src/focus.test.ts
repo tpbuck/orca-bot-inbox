@@ -232,23 +232,51 @@ const readyFor = (...items: BotItem[]): Partial<Board> => ({
   )
 })
 
-test('a pull request ready to merge makes it your turn, after an open question and before all else', () => {
-  const [question, ready] = [garden(1), garden(2, { ...working, prs: linked() })]
+/** Its bot says that the pull request can be merged, in the question it asks. */
+const said = { prs: linked(), saidReady: ['example/garden-app#42'] }
+
+test('a pull request ready to merge is counted on the item whose question says so, which is your turn as any question', () => {
+  const [question, ready] = [garden(1), garden(2, said)]
   const items = [question, ready, garden(3, working)]
   const threads = threadOf(items)
   const all = threadView(threads[0]!, board(items, threads, readyFor(ready)))
-  assert.deepEqual([all.state, all.shown?.number, all.questions, all.ready], ['you', 1, 1, 1])
+  assert.deepEqual([all.state, all.shown?.number, all.questions, all.ready], ['you', 1, 2, 1])
   const rest = items.slice(1)
   const later = threadView(threads[0]!, board(rest, threads, readyFor(ready)))
-  assert.deepEqual([later.state, later.shown?.number, later.questions, later.ready], ['merge', 2, 0, 1])
+  assert.deepEqual([later.state, later.shown?.number, later.questions, later.ready], ['you', 2, 1, 1])
+  assert.deepEqual(
+    all.entries.map((one) => one.ready),
+    [0, 1, 0]
+  )
   assert.equal(isYourTurn(later) && isYourTurn(all), true)
-  // merged from the panel a moment ago, or set aside: nothing is asked of you
-  for (const fields of [{ merged: ['example/garden-app#42'] }, { snoozedUntil: NOW + DAY }]) {
+  // merged from the panel a moment ago, set aside, or not said by its bot; at work on something else, it is not yours
+  for (const [fields, yours] of [
+    [{ merged: ['example/garden-app#42'] }, true],
+    [{ saidReady: [] }, true],
+    [{ snoozedUntil: NOW + DAY }, false],
+    [working, false],
+    [{ status: 'waiting' }, false]
+  ] as [Partial<BotItem>, boolean][]) {
     const one = { ...ready, ...fields }
     const view = threadView(threads[0]!, board([one], threads, readyFor(one)))
-    assert.equal(isYourTurn(view), false)
+    assert.equal(isYourTurn(view), yours)
     assert.equal(view.ready, 0)
   }
+})
+
+test('a pull request several items link is ready once: on the one whose question says so', () => {
+  const items = [
+    garden(1, { prs: linked() }),
+    garden(2, said),
+    garden(3, { ...working, prs: linked() }),
+    // its bot asked before, and works on: the line it wrote then counts no more
+    garden(4, { ...said, status: 'waiting' })
+  ]
+  const piles = pilesOf(board(items, [], readyFor(...items)), NOW)
+  assert.deepEqual(
+    piles.ready.map((one) => one.number),
+    [2]
+  )
 })
 
 test('a card counts every question its items ask, not only the first of each', () => {
@@ -401,16 +429,18 @@ test('just after midnight the last hour reaches into yesterday, and earlier toda
 })
 
 test('ready to merge comes before any age', () => {
-  const withPr = { ...working, prs: linked() }
+  const withPr = said
   for (const age of [MINUTE, 2 * DAY, 6 * DAY]) assert.equal(pileAt(NOW - age, NOW, withPr), 'ready')
   assert.equal(pileAt(NOW - 2 * DAY, NOW), 'questions')
   assert.equal(pileAt(NOW - 6 * DAY, NOW, working), null)
+  assert.equal(pileAt(NOW - 6 * DAY, NOW, { ...said, ...working }), null)
+  assert.equal(pileAt(NOW - 2 * DAY, NOW, { prs: linked() }), 'questions', 'its bot does not say so')
   for (const age of [MINUTE, 2 * DAY, 6 * DAY])
     assert.equal(pileAt(NOW - age, NOW, { snoozedUntil: NOW + DAY }), null, 'set aside')
 })
 
 test('each item not pinned that waits on you is counted once, the latest first but the quiet ones oldest first', () => {
-  const withPr = { prs: linked() }
+  const withPr = said
   const items = [
     garden(1),
     garden(2, { activityAt: NOW - 6 * DAY }),
@@ -420,8 +450,7 @@ test('each item not pinned that waits on you is counted once, the latest first b
     garden(6, { activityAt: NOW - 3 * DAY }),
     garden(7, { activityAt: NOW - 2 * DAY }),
     garden(8, { ...withPr, activityAt: NOW - 8 * DAY }),
-    // a question on a ready one is still one item
-    garden(9, { ...working, ...withPr, activityAt: NOW }),
+    garden(9, { ...withPr, activityAt: NOW }),
     garden(10, { ...working, activityAt: NOW }),
     garden(11, { activityAt: NOW, snoozedUntil: NOW + DAY })
   ]

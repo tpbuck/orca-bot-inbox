@@ -176,8 +176,6 @@ export function threadsFrom(stored: unknown): Thread[] {
 /** Whose turn an item is, the one that matters most to the card first: what asks, what is stuck, then what moves. */
 const STATES = [
   'you',
-  /** It asks nothing, and a pull request of it is ready to merge. */
-  'merge',
   'stalled',
   'sent',
   'working',
@@ -193,6 +191,8 @@ export type TurnState = (typeof STATES)[number]
 /** An item of a thread as its card lists it. */
 export type ThreadEntry = Pick<ThreadItem, 'bot' | 'number' | 'title' | 'closed'> & {
   state: TurnState
+  /** How many of its pull requests are ready to merge. */
+  ready: number
   /** The open item, whose card can be opened; null once closed, or while it can't be read. */
   item: BotItem | null
 }
@@ -233,7 +233,6 @@ export const readyOn = (item: BotItem, board: Pick<Board, 'quality' | 'loadedAt'
 function turnOf(item: BotItem, board: Board): TurnState {
   if (isSnoozed(item, board.loadedAt)) return 'snoozed'
   if (asksForYou(item)) return 'you'
-  if (readyOn(item, board).length) return 'merge'
   if (item.stalled) return 'stalled'
   if (hasYourAnswer(item)) return 'sent'
   if (item.status === 'planned') return 'planned'
@@ -251,7 +250,8 @@ export function threadView(thread: Thread, board: Board, answering: readonly Ite
   const entries = thread.items.map((one): ThreadEntry => {
     const item = open.get(itemKey(one)) ?? null
     const state = item ? turnOf(item, board) : one.closed ? 'closed' : 'unread'
-    return { bot: one.bot, number: one.number, title: item?.title ?? one.title, closed: one.closed, state, item }
+    const ready = item ? readyOn(item, board).length : 0
+    return { bot: one.bot, number: one.number, title: item?.title ?? one.title, closed: one.closed, state, ready, item }
   })
   const held = entries.find((one) => one.state === 'you' && answering.includes(itemKey(one)))
   const state = held?.state ?? STATES.find((each) => entries.some((one) => one.state === each)) ?? 'closed'
@@ -272,7 +272,7 @@ export function threadView(thread: Thread, board: Board, answering: readonly Ite
     shown,
     needsYou: entries.filter((one) => one.state === 'you').length,
     questions: entries.reduce((sum, one) => sum + (one.state === 'you' ? 1 + one.item!.moreQuestions : 0), 0),
-    ready: entries.reduce((sum, one) => sum + (one.item ? readyOn(one.item, board).length : 0), 0),
+    ready: entries.reduce((sum, one) => sum + one.ready, 0),
     unread: entries.filter((one) => one.state === 'unread').length,
     done: entries.every((one) => one.state === 'closed'),
     closedAt: Math.max(0, ...entries.map((one) => one.closed?.at ?? 0)),
@@ -281,8 +281,8 @@ export function threadView(thread: Thread, board: Board, answering: readonly Ite
   }
 }
 
-/** A question to answer or a pull request to merge: the thread waits on the person. */
-export const isYourTurn = ({ state }: Pick<ThreadView, 'state'>) => state === 'you' || state === 'merge'
+/** A question to answer, a pull request to merge among them: the thread waits on the person. */
+export const isYourTurn = ({ state }: Pick<ThreadView, 'state'>) => state === 'you'
 
 /** The threads by whose turn it is, each side in the order they were pinned. */
 export const turnsOf = (views: readonly ThreadView[]) => ({
@@ -344,9 +344,9 @@ export function restOf(board: Board): Board {
   return { ...board, items: board.items.filter((item) => !taken.has(itemKey(item))) }
 }
 
-/** The item waits on the person: it asks for an answer or has a pull request to merge, and is not set aside. */
-export const needsYouNow = (item: BotItem, board: Pick<Board, 'quality' | 'loadedAt'>): boolean =>
-  !isSnoozed(item, board.loadedAt) && (asksForYou(item) || readyOn(item, board).length > 0)
+/** The item waits on the person: it asks for an answer, which a merge may be, and is not set aside. */
+export const needsYouNow = (item: BotItem, board: Pick<Board, 'loadedAt'>): boolean =>
+  !isSnoozed(item, board.loadedAt) && asksForYou(item)
 
 /** Where an item not pinned that waits on the person is counted: the first that fits, by the times recorded alone. */
 export type PileKind = 'ready' | 'recent' | 'quiet' | 'questions'

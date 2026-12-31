@@ -1,17 +1,21 @@
-// Which of an item's pull requests the card offers to merge: open, not a draft, no conflict with its
-// base, every check passed or skipped, no quality run under way, and no review asking for changes. The worker asks GitHub again
-// by the same rule before it merges, so a button drawn from an older read never merges what is not ready.
+// Which of an item's pull requests are ready to merge, by the one rule everything goes by (`readyPrs`): its bot
+// asks the person something now, that question says so of this very pull request (src/ready-lines.ts), and GitHub
+// agrees: open, not a draft, no conflict with its base, every check passed or skipped, no quality run under way, and no
+// review asking for changes. The worker asks its bot and GitHub again by the same rule before it merges, so a button
+// drawn from an older read never merges what is not ready.
 import { t } from './i18n.ts'
 import type { BotItem, LinkedPr, PrQuality, SeenPr } from './protocol'
+import { asksForYou } from './items.ts'
 import { prKey, type PrRef } from './quality.ts'
 
 /**
  * Why a pull request is not ready to merge: `checking` while it is read or GitHub still works it out, `unread`
- * when what the rule needs could not be read.
+ * when what the rule needs could not be read, `cancelled` when checks were and none failed.
  */
-export type NotReady = 'checking' | 'draft' | 'conflict' | 'unknown' | 'checks' | 'running' | 'changes' | 'unread'
+export type NotReady =
+  'checking' | 'draft' | 'conflict' | 'unknown' | 'checks' | 'cancelled' | 'running' | 'changes' | 'unread'
 
-/** Why the pull request's last read is not ready to merge, or null when it is. */
+/** Why GitHub, as last read, does not find the pull request ready to merge, or null when it does. */
 export function notReady(quality: PrQuality): NotReady | null {
   if (quality.state === 'draft') return 'draft'
   if (quality.state === 'reading' || quality.checking) return 'checking'
@@ -19,7 +23,8 @@ export function notReady(quality: PrQuality): NotReady | null {
   if (quality.merge.mergeable === 'CONFLICTING') return 'conflict'
   if (quality.merge.mergeable !== 'MERGEABLE') return 'unknown'
   const open = quality.checks.filter((check) => check.state !== 'pass' && check.state !== 'skipped')
-  if (open.some((check) => check.state !== 'running')) return 'checks'
+  if (open.some((check) => check.state === 'fail')) return 'checks'
+  if (open.some((check) => check.state === 'cancelled')) return 'cancelled'
   // a quality run just started may not be listed among the checks yet
   if (open.length || quality.state === 'running') return 'running'
   if (quality.merge.changesRequested) return 'changes'
@@ -45,7 +50,7 @@ export type MergeablePr = Pick<LinkedPr, 'repo' | 'number' | 'url' | 'title'> &
 
 const isOver = (pr: LinkedPr) => pr.state === 'merged' || pr.state === 'closed'
 
-/** The item's linked pull requests ready to merge, in the item's order. */
+/** Those of the pull requests that GitHub finds ready to merge, in their order: one part of the rule. */
 export function mergeablePrs(prs: readonly LinkedPr[], qualities: readonly PrQuality[]): MergeablePr[] {
   return prs.flatMap((pr) => {
     // GitHub's last word decides, not what Orca saw, which may be missing or old; but merged is merged
@@ -58,29 +63,34 @@ export function mergeablePrs(prs: readonly LinkedPr[], qualities: readonly PrQua
   })
 }
 
-/** The item's open pull requests with no merge to offer, with why. */
+type Asking = Pick<BotItem, 'status' | 'prs' | 'saidReady' | 'merged'>
+
+/**
+ * The pull requests the item's bot says can be merged, in the question it asks the person now, less those merged
+ * from the panel since: none once the person answered, or while the item waits on something else.
+ */
+export function saidReadyPrs(item: Asking): LinkedPr[] {
+  if (!asksForYou(item)) return []
+  const isIn = (refs: readonly string[], pr: PrRef) => refs.some((ref) => ref.toLowerCase() === prKey(pr))
+  return item.prs.filter((pr) => isIn(item.saidReady, pr) && !isIn(item.merged, pr))
+}
+
+/** The item's pull requests ready to merge: the one rule every label, count, filter and button goes by. */
+export const readyPrs = (item: Asking, qualities: readonly PrQuality[] = []): MergeablePr[] =>
+  mergeablePrs(saidReadyPrs(item), qualities)
+
+/** The pull requests the item's bot says can be merged and GitHub does not find ready, or that are over, with why. */
 export function waitingPrs(
-  prs: readonly LinkedPr[],
+  item: Asking,
   qualities: readonly PrQuality[]
-): { pr: LinkedPr; why: NotReady }[] {
-  return prs.flatMap((pr) => {
+): { pr: LinkedPr; why: NotReady | 'merged' | 'closed' }[] {
+  return saidReadyPrs(item).flatMap((pr): ReturnType<typeof waitingPrs> => {
+    if (pr.state === 'merged' || pr.state === 'closed') return [{ pr, why: pr.state }]
     const quality = qualities.find((one) => prKey(one) === prKey(pr))
-    const why = quality && !isOver(pr) ? notReady(quality) : null
+    const why = quality ? notReady(quality) : 'checking'
     return why ? [{ pr, why }] : []
   })
 }
-
-/** The item's pull requests still to merge from the panel: ready, and not merged there a moment ago. */
-export function readyPrs(item: Pick<BotItem, 'prs' | 'merged'>, qualities: readonly PrQuality[] = []): MergeablePr[] {
-  const merged = new Set(item.merged.map((ref) => ref.toLowerCase()))
-  return mergeablePrs(item.prs, qualities).filter((pr) => !merged.has(prRef(pr).toLowerCase()))
-}
-
-/** One of the item's pull requests is neither ready nor known not to be: GitHub works it out, or its read failed. */
-export const undecided = (item: Pick<BotItem, 'prs' | 'merged'>, qualities: readonly PrQuality[] = []) =>
-  waitingPrs(item.prs, qualities).some(
-    ({ pr, why }) => !item.merged.includes(prRef(pr)) && (why === 'checking' || why === 'unknown' || why === 'unread')
-  )
 
 /** A pull request as people and `gh` name it: `owner/repo#12`. */
 export const prRef = (pr: PrRef) => `${pr.repo}#${pr.number}`

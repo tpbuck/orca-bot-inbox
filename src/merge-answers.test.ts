@@ -36,6 +36,9 @@ const row = (
   lastActivityAt: START - 60_000,
   question: {
     eventId: event,
+    text: Object.keys(prs)
+      .map((number) => `Ready to merge: https://github.com/${REPO}/pull/${number}`)
+      .join('\n'),
     decisions: asks.map(({ question, replies, ...mark }) => ({
       ...mark,
       question,
@@ -224,16 +227,16 @@ test('a merge GitHub refuses answers nothing and tells the bot nothing', async (
   assert.deepEqual(sentMail(), [])
 })
 
-test('an answer already sent to that question is replaced by the merge, and the message says so', async () => {
+test('once the question is answered, a confirm left open merges nothing', async () => {
   await start(row())
-  await worker!.request('item.answer', {
-    number: 7,
-    bot: BOT,
-    answers: [{ question: GO_LIVE.question, reply: 'Not yet' }]
+  const answers = [{ question: GO_LIVE.question, reply: 'Not yet' }]
+  await worker!.request('item.answer', { number: 7, bot: BOT, answers })
+  assert.deepEqual(await merge(), {
+    merged: false,
+    reason: 'Nothing was merged: Garden Builder no longer says that it is ready to merge'
   })
-  await merge()
-  assert.match(sentMail()[1]!, /Answer: Yes, I merged it[^]*This replaces the answer sent at/)
-  assert.deepEqual((await shown()).yourAnswer?.answers, [{ question: GO_LIVE.question, reply: 'Yes, I merged it' }])
+  assert.equal(sentMail().length, 1, 'the answer alone')
+  assert.deepEqual((await shown()).yourAnswer?.answers, answers)
 })
 
 test('an answer that leaves during the merge is replaced by it, and the same answer is not', async () => {
@@ -245,14 +248,17 @@ test('an answer that leaves during the merge is replaced by it, and the same ans
   await answer('Not yet')
   await merging
   assert.equal(sentMail().length, 2)
-  assert.match(sentMail()[1]!, /This replaces the answer sent at/)
+  assert.match(sentMail()[1]!, /Answer: Yes, I merged it[^]*This replaces the answer sent at/)
+  assert.deepEqual((await shown()).yourAnswer?.answers, [{ question: GO_LIVE.question, reply: 'Yes, I merged it' }])
 })
 
-test('an answer that already said it was merged is not said to be replaced', async () => {
-  await start(row())
+test('an answer during the merge that already said it was merged is not said to be replaced', async () => {
+  await start(row(), { gh: gh('sleep 0.6; exit 0') })
   const answers = [{ question: GO_LIVE.question, reply: 'Yes, I merged it' }]
+  const merging = merge()
+  await new Promise((resolve) => setTimeout(resolve, 250))
   await worker!.request('item.answer', { number: 7, bot: BOT, answers })
-  await merge()
+  await merging
   assert.match(sentMail()[1]!, /Answer: Yes, I merged it/)
   assert.ok(!/replaces/.test(sentMail()[1]!))
 })

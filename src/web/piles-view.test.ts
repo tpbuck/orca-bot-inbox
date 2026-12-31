@@ -113,8 +113,9 @@ test('a row gives the bot once, the title, and when it moved, with its question 
     assert.match(text({ item: { ...one, pictures: 2 } }), /2 pictures with the question.*Gravel/)
     assert.ok(!text({ item: { ...one, pictures: 2 }, expanded: true }).includes('pictures with'))
     assert.ok(!text().includes('with the question'))
-    // held in another list than its own, one with no question left says what it waits for
-    assert.match(text({ item: { ...one, question: null, status: 'waiting' }, ready: true }), /Ready to merge/)
+    // in another list than its own, one ready to merge says so before its question
+    assert.match(text({ ready: true }), /Ready to merge · Gravel\?/)
+    assert.ok(!text().includes('Ready to merge'))
     assert.match(text({ quick: { error: 'NAS is away' } }), /NAS is away/)
     assert.ok(!text({ expanded: true }).includes('Gravel'))
     // an arrow says a press opens the row, and turns once it is open

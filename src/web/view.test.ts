@@ -658,17 +658,19 @@ test('a row asking several questions shows the first and how many more; your ans
   })
 })
 
-test('what only waits to be merged stands under what asks you, even past the cap, and both are in the Inbox count', async () => {
+test('what is ready to merge stands under what else asks you, even past the cap, and both are in the Inbox count', async () => {
   await inLanguage('en', () => {
     const pr = { repo: 'example/garden-app', number: 42 }
     const prs = [{ ...pr, url: 'https://github.com/x', title: 'Map', state: 'open' as const, checks: null }]
+    const saidReady = ['example/garden-app#42']
     const facts = { base: 'main', head: 'a1', mergeable: 'MERGEABLE' as const, changesRequested: false }
     const ready = [{ ...pr, state: 'none' as const, checks: [], merge: facts }]
     const items = [
       item({ number: 1, activityAt: NOW - 1 }),
       item({ number: 2, prs, activityAt: NOW - DAY }),
-      item({ number: 3, prs, status: 'in_progress', activityAt: NOW - 2 * DAY }),
-      item({ number: 4, prs, status: 'in_progress', snoozedUntil: NOW + DAY })
+      item({ number: 3, prs, saidReady, activityAt: NOW - 2 * DAY }),
+      item({ number: 4, prs, saidReady, snoozedUntil: NOW + DAY }),
+      item({ number: 5, prs, saidReady, status: 'in_progress' })
     ]
     const quality = Object.fromEntries(items.map((one) => [`${one.bot}#${one.number}`, one.prs.length ? ready : []]))
     const view = buildView({ ...board(items), quality }, chosen)

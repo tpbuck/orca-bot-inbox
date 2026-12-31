@@ -4,9 +4,9 @@
 // person's gh login, for the commit and base the press was made on: when either changes, the confirm
 // closes and says why. The card then says merged, or the error gh gave.
 import { html } from '../vendor/preact.mjs'
-import type { BotItem, LinkedPr, MergeOutcome, MergeRequest, PrQuality } from '../protocol'
+import type { BotItem, MergeOutcome, MergeRequest, PrQuality } from '../protocol'
 import { prKey, type PrRef } from '../quality'
-import { changedSince, notReady, prRef, waitingPrs, type MergeablePr } from '../merge'
+import { changedSince, prRef, waitingPrs, type MergeablePr } from '../merge'
 import { t } from '../i18n'
 import { Icon } from './icon'
 
@@ -44,18 +44,19 @@ export function nextMerge(now: MergeState | undefined, step: MergeStep): MergeSt
 /**
  * A card's merges, by pull request, once its pull requests were read again: an open confirm closes, and
  * says why, when the last commit or the base is no longer the one it was pressed for. It also closes
- * when the pull request is no longer ready, which the card says in its place.
+ * when the pull request is no longer one of the card's `ready` ones: the card says why, or asks something else.
  */
 export function closeConfirms(
   entries: Record<string, MergeEntry>,
-  qualities: readonly PrQuality[]
+  qualities: readonly PrQuality[],
+  ready: readonly MergeablePr[]
 ): Record<string, MergeEntry> {
   const closed = Object.entries(entries).flatMap(([key, entry]): [string, MergeEntry | null][] => {
     if (entry.state !== 'confirming') return []
     const now = qualities.find((one) => prKey(one) === prKey(entry.pr))
     const changed = now?.merge && changedSince(entry.pr, now.merge)
     if (changed) return [[key, { ...entry, state: { changed } }]]
-    return !now || notReady(now) ? [[key, null]] : []
+    return ready.some((one) => prKey(one) === prKey(entry.pr)) ? [] : [[key, null]]
   })
   if (!closed.length) return entries
   const next: Record<string, MergeEntry | null> = { ...entries, ...Object.fromEntries(closed) }
@@ -183,16 +184,27 @@ export function MergeButtons({
   </section>`
 }
 
-/** Why the item's other open pull requests have no button, a line each, in its place. */
-export function NotReadyLines({ prs, quality }: { prs: readonly LinkedPr[]; quality: readonly PrQuality[] }) {
-  const waiting = waitingPrs(prs, quality)
+/** Why a pull request its bot says can be merged has no button, a line each, in its place; those of `merges` say more. */
+export function NotReadyLines({
+  item,
+  quality,
+  merges
+}: {
+  item: BotItem
+  quality: readonly PrQuality[]
+  merges: readonly MergeEntry[]
+}) {
+  const waiting = waitingPrs(item, quality).filter(
+    ({ pr }) => !merges.some((entry) => entry.state !== 'confirming' && prKey(entry.pr) === prKey(pr))
+  )
   if (!waiting.length) return null
+  const strings = t().merge
   return html`<ul class="not-ready">
     ${waiting.map(
       ({ pr, why }) =>
         html`<li key=${prKey(pr)} aria-busy=${why === 'checking' ? 'true' : undefined}>
           <${Icon} name=${why === 'checking' ? 'refresh' : 'blocked'} size=${13} /><span
-            >${prRef(pr)} · ${t().merge.notReady[why]}</span
+            >${prRef(pr)} · ${why === 'merged' || why === 'closed' ? strings.over[why] : strings.notReady[why]}</span
           >
         </li>`
     )}

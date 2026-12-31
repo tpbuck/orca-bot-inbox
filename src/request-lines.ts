@@ -7,7 +7,7 @@ import type { ChecklistSteps, PartOf } from './protocol'
 export const REQUEST_STAGES = ['agreed', 'designed', 'built', 'merged', 'released'] as const
 
 /** `Label: value` on a line of its own, the label maybe bold and the line maybe a list item. */
-const labelled = (label: string, value: string) =>
+export const labelled = (label: string, value: string) =>
   new RegExp(String.raw`^[ \t]*(?:[-*+][ \t]+)?[*_]{0,2}${label}[ \t]*(?::[*_]{0,2}|[*_]{0,2}:)[ \t]*${value}$`, 'im')
 const STAGE_LINE = labelled('Request stage', '(.*)')
 const PART_OF_LINE = labelled('Part of request', String.raw`(.+?)[ \t]*\(([^()\s]+)\)[ \t]*\.?[ \t\r]*`)

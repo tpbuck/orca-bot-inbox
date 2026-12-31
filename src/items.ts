@@ -1,9 +1,11 @@
 // Pure logic shared by the worker (reading the CLI's JSON) and the panel (grouping and sorting).
 import type { Board, BotItem, ClosedItem, ItemStatus, LinkedPr } from './protocol'
+import type { PrRef } from './quality'
 import { language, t } from './i18n.ts'
 import { parseBrief } from './brief.ts'
 import { progressOf } from './stage.ts'
 import { checklistSteps, partOfRequest, requestStageOf } from './request-lines.ts'
+import { prAt, readyLines, withoutReadyLines } from './ready-lines.ts'
 
 /** The statuses of an open item. */
 const OPEN = new Set<string>(['needs_you', 'in_progress', 'waiting', 'planned'] satisfies ItemStatus[])
@@ -47,11 +49,13 @@ type RawLink = {
 }
 
 const PR_REF = /^([\w.-]+\/[\w.-]+)#(\d+)$/
+/** The pull request a `pr:` link names, `owner/repo#12`. */
+function prOf(ref: string): PrRef | null {
+  const [, repo, number] = PR_REF.exec(ref) ?? []
+  return repo ? { repo, number: Number(number) } : null
+}
 const PR_STATES = new Set(['open', 'draft', 'merged', 'closed'])
 const CHECKS = new Set(['success', 'failure', 'pending'])
-
-/** A pull request's address on GitHub, with anything after its number: `https://github.com/acme/app/pull/12/files`. */
-const PR_URL = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)(?:[/?#].*)?$/
 
 /**
  * The item's pull request links, each with the state Orca cached for it, once per pull request: a
@@ -63,16 +67,10 @@ export function linkedPrs(links: unknown): LinkedPr[] {
   const byRef = new Set<string>()
   for (const link of links as RawLink[]) {
     const isPr = link?.kind === 'pr'
-    const match =
-      typeof link?.ref !== 'string'
-        ? null
-        : isPr
-          ? PR_REF.exec(link.ref)
-          : link.kind === 'url'
-            ? PR_URL.exec(link.ref)
-            : null
-    if (!match) continue
-    const [, repo, number] = match as unknown as [string, string, string]
+    if (typeof link?.ref !== 'string') continue
+    const named = isPr ? prOf(link.ref) : link.kind === 'url' ? prAt(link.ref) : null
+    if (!named) continue
+    const { repo, number } = named
     const key = `${repo}#${number}`
     // the first `pr:` link speaks for the pull request; an address only stands in until one does
     if (byRef.has(key) || (found.has(key) && !isPr)) continue
@@ -84,7 +82,7 @@ export function linkedPrs(links: unknown): LinkedPr[] {
         : `https://github.com/${repo}/pull/${number}`
     found.set(key, {
       repo,
-      number: Number(number),
+      number,
       url,
       title: text(pr?.title),
       state: typeof pr?.state === 'string' && PR_STATES.has(pr.state) ? (pr.state as LinkedPr['state']) : null,
@@ -96,6 +94,29 @@ export function linkedPrs(links: unknown): LinkedPr[] {
 
 const text = (value: unknown): string | null => (typeof value === 'string' && value.trim() ? value.trim() : null)
 
+/** The pull requests the question says can be merged now, by its own lines. */
+const saidReadyIn = (question: RawItem['question']) => readyLines(text(question?.text))
+
+/** The item's pull requests: those its bot linked, then any its question says can be merged and no link names. */
+export function itemPrs({ links, question }: Pick<RawItem, 'links' | 'question'>): LinkedPr[] {
+  const linked = linkedPrs(links)
+  const isLinked = ({ repo, number }: PrRef) =>
+    linked.some((pr) => pr.number === number && pr.repo.toLowerCase() === repo.toLowerCase())
+  return [
+    ...linked,
+    ...saidReadyIn(question)
+      .filter((pr) => !isLinked(pr))
+      .map(({ repo, number }) => ({
+        repo,
+        number,
+        url: `https://github.com/${repo}/pull/${number}`,
+        title: null,
+        state: null,
+        checks: null
+      }))
+  ]
+}
+
 /** What the bot asks: its decisions' own questions, else the gist, else the first line of the text. */
 function questionsOf(raw: RawItem['question']): string[] {
   if (!raw) return []
@@ -103,7 +124,8 @@ function questionsOf(raw: RawItem['question']): string[] {
     ? (raw.decisions as RawDecision[]).flatMap((decision) => text(decision.question) ?? [])
     : []
   if (decisions.length) return decisions
-  const alone = text(raw.gist) ?? text(raw.text)?.split('\n')[0] ?? null
+  const said = [raw.gist, raw.text].flatMap((one) => text(one) ?? []).map((one) => withoutReadyLines(one).trim())
+  const alone = said[0]?.split('\n')[0] ?? null
   return alone === null ? [] : [alone]
 }
 
@@ -145,9 +167,10 @@ export function toBotItem(bot: string, raw: RawItem, now = Date.now()): BotItem 
     progress: progressOf(raw.links),
     chatId: typeof raw.chat?.id === 'string' ? raw.chat.id : null,
     groupId: null,
-    prs: linkedPrs(raw.links),
+    prs: itemPrs(raw),
     // the worker sets it once your merges are applied
     merged: [],
+    saidReady: saidReadyIn(raw.question).map(({ repo, number }) => `${repo}#${number}`),
     snoozedUntil: typeof raw.snoozedUntil === 'number' && raw.snoozedUntil > now ? raw.snoozedUntil : null,
     // the worker sets it once your answers and nudges are applied
     stalled: null,
@@ -218,7 +241,7 @@ export function applyFilters(items: readonly BotItem[], filters: Filters): BotIt
 }
 
 /** What the panel lists and counts as yours to act on: a question for you. */
-export const asksForYou = (item: BotItem) => item.status === 'needs_you'
+export const asksForYou = (item: Pick<BotItem, 'status'>) => item.status === 'needs_you'
 
 /** Answered from this panel, and its bot has not read the answer yet: the bot's move, not yours. */
 export const hasYourAnswer = (item: BotItem) => item.answeredAt !== null

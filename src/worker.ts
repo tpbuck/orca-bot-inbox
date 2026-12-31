@@ -11,7 +11,7 @@ import {
   isOld,
   isSnoozed,
   itemKey,
-  linkedPrs,
+  itemPrs,
   toBotItem,
   unreadBots,
   wasRead,
@@ -43,7 +43,7 @@ import { codeHealthReposOf, type CodeRepo } from './codehealth.ts'
 import { qualityReader } from './server/quality.ts'
 import { prKey, qualityByItem, qualityPrs, withPrsRead, type PrRef } from './quality.ts'
 import { mergePr } from './server/merge.ts'
-import { mergeAnswer, prRef, type Settled } from './merge.ts'
+import { mergeAnswer, prRef, saidReadyPrs, type Settled } from './merge.ts'
 import { questionPictures, type AttachedPicture, type PicturePart } from './pictures.ts'
 import { fileReader, pictureReader } from './server/pictures.ts'
 import { closedSince, threadStore } from './server/threads.ts'
@@ -563,7 +563,7 @@ async function answerOfMerge(
       question: clean(plainText(String(question ?? ''))),
       replies: (replies ?? []).map((reply) => clean(plainText(String(reply.label ?? ''))))
     })),
-    linkedPrs(now.links).map((one) => ({
+    itemPrs(now).map((one) => ({
       repo: one.repo,
       number: one.number,
       state:
@@ -804,6 +804,17 @@ export default function activate(orca: OrcaWorkerApi): void {
   }
   // each linked pull request's quality, as last read: a card says it is reading until its first read
   const quality = qualityReader(gh, QUALITY_EVERY_MS, Date.now, { onRead: () => publishSoon() })
+  // what each item asked and its status when last read: a move of either may be about its pull requests
+  const stood = new Map<ItemKey, string>()
+  /** Has the pull requests of the items that moved read again, whatever their clock says. */
+  function readMovedAgain(items: readonly BotItem[]): void {
+    for (const item of items) {
+      const stands = `${item.status} ${item.questionId}`
+      if (stood.get(itemKey(item)) === stands) continue
+      stood.set(itemKey(item), stands)
+      qualityPrs(item, codeRepos).forEach(quality.readAgain)
+    }
+  }
   // the closed items tied to requests, as last read: the board shows them from the first read on
   let closed: ClosedItem[] = []
   const closedRead = cachedFor(CLOSED_EVERY_MS, () => loadClosed(orcaCli, reads.bots(), closed))
@@ -1011,6 +1022,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     },
     onChange() {
       latestRead = reads.board()
+      readMovedAgain(latestRead.items)
       // what is ready to merge here does not wait for a computer that is slow to answer
       refreshQuality(latestRead.items)
       publishAgain()
@@ -1247,13 +1259,20 @@ export default function activate(orca: OrcaWorkerApi): void {
   async function mergeFrom({ number, bot, server, repo, pr, head, base }: MergeRequest) {
     const environment = await where({ bot, server, number })
     let item = latestRead?.items.find((row) => row.number === number && row.bot === bot) ?? null
-    // items read a while ago are not enough to merge on: this one is read again first. The question stays the
-    // one the card showed, so that a merge never answers one asked since
-    if (item && isOld(latestRead!, bot)) {
+    // its bot is taken at its word of now, not of the last read: the item is read again first
+    if (item) {
       const { questionId } = item
       try {
         const now = await itemNow({ number, bot, server: environment })
-        item = now && { ...now, questionId }
+        const alone = { ...latestRead!, items: now ? [now] : [] }
+        const [asking] = withAnswers(alone, await answered(), Date.now()).items
+        if (!asking || !saidReadyPrs(asking).some((one) => prKey(one) === prKey({ repo, number: pr }))) {
+          // the card is to say so too
+          void read().catch(log)
+          return { merged: false as const, reason: t().merge.notSaidReady(bot) }
+        }
+        // the question stays the one the card showed, so that a merge never answers one asked since
+        item = { ...asking, questionId }
       } catch (error) {
         return { merged: false as const, reason: t().merge.notMergedAway(environment, reasonOf(error)) }
       }
@@ -1276,8 +1295,8 @@ export default function activate(orca: OrcaWorkerApi): void {
       (question) => (asksNow = question)
     )
     if (!result.merged) {
-      // the card is to be looked at again: it has what the pull request is now before it hears of the refusal
-      if (result.changed && item) {
+      // the card has what the pull request is now before it hears of the refusal
+      if (item) {
         quality.readAgain({ repo, number: pr })
         const now = qualityPrs(item, codeRepos).filter((one) => prKey(one) === prKey({ repo, number: pr }))
         await quality.refresh(now, { unfolded: true })

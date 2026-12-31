@@ -6,6 +6,7 @@ import { t } from './i18n.ts'
 import { parseBrief } from './brief.ts'
 import { filesIn, questionFiles, withFilesNamed } from './files.ts'
 import { questionPictures } from './pictures.ts'
+import { withoutReadyLines } from './ready-lines.ts'
 
 /** Lists in the detail view stop at five, as the owner's reading style asks. */
 export const MAX_DECISIONS = 5
@@ -107,9 +108,29 @@ const toldApart = (decisions: ItemDetail['decisions']): ItemDetail['decisions'] 
     return same ? { ...decision, question: `${decision.question} (${same + 1})` } : decision
   })
 
+/**
+ * The item with its question, and the comment that asks it, less the lines that say what can be merged: the card
+ * shows where those pull requests stand. In any other comment such a line counts for nothing, so it stays to be read.
+ */
+function withoutReady(raw: RawShow): RawShow {
+  const asked = raw.item?.question
+  const said = str(asked?.text)
+  if (!asked || said === null) return raw
+  const asks = (event: RawEvent) => {
+    const text = str(event.data?.text)
+    return event.kind === 'commented' && text !== null && (event.id === asked.eventId || sameText(text, said))
+  }
+  return {
+    item: { ...raw.item, question: { ...asked, text: withoutReadyLines(said) } },
+    events: raw.events?.map((event) =>
+      asks(event) ? { ...event, data: { ...event.data, text: withoutReadyLines(str(event.data!.text)!) } } : event
+    )
+  }
+}
+
 /** What the card shows of an item, from `orca bot item show --json`; `on` is the paired server it is on. */
 export function toItemDetail(given: RawShow, on: string | null = null): ItemDetail {
-  const raw = withFilesNamed(given)
+  const raw = withoutReady(withFilesNamed(given))
   const item = raw.item ?? {}
   const asked = item.question ?? null
   const decisions = (asked?.decisions ?? []).flatMap((decision) => {

@@ -14,7 +14,7 @@ import {
 
 const views = [
   { state: 'you' as const, keys: ['A#1', 'A#2'] },
-  { state: 'merge' as const, keys: ['B#1'] },
+  { state: 'you' as const, keys: ['B#1'] },
   { state: 'working' as const, keys: ['C#1'] }
 ]
 const board = ['A#1', 'A#2', 'B#1', 'C#1', 'D#9']

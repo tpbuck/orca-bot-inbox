@@ -71,7 +71,12 @@ function card(
   mounted(
     Detail,
     {
-      item: item({ number: 7, prs: prs.map(pr), ...fields.item }),
+      item: item({
+        number: 7,
+        prs: prs.map(pr),
+        saidReady: prs.map((number) => `example/garden-app#${number}`),
+        ...fields.item
+      }),
       room: null,
       state: { status: 'ready', detail },
       openNote: null,
@@ -117,11 +122,21 @@ test('the merge is the one green press while a reply only reports it; a question
   card({ detail: { decisions: [colour] } }, (root) => assert.equal(root.all('.reply.recommended').length, 1))
 })
 
-test('on a card that asks nothing, Merge comes first, right under who it is from', () => {
-  card({ detail: { decisions: [] }, item: { status: 'waiting', waitsOn: 'The next tray' } }, (root) => {
-    assert.equal(root.all('.merge').length, 1)
-    assert.deepEqual(inBox(root).slice(0, 3), ['who', 'merge', 'q'])
-  })
+test('without its bot’s word, or once the item waits on its bot, a card has no Merge and says nothing of one', () => {
+  for (const [fields, quality] of [
+    [{ saidReady: [] }, ready(42)],
+    [{ saidReady: [] }, { ...ready(42), state: 'draft' }],
+    [{ status: 'waiting', waitsOn: 'The next tray' }, ready(42)],
+    [{ status: 'in_progress' }, { ...ready(42), state: 'draft' }]
+  ] as [Partial<BotItem>, PrQuality][])
+    card({ item: fields, quality: [quality] }, (root) => {
+      assert.equal(root.all('.merge').length + root.all('.not-ready').length, 0, JSON.stringify(fields))
+    })
+  // an ordinary question: its recommended reply is the press to make
+  const report = { question: 'Is it in?', replies: [{ label: 'I merged it', recommended: true }] }
+  card({ item: { saidReady: [] }, detail: { decisions: [report] } }, (root) =>
+    assert.equal(root.all('.reply.recommended').length, 1)
+  )
 })
 
 test('the confirm, the merging, the merged and the error lines take the place of the button', () => {
@@ -202,12 +217,12 @@ test('a merge that may not be the answer offers it in one press, unless a reply 
   card({ prs: [], item: merged }, (root) => assert.equal(root.all('.merged-reply').length, 0))
 })
 
-test('a pull request with no button says why in its place, wherever its item stands; checks that passed or never ran are told apart', () =>
+test('a pull request its bot calls ready and GitHub does not says why in the button’s place; checks that passed or never ran are told apart', () =>
   inLanguage('en', () => {
     const merge = ready(42).merge!
-    const said = (quality: PrQuality, status: BotItem['status'] = 'in_progress') => {
+    const said = (quality: PrQuality, fields: Partial<BotItem> = {}) => {
       let text = ''
-      card({ quality: [quality], item: { status } }, (root) => {
+      card({ quality: [quality], item: fields }, (root) => {
         text = [...root.all('.merge-facts .muted'), ...root.all('.not-ready li')].map((one) => one.text.trim()).join()
       })
       return text.replace(/\s+/g, ' ')
@@ -217,10 +232,21 @@ test('a pull request with no button says why in its place, wherever its item sta
     assert.equal(said({ repo, number, state: 'reading' }), `${ref}Checking whether this can be merged…`)
     const unknown = { ...merge, mergeable: 'UNKNOWN' as const }
     assert.equal(said({ ...ready(42), merge: unknown, checking: true }), `${ref}Checking whether this can be merged…`)
-    assert.match(said({ ...ready(42), merge: unknown }), /GitHub has not yet worked out/)
+    assert.match(said({ ...ready(42), merge: unknown }), /GitHub has not worked out/)
     assert.match(said({ repo, number, state: 'failed', reason: 'HTTP 502' }), /could not be read/)
     assert.match(said({ ...ready(42), checks: [{ name: 'test', state: 'running' }] }), /its checks are still running/)
     assert.match(said({ repo, number, state: 'running', checks: [], merge }), /its checks are still running/)
+    assert.equal(said({ ...ready(42), state: 'draft' }), `${ref}Not ready yet: it is a draft`)
+    assert.equal(
+      said({ ...ready(42), checks: [{ name: 'test', state: 'fail' }] }),
+      `${ref}Not ready yet: a check failed`
+    )
+    assert.equal(
+      said({ ...ready(42), merge: { ...merge, mergeable: 'CONFLICTING' } }),
+      `${ref}Not ready yet: it conflicts with its base`
+    )
+    assert.equal(said(ready(42), { prs: [{ ...pr(42), state: 'merged' }] }), `${ref}Already merged`)
+    assert.equal(said(ready(42), { prs: [{ ...pr(42), state: 'closed' }] }), `${ref}Closed without a merge`)
     assert.equal(said(ready(42)), 'No checks on this pull request, no conflict with main')
     assert.equal(
       said({ ...ready(42), checks: [{ name: 'test', state: 'pass' }] }),

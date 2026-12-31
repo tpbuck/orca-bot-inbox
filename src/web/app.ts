@@ -38,7 +38,7 @@ import { ListPane, NotPinned, PileLine, listName, recentHeading } from './piles-
 import { ItemNumber, PictureMark, RowMeta, StallLine, type NudgeState } from './meta-view'
 import { StatusLine, StatusPanel } from './status-view'
 import { closeConfirms, nextMerge, requestMerge, type MergeEntry, type MergeStep } from './merge-view'
-import { prRef, readyPrs, undecided, type MergeablePr } from '../merge'
+import { prRef, readyPrs, type MergeablePr } from '../merge'
 import { prKey } from '../quality'
 import { BotMenu, EVERY_BOT, TopicChips, ViewSwitch, type Scope, type Tab } from './nav-view'
 import { Icon } from './icon'
@@ -706,11 +706,9 @@ export function App() {
   const placedAt = (kind: PileKind, item: BotItem): number =>
     (piles?.[kind].includes(item) ? null : openedIn(kind)?.get(itemKey(item))) ?? item.activityAt
   // the item open in a pile stays in it once answered or merged, until it folds; a row whose item went to another
-  // pile stays until the list closes; one whose pull request GitHub works out again, until that is known
+  // pile stays until the list closes
   const staysIn = (kind: PileKind, item: BotItem) =>
-    item === listItem ||
-    (openedIn(kind)?.has(itemKey(item)) &&
-      (needsYouNow(item, live!) || (!isSnoozed(item, now) && undecided(item, board!.quality[itemKey(item)]))))
+    item === listItem || (openedIn(kind)?.has(itemKey(item)) && needsYouNow(item, live!))
   const inPile = PILES.flatMap((kind) =>
     kind !== place.list || !piles
       ? []
@@ -1091,9 +1089,11 @@ export function App() {
   useEffect(() => {
     if (!board) return
     setMerges((all) => {
-      const next = Object.entries(all).map(
-        ([key, entries]) => [key, closeConfirms(entries, board.quality[key] ?? [])] as const
-      )
+      const next = Object.entries(all).map(([key, entries]) => {
+        const item = board.items.find((one) => itemKey(one) === key)
+        const quality = board.quality[key] ?? []
+        return [key, closeConfirms(entries, quality, item ? readyPrs(item, quality) : [])] as const
+      })
       return next.some(([key, entries]) => entries !== all[key]) ? Object.fromEntries(next) : all
     })
   }, [board])

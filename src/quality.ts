@@ -12,7 +12,7 @@ export const prKey = (pr: PrRef) => `${pr.repo.toLowerCase()}#${pr.number}`
 
 /** A pull request to read, for its merge alone when its repo is not one of the Code health repos setting. */
 export type PrToRead = PrRef & { mergeOnly?: true }
-/** What the last read of a pull request found: once merged or closed, nothing more is read of it. */
+/** What the last read of a pull request found: once merged, nothing more is read of it; once closed, only when its item moves on. */
 export type PrRead = PrQuality | 'merged' | 'closed'
 type LastRead = (pr: PrRef) => PrRead | undefined
 

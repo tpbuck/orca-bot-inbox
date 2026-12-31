@@ -6,7 +6,7 @@ import { isSnoozed, itemKey } from '../items'
 import { t } from '../i18n'
 import type { BotItem, FocusRequest, ItemDetail, PrQuality } from '../protocol'
 import { MAX_REPLY, plainText } from '../detail'
-import { prRef, readyPrs, saysMerged, type MergeablePr } from '../merge'
+import { readyPrs, saysMerged, type MergeablePr } from '../merge'
 import type { Hue } from '../topic'
 import { BriefWhy } from './brief-view'
 import type { DetailState } from './details'
@@ -463,10 +463,7 @@ export function Detail({
       onCancel=${(pr: MergeablePr) => merge.onStep(pr, 'cancel')}
       onLook=${(pr: MergeablePr) => merge.onStep(pr, 'look')}
     />
-    <${NotReadyLines}
-      prs=${item.prs.filter((pr) => !item.merged.includes(prRef(pr)) && !merge.entries.some((entry) => prRef(entry.pr) === prRef(pr)))}
-      quality=${quality}
-    />`
+    <${NotReadyLines} item=${item} quality=${quality} merges=${merge.entries} />`
   // a merge that may not be all the question asks leaves it open: one press says so, unless a reply already does, or
   // the question takes several answers
   const openAsk = openIndex === null || replaced ? undefined : asks[openIndex]
@@ -746,7 +743,7 @@ export function Detail({
       ${sendNow}
       ${
         // setting aside is for what waits on you, and not once it is answered
-        (item.status === 'needs_you' || readyPrs(item, quality).length || isSnoozed(item, now)) && !given
+        (item.status === 'needs_you' || isSnoozed(item, now)) && !given
           ? html`<${Snooze}
               key=${itemKey(item)}
               item=${item}

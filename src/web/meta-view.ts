@@ -3,6 +3,7 @@
 import { html } from '../vendor/preact.mjs'
 import type { BotItem, LinkedPr, PrQuality, Stalled, YourAnswer as Answered } from '../protocol'
 import { factoryMarker, factoryPrs } from '../factory'
+import { readyPrs } from '../merge'
 import { stageOf, type Stage } from '../stage'
 import { nameHue, sameName, type Hue } from '../topic'
 import { isSnoozed } from '../items'
@@ -75,7 +76,7 @@ export function RowMeta({
   quality?: readonly PrQuality[]
 }) {
   const strings = t()
-  const stage = stageOf(item)
+  const stage = stageOf(item, readyPrs(item, quality).length > 0)
   const marker = factoryMarker(item, quality)
   return html`<span class="meta">
     <${NamePill} name=${item.bot} label=${room ? strings.panel.inGroup(item.bot, room) : item.bot} colors=${colors} />

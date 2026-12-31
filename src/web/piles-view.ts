@@ -155,9 +155,7 @@ export function PileLine({
       ? { tone: 'need', text: quick.error }
       : asksForYou(item)
         ? { tone: '', text: asks.join(' · ') }
-        : ready
-          ? { tone: 'go', text: t().turn.ready }
-          : null
+        : null
   return html`<span class=${fresh ? 'unread on' : 'unread'} title=${fresh ? strings.newSince : undefined}
       >${fresh ? html`<span class="visually-hidden">${strings.newPrefix}</span>` : null}</span
     ><${ItemNumber} number=${item.number} /><${NamePill}
@@ -168,5 +166,5 @@ export function PileLine({
     <span class="title">${item.title}</span>
     ${expanded ? null : html`<span class="when tabular">${whenLabel(item.activityAt, now)}</span>`}
     <span class=${`row-arrow chevron${expanded ? ' up' : ''}`}><${Icon} name="chevron" size=${12} /></span>
-    ${under?.text && !expanded ? html`<span class=${`under ${under.tone}`}><${PictureMark} count=${picturesToSee(item)} />${under.text}</span>` : null}`
+    ${under?.text && !expanded ? html`<span class=${`under ${under.tone}`}>${ready ? html`<b class="go">${t().turn.ready}</b> · ` : null}<${PictureMark} count=${picturesToSee(item)} />${under.text}</span>` : null}`
 }

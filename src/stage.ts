@@ -9,6 +9,8 @@ export type StageKind =
   | 'merged'
   | 'fix_needed'
   | 'ready_to_merge'
+  /** Out of draft, its checks passed: whether it can be merged is its bot's to say. */
+  | 'pr_open'
   | 'checks_running'
   | 'being_built'
   | 'mockup_ready'
@@ -95,20 +97,25 @@ export function firstWords(text: string, count = 3): string | null {
   return joined || null
 }
 
-export function stageOf(item: {
-  status: ItemStatus
-  waitsOn: string | null
-  answeredAt: number | null
-  progress: Progress
-}): Stage {
+/** `ready`: a pull request of the item is ready to merge, by the rule of src/merge.ts and not by what Orca saw. */
+export function stageOf(
+  item: {
+    status: ItemStatus
+    waitsOn: string | null
+    answeredAt: number | null
+    progress: Progress
+  },
+  ready: boolean
+): Stage {
   const stage = (kind: StageKind, note: string | null = null): Stage => ({ kind, note })
+  if (ready) return stage('ready_to_merge')
   // a pull request closed without merging carries no work forward
   const prs = item.progress.prs.filter((pr) => pr.state !== 'closed')
   const unmerged = prs.filter((pr) => pr.state !== 'merged')
   if (prs.length && !unmerged.length) return stage('merged')
   if (unmerged.some((pr) => pr.checks === 'failure' || pr.changesRequested)) return stage('fix_needed')
   if (unmerged.some((pr) => pr.state === 'draft' || !passed(pr))) return stage('checks_running')
-  if (unmerged.length) return stage('ready_to_merge')
+  if (unmerged.length) return stage('pr_open')
   if (item.progress.workerRunning) return stage('being_built')
   if (item.progress.pageLinked) return stage('mockup_ready')
   // an ask answered here is Waiting only in this panel, until its bot reads the answer: it keeps its own badge

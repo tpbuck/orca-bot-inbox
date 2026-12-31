@@ -116,8 +116,9 @@ test('an open confirm closes when the last commit or the base changes, saying wh
     } as PrQuality
   ]
   const open = { 'example/garden-app#42': { pr: PR, asks: [null], state: 'confirming' as const } }
-  const after = (qualities: PrQuality[]) => closeConfirms(open, qualities)['example/garden-app#42']?.state
-  assert.equal(closeConfirms(open, read()), open, 'nothing changed')
+  const after = (qualities: PrQuality[], ready = [PR]) =>
+    closeConfirms(open, qualities, ready)['example/garden-app#42']?.state
+  assert.equal(closeConfirms(open, read(), [PR]), open, 'nothing changed')
   assert.deepEqual(after(read({ head: 'ffff999' })), { changed: 'Elle a de nouveaux commits.' })
   assert.deepEqual(after(read({ base: 'release' })), {
     changed: 'Elle serait maintenant fusionnée dans release, et non dans main.'
@@ -127,10 +128,12 @@ test('an open confirm closes when the last commit or the base changes, saying wh
     changed: 'Elle a de nouveaux commits.'
   })
   // the same commit, not ready any more: the card's own line says why
-  assert.equal(after(read({ changesRequested: true })), undefined)
+  assert.equal(after(read({ changesRequested: true }), []), undefined)
+  // its bot took its word back, or asks something else: GitHub alone keeps no confirm open
+  assert.equal(after(read(), []), undefined)
   // only an open confirm: a merge under way is the worker's to refuse
   const merging = { 'example/garden-app#42': { ...open['example/garden-app#42'], state: 'merging' as const } }
-  assert.equal(closeConfirms(merging, read({ head: 'ffff999' })), merging)
+  assert.equal(closeConfirms(merging, read({ head: 'ffff999' }), []), merging)
 })
 
 test('while it merges the card says so, with nothing to press', () => {

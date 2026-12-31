@@ -24,7 +24,11 @@ const row = (bot: string, title: string) => ({
   title,
   createdAt: Date.now() - HOUR,
   lastActivityAt: Date.now() - HOUR,
-  question: { eventId: `ask-${bot}`, decisions: [{ question: 'Plant it?', replies: [{ label: 'Yes' }] }] },
+  question: {
+    eventId: `ask-${bot}`,
+    text: `Ready to merge: https://github.com/${REPO}/pull/42`,
+    decisions: [{ question: 'Plant it?', replies: [{ label: 'Yes' }] }]
+  },
   links: [
     { kind: 'pr', ref: `${REPO}#42`, pr: { url: `https://github.com/${REPO}/pull/42`, title: 'Beds', state: 'open' } }
   ],

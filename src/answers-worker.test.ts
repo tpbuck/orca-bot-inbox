@@ -67,14 +67,23 @@ esac`
 const LINKS = [
   { kind: 'pr', ref: `${REPO}#42`, pr: { url: `https://github.com/${REPO}/pull/42`, title: 'Map', state: 'open' } }
 ]
-const bar = () => (worker!.host.callsOf('statusBar.update') as { text: string }[]).at(-1)?.text
+const lastBar = () => (worker!.host.callsOf('statusBar.update') as { text: string; tooltip: string }[]).at(-1)
+const bar = () => lastBar()?.text
+const tooltip = () => lastBar()?.tooltip
 
 test('the status bar counts an item to answer or to merge once, as the Inbox does, less those set aside', async () => {
-  asksNow(row('ask-1', { links: LINKS, status: 'in_progress', question: null }))
+  const question = {
+    eventId: 'ask-1',
+    text: `Ready to merge: https://github.com/${REPO}/pull/42`,
+    decisions: [{ question: 'Merge it?' }]
+  }
+  asksNow(row('ask-1', { links: LINKS, question }))
   await start({ codeHealthRepos: `Garden app=${REPO}` }, READY)
   // a busy computer can take some seconds to count
-  for (let tries = 0; tries < 200 && bar() !== 'Bots 1'; tries++) await new Promise((r) => setTimeout(r, 50))
+  for (let tries = 0; tries < 200 && !tooltip()?.includes('1 of them to merge'); tries++)
+    await new Promise((r) => setTimeout(r, 50))
   assert.equal(bar(), 'Bots 1')
+  assert.match(tooltip()!, /1 of them to merge/)
   await worker!.request('item.snooze', { number: 7, bot: BOT, until: Date.now() + 3_600_000 })
   assert.equal(bar(), 'Bots 0')
 })

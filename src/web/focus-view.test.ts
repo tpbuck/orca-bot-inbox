@@ -134,7 +134,7 @@ test('a line says Ready to merge in green, and counts what is asked beside the m
   inLanguage('en', () => {
     const pr = { repo: 'example/garden-app', number: 7 }
     const linked = { ...pr, url: '', title: null, state: 'open' as const, checks: null }
-    const merging = { ...beds, prs: [linked] }
+    const merging = { ...beds, prs: [linked], saidReady: ['example/garden-app#7'] }
     const merge = { base: 'main', head: 'abc', mergeable: 'MERGEABLE' as const, changesRequested: false }
     const quality = { [itemKey(beds)]: [{ ...pr, state: 'none' as const, checks: [], merge }] }
     const line = (items: BotItem[]) =>
@@ -469,7 +469,7 @@ test('an item unfolded in a thread takes a reply and merges, as in the list', ()
       merge: { base: 'main', head: 'a1b2c3d', mergeable: 'MERGEABLE', changesRequested: false }
     }
     drawnThread(
-      [{ ...beds, prs: [pr] }],
+      [{ ...beds, prs: [pr], saidReady: ['example/garden-app#7'] }],
       true,
       {
         detail: { status: 'ready', detail },

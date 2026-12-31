@@ -20,11 +20,10 @@ type Colors = Readonly<Record<string, Hue>>
 const STRAYS_SHOWN = 3
 
 /** Where one item of a thread stands, in a few words. */
-function stateLabel(one: Pick<ThreadEntry, 'state' | 'closed' | 'item'>, now: number): string {
+function stateLabel(one: Pick<ThreadEntry, 'state' | 'ready' | 'closed' | 'item'>, now: number): string {
   const strings = t().focus
   const labels: Record<TurnState, () => string> = {
-    you: () => strings.needsAnswer,
-    merge: () => t().turn.ready,
+    you: () => (one.ready ? t().turn.ready : strings.needsAnswer),
     stalled: () => t().stall.group,
     sent: () => strings.sent,
     working: () => strings.working,
@@ -98,7 +97,7 @@ export function lineParts(
   ]
 }
 
-const Turn = ({ state, label, small = false }: { state: TurnState; label: string; small?: boolean }) =>
+const Turn = ({ state, label, small = false }: { state: TurnState | 'merge'; label: string; small?: boolean }) =>
   html`<span class=${`turn is-${state}${small ? ' small' : ''}`}
     ><span class="turn-dot"></span><span>${label}</span></span
   >`
@@ -194,7 +193,7 @@ export function ItemList({
           <span class="thread-item">
             ${one.item ? html`<${OpenItem} item=${one} onOpenItem=${onOpenItem} />` : html`<span>${one.title}</span>`}
             <span class="thread-item-state"
-              ><${Turn} state=${one.state} label=${stateLabel(one, now)} small=${true} />${
+              ><${Turn} state=${one.ready ? 'merge' : one.state} label=${stateLabel(one, now)} small=${true} />${
                 severalBots ? html`<span class="muted">${one.bot}</span>` : null
               }</span
             >

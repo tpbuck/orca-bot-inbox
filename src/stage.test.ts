@@ -14,7 +14,7 @@ const stage = (
   progress: Partial<Progress>,
   status: 'needs_you' | 'waiting' = 'needs_you',
   waitsOn: string | null = null
-) => stageOf({ status, waitsOn, answeredAt: null, progress: { ...NOTHING, ...progress } })
+) => stageOf({ status, waitsOn, answeredAt: null, progress: { ...NOTHING, ...progress } }, false)
 
 test('every linked pull request merged reads Merged, a closed one aside', () => {
   assert.deepEqual(stage({ prs: [pr({ state: 'merged' }), pr({ state: 'merged', checks: 'failure' })] }), {
@@ -34,10 +34,20 @@ test('failed checks or changes asked for on an unmerged pull request read Fix ne
   )
 })
 
-test('an open pull request out of draft whose checks passed reads Ready to merge; no checks at all count as passed', () => {
-  assert.equal(stage({ prs: [pr()] }).kind, 'ready_to_merge')
-  assert.equal(stage({ prs: [pr({ checks: 'neutral' })] }).kind, 'ready_to_merge')
-  assert.equal(stage({ prs: [pr(), pr({ state: 'merged' })] }).kind, 'ready_to_merge')
+test('an open pull request out of draft whose checks passed only reads open: whether it can be merged is its bot’s to say; no checks at all count as passed', () => {
+  assert.equal(stage({ prs: [pr()] }).kind, 'pr_open')
+  assert.equal(stage({ prs: [pr({ checks: 'neutral' })] }).kind, 'pr_open')
+  assert.equal(stage({ prs: [pr(), pr({ state: 'merged' })] }).kind, 'pr_open')
+})
+
+test('one ready to merge by the rule reads so, whatever Orca last saw of its pull requests', () => {
+  for (const checks of ['success', 'pending', 'failure'] as const) {
+    const progress = { ...NOTHING, prs: [pr({ checks })] }
+    assert.equal(
+      stageOf({ status: 'needs_you', waitsOn: null, answeredAt: null, progress }, true).kind,
+      'ready_to_merge'
+    )
+  }
 })
 
 test('checks not finished, or a draft, read Checks running; the pull request furthest behind sets the badge', () => {
@@ -68,8 +78,8 @@ test('an ask you answered keeps the badge it had, not the Waiting the panel show
     answeredAt: 1,
     progress: NOTHING
   }
-  assert.deepEqual(stageOf(answered), { kind: 'not_started', note: null })
-  assert.equal(stageOf({ ...answered, progress: { ...NOTHING, pageLinked: true } }).kind, 'mockup_ready')
+  assert.deepEqual(stageOf(answered, false), { kind: 'not_started', note: null })
+  assert.equal(stageOf({ ...answered, progress: { ...NOTHING, pageLinked: true } }, false).kind, 'mockup_ready')
 })
 
 test('none of the above reads Not started', () => {
@@ -163,5 +173,5 @@ test('an answer with no reply yet sets no badge of its own: the Stalled group sa
     progress: { ...NOTHING, prs: [pr({ checks: 'failure' })] },
     yourAnswer: { at: 0, answers: [], noReply: true }
   })
-  assert.equal(stageOf(answered).kind, 'fix_needed')
+  assert.equal(stageOf(answered, false).kind, 'fix_needed')
 })

@@ -157,8 +157,7 @@ export function buildView(board: Board, chosen: Choices): View {
 
   // an ask you answered keeps its place until its bot reads the answer, without counting as yours
   const isReady = (item: BotItem) => readyOn(item, board).length > 0
-  const inNeedsYou = (item: BotItem) =>
-    asksForYou(item) || hasYourAnswer(item) || isReady(item) || itemKey(item) === chosen.keep
+  const inNeedsYou = (item: BotItem) => asksForYou(item) || hasYourAnswer(item) || itemKey(item) === chosen.keep
   // an item sits in one group only: what needs you, else what is stalled, else other work
   const inStalled = (item: BotItem) => !inNeedsYou(item) && item.stalled !== null
   const listed = chosen.showAll ? shown : shown.filter((item) => inNeedsYou(item) || inStalled(item))
@@ -190,9 +189,9 @@ export function buildView(board: Board, chosen: Choices): View {
     const machines = key === 'stalled' && !narrowed ? machineStalls : []
     if (!all.length && !machines.length) return []
     const uncapped = chosen.uncapped.includes(key)
-    // what only waits to be merged stands under the questions, and is never held back
-    const onlyReady = all.filter((item) => isReady(item) && !asksForYou(item))
-    const others = all.filter((item) => !onlyReady.includes(item))
+    // what is ready to merge stands under the other questions, and is never held back
+    const ready = all.filter(isReady)
+    const others = all.filter((item) => !isReady(item))
     const listed = others.filter((item, at) => uncapped || at < ROW_CAP || itemKey(item) === chosen.open)
     return [
       {
@@ -204,7 +203,7 @@ export function buildView(board: Board, chosen: Choices): View {
             : all.length + machines.length,
         days: [
           ...byDay(listed, now).map(({ day, items }) => ({ day, label: strings.days[day], rows: items })),
-          ...(onlyReady.length ? [{ day: 'ready' as const, label: strings.turn.ready, rows: onlyReady }] : [])
+          ...(ready.length ? [{ day: 'ready' as const, label: strings.turn.ready, rows: ready }] : [])
         ],
         hidden: others.length - listed.length,
         canCollapse: uncapped && others.length > ROW_CAP,

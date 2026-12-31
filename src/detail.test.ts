@@ -268,3 +268,36 @@ test("the current question's own files are to open, by an id and never a path; a
   })
   assert.ok(!JSON.stringify(detail).includes('agent-session-attachments'))
 })
+
+test('the lines that say what can be merged are read, not shown: neither above the replies nor in the history', () => {
+  const line = 'Ready to merge: https://github.com/example/garden-app/pull/42'
+  const comment = (id: string, at: number, text: string) => ({
+    id,
+    kind: 'commented',
+    at,
+    actor: { kind: 'bot' },
+    data: { text }
+  })
+  const text = `The beds are drawn.\n\n${line}\n\nMerge it?\n- Yes`
+  const shows = (asked: string, events = [comment('e2', 2, asked)]) =>
+    toItemDetail({
+      item: {
+        status: 'needs_you',
+        question: { eventId: 'e2', text: asked, decisions: [{ question: 'Merge it?', replies: [{ label: 'Yes' }] }] }
+      },
+      events
+    })
+  const detail = shows(text)
+  assert.equal(detail.explanation, 'The beds are drawn.')
+  assert.deepEqual(detail.history, [])
+  const brief = `## Your decision\n${line}\nMerge it?\n\n## Risk\nLow\n\n## The situation\nDry.\n\n## Evidence and links\n- Log\n${line}`
+  assert.ok(!JSON.stringify(shows(brief)).includes('Ready to merge'))
+  // one that says no more than the ask leaves nothing to explain
+  assert.ok(!JSON.stringify(shows(`${line}\n\nMerge it?\n- Yes`)).includes('Ready to merge'))
+  // written later, outside the question, it counts for nothing: it stays to be read
+  const later = shows(text, [comment('e2', 2, text), comment('e3', 3, line)])
+  assert.deepEqual(
+    later.history.map((one) => one.text),
+    [line]
+  )
+})

@@ -26,7 +26,11 @@ const ITEM = {
   title: 'Bed map',
   createdAt: START - 60_000,
   lastActivityAt: START - 60_000,
-  question: { eventId: 'ask-1', decisions: [{ question: 'May it go live?', replies: [{ label: 'I merged it' }] }] },
+  question: {
+    eventId: 'ask-1',
+    text: `Ready to merge: https://github.com/${REPO}/pull/42`,
+    decisions: [{ question: 'May it go live?', replies: [{ label: 'I merged it' }] }]
+  },
   links: [{ kind: 'pr', ref: `${REPO}#42`, pr: { state: 'open', title: 'Bed map' } }],
   owner: { name: BOT }
 }
@@ -109,4 +113,47 @@ test('a confirm that names no commit or no base is refused, never merged on trus
   }
   assert.deepEqual(merges(), [])
   assert.deepEqual(sentMail(), [])
+})
+
+for (const [what, view, reason] of [
+  ['a draft', { isDraft: true }, 'Not ready yet: it is a draft'],
+  ['in conflict', { mergeable: 'CONFLICTING' }, 'Not ready yet: it conflicts with its base'],
+  [
+    'with a failed check',
+    { statusCheckRollup: [{ __typename: 'CheckRun', name: 'test', status: 'COMPLETED', conclusion: 'FAILURE' }] },
+    'Not ready yet: a check failed'
+  ]
+] as const)
+  test(`${what} by the time of the press, it is not merged, and the card offers it no more`, async () => {
+    await start()
+    viewsPr({ ...VIEW, ...view })
+    assert.deepEqual(await confirm(SEEN), { merged: false, reason })
+    assert.deepEqual(merges(), [])
+    assert.deepEqual(sentMail(), [])
+    assert.equal(await offered(), undefined)
+  })
+
+test('once its bot asks something else without calling it ready, the press merges nothing and GitHub is not asked', async () => {
+  await start()
+  const held = {
+    ...ITEM,
+    question: { eventId: 'ask-2', text: 'It is on hold.', decisions: [{ question: 'Wait for the beds?' }] }
+  }
+  listItems(BOT, [held])
+  showsItem(7, held)
+  const before = ghCalls().length
+  assert.deepEqual(await confirm(SEEN), {
+    merged: false,
+    reason: 'Nothing was merged: Garden Builder no longer says that it is ready to merge'
+  })
+  assert.equal(
+    ghCalls()
+      .slice(before)
+      .filter((call) => !call.startsWith('pr view')).length,
+    0
+  )
+  assert.deepEqual(merges(), [])
+  // the card catches up without waiting for the next read
+  for (let tries = 0; tries < 120 && (await offered()); tries++) await new Promise((done) => setTimeout(done, 25))
+  assert.equal(await offered(), undefined)
 })

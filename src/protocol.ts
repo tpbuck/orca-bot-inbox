@@ -47,6 +47,11 @@ export type BotItem = {
   prs: LinkedPr[]
   /** The pull requests merged from this panel while the bot asked what it asks now, as `owner/repo#12`. */
   merged: string[]
+  /**
+   * The pull requests its bot says can be merged now, as `owner/repo#12`, from the lines of the question it asks
+   * now (src/ready-lines.ts). Its word alone: src/merge.ts says which are ready.
+   */
+  saidReady: string[]
   /** Set aside until then, in Orca or in this panel; null when it is not. */
   snoozedUntil: number | null
   /** Why the item looks stuck, by the rules of src/stall.ts; null while its work moves. */

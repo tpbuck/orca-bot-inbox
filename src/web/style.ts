@@ -163,7 +163,7 @@ main { padding: 10px 8px 16px; display: flex; flex-direction: column; gap: 12px;
 .stage.merged { background: var(--fill-merged); }
 .stage.fix_needed { background: var(--fill-danger); }
 .stage.ready_to_merge { background: var(--fill-success); }
-.stage.checks_running, .stage.being_built { background: var(--fill-moving); }
+.stage.pr_open, .stage.checks_running, .stage.being_built { background: var(--fill-moving); }
 .stage.mockup_ready { background: var(--fill-page); }
 .stage.waiting { background: var(--fill-waiting); }
 /* the flag on your answer in an unfolded card while the bot has not replied: amber, as what waits does */

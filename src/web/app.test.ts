@@ -606,7 +606,15 @@ test(
     const pr = { repo: 'example/garden', number: 5 }
     const linked = { ...pr, url: 'https://github.com/example/garden/pull/5', title: null, checks: null }
     return panel(
-      [ask(1, { chatId: 'c1', prs: [{ ...linked, state: 'open' }], stalled: STALLED }), ask(2)],
+      [
+        ask(1, {
+          chatId: 'c1',
+          prs: [{ ...linked, state: 'open' }],
+          saidReady: ['example/garden#5'],
+          stalled: STALLED
+        }),
+        ask(2)
+      ],
       [],
       async ({ root, asked, press, key, settle }) => {
         const row = root.all('button.item').find((one) => one.attributes['data-key'] === `${BOT}#1`)!
@@ -655,6 +663,7 @@ const toMerge = (number: number, fields: Partial<BotItem> = {}) => {
   return {
     item: ask(number, {
       prs: [{ ...pr, url: 'https://github.com/example/garden-app/pull/42', title: null, state: 'open', checks: null }],
+      saidReady: ['example/garden-app#42'],
       ...fields
     }),
     quality: {
@@ -699,6 +708,29 @@ test(
   })
 )
 
+test(
+  'a confirm closes when its bot takes its word back, and does not come back with it',
+  inEnglish(() => {
+    const { item: one, quality } = toMerge(1)
+    return panel(
+      [one],
+      [],
+      async ({ root, press, change, settle }) => {
+        root.all('button.item')[0]!.press()
+        await settle()
+        await press('Merge example/garden-app#42')
+        assert.equal(root.all('.merge-confirm').length, 1)
+        await change([{ ...one, questionId: 'hold', question: 'Hold it?', saidReady: [] }])
+        assert.equal(root.all('.merge').length, 0)
+        await change([{ ...one, questionId: 'again' }])
+        assert.equal(root.all('.merge-confirm').length, 0)
+        assert.equal(root.all('.merge-button').length, 1)
+      },
+      quality
+    )
+  })
+)
+
 for (const pinned of [false, true])
   test(
     `a merge that answers ${pinned ? 'a pinned thread' : 'a listed item'} takes it out of what needs you, with no second press`,
@@ -708,7 +740,10 @@ for (const pinned of [false, true])
         [one, ask(2)],
         pinned ? [pin(1)] : [],
         async ({ root, asked, press, change, settle }) => {
-          root.all('button.item')[0]!.press()
+          root
+            .all('button.item')
+            .find((one) => one.attributes['data-key'] === `${BOT}#1`)!
+            .press()
           await settle()
           await press('Merge example/garden-app#42')
           const merging = press('Merge')
@@ -1149,7 +1184,7 @@ for (const width of [380, 560, 1390, 2880])
   test(
     `at ${width} px every open item is in Focus or in the full list, whatever it waits on`,
     inEnglish(() => {
-      const { item: ready, quality } = toMerge(5, { question: null, questionId: null, status: 'waiting' })
+      const { item: ready, quality } = toMerge(5)
       const items = [
         ask(1),
         ask(2, { status: 'in_progress', stalled: STALLED }),
@@ -1640,7 +1675,7 @@ test(
   'a merge made, and a question read, before the board caught up with it stay said once it does',
   inEnglish(() => {
     const { item: one, quality } = toMerge(1)
-    const now = { ...caughtUp(), prs: one.prs }
+    const now = { ...caughtUp(), prs: one.prs, saidReady: one.saidReady }
     return panel(
       [one],
       [pin(1)],
@@ -2222,7 +2257,7 @@ const MIDDAY = new Date(new Date(NOW).toDateString()).getTime() + 12 * HOUR
  */
 const pilesWorld = () => {
   const none = { question: null, questionId: null }
-  const merges = [4, 5].map((number) => toMerge(number, { ...none, status: 'waiting' }))
+  const merges = [4, 5].map((number) => toMerge(number))
   const items = [
     ask(1),
     ask(2, { activityAt: MIDDAY - HOUR / 6 }),
@@ -2328,7 +2363,7 @@ test(
 )
 
 test(
-  'the ready list stays while GitHub works out its items, and closes once they are gone',
+  'the ready list keeps its rows while GitHub does not find them ready, and closes once they wait on their bot',
   inEnglish(async () => {
     const { items, quality } = pilesWorld()
     const ready = structuredClone(quality)
@@ -2346,7 +2381,7 @@ test(
         const title = () => root.all('.np-list .ev-head')[0]?.text.replace(/\s+/g, ' ').trim()
         await press('2 ready to merge')
         await settle(200)
-        for (const undecided of [() => ({ checking: true as const }), merge('UNKNOWN')]) {
+        for (const undecided of [() => ({ checking: true as const }), merge('UNKNOWN'), merge('CONFLICTING')]) {
           say(undecided)
           await change(items)
           assert.deepEqual(rowsIn(root).sort(), [4, 5], 'its rows stay')
@@ -2357,19 +2392,13 @@ test(
           assert.match(title()!, /^Ready to merge ?2/)
           assert.equal(root.all('.pile')[0]!.attributes['aria-expanded'], 'true')
         }
-        say(merge('CONFLICTING'))
-        await change(items)
+        const answered = items.map((one) => (one.saidReady.length ? { ...one, status: 'waiting' as const } : one))
+        await change(answered)
         await settle()
         assert.equal(root.all('.np-list').length, 0)
         // it does not open by itself with the next ones
-        say(() => ({}))
         await change(items)
         assert.equal(root.all('.np-list').length, 0)
-        // undecided from the start, they are in no list
-        say(merge('UNKNOWN'))
-        await change(items)
-        await press('1 other question')
-        assert.deepEqual(rowsIn(root), [6])
       },
       quality,
       {},
@@ -3360,7 +3389,7 @@ for (const width of [1390, 1585, 2880]) {
   test(
     `a thread of the bots opened and closed is not a card closed for good, at ${width} px`,
     inEnglish(async () => {
-      const merge = toMerge(3, { status: 'in_progress', question: null, questionId: null, quickReply: null })
+      const merge = toMerge(3, { questionId: 'q3b' })
       for (const next of [merge.item, asksNew(3)])
         await panel(
           [ask(1), ask(3, working)],
