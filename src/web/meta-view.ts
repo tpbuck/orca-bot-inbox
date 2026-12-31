@@ -32,6 +32,17 @@ export function NamePill({
   return html`<span class=${`name hue-${nameHue(name, colors)}`}>${label}</span>`
 }
 
+/** An item's number, said as one. Each computer counts its items from 1, so its bot is named beside it. */
+export const ItemNumber = ({ number }: { number: number }) =>
+  html`<span
+    class="number tabular"
+    onClick=${(event: Event) => {
+      // letting go of it once selected, to copy it, is not a press on its row
+      if (globalThis.getSelection?.()?.isCollapsed === false) event.stopPropagation()
+    }}
+    ><span class="visually-hidden">${t().panel.itemWord} </span>${number}</span
+  >`
+
 export function RowMeta({
   item,
   topic,

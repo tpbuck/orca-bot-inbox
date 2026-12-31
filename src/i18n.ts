@@ -446,6 +446,9 @@ const en = {
     close: 'Close',
     fold: 'Fold',
     questions: (count: number) => `${count} ${plural(count, 'question', 'questions')}`,
+    /** `fresh` of the `of` asked were not read yet. */
+    newQuestions: (fresh: number, of: number) =>
+      fresh < of ? `${of} questions, ${fresh} new` : plural(of, 'New question', `${of} new questions`),
     answered: (count: number, of: number) => `${count} of ${of} answered`,
     begun: 'Answer begun',
     notSent: 'Answered, not sent',
@@ -647,6 +650,7 @@ const en = {
     replyLabel: (reply: string, bot: string) => `Reply ${reply} to ${bot}`,
     snoozeTomorrowKey: 'Snooze until tomorrow, 9 AM (R)',
     snoozeTomorrow: 'Snooze until tomorrow, 9 AM',
+    itemWord: 'item',
     quickSent: (reply: string, bot: string, number: number) =>
       `"${reply}" sent to ${bot}. Item ${number} stays in the list until ${bot} reads it.`,
     chatNotOpened: 'The chat could not be opened',
@@ -1070,6 +1074,10 @@ const fr: Strings = {
     close: 'Fermer',
     fold: 'Replier',
     questions: (count) => `${count} ${plural(count, 'question', 'questions')}`,
+    newQuestions: (fresh, of) =>
+      fresh < of
+        ? `${of} questions, dont ${fresh} ${plural(fresh, 'nouvelle', 'nouvelles')}`
+        : plural(of, 'Nouvelle question', `${of} nouvelles questions`),
     answered: (count, of) => `${count} sur ${of} ${plural(count, 'répondue', 'répondues')}`,
     begun: 'Réponse commencée',
     notSent: 'Répondu, pas envoyé',
@@ -1265,6 +1273,7 @@ const fr: Strings = {
     replyLabel: (reply, bot) => `Répondre ${reply} à ${bot}`,
     snoozeTomorrowKey: 'Reporter à demain, 9 h (R)',
     snoozeTomorrow: 'Reporter à demain, 9 h',
+    itemWord: 'carte',
     quickSent: (reply, bot, number) =>
       `« ${reply} » envoyé à ${bot}. La carte ${number} reste dans la liste jusqu'à ce qu'il la lise.`,
     chatNotOpened: "Le chat n'a pas pu être ouvert",
@@ -1665,6 +1674,7 @@ const ko: Strings = {
     close: '닫기',
     fold: '접기',
     questions: (count) => `질문 ${count}개`,
+    newQuestions: (fresh, of) => (fresh < of ? `질문 ${of}개, 새 질문 ${fresh}개` : `새 질문 ${of}개`),
     answered: (count, of) => `${of}개 중 ${count}개 답변함`,
     begun: '답변 작성 중',
     notSent: '답변함, 보내지 않음',
@@ -1849,6 +1859,7 @@ const ko: Strings = {
     replyLabel: (reply, bot) => `${bot}에게 「${reply}」 답장하기`,
     snoozeTomorrowKey: '내일 오전 9시까지 미루기 (R)',
     snoozeTomorrow: '내일 오전 9시까지 미루기',
+    itemWord: '항목',
     quickSent: (reply, bot, number) =>
       `${bot}에게 「${reply}」 답변을 보냈습니다. ${bot}에서 읽을 때까지 ${number}번 항목이 목록에 남습니다.`,
     chatNotOpened: '채팅을 열지 못했습니다.',

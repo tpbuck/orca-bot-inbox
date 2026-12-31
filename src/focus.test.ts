@@ -16,6 +16,7 @@ import {
   itemOnCard,
   isYourTurn,
   openByItself,
+  stillYours,
   turnsOf
 } from './focus'
 import { itemKey } from './items'
@@ -269,12 +270,13 @@ test('the card open by itself is the first of yours, and stays while it is yours
     const all = board(now, threads)
     return turnsOf(threads.map((thread) => threadView(thread, all))).yours
   }
-  assert.equal(openByItself(yours(items), null), itemKey(items[1]!))
+  assert.equal(openByItself(yours(items)), itemKey(items[1]!))
   const earlier = [garden(1), garden(2), garden(3)]
-  assert.equal(openByItself(yours(earlier), itemKey(items[1]!)), itemKey(items[1]!), 'never swapped')
+  assert.equal(stillYours(yours(earlier), itemKey(items[1]!)), itemKey(items[1]!), 'never swapped')
   const answeredNow = [garden(1), garden(2, working), garden(3)]
-  assert.equal(openByItself(yours(answeredNow), itemKey(items[1]!)), itemKey(items[0]!))
-  assert.equal(openByItself([], null), null)
+  assert.equal(stillYours(yours(answeredNow), itemKey(items[1]!)), null)
+  assert.equal(openByItself(yours(answeredNow)), itemKey(items[0]!))
+  assert.equal(openByItself([]), null)
 })
 
 test('a snoozed item does not ask, and says so only when nothing else goes on', () => {

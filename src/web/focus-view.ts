@@ -9,7 +9,7 @@ import { clock } from '../stall'
 import type { Hue } from '../topic'
 import { t } from '../i18n'
 import { Icon } from './icon'
-import { NamePill } from './meta-view'
+import { ItemNumber, NamePill } from './meta-view'
 import { StageStrip, type ItemRef } from './requests-view'
 import { begun, progressOf, type Draft } from './drafts'
 import { mergedLine } from './view'
@@ -43,7 +43,13 @@ export type LinePart = { text: string; tone: 'need' | 'go' | null }
 /** Where a thread stands, in the few words its line has room for. */
 export function lineParts(
   view: ThreadView,
-  held: { leaving: boolean; draft: Draft | undefined; ready: (item: BotItem) => boolean },
+  held: {
+    leaving: boolean
+    draft: Draft | undefined
+    ready: (item: BotItem) => boolean
+    /** It asks something not read here yet. */
+    fresh: (item: BotItem) => boolean
+  },
   now: number
 ): LinePart[] {
   const strings = t().turn
@@ -55,17 +61,22 @@ export function lineParts(
     return [plain((canceled ? t().focus.allClosed : t().focus.allDone)(view.entries.length, clock(view.closedAt, now)))]
   }
   const { draft } = held
+  // a question that only asks for its merge is not counted beside it
+  const asks = view.entries.filter((one) => one.state === 'you' && !held.ready(one.item!))
+  const count = (list: ThreadEntry[]) => list.reduce((sum, one) => sum + 1 + one.item!.moreQuestions, 0)
+  const questions = count(asks)
+  const unread = count(asks.filter((one) => held.fresh(one.item!)))
   if (view.state === 'you' && begun(draft)) {
     const { answered, of } = progressOf(draft)
     if (draft.question !== null)
-      return [need(!answered ? strings.begun : answered < of ? strings.answered(answered, of) : strings.notSent)]
+      return [
+        need(!answered ? strings.begun : answered < of ? strings.answered(answered, of) : strings.notSent),
+        ...(unread ? [need(strings.newQuestions(unread, unread))] : [])
+      ]
   }
-  // a question that only asks for its merge is not counted beside it
-  const asks = view.entries.filter((one) => one.state === 'you' && !held.ready(one.item!))
-  const questions = asks.reduce((sum, one) => sum + 1 + one.item!.moreQuestions, 0)
   const fresh = view.strays.reduce((sum, one) => sum + one.items.length, 0)
   const parts = [
-    questions ? need(strings.questions(questions)) : null,
+    questions ? need(unread ? strings.newQuestions(unread, questions) : strings.questions(questions)) : null,
     view.ready ? { text: strings.ready, tone: 'go' as const } : null,
     fresh ? need(strings.newItems(fresh)) : null,
     view.entries.some((one) => one.state === 'stalled') ? need(t().stall.group) : null
@@ -111,7 +122,7 @@ const Parts = ({ parts }: { parts: LinePart[] }) =>
     )}</span
   >`
 
-/** A thread in one line, as the row of the item it opens says it: its bot, its name, where it stands. */
+/** A thread in one line, as the row of the item it opens says it: the item's number, its bot, its name, where it stands. */
 export function ThreadLine({
   view,
   item,
@@ -128,8 +139,12 @@ export function ThreadLine({
   parts: LinePart[] | null
   colors: Colors
 }) {
-  const bot = item?.bot ?? botsOf(view)[0]!
-  return html`<${NamePill} name=${bot} label=${room ? t().panel.inGroup(bot, room) : bot} colors=${colors} />
+  const { bot, number } = item ?? view.entries[0]!
+  return html`<${ItemNumber} number=${number} /><${NamePill}
+      name=${bot}
+      label=${room ? t().panel.inGroup(bot, room) : bot}
+      colors=${colors}
+    />
     <span class="line-name">${view.name}</span>
     ${parts ? html`<${Parts} parts=${parts} />` : null}`
 }
@@ -174,7 +189,7 @@ export function ItemList({
     ${view.entries.map(
       (one) =>
         html`<li key=${itemKey(one)}>
-          <span class="muted tabular">${one.number}</span>
+          <${ItemNumber} number=${one.number} />
           <span class="thread-item">
             ${one.item ? html`<${OpenItem} item=${one} onOpenItem=${onOpenItem} />` : html`<span>${one.title}</span>`}
             <span class="thread-item-state"
@@ -219,7 +234,10 @@ export function Strays({
         (item) =>
           html`<div class="stray-item" key=${itemKey(item)}>
             <p>
-              ${alone ? html`${heading}: ` : null}<${OpenItem} item=${item} onOpenItem=${onOpenItem} />
+              ${alone ? html`${heading}: ` : null}<${ItemNumber} number=${item.number} />${' '}<${OpenItem}
+                item=${item}
+                onOpenItem=${onOpenItem}
+              />
               <${Turn}
                 state=${asksForYou(item) ? 'you' : item.status === 'in_progress' ? 'working' : item.status}
                 label=${asksForYou(item) ? strings.needsAnswer : t().status[item.status]}
@@ -355,7 +373,7 @@ export function ThreadCard({
               view=${view}
               item=${null}
               room=${null}
-              parts=${lineParts(view, { leaving: false, draft: undefined, ready: () => false }, now)}
+              parts=${lineParts(view, { leaving: false, draft: undefined, ready: () => false, fresh: () => false }, now)}
               colors=${colors}
             />
             ${
