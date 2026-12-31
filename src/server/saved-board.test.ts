@@ -102,6 +102,7 @@ test('a saved list with a damaged part is no board: an item, a closed item, or a
   for (const [part, value] of [
     [/^board-[0-9a-f]{16}$/, [null]],
     [/^board-[0-9a-f]{16}$/, [{ ...item({ number: 1 }), progress: null }]],
+    [/^board-[0-9a-f]{16}$/, [{ ...item({ number: 1 }), saidReady: null }]],
     [/^board-closed$/, [{ ...closed, uid: null }]]
   ] as const) {
     const kept = store()

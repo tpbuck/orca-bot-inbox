@@ -3,6 +3,7 @@
 import { html } from '../vendor/preact.mjs'
 import type { BotItem, LinkedPr, PrQuality, Stalled, YourAnswer as Answered } from '../protocol'
 import { factoryPrs } from '../factory'
+import { readyPrs } from '../merge'
 import { stageOf, type Stage as StageShown } from '../stage'
 import { nameHue, type Hue } from '../topic'
 import { isSnoozed } from '../items'
@@ -55,10 +56,10 @@ export const PictureMark = ({ count }: { count: number }) =>
     : null
 
 /** Where an item stands: until when it is set aside, else how far its work is. */
-export const Stage = ({ item, now }: { item: BotItem; now: number }) =>
+export const Stage = ({ item, quality, now }: { item: BotItem; quality: readonly PrQuality[]; now: number }) =>
   isSnoozed(item, now)
     ? html`<span class="stage snoozed">${t().panel.snoozedUntil(t().dayLabel(item.snoozedUntil!))}</span>`
-    : html`<${StageBadge} stage=${stageOf(item)} />`
+    : html`<${StageBadge} stage=${stageOf(item, readyPrs(item, quality).length > 0)} />`
 
 /**
  * The card's Factory checks, beside its pull requests: each open one's checks (by name when read) and
@@ -135,12 +136,15 @@ export function SentReplies({
   sent,
   at,
   now,
+  disabled = false,
   onPick
 }: {
   replies: { label: string; recommended: boolean }[]
   sent: string | undefined
   at: number
   now: number
+  /** No other reply can be given for now. */
+  disabled?: boolean
   onPick: (label: string) => void
 }) {
   const labels = replies.map((reply) => plainText(reply.label))
@@ -155,7 +159,7 @@ export function SentReplies({
             ? html`<div class="reply static mine">
                 ${inner}<span class="sent-at">${t().panel.sentAt(clock(at, now))}</span>
               </div>`
-            : html`<button class="reply dim" onClick=${() => onPick(label)}>${inner}</button>`
+            : html`<button class="reply dim" disabled=${disabled} onClick=${() => onPick(label)}>${inner}</button>`
         }
       </li>`
     })}

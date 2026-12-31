@@ -230,23 +230,51 @@ const readyFor = (...items: BotItem[]): Partial<Board> => ({
   )
 })
 
-test('a pull request ready to merge makes it your turn, after an open question and before all else', () => {
-  const [question, ready] = [garden(1), garden(2, { ...working, prs: linked() })]
+/** Its bot says that the pull request can be merged, in the question it asks. */
+const said = { prs: linked(), saidReady: ['example/garden-app#42'] }
+
+test('a pull request ready to merge is counted on the item whose question says so, which is your turn as any question', () => {
+  const [question, ready] = [garden(1), garden(2, said)]
   const items = [question, ready, garden(3, working)]
   const threads = threadOf(items)
   const all = threadView(threads[0]!, board(items, threads, readyFor(ready)))
-  assert.deepEqual([all.state, all.shown?.number, all.questions, all.ready], ['you', 1, 1, 1])
+  assert.deepEqual([all.state, all.shown?.number, all.questions, all.ready], ['you', 1, 2, 1])
   const rest = items.slice(1)
   const later = threadView(threads[0]!, board(rest, threads, readyFor(ready)))
-  assert.deepEqual([later.state, later.shown?.number, later.questions, later.ready], ['merge', 2, 0, 1])
+  assert.deepEqual([later.state, later.shown?.number, later.questions, later.ready], ['you', 2, 1, 1])
+  assert.deepEqual(
+    all.entries.map((one) => one.ready),
+    [0, 1, 0]
+  )
   assert.equal(isYourTurn(later) && isYourTurn(all), true)
-  // merged from the panel a moment ago, or set aside: nothing is asked of you
-  for (const fields of [{ merged: ['example/garden-app#42'] }, { snoozedUntil: NOW + DAY }]) {
+  // merged from the panel a moment ago, set aside, or not said by its bot; at work on something else, it is not yours
+  for (const [fields, yours] of [
+    [{ merged: ['example/garden-app#42'] }, true],
+    [{ saidReady: [] }, true],
+    [{ snoozedUntil: NOW + DAY }, false],
+    [working, false],
+    [{ status: 'waiting' }, false]
+  ] as [Partial<BotItem>, boolean][]) {
     const one = { ...ready, ...fields }
     const view = threadView(threads[0]!, board([one], threads, readyFor(one)))
-    assert.equal(isYourTurn(view), false)
+    assert.equal(isYourTurn(view), yours)
     assert.equal(view.ready, 0)
   }
+})
+
+test('a pull request several items link is ready once: on the one whose question says so', () => {
+  const items = [
+    garden(1, { prs: linked() }),
+    garden(2, said),
+    garden(3, { ...working, prs: linked() }),
+    // its bot asked before, and works on: the line it wrote then counts no more
+    garden(4, { ...said, status: 'waiting' })
+  ]
+  const all = board(items, [], readyFor(...items))
+  assert.deepEqual(
+    items.map((one) => groupOf(one, all, NOW)),
+    ['questions', 'ready', 'working', 'waiting']
+  )
 })
 
 test('a card counts every question its items ask, not only the first of each', () => {
@@ -261,7 +289,7 @@ test('the threads are yours or the bots’, each in the order pinned; an open on
   assert.deepEqual([yours.map((one) => one.id), bots.map((one) => one.id)], [['t2', 't3'], ['t1']])
 })
 
-test('the items of a thread go by what they need: you, a merge, the bots at work, what waits, then the last closed', () => {
+test('the items of a thread go by what they need: you, the bots at work, what waits, then the last closed', () => {
   const at = (number: number, minutes: number, fields: Partial<BotItem> = {}) =>
     garden(number, { activityAt: NOW - minutes * 60_000, createdAt: NOW - minutes * 60_000, ...fields })
   const items = [
@@ -397,11 +425,11 @@ test('just after midnight the last hour reaches into yesterday, and earlier toda
 })
 
 test('ready to merge comes before any age, and what is set aside before both', () => {
-  const withPr = { ...working, prs: linked() }
   for (const age of [MINUTE, 2 * DAY, 6 * DAY]) {
-    assert.equal(groupAt(NOW - age, NOW, withPr), 'ready')
-    assert.equal(groupAt(NOW - age, NOW, { prs: linked() }), 'ready', 'a question on it is still one item')
-    assert.equal(groupAt(NOW - age, NOW, { ...withPr, snoozedUntil: NOW + DAY }), 'snoozed')
+    assert.equal(groupAt(NOW - age, NOW, said), 'ready')
+    assert.notEqual(groupAt(NOW - age, NOW, { prs: linked() }), 'ready', 'its bot does not say so')
+    assert.equal(groupAt(NOW - age, NOW, { ...said, ...working }), 'working', 'it asks nothing')
+    assert.equal(groupAt(NOW - age, NOW, { ...said, snoozedUntil: NOW + DAY }), 'snoozed')
   }
   assert.equal(groupAt(NOW, NOW + 2 * DAY, { snoozedUntil: NOW + DAY }), 'questions', 'the snooze ended since')
 })

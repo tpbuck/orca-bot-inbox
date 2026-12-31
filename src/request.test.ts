@@ -95,6 +95,7 @@ test("a description's checklist counts its steps and those ticked, one partly do
   assert.deepEqual(checklistSteps(plan), { done: 2, total: 5 })
   assert.deepEqual(checklistSteps('Request stage: agreed\n\n- one\n- two'), { done: 0, total: 0 })
   assert.deepEqual(checklistSteps(null), { done: 0, total: 0 })
+  assert.deepEqual(checklistSteps('~~~\n```\n- [x] in code\n```\n~~~\n- [x] one'), { done: 1, total: 1 })
 })
 
 test('the five stages are steps in order, whatever their case; any other word is none', () => {

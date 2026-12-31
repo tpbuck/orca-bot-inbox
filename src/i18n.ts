@@ -214,6 +214,9 @@ const en = {
     notMergedAway: (server: string | null, reason: string) =>
       `Nothing was merged: the item can't be read again on ${server ?? 'this computer'} (${reason})`,
     notLinked: 'This pull request is no longer linked to the item',
+    notSaidReady: (bot: string) => `Nothing was merged: ${bot} no longer says that it is ready to merge`,
+    askedSince: (bot: string) => `Nothing was merged: ${bot} has asked something else since`,
+    answeredFirst: (bot: string) => `Nothing was merged: your answer to ${bot} was sent, or is on its way`,
     /** Why a merge pressed for one commit and base is not made: the pull request is another one by now. */
     changed: {
       since: (pr: string) => `${pr} changed since you looked.`,
@@ -226,14 +229,23 @@ const en = {
     notReady: {
       checking: 'Checking whether this can be merged…',
       closed: 'Not merged: it is already merged or closed',
-      draft: 'Not ready to merge: it is a draft',
-      conflict: 'Not ready to merge: it conflicts with its base',
-      unknown: 'Not ready to merge: GitHub has not yet worked out whether it can merge',
-      checks: 'Not ready to merge: its checks have not all passed',
-      running: 'Not ready to merge: its checks are still running',
-      changes: 'Not ready to merge: a review asks for changes',
-      unread: 'Not ready to merge: its checks or merge state could not be read'
-    } as Record<NotReady | 'closed', string>
+      draft: 'Not ready yet: it is a draft',
+      commits: 'Not ready yet: there are new commits since the bot asked',
+      conflict: 'Not ready yet: it conflicts with its base',
+      unknown: 'Not ready yet: GitHub has not worked out whether it can merge',
+      checks: 'Not ready yet: a check failed',
+      cancelled: 'Not ready yet: a check was cancelled',
+      running: 'Not ready yet: its checks are still running',
+      changes: 'Not ready yet: a review asks for changes',
+      unread: 'Not ready yet: its checks or merge state could not be read'
+    } as Record<NotReady | 'closed', string>,
+    /** What the card says of one its bot still calls ready once it is over. */
+    over: { merged: 'Already merged', closed: 'Closed without a merge' },
+    /** Why a pull request a bot's line calls ready has no button: the line does not count where, or as, it is written. */
+    uncounted: {
+      place: 'No Merge button: its "Ready to merge" line stands in code, a quote or a comment',
+      form: 'No Merge button: its "Ready to merge" line must hold its full GitHub address and nothing else'
+    }
   },
   factory: {
     section: 'Factory checks',
@@ -284,6 +296,7 @@ const en = {
     merged: 'Merged',
     fix_needed: 'Fix needed',
     ready_to_merge: 'Ready to merge',
+    pr_open: 'Pull request open',
     checks_running: 'Checks running',
     being_built: 'Being built',
     mockup_ready: 'Mockup ready',
@@ -836,6 +849,9 @@ const fr: Strings = {
     notMergedAway: (server, reason) =>
       `Rien n'a été fusionné : la carte ne peut pas être relue sur ${server ?? 'cet ordinateur'} (${reason})`,
     notLinked: "Cette PR n'est plus liée à la carte",
+    notSaidReady: (bot) => `Rien n'a été fusionné : ${bot} ne dit plus qu'elle est prête à fusionner`,
+    askedSince: (bot) => `Rien n'a été fusionné : ${bot} a demandé autre chose depuis`,
+    answeredFirst: (bot) => `Rien n'a été fusionné : ta réponse à ${bot} est envoyée ou en route`,
     changed: {
       since: (pr) => `${pr} a changé depuis que tu l'as regardée.`,
       commits: 'Elle a de nouveaux commits.',
@@ -847,13 +863,20 @@ const fr: Strings = {
     notReady: {
       checking: 'Vérification en cours : peut-elle être fusionnée ?',
       closed: 'Non fusionnée : elle est déjà fusionnée ou fermée',
-      draft: "Pas prête à fusionner : c'est un brouillon",
-      conflict: 'Pas prête à fusionner : elle est en conflit avec sa base',
-      unknown: "Pas prête à fusionner : GitHub n'a pas encore vu si elle peut fusionner",
-      checks: "Pas prête à fusionner : ses vérifications n'ont pas toutes réussi",
-      running: 'Pas prête à fusionner : ses vérifications sont encore en cours',
-      changes: 'Pas prête à fusionner : une revue demande des changements',
-      unread: "Pas prête à fusionner : ses vérifications ou son état de fusion n'ont pas pu être lus"
+      draft: "Pas encore prête : c'est un brouillon",
+      commits: 'Pas encore prête : il y a de nouveaux commits depuis la question du bot',
+      conflict: 'Pas encore prête : elle est en conflit avec sa base',
+      unknown: "Pas encore prête : GitHub n'a pas encore vu si elle peut fusionner",
+      checks: 'Pas encore prête : une vérification a échoué',
+      cancelled: 'Pas encore prête : une vérification a été annulée',
+      running: 'Pas encore prête : ses vérifications sont encore en cours',
+      changes: 'Pas encore prête : une revue demande des changements',
+      unread: "Pas encore prête : ses vérifications ou son état de fusion n'ont pas pu être lus"
+    },
+    over: { merged: 'Déjà fusionnée', closed: 'Fermée sans fusion' },
+    uncounted: {
+      place: 'Pas de bouton Fusionner : sa ligne « Ready to merge » est dans du code, une citation ou un commentaire',
+      form: 'Pas de bouton Fusionner : sa ligne « Ready to merge » doit contenir son adresse GitHub complète et rien d’autre'
     }
   },
   factory: {
@@ -905,6 +928,7 @@ const fr: Strings = {
     merged: 'Mergée',
     fix_needed: 'À corriger',
     ready_to_merge: 'Prête à merger',
+    pr_open: 'Pull request ouverte',
     checks_running: 'Checks en cours',
     being_built: 'En construction',
     mockup_ready: 'Maquette prête',
@@ -1433,6 +1457,9 @@ const ko: Strings = {
     notMergedAway: (server, reason) =>
       `병합하지 않았습니다. ${server ?? '이 컴퓨터'}에서 항목을 다시 읽을 수 없습니다 (${reason}).`,
     notLinked: '이 풀 리퀘스트는 더 이상 항목에 연결되어 있지 않습니다',
+    notSaidReady: (bot) => `아무것도 병합되지 않았습니다: ${bot}에서 더 이상 병합할 준비가 되었다고 하지 않습니다`,
+    askedSince: (bot) => `아무것도 병합되지 않았습니다: 그 뒤에 ${bot}에서 다른 질문을 했습니다`,
+    answeredFirst: (bot) => `아무것도 병합되지 않았습니다: ${bot}에게 보낸 답변이 전송되었거나 전송 중입니다`,
     changed: {
       since: (pr) => `확인한 뒤에 ${pr}이(가) 바뀌었습니다.`,
       commits: '새 커밋이 있습니다.',
@@ -1444,13 +1471,20 @@ const ko: Strings = {
     notReady: {
       checking: '병합할 수 있는지 확인하는 중…',
       closed: '병합 안 됨: 이미 병합되었거나 닫혔습니다',
-      draft: '병합할 준비가 안 됨: 초안입니다',
-      conflict: '병합할 준비가 안 됨: 기준 브랜치와 충돌합니다',
-      unknown: '병합할 준비가 안 됨: GitHub가 아직 병합 가능 여부를 확인하지 않았습니다',
-      checks: '병합할 준비가 안 됨: 검사가 모두 통과하지 않았습니다',
-      running: '병합할 준비가 안 됨: 검사가 아직 실행 중입니다',
-      changes: '병합할 준비가 안 됨: 리뷰에서 변경을 요청했습니다',
-      unread: '병합할 준비가 안 됨: 검사나 병합 상태를 읽지 못했습니다'
+      draft: '아직 준비 안 됨: 초안입니다',
+      commits: '아직 준비 안 됨: 봇이 질문한 뒤에 새 커밋이 있습니다',
+      conflict: '아직 준비 안 됨: 기준 브랜치와 충돌합니다',
+      unknown: '아직 준비 안 됨: GitHub가 아직 병합 가능 여부를 확인하지 않았습니다',
+      checks: '아직 준비 안 됨: 실패한 검사가 있습니다',
+      cancelled: '아직 준비 안 됨: 취소된 검사가 있습니다',
+      running: '아직 준비 안 됨: 검사가 아직 실행 중입니다',
+      changes: '아직 준비 안 됨: 리뷰에서 변경을 요청했습니다',
+      unread: '아직 준비 안 됨: 검사나 병합 상태를 읽지 못했습니다'
+    },
+    over: { merged: '이미 병합됨', closed: '병합 없이 닫힘' },
+    uncounted: {
+      place: '병합 버튼 없음: 「Ready to merge」 줄이 코드, 인용문 또는 주석 안에 있습니다',
+      form: '병합 버튼 없음: 「Ready to merge」 줄에는 전체 GitHub 주소만 있어야 합니다'
     }
   },
   factory: {
@@ -1502,6 +1536,7 @@ const ko: Strings = {
     merged: '병합됨',
     fix_needed: '수정 필요',
     ready_to_merge: '병합 준비됨',
+    pr_open: '풀 리퀘스트 열림',
     checks_running: '검사 진행 중',
     being_built: '만드는 중',
     mockup_ready: '시안 준비됨',

@@ -116,8 +116,9 @@ test('an open confirm closes when the last commit or the base changes, saying wh
     } as PrQuality
   ]
   const open = { 'example/garden-app#42': { pr: PR, asks: [null], state: 'confirming' as const } }
-  const after = (qualities: PrQuality[]) => closeConfirms(open, qualities)['example/garden-app#42']?.state
-  assert.equal(closeConfirms(open, read()), open, 'nothing changed')
+  const after = (qualities: PrQuality[], ready = [PR]) =>
+    closeConfirms(open, qualities, ready, [null])['example/garden-app#42']?.state
+  assert.equal(closeConfirms(open, read(), [PR], [null]), open, 'nothing changed')
   assert.deepEqual(after(read({ head: 'ffff999' })), { changed: 'Elle a de nouveaux commits.' })
   assert.deepEqual(after(read({ base: 'release' })), {
     changed: 'Elle serait maintenant fusionnée dans release, et non dans main.'
@@ -127,10 +128,24 @@ test('an open confirm closes when the last commit or the base changes, saying wh
     changed: 'Elle a de nouveaux commits.'
   })
   // the same commit, not ready any more: the card's own line says why
-  assert.equal(after(read({ changesRequested: true })), undefined)
+  assert.equal(after(read({ changesRequested: true }), []), undefined)
+  // its bot took its word back, or asks something else: GitHub alone keeps no confirm open
+  assert.equal(after(read(), []), undefined)
+  // another question, by the board or by its card alone: the press was not on that one, whatever else changed
+  const pressed = { 'example/garden-app#42': { pr: PR, asks: ['q1', 'q1'], state: 'confirming' as const } }
+  assert.equal(closeConfirms(pressed, read(), [PR], ['q1', 'q1']), pressed)
+  for (const asking of [
+    ['q2', 'q1'],
+    ['q1', 'q2'],
+    ['q2', 'q2']
+  ])
+    assert.deepEqual(closeConfirms(pressed, read({ head: 'ffff999' }), [PR], asking), {})
+  // pressed on the question the card knew first: the board catching up changes nothing
+  const ahead = { 'example/garden-app#42': { pr: PR, asks: ['q1', 'q2'], state: 'confirming' as const } }
+  assert.equal(closeConfirms(ahead, read(), [PR], ['q2', 'q2']), ahead)
   // only an open confirm: a merge under way is the worker's to refuse
   const merging = { 'example/garden-app#42': { ...open['example/garden-app#42'], state: 'merging' as const } }
-  assert.equal(closeConfirms(merging, read({ head: 'ffff999' })), merging)
+  assert.equal(closeConfirms(merging, read({ head: 'ffff999' }), [], ['q2']), merging)
 })
 
 test('while it merges the card says so, with nothing to press', () => {
@@ -174,33 +189,45 @@ test('the confirmed merge asks the worker for that pull request of that item, an
     return output as never
   }
   const item = { number: 7, bot: 'Seed Keeper', server: 'NAS' }
-  assert.deepEqual(await requestMerge(answer({ merged: true, told: true, answered: true }), item, PR), {
+  assert.deepEqual(await requestMerge(answer({ merged: true, told: true, answered: true }), item, PR, 'q1'), {
     state: { merged: true, note: null },
     answered: true
   })
   assert.deepEqual(sent, [
-    { number: 7, bot: 'Seed Keeper', server: 'NAS', repo: 'example/garden-app', pr: 42, head: 'a1b2c3d', base: 'main' }
+    {
+      number: 7,
+      bot: 'Seed Keeper',
+      server: 'NAS',
+      asked: 'q1',
+      repo: 'example/garden-app',
+      pr: 42,
+      head: 'a1b2c3d',
+      base: 'main'
+    }
   ])
   assert.deepEqual(
-    await requestMerge(answer({ merged: true, told: false, answered: false, reason: 'bot not found' }), item, PR),
+    await requestMerge(answer({ merged: true, told: false, answered: false, reason: 'bot not found' }), item, PR, 'q1'),
     {
       state: { merged: true, note: "Seed Keeper n'a pas été prévenu : bot not found" },
       answered: false
     }
   )
-  assert.deepEqual(await requestMerge(answer({ merged: false, reason: 'HTTP 502' }), item, PR), {
+  assert.deepEqual(await requestMerge(answer({ merged: false, reason: 'HTTP 502' }), item, PR, 'q1'), {
     state: { error: 'HTTP 502' },
     answered: false
   })
   const changed = answer({ merged: false, changed: true, reason: 'Elle a de nouveaux commits.' })
-  assert.deepEqual(await requestMerge(changed, item, PR), {
+  assert.deepEqual(await requestMerge(changed, item, PR, 'q1'), {
     state: { changed: 'Elle a de nouveaux commits.' },
     answered: false
   })
   const failing = async () => {
     throw new Error('request timed out')
   }
-  assert.deepEqual(await requestMerge(failing, item, PR), { state: { error: 'request timed out' }, answered: false })
+  assert.deepEqual(await requestMerge(failing, item, PR, 'q1'), {
+    state: { error: 'request timed out' },
+    answered: false
+  })
 })
 
 test('only a confirm the card shows merges: a press asks, cancel takes the ask back, a stray confirm does nothing', () => {

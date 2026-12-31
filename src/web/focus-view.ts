@@ -3,7 +3,7 @@
 import { html } from '../vendor/preact.mjs'
 import { MAX_NAME, MAX_THREADS, inOrder, isYourTurn, type ThreadEntry, type ThreadView, type TurnState } from '../focus'
 import { asksForYou, itemKey, type ItemKey } from '../items'
-import type { BotItem } from '../protocol'
+import type { BotItem, PrQuality } from '../protocol'
 import { stageStep } from '../request-lines'
 import { clock } from '../stall'
 import type { Hue } from '../topic'
@@ -20,11 +20,10 @@ type Colors = Readonly<Record<string, Hue>>
 const STRAYS_SHOWN = 3
 
 /** Where one item of a thread stands, in a few words. */
-function stateLabel(one: Pick<ThreadEntry, 'state' | 'closed' | 'item'>, now: number): string {
+function stateLabel(one: Pick<ThreadEntry, 'state' | 'ready' | 'closed' | 'item'>, now: number): string {
   const strings = t().focus
   const labels: Record<TurnState, () => string> = {
-    you: () => strings.needsAnswer,
-    merge: () => t().turn.ready,
+    you: () => (one.ready ? t().turn.ready : strings.needsAnswer),
     stalled: () => t().stall.group,
     sent: () => strings.sent,
     working: () => strings.working,
@@ -102,7 +101,8 @@ const Turn = ({
   small = false,
   title = null
 }: {
-  state: TurnState
+  /** `merge`: it is your turn, and what it asks for is a merge. */
+  state: TurnState | 'merge'
   label: string
   small?: boolean
   title?: string | null
@@ -236,11 +236,14 @@ export function ThreadHead({
 /** The head of the item open in a thread, on its own sheet: its number, its bot, the bot's own title, how far its work is. */
 export function ItemHead({
   item,
+  quality,
   room,
   now,
   colors
 }: {
   item: BotItem
+  /** What GitHub last said of its pull requests. */
+  quality: readonly PrQuality[]
   /** The group whose room the item was raised in, by name. */
   room: string | null
   now: number
@@ -252,7 +255,7 @@ export function ItemHead({
       colors=${colors}
     />
     <span class="line-name">${item.title}</span>
-    <${Stage} item=${item} now=${now} />`
+    <${Stage} item=${item} quality=${quality} now=${now} />`
 }
 
 /** How many closed items a card lists before the older ones are asked for. */
@@ -297,7 +300,7 @@ export function ItemList({
       ? t().turn.notSent
       : one.state === 'closed' && one.closed!.status === 'done'
         ? clock(one.closed!.at, now)
-        : one.state === 'you' && fresh(one.item!)
+        : one.state === 'you' && !one.ready && fresh(one.item!)
           ? t().turn.newQuestions(1, 1)
           : stateLabel(one, now)
   const row = (one: ThreadEntry) => {
@@ -311,7 +314,7 @@ export function ItemList({
         open
           ? html`<span class="turn">${strings.openAbove}</span>`
           : html`<${Turn}
-              state=${one.state}
+              state=${one.ready ? 'merge' : one.state}
               label=${label(one)}
               small=${true}
               title=${one.item ? unsent(one.item) : null}

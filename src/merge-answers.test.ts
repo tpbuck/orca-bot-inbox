@@ -3,7 +3,18 @@
 import { afterEach, assert, test, type TestWorker } from 'orca/testing'
 import { readFileSync, writeFileSync } from 'node:fs'
 import type { Board, BotItem } from './protocol'
-import { listBots, listItems, readThrough, sentMail, showsItem, startWorker, stopWorker } from './stand-in-worker'
+import {
+  ghCalls,
+  listBots,
+  listItems,
+  LOGS_GH,
+  readPrs,
+  readThrough,
+  sentMail,
+  showsItem,
+  startWorker,
+  stopWorker
+} from './stand-in-worker'
 
 const BOT = 'Garden Builder'
 const REPO = 'example/garden-app'
@@ -36,6 +47,9 @@ const row = (
   lastActivityAt: START - 60_000,
   question: {
     eventId: event,
+    text: Object.keys(prs)
+      .map((number) => `Ready to merge: https://github.com/${REPO}/pull/${number}`)
+      .join('\n'),
     decisions: asks.map(({ question, replies, ...mark }) => ({
       ...mark,
       question,
@@ -77,7 +91,10 @@ function asksNow(item: ReturnType<typeof row>): void {
   listItems(BOT, [item])
   showsItem(7, item)
 }
-const merge = (pr = 42) => worker!.request('pr.merge', { number: 7, bot: BOT, repo: REPO, pr, ...SEEN })
+async function merge(pr = 42) {
+  await readPrs(worker!)
+  return worker!.request('pr.merge', { number: 7, bot: BOT, asked: 'ask-1', repo: REPO, pr, ...SEEN })
+}
 const shown = async (): Promise<BotItem> => (await worker!.request('board.latest')).items[0]!
 
 test('a merge from the card answers the question that asked for it: it leaves Needs you, and the bot gets one message', async () => {
@@ -184,20 +201,26 @@ test('two pull requests, merged at the same moment: the second one answers, for 
   assert.deepEqual(item.merged, ['example/garden-app#42', 'example/garden-app#43'])
 })
 
-test('a question the bot asked since the card was drawn is not answered', async () => {
-  await start(row())
-  showsItem(7, row({ event: 'ask-2' }))
-  const result = await merge()
+/** Merges, with `change` made while GitHub is merging: too late to hold it. */
+async function mergeWhile(change: () => void) {
+  const merging = merge()
+  while (!ghCalls().some((call) => call.startsWith('pr merge'))) await new Promise((done) => setTimeout(done, 10))
+  change()
+  return merging
+}
+const SLOW_MERGE = { gh: `${LOGS_GH}\n${gh('sleep 0.5')}` }
+
+test('a question the bot asks while GitHub is merging is not answered', async () => {
+  await start(row(), SLOW_MERGE)
+  const result = await mergeWhile(() => showsItem(7, row({ event: 'ask-2' })))
   assert.deepEqual(result, { merged: true, told: true, answered: false })
   assert.equal((await shown()).status, 'needs_you')
   assert.ok(!/Question:/.test(sentMail()[0]!))
 })
 
-test('a merge made after the bot asked anew, before the board shows it, is still said beside the new question', async () => {
-  await start(row())
-  const next = row({ event: 'ask-2', prs: { 42: 'merged' } })
-  asksNow(next)
-  await merge()
+test('a merge made as the bot asks anew, before the board shows it, is still said beside the new question', async () => {
+  await start(row(), SLOW_MERGE)
+  await mergeWhile(() => asksNow(row({ event: 'ask-2', prs: { 42: 'merged' } })))
   assert.deepEqual((await shown()).merged, ['example/garden-app#42'])
   const realNow = Date.now
   let ahead = 20_000
@@ -224,16 +247,16 @@ test('a merge GitHub refuses answers nothing and tells the bot nothing', async (
   assert.deepEqual(sentMail(), [])
 })
 
-test('an answer already sent to that question is replaced by the merge, and the message says so', async () => {
+test('once the question is answered, a confirm left open merges nothing', async () => {
   await start(row())
-  await worker!.request('item.answer', {
-    number: 7,
-    bot: BOT,
-    answers: [{ question: GO_LIVE.question, reply: 'Not yet' }]
+  const answers = [{ question: GO_LIVE.question, reply: 'Not yet' }]
+  await worker!.request('item.answer', { number: 7, bot: BOT, answers })
+  assert.deepEqual(await merge(), {
+    merged: false,
+    reason: 'Nothing was merged: your answer to Garden Builder was sent, or is on its way'
   })
-  await merge()
-  assert.match(sentMail()[1]!, /Answer: Yes, I merged it[^]*This replaces the answer sent at/)
-  assert.deepEqual((await shown()).yourAnswer?.answers, [{ question: GO_LIVE.question, reply: 'Yes, I merged it' }])
+  assert.equal(sentMail().length, 1, 'the answer alone')
+  assert.deepEqual((await shown()).yourAnswer?.answers, answers)
 })
 
 test('an answer that leaves during the merge is replaced by it, and the same answer is not', async () => {
@@ -245,14 +268,17 @@ test('an answer that leaves during the merge is replaced by it, and the same ans
   await answer('Not yet')
   await merging
   assert.equal(sentMail().length, 2)
-  assert.match(sentMail()[1]!, /This replaces the answer sent at/)
+  assert.match(sentMail()[1]!, /Answer: Yes, I merged it[^]*This replaces the answer sent at/)
+  assert.deepEqual((await shown()).yourAnswer?.answers, [{ question: GO_LIVE.question, reply: 'Yes, I merged it' }])
 })
 
-test('an answer that already said it was merged is not said to be replaced', async () => {
-  await start(row())
+test('an answer during the merge that already said it was merged is not said to be replaced', async () => {
+  await start(row(), { gh: gh('sleep 0.6; exit 0') })
   const answers = [{ question: GO_LIVE.question, reply: 'Yes, I merged it' }]
+  const merging = merge()
+  await new Promise((resolve) => setTimeout(resolve, 250))
   await worker!.request('item.answer', { number: 7, bot: BOT, answers })
-  await merge()
+  await merging
   assert.match(sentMail()[1]!, /Answer: Yes, I merged it/)
   assert.ok(!/replaces/.test(sentMail()[1]!))
 })
@@ -323,7 +349,8 @@ test('an item of the same number on the other computer is not touched', async ()
   showsItem(7, far, 'NAS')
   worker = await startWorker({ gh: gh(), settings: LANGUAGE })
   await worker.request('board.load')
-  await worker.request('pr.merge', { number: 7, bot: other, repo: REPO, pr: 42, ...SEEN })
+  await readPrs(worker)
+  await worker.request('pr.merge', { number: 7, bot: other, asked: 'ask-1', repo: REPO, pr: 42, ...SEEN })
   const { items } = await worker.request('board.latest')
   assert.deepEqual(Object.fromEntries(items.map((item) => [item.bot, item.status])), {
     [BOT]: 'needs_you',

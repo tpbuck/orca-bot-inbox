@@ -21,6 +21,7 @@ const row = (number: number, { repo = LISTED, state = 'open' }: Pr = {}) => ({
   lastActivityAt: START - 60_000,
   question: {
     eventId: `ask-${number}`,
+    text: `Ready to merge: https://github.com/${repo}/pull/${number}`,
     decisions: [{ question: 'May it go live?', replies: [{ label: 'I merged it' }] }]
   },
   links: [{ kind: 'pr', ref: `${repo}#${number}`, pr: state && { state, title: `Part ${number}` } }],
@@ -122,4 +123,64 @@ test('150 linked pull requests cost one read each, one at a time, and none again
   await worker!.request('item.show', { number: 150, bot: BOT })
   await worker!.request('item.show', { number: 150, bot: BOT })
   assert.equal(ghCalls().length, 150)
+})
+
+/** The board once the bots were read again, minutes from now but before any pull request is due by its clock. */
+async function readAgain(minutes: number): Promise<Board> {
+  const realNow = Date.now
+  Date.now = () => realNow() + minutes * 60_000
+  try {
+    return await worker!.request('board.load')
+  } finally {
+    Date.now = realNow
+  }
+}
+
+for (const [what, move] of [
+  ['its status', { status: 'waiting' }],
+  ['its question', { question: { ...row(1).question, eventId: 'ask-1b' } }]
+] as const)
+  test(`an item that changes ${what} has its own pull requests read again at once, the others’ not`, async () => {
+    const items = [row(1), row(2), row(3)]
+    await start(items, gh(), '')
+    await worker!.request('board.load')
+    await until(() => views().length === 3, 'all read')
+    await readAgain(1)
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    assert.equal(views().length, 3, 'nothing moved, nothing is asked')
+    listItems(BOT, [{ ...items[0]!, ...move }, items[1], items[2]])
+    await readAgain(2)
+    await until(() => views().length > 3, 'read again')
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    assert.deepEqual(
+      views()
+        .slice(3)
+        .map((call) => call.split(' ')[2]),
+      ['1']
+    )
+  })
+
+test('a pull request several items link is read once and ready once: on the one whose question says so', async () => {
+  const linking = (number: number, text: string) => {
+    const one = row(number)
+    return { ...one, question: { ...one.question, text }, links: [{ ...one.links[0]!, ref: `${LISTED}#42` }] }
+  }
+  await start(
+    [linking(1, 'Which beds?'), linking(2, `Ready to merge: https://github.com/${LISTED}/pull/42`), linking(3, '')],
+    gh(),
+    ''
+  )
+  await worker!.request('board.load')
+  const on = await until((now) => readyOn(now, 2).length > 0, 'item 2 ready')
+  assert.deepEqual(
+    [1, 2, 3].map((number) => readyOn(on, number)),
+    [[], [42], []]
+  )
+  assert.equal(views().length, 1)
+})
+
+test('a pull request the question calls ready is offered though its bot forgot to link it', async () => {
+  await start([{ ...row(1), links: [] }], gh(), '')
+  await worker!.request('board.load')
+  await until((on) => readyOn(on, 1).length > 0, 'item 1 ready')
 })

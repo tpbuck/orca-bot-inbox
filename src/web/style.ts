@@ -121,7 +121,7 @@ main { padding: 10px 8px 16px; display: flex; flex-direction: column; gap: 12px;
 .stage.merged { background: var(--fill-merged); }
 .stage.fix_needed { background: var(--fill-danger); }
 .stage.ready_to_merge { background: var(--fill-success); }
-.stage.checks_running, .stage.being_built { background: var(--fill-moving); }
+.stage.pr_open, .stage.checks_running, .stage.being_built { background: var(--fill-moving); }
 .stage.mockup_ready { background: var(--fill-page); }
 .stage.waiting { background: var(--fill-waiting); }
 /* a bot or topic name: a plain tint in its own colour, square like a stage but in normal weight, so a stage's bolder badge stands apart */
@@ -228,6 +228,7 @@ pre.large-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px
 .reply.recommended:hover { background: color-mix(in srgb, var(--fill-success) 88%, #000); }
 .reply.chosen { background: var(--muted); font-weight: 600; }
 .replies.plain .reply { min-height: 32px; font-size: 13px; }
+.reply:disabled, .small-button:disabled, .act:disabled { opacity: .5; cursor: default; pointer-events: none; }
 .reply:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
 .reply.recommended:focus-visible { outline-color: var(--on-fill); outline-offset: -4px; }
 .own:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }

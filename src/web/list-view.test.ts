@@ -132,7 +132,6 @@ test('a row gives the bot once, the title, and when it moved, with its question 
     const props = {
       item: one,
       group: 'questions' as GroupKind,
-      ready: false,
       fresh: true,
       expanded: false,
       unsent: null,
@@ -148,10 +147,7 @@ test('a row gives the bot once, the title, and when it moved, with its question 
     assert.match(text({ item: { ...one, pictures: 2 } }), /2 pictures with the question.*Gravel/)
     assert.ok(!text({ item: { ...one, pictures: 2 }, expanded: true }).includes('pictures with'))
     assert.ok(!text().includes('with the question'))
-    // held in another group than its own, one with no question left says what it waits for
     const quiet = { ...one, question: null, moreQuestions: 0, status: 'waiting' as const }
-    assert.match(text({ item: quiet, ready: true }), /Ready to merge/)
-    assert.ok(!text({ item: quiet, ready: true, group: 'ready' }).includes('Ready to merge'), 'its heading says so')
     assert.match(text({ unsent: 'Answered, not sent: NAS is away' }), /Answered, not sent: NAS is away/)
     assert.match(text({ failed: '#12: 1 check failed (lint)' }), /check failed.*Gravel/)
     assert.ok(!text({ failed: '#12: 1 check failed (lint)', expanded: true }).includes('check failed'))

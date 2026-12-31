@@ -2,7 +2,7 @@
 // on, and one line per item. Stateless: the panel keeps the filter and what is open.
 import { html } from '../vendor/preact.mjs'
 import type { FilterKind, GroupKind } from '../focus'
-import { asksForYou, picturesToSee, whenLabel } from '../items'
+import { picturesToSee, whenLabel } from '../items'
 import { stallLabel } from '../stall'
 import { t } from '../i18n'
 import type { BotItem } from '../protocol'
@@ -115,12 +115,12 @@ export function ItemsList({
 }) {
   const strings = t().list
   const on = isOn(filter)
-  const { all, pinned, pinnedToo, shown } = listed
+  const { all, groups, pinned, pinnedToo } = listed
   // it takes the keyboard only for want of a row: a press on a card's text would give it the keys of that card
   return html`<section
     class=${`items-list${on ? ' filtered' : ''}`}
     aria-label=${strings.all}
-    tabindex=${shown ? undefined : '-1'}
+    tabindex=${groups.length ? undefined : '-1'}
   >
     ${
       on
@@ -133,17 +133,16 @@ export function ItemsList({
     <${Filters} listed=${listed} filter=${filter} onFilter=${onFilter} />
     <div class="list-body">
       ${children}
-      ${on && !shown ? html`<p class="empty"><strong>${strings.noMatch(name)}</strong><span class="muted">${strings.staysOn}</span></p>` : null}
+      ${on && !groups.length ? html`<p class="empty"><strong>${strings.noMatch(name)}</strong><span class="muted">${strings.staysOn}</span></p>` : null}
       ${on && pinnedToo ? html`<p class="muted small">${strings.pinnedToo(pinnedToo)}</p>` : null}
     </div>
   </section>`
 }
 
 /** What stands under a folded row: an answer that did not leave, what is asked, or what else it waits on. */
-function underOf(item: BotItem, group: GroupKind, ready: boolean, unsent: string | null, now: number) {
+function underOf(item: BotItem, group: GroupKind, unsent: string | null, now: number) {
   if (unsent) return { tone: 'need', text: unsent }
   if (item.stalled && group === 'stalled') return { tone: 'need', text: stallLabel(item.stalled, now) }
-  if (ready && !asksForYou(item)) return group === 'ready' ? null : { tone: 'go', text: t().turn.ready }
   const more = moreAsks(item)
   return { tone: '', text: [askOf(item, now), more ? moreAsksLabel(more) : null].filter(Boolean).join(' · ') }
 }
@@ -152,7 +151,6 @@ function underOf(item: BotItem, group: GroupKind, ready: boolean, unsent: string
 export function ListLine({
   item,
   group,
-  ready,
   fresh,
   expanded,
   unsent,
@@ -164,8 +162,6 @@ export function ListLine({
   item: BotItem
   /** The group it stands in. */
   group: GroupKind
-  /** It has a pull request to merge. */
-  ready: boolean
   fresh: boolean
   expanded: boolean
   /** That an answer given to it did not leave, and why. */
@@ -178,7 +174,7 @@ export function ListLine({
   colors: Readonly<Record<string, Hue>>
 }) {
   const strings = t().panel
-  const under = expanded ? null : underOf(item, group, ready, unsent, now)
+  const under = expanded ? null : underOf(item, group, unsent, now)
   const when = group === 'snoozed' && item.snoozedUntil ? strings.snoozedUntil(t().dayLabel(item.snoozedUntil)) : null
   return html`<span class=${fresh ? 'unread on' : 'unread'} title=${fresh ? strings.newSince : undefined}
       >${fresh ? html`<span class="visually-hidden">${strings.newPrefix}</span>` : null}</span

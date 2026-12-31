@@ -76,6 +76,10 @@ type World = {
   files?: (id: string) => PicturePart
   /** Until when the reads of an item take. */
   itemsRead?: Promise<void>
+  /** Until when an answer takes to leave. */
+  answersTake?: Promise<void>
+  /** Until when a merge is under way. */
+  mergeTakes?: Promise<void>
   /** Until when a read of the board takes. */
   boardRead?: () => Promise<void> | undefined
   /** Why an answer is refused; null when it is taken. */
@@ -106,6 +110,8 @@ async function panel(
     details = () => ({}),
     files = () => ({ state: 'waiting' }),
     itemsRead,
+    answersTake,
+    mergeTakes,
     boardRead,
     refuses = () => null,
     snoozeFails,
@@ -182,6 +188,7 @@ async function panel(
         brief: null,
         pictures: [{ id: 'p1', name: 'Bed map' }],
         files: { attached: [], names: [], on: null },
+        uncounted: [],
         ...details(number, bot)
       }
     }
@@ -193,7 +200,10 @@ async function panel(
         if (name === 'item.show') await itemsRead
         if (name === 'board.load') await boardRead?.()
         if (name === 'item.snooze' && snoozeFails) throw new Error(snoozeFails)
-        return { output: answerTo(name, input) }
+        const output = answerTo(name, input)
+        if (name === 'item.answer') await answersTake
+        if (name === 'pr.merge') await mergeTakes
+        return { output }
       },
       'storage.get': ({ key }: { key: string }) => ({ value: stored.get(key) ?? null }),
       'storage.set': ({ key, value }: { key: string; value: unknown }) => (stored.set(key, value), { ok: true })
@@ -547,7 +557,11 @@ test(
         assert.deepEqual([rowsIn(root), inList()], [[3], []], 'the filter hides the open card, which folds')
         await fire('item.focus', { bot: BOT, number: 5 })
         assert.deepEqual(inList(), [`${BOT}#5`])
-        assert.match(words(root, '.filter-bar')[0]!, /^2 of 3 ?Last hour/, 'the filter stays on')
+        assert.match(
+          words(root, '.filter-bar')[0]!,
+          /^1 of 3 ?Last hour/,
+          'the filter stays on, and counts what it fits'
+        )
         // asked for by its row alone, it is not opened when that is there
         await fire('item.focus', { bot: BOT, number: 3, unfold: false })
         await settle(200)
@@ -661,7 +675,15 @@ test(
     const pr = { repo: 'example/garden', number: 5 }
     const linked = { ...pr, url: 'https://github.com/example/garden/pull/5', title: null, checks: null }
     return panel(
-      [ask(1, { chatId: 'c1', prs: [{ ...linked, state: 'open' }], stalled: STALLED }), ask(2)],
+      [
+        ask(1, {
+          chatId: 'c1',
+          prs: [{ ...linked, state: 'open' }],
+          saidReady: ['example/garden#5'],
+          stalled: STALLED
+        }),
+        ask(2)
+      ],
       [],
       async (on) => {
         const { root, asked, press, key, settle } = on
@@ -711,6 +733,7 @@ const toMerge = (number: number, fields: Partial<BotItem> = {}) => {
   return {
     item: ask(number, {
       prs: [{ ...pr, url: 'https://github.com/example/garden-app/pull/42', title: null, state: 'open', checks: null }],
+      saidReady: ['example/garden-app#42'],
       ...fields
     }),
     quality: {
@@ -755,6 +778,29 @@ test(
   })
 )
 
+test(
+  'a confirm closes when its bot takes its word back, and does not come back with it',
+  inEnglish(() => {
+    const { item: one, quality } = toMerge(1)
+    return panel(
+      [one],
+      [],
+      async ({ root, press, change, settle }) => {
+        root.all('button.item')[0]!.press()
+        await settle()
+        await press('Merge example/garden-app#42')
+        assert.equal(root.all('.merge-confirm').length, 1)
+        await change([{ ...one, questionId: 'hold', question: 'Hold it?', saidReady: [] }])
+        assert.equal(root.all('.merge').length, 0)
+        await change([{ ...one, questionId: 'again' }])
+        assert.equal(root.all('.merge-confirm').length, 0)
+        assert.equal(root.all('.merge-button').length, 1)
+      },
+      quality
+    )
+  })
+)
+
 for (const pinned of [false, true])
   test(
     `a merge that answers ${pinned ? 'a pinned thread' : 'a listed item'} takes it out of what needs you, with no second press`,
@@ -764,7 +810,10 @@ for (const pinned of [false, true])
         [one, ask(2)],
         pinned ? [pin(1)] : [],
         async ({ root, asked, press, change, settle }) => {
-          root.all('button.item')[0]!.press()
+          root
+            .all('button.item')
+            .find((one) => one.attributes['data-key'] === `${BOT}#1`)!
+            .press()
           await settle()
           await press('Merge example/garden-app#42')
           const merging = press('Merge')
@@ -814,6 +863,179 @@ test(
   })
 )
 
+test(
+  'a merge takes back an answer that has not left yet, and waits for none that is on its way',
+  inEnglish(async () => {
+    const { item: one, quality } = toMerge(1)
+    for (const leaving of [false, true])
+      await panel(
+        [one],
+        [],
+        async ({ root, asked, press, settle }) => {
+          root.all('button.item')[0]!.press()
+          await settle()
+          await press('No')
+          if (leaving) await settle(5_500)
+          await press('Merge example/garden-app#42')
+          await press('Merge')
+          if (leaving) assert.match(root.text, /not merged:.*your answer to Garden Builder was sent, or is on its way/)
+          await settle(7_000)
+          assert.deepEqual(
+            asked.filter(({ name }) => name === 'item.answer' || name === 'pr.merge').map(({ name }) => name),
+            [leaving ? 'item.answer' : 'pr.merge'],
+            'the bot gets one of the two'
+          )
+        },
+        quality,
+        { merged: true, told: true, answered: true },
+        { answersTake: new Promise((done) => setTimeout(done, 1_500)) }
+      )
+  })
+)
+
+test(
+  'no reply can be given while a merge runs, from the card, its keys or its row; one that fails gives them back',
+  inEnglish(async () => {
+    const { item: one, quality } = toMerge(1)
+    let end = () => {}
+    await panel(
+      [one],
+      [],
+      async (on) => {
+        const { root, asked, button, press, type, key, settle } = on
+        const answers = () => asked.filter(({ name }) => name === 'item.answer').map(({ input }) => input)
+        root.all('button.item')[0]!.press()
+        await settle()
+        await type('Only by the pond', root.all('.own')[0])
+        await press('Merge example/garden-app#42')
+        await press('Merge')
+        assert.match(root.text, /Merging example\/garden-app#42/)
+        const replies = () => [...root.all('button.reply'), button('Use this answer')!]
+        assert.ok(replies().length >= 3)
+        assert.ok(replies().every((reply) => String(reply.attributes.disabled) === 'true'))
+        // a press that was already on its way to the button, and Enter in the words, give nothing either
+        for (const reply of replies()) reply.press()
+        await key('Enter', root.all('.own')[0])
+        await settle(6_000)
+        assert.deepEqual(answers(), [])
+        assert.equal(root.all('.pending').length, 0)
+        assert.equal(root.all('.answered').length, 0)
+        assert.equal(root.all('.own')[0]!.attributes.value, 'Only by the pond')
+        root.all('button.item')[0]!.press()
+        await settle()
+        assert.equal(root.all('.line-acts .send').length, 0)
+        root.all('button.item')[0]!.press()
+        end()
+        await settle(500)
+        assert.match(root.text, /not merged: HTTP 502/)
+        assert.ok(replies().every((reply) => !reply.attributes.disabled))
+        await press('No')
+        await settle(6_000)
+        assert.equal(answers().length, 1)
+      },
+      quality,
+      { merged: false, reason: 'HTTP 502' },
+      { mergeTakes: new Promise((done) => (end = done)) }
+    )
+  })
+)
+
+test(
+  'a reply pressed right after the confirm, before the card shows the merge, is not sent',
+  inEnglish(async () => {
+    const { item: one, quality } = toMerge(1)
+    await panel(
+      [one],
+      [],
+      async ({ root, asked, button, press, settle }) => {
+        root.all('button.item')[0]!.press()
+        await settle()
+        await press('Merge example/garden-app#42')
+        const [confirm, reply] = [button('Merge')!, button('No')!]
+        confirm.press()
+        reply.press()
+        await settle(7_000)
+        assert.deepEqual(
+          asked.map(({ name }) => name).filter((name) => name === 'item.answer' || name === 'pr.merge'),
+          ['pr.merge']
+        )
+      },
+      quality,
+      { merged: true, told: true, answered: true },
+      { mergeTakes: new Promise((done) => setTimeout(done, 1_000)) }
+    )
+  })
+)
+
+test(
+  'an open confirm closes when its bot asks something else, and a merge names the question it was pressed on',
+  inEnglish(async () => {
+    const { item: one, quality } = toMerge(1)
+    let asks = 'q1'
+    await panel(
+      [one],
+      [],
+      async ({ root, asked, button, press, change, settle }) => {
+        const sent = () =>
+          asked.filter(({ name }) => name === 'pr.merge').map(({ input }) => (input as { asked: string }).asked)
+        root.all('button.item')[0]!.press()
+        await settle()
+        await press('Merge example/garden-app#42')
+        assert.ok(button('Merge'))
+        asks = 'q2'
+        await change([{ ...one, questionId: 'q2' }])
+        await settle(500)
+        assert.ok(!button('Merge'), 'the confirm is closed')
+        assert.ok(button('Merge example/garden-app#42'), 'and the new question has its own button')
+        assert.deepEqual(sent(), [])
+        await press('Merge example/garden-app#42')
+        await press('Merge')
+        assert.deepEqual(sent(), ['q2'])
+      },
+      quality,
+      { merged: false, reason: 'HTTP 502' },
+      { details: () => ({ questionId: asks }) }
+    )
+  })
+)
+
+test(
+  'a line that calls a pull request ready and does not count is told of on the card, while it asks you',
+  inEnglish(async () => {
+    const uncounted = [
+      { number: 42, why: 'place' as const },
+      { number: 43, why: 'form' as const }
+    ]
+    const detail = { questionId: 'q1', uncounted }
+    for (const [item, told] of [
+      [ask(1), true],
+      [ask(1, { status: 'waiting', answeredAt: NOW }), false]
+    ] as const)
+      await panel(
+        [item],
+        [],
+        async ({ root, settle }) => {
+          root.all('button.item')[0]!.press()
+          await settle()
+          const lines = root.all('.not-ready li').map((line) => line.text.trim())
+          assert.equal(lines.length, told ? 2 : 0)
+          if (!told) return
+          assert.match(
+            lines[0]!,
+            /^#42 · No Merge button: its "Ready to merge" line stands in code, a quote or a comment$/
+          )
+          assert.match(
+            lines[1]!,
+            /^#43 · No Merge button: its "Ready to merge" line must hold its full GitHub address and nothing else$/
+          )
+        },
+        {},
+        {},
+        { details: () => detail }
+      )
+  })
+)
+
 /** The same pull request as GitHub says it stands after a change. */
 const readAs = (quality: Board['quality'], merge: object): Board['quality'] =>
   Object.fromEntries(
@@ -854,7 +1076,16 @@ test(
         assert.deepEqual(sent(), [])
         await press('Merge')
         assert.deepEqual(sent(), [
-          { number: 1, bot: BOT, server: null, repo: 'example/garden-app', pr: 42, head: 'ffff999', base: 'release' }
+          {
+            number: 1,
+            bot: BOT,
+            server: null,
+            asked: 'q1',
+            repo: 'example/garden-app',
+            pr: 42,
+            head: 'ffff999',
+            base: 'release'
+          }
         ])
       },
       now
@@ -1278,7 +1509,7 @@ for (const width of [380, 560, 1390, 2880])
   test(
     `at ${width} px every open item is pinned or in the list, whatever it waits on`,
     inEnglish(() => {
-      const { item: ready, quality } = toMerge(5, { question: null, questionId: null, status: 'waiting' })
+      const { item: ready, quality } = toMerge(5)
       const items = [
         ask(1),
         ask(2, { status: 'in_progress', stalled: STALLED }),
@@ -1767,7 +1998,7 @@ test(
   'a merge made, and a question read, before the board caught up with it stay said once it does',
   inEnglish(() => {
     const { item: one, quality } = toMerge(1)
-    const now = { ...caughtUp(), prs: one.prs }
+    const now = { ...caughtUp(), prs: one.prs, saidReady: one.saidReady }
     return panel(
       [one],
       [pin(1)],
@@ -2344,7 +2575,7 @@ const MIDDAY = new Date(new Date(NOW).toDateString()).getTime() + 12 * HOUR
  */
 const pilesWorld = () => {
   const none = { question: null, questionId: null }
-  const merges = [4, 5].map((number) => toMerge(number, { ...none, status: 'waiting' }))
+  const merges = [4, 5].map((number) => toMerge(number))
   const items = [
     ask(1),
     ask(2, { activityAt: MIDDAY - HOUR / 6 }),
@@ -2520,7 +2751,10 @@ test(
         say(unknown)
         await change(items)
         assert.deepEqual(rowsIn(root), [4])
-        assert.match(words(root, '.filter-bar')[0]!, /^1 of 10/)
+        assert.match(words(root, '.filter-bar')[0]!, /^0 of 10/, 'what is open stays, and is not ready')
+        // counted or not, its row is there: a press on the card's words leaves the keys to the card
+        const around = root.all('li.expanded .q')[0]!.closest('[tabindex]') ?? root.all('body')[0]
+        assert.ok(!around?.matches('.items-list'), 'the list does not take the keyboard')
       },
       quality,
       {},
@@ -2561,7 +2795,7 @@ test(
 )
 
 test(
-  'an item answered in the list stays there until it folds, and is counted as long as it is there',
+  'an item answered in the list stays there until it folds, and is counted where it belongs',
   inEnglish(() =>
     panel(
       [ask(1), ask(2), ask(3), ask(4)],
@@ -2572,7 +2806,7 @@ test(
         await pressItem(on, 3)
         await change([ask(1), ask(2), answered(3, { activityAt: NOW + 5 }), ask(4)])
         assert.deepEqual(rowsIn(root), [2, 3, 4], 'where it was, though it moved last')
-        assert.match(words(root, '.filter-bar')[0]!, /^3 of 3/)
+        assert.match(words(root, '.filter-bar')[0]!, /^2 of 3/)
         await pressItem(on, 3)
         assert.deepEqual(rowsIn(root), [2, 4])
         assert.match(words(root, '.filter-bar')[0]!, /^2 of 3/)
@@ -2733,7 +2967,7 @@ test(
         // past midnight nothing is of today: the card being read stays, and its filter with it
         await pass(13 * HOUR)
         assert.deepEqual(listed(root), [3])
-        assert.match(words(root, '.filter-bar')[0]!, /^1 of 4 ?Earlier today/)
+        assert.match(words(root, '.filter-bar')[0]!, /^0 of 4 ?Earlier today/)
         assert.match(inbox(), /Inbox\s*5/)
         await choose(on, /^\s*Show all/)
         await pressItem(on, 3)

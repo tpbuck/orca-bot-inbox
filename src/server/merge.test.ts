@@ -43,9 +43,13 @@ function fakeGh(answers: { view?: unknown; repo?: unknown; runs?: unknown[] | Er
   return { gh, calls }
 }
 
+/** A merge nothing holds back at its last moment. */
+const merge = (gh: Parameters<typeof mergePr>[0], pr: Parameters<typeof mergePr>[1]) =>
+  mergePr(gh, pr, async () => null)
+
 test('a ready pull request is read again, then squashed into its base: the one read, at the head GitHub found ready', async () => {
   const { gh, calls } = fakeGh()
-  assert.deepEqual(await mergePr(gh, PR), { merged: true, base: 'main' })
+  assert.deepEqual(await merge(gh, PR), { merged: true, base: 'main' })
   assert.deepEqual(calls, [
     ['repo', 'view', 'example/garden-app', '--json', 'squashMergeAllowed,mergeCommitAllowed,rebaseMergeAllowed'],
     [
@@ -75,7 +79,7 @@ test('a ready pull request is read again, then squashed into its base: the one r
 
 test('a repo that does not allow squashing merges the way it allows: a merge commit, else a rebase', async () => {
   const commit = fakeGh({ repo: { squashMergeAllowed: false, mergeCommitAllowed: true, rebaseMergeAllowed: true } })
-  await mergePr(commit.gh, PR)
+  await merge(commit.gh, PR)
   assert.deepEqual(commit.calls.at(-1), [
     'pr',
     'merge',
@@ -87,7 +91,7 @@ test('a repo that does not allow squashing merges the way it allows: a merge com
     HEAD
   ])
   const rebase = fakeGh({ repo: { squashMergeAllowed: false, mergeCommitAllowed: false, rebaseMergeAllowed: true } })
-  await mergePr(rebase.gh, PR)
+  await merge(rebase.gh, PR)
   assert.deepEqual(rebase.calls.at(-1), [
     'pr',
     'merge',
@@ -104,7 +108,7 @@ test('a repo that allows no merge method is not merged', async () => {
   const { gh, calls } = fakeGh({
     repo: { squashMergeAllowed: false, mergeCommitAllowed: false, rebaseMergeAllowed: false }
   })
-  assert.deepEqual(await mergePr(gh, PR), { merged: false, reason: t().merge.noMethod })
+  assert.deepEqual(await merge(gh, PR), { merged: false, reason: t().merge.noMethod })
   assert.ok(!calls.some((args) => args[1] === 'merge'))
 })
 
@@ -124,7 +128,7 @@ test('a pull request GitHub no longer finds ready is not merged, and says why', 
   ]
   for (const [fields, reason] of cases) {
     const { gh, calls } = fakeGh({ view: view(fields) })
-    assert.deepEqual(await mergePr(gh, PR), { merged: false, reason }, JSON.stringify(fields))
+    assert.deepEqual(await merge(gh, PR), { merged: false, reason }, JSON.stringify(fields))
     assert.ok(!calls.some((args) => args[1] === 'merge'), JSON.stringify(fields))
   }
 })
@@ -141,7 +145,7 @@ test('a pull request with another last commit or base than the one seen is not m
   ]
   for (const [fields, reason] of cases) {
     const { gh, calls } = fakeGh({ view: view(fields) })
-    assert.deepEqual(await mergePr(gh, PR), { merged: false, changed: true, reason }, JSON.stringify(fields))
+    assert.deepEqual(await merge(gh, PR), { merged: false, changed: true, reason }, JSON.stringify(fields))
     assert.ok(!calls.some((args) => args[1] === 'merge'), JSON.stringify(fields))
   }
 })
@@ -150,27 +154,27 @@ test('while the quality workflow of that commit runs, nothing is merged, also wh
   const none = view({ statusCheckRollup: [] })
   for (const status of ['queued', 'in_progress']) {
     const { gh, calls } = fakeGh({ view: none, runs: [{ databaseId: 1, conclusion: '', status }] })
-    assert.deepEqual(await mergePr(gh, PR), { merged: false, reason: t().merge.notReady.running }, status)
+    assert.deepEqual(await merge(gh, PR), { merged: false, reason: t().merge.notReady.running }, status)
     assert.ok(!calls.some((args) => args[1] === 'merge'), status)
   }
   // done, or in a repo with no such workflow, it holds nothing
   const done = [{ databaseId: 1, conclusion: 'success', status: 'completed' }]
   for (const runs of [done, new Error('could not find any workflows named factory-quality')])
-    assert.equal((await mergePr(fakeGh({ view: none, runs }).gh, PR)).merged, true)
+    assert.equal((await merge(fakeGh({ view: none, runs }).gh, PR)).merged, true)
 })
 
 test('a confirm that does not say which commit and base were seen merges nothing', async () => {
   for (const missing of [{ head: undefined }, { base: undefined }, { head: '' }, { base: '' }, { head: null }]) {
     const { gh, calls } = fakeGh()
     const seen = { ...PR, ...missing } as typeof PR
-    assert.deepEqual(await mergePr(gh, seen), { merged: false, changed: true, reason: t().merge.changed.unseen })
+    assert.deepEqual(await merge(gh, seen), { merged: false, changed: true, reason: t().merge.changed.unseen })
     assert.deepEqual(calls, [])
   }
 })
 
 test('the last thing asked before the merge is how the pull request stands', async () => {
   const { gh, calls } = fakeGh()
-  await mergePr(gh, PR)
+  await merge(gh, PR)
   assert.deepEqual(
     calls.slice(-2).map((args) => args.slice(0, 2).join(' ')),
     ['pr view', 'pr merge']
@@ -183,7 +187,7 @@ test('what gh says when the merge fails is what the card shows', async () => {
       'X Pull request example/garden-app#42 is not mergeable: the base branch policy prohibits the merge.'
     )
   })
-  assert.deepEqual(await mergePr(gh, PR), {
+  assert.deepEqual(await merge(gh, PR), {
     merged: false,
     reason: 'X Pull request example/garden-app#42 is not mergeable: the base branch policy prohibits the merge.'
   })
@@ -195,6 +199,18 @@ test('a read that fails before the merge says why, and merges nothing', async ()
     calls.push(args)
     throw new Error('HTTP 502: Bad Gateway')
   }
-  assert.deepEqual(await mergePr(gh, PR), { merged: false, reason: 'HTTP 502: Bad Gateway' })
+  assert.deepEqual(await merge(gh, PR), { merged: false, reason: 'HTTP 502: Bad Gateway' })
   assert.ok(!calls.some((args) => args[1] === 'merge'))
+})
+
+test('what may hold the merge is asked last, once GitHub has said all it is asked, and its reason is given', async () => {
+  const { gh, calls } = fakeGh()
+  const asked: string[] = []
+  const held = await mergePr(gh, PR, async () => {
+    asked.push(...calls.map(([group, command]) => `${group} ${command}`))
+    return 'On hold.'
+  })
+  assert.deepEqual(held, { merged: false, reason: 'On hold.' })
+  assert.deepEqual(asked, ['repo view', 'run list', 'pr view'])
+  assert.equal(calls.length, 3)
 })

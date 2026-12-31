@@ -1,7 +1,8 @@
 // The plugin's worker: reads every bot's open items through the `orca` CLI, since no host method
 // lists them, and keeps reading them while Orca runs, to count what waits on you in the status bar
 // and notify what newly does. It changes and closes nothing; it sends your answers and nudges as mail
-// to the bot, and stores the snoozes, those answers, those nudges and the pinned threads.
+// to the bot, and stores the snoozes, those answers, those nudges, the commits the bots asked about and
+// the pinned threads.
 import { randomUUID } from 'node:crypto'
 import type { PluginRequests } from 'orca'
 import type { OrcaWorkerApi } from 'orca/worker'
@@ -11,7 +12,7 @@ import {
   isOld,
   isSnoozed,
   itemKey,
-  linkedPrs,
+  itemPrs,
   toBotItem,
   unreadBots,
   wasRead,
@@ -43,7 +44,8 @@ import { codeHealthReposOf, type CodeRepo } from './codehealth.ts'
 import { qualityReader } from './server/quality.ts'
 import { prKey, qualityByItem, qualityPrs, withPrsRead, type PrRef } from './quality.ts'
 import { mergePr } from './server/merge.ts'
-import { mergeAnswer, prRef, type Settled } from './merge.ts'
+import { askedCommit, askedCommitsFrom, withCommits, withNewCommits, type AskedCommits } from './asked-commits.ts'
+import { mergeAnswer, prRef, saidReadyPrs, type Settled } from './merge.ts'
 import { questionPictures, type AttachedPicture, type PicturePart } from './pictures.ts'
 import { fileReader, pictureReader } from './server/pictures.ts'
 import { closedSince, threadStore } from './server/threads.ts'
@@ -563,7 +565,7 @@ async function answerOfMerge(
       question: clean(plainText(String(question ?? ''))),
       replies: (replies ?? []).map((reply) => clean(plainText(String(reply.label ?? ''))))
     })),
-    linkedPrs(now.links).map((one) => ({
+    itemPrs(now).map((one) => ({
       repo: one.repo,
       number: one.number,
       state:
@@ -752,6 +754,7 @@ const ASKED_KEY = 'snoozedQuestions'
 const ANSWERS_KEY = 'answers'
 const NUDGES_KEY = 'nudges'
 const MERGES_KEY = 'merges'
+const COMMITS_KEY = 'askedCommits'
 const STATUS_ITEM = 'needs-you'
 /** The watchdogs write their files every few minutes: once a minute is enough, and spares the NAS an ssh per read. */
 const WATCHDOGS_EVERY_MS = 60_000
@@ -804,6 +807,17 @@ export default function activate(orca: OrcaWorkerApi): void {
   }
   // each linked pull request's quality, as last read: a card says it is reading until its first read
   const quality = qualityReader(gh, QUALITY_EVERY_MS, Date.now, { onRead: () => publishSoon() })
+  // what each item asked and its status when last read: a move of either may be about its pull requests
+  const stood = new Map<ItemKey, string>()
+  /** Has the pull requests of the items that moved read again, whatever their clock says. */
+  function readMovedAgain(items: readonly BotItem[]): void {
+    for (const item of items) {
+      const stands = `${item.status} ${item.questionId}`
+      if (stood.get(itemKey(item)) === stands) continue
+      stood.set(itemKey(item), stands)
+      qualityPrs(item, codeRepos).forEach(quality.readAgain)
+    }
+  }
   // the closed items tied to requests, as last read: the board shows them from the first read on
   let closed: ClosedItem[] = []
   const closedRead = cachedFor(CLOSED_EVERY_MS, () => loadClosed(orcaCli, reads.bots(), closed))
@@ -828,6 +842,32 @@ export default function activate(orca: OrcaWorkerApi): void {
 
   async function snoozes(): Promise<Snoozes> {
     return snoozesFrom(await orca.storage.get(SNOOZES_KEY).catch(() => null))
+  }
+
+  // as the store holds it once it was read; `commitsStored` is what was last written there
+  let commits: AskedCommits | null = null
+  let commitsStored = ''
+  /**
+   * The commit each question was asked about, with those first read now. None while the store can't be read: a later
+   * commit is then not taken for the first.
+   */
+  async function askedCommits(board: Board): Promise<AskedCommits | null> {
+    if (!commits)
+      try {
+        commits = askedCommitsFrom(await orca.storage.get(COMMITS_KEY))
+        commitsStored = JSON.stringify(commits)
+      } catch (error) {
+        orca.log(`asked commits not read: ${reasonOf(error)}`)
+        return null
+      }
+    commits = withCommits(commits, board, quality.readNow)
+    const next = JSON.stringify(commits)
+    if (next !== commitsStored)
+      await orca.storage.set(COMMITS_KEY, commits).then(
+        () => void (commitsStored = next),
+        (error: unknown) => orca.log(`asked commits not stored: ${reasonOf(error)}`)
+      )
+    return commits
   }
 
   let keeping: Promise<unknown> = Promise.resolve()
@@ -912,13 +952,19 @@ export default function activate(orca: OrcaWorkerApi): void {
     const items = raw.items.map((item) => withPrsRead(item, quality.lastRead))
     const mergedBoard = withMerges(await settleSnoozes({ ...raw, items }, now), await merges())
     const answeredBoard = withAnswers(mergedBoard, await answered(), now)
+    const asked = await askedCommits(raw)
+    const read = qualityByItem(raw.items, codeRepos, quality.lastRead)
+    for (const item of raw.items) {
+      const own = read[itemKey(item)]
+      if (own) read[itemKey(item)] = withNewCommits(item, own, asked)
+    }
     const board = {
       ...withStalls(answeredBoard, await nudges(), now),
       areas,
       colors,
       watchdogs,
       codeHealth,
-      quality: qualityByItem(raw.items, codeRepos, quality.lastRead),
+      quality: read,
       closed,
       // by the newest read, which may have come in since: an older one would reopen what closed after it
       threads: await threadsOrNone((held) => withItems(held, latestRead!.items, now))
@@ -1011,6 +1057,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     },
     onChange() {
       latestRead = reads.board()
+      readMovedAgain(latestRead.items)
       // what is ready to merge here does not wait for a computer that is slow to answer
       refreshQuality(latestRead.items)
       publishAgain()
@@ -1211,8 +1258,9 @@ export default function activate(orca: OrcaWorkerApi): void {
   }
   // one answer at a time for an item: a panel that closed while its answer left may send it again on its return
   const answersLeaving = new Map<string, Promise<unknown>>()
+  const leavingKey = ({ bot, number }: { bot?: string; number: number }) => `${bot ?? ''}#${number}`
   orca.panels.handle('item.answer', (request) => {
-    const key = `${request.bot ?? ''}#${request.number}`
+    const key = leavingKey(request)
     const next = (answersLeaving.get(key) ?? Promise.resolve()).then(() => answerFrom(request))
     const settled = next
       .catch(() => undefined)
@@ -1244,26 +1292,47 @@ export default function activate(orca: OrcaWorkerApi): void {
   })
   // one merge at a time: the second of two merged together knows of the first, and both are kept
   let merging: Promise<unknown> = Promise.resolve()
-  async function mergeFrom({ number, bot, server, repo, pr, head, base }: MergeRequest) {
+  async function mergeFrom({ number, bot, server, asked, repo, pr, head, base }: MergeRequest) {
     const environment = await where({ bot, server, number })
-    let item = latestRead?.items.find((row) => row.number === number && row.bot === bot) ?? null
-    // items read a while ago are not enough to merge on: this one is read again first. The question stays the
-    // one the card showed, so that a merge never answers one asked since
-    if (item && isOld(latestRead!, bot)) {
-      const { questionId } = item
+    const shown = latestRead?.items.find((row) => row.number === number && row.bot === bot) ?? null
+    let item = shown
+    /** Why the commit to merge is not one the item's question was asked about, or null. */
+    const otherCommit = (asking: BotItem): string | null => {
+      const about = askedCommit(commits, asking, { repo, number: pr })
+      return about === head ? null : t().merge.notReady[about === undefined ? 'unread' : 'commits']
+    }
+    /** Reads the item again, for its bot's word of now: why its merge is not to be made, or null. */
+    const holds = async (): Promise<string | null> => {
       try {
         const now = await itemNow({ number, bot, server: environment })
-        item = now && { ...now, questionId }
+        const alone = { ...latestRead!, items: now ? [now] : [] }
+        const [asking] = withAnswers(alone, await answered(), Date.now()).items
+        const reason =
+          answersLeaving.has(leavingKey({ bot, number })) || (asking && asking.answeredAt !== null)
+            ? t().merge.answeredFirst(bot)
+            : !asking || !saidReadyPrs(asking).some((one) => prKey(one) === prKey({ repo, number: pr }))
+              ? t().merge.notSaidReady(bot)
+              : asking.questionId !== asked
+                ? t().merge.askedSince(bot)
+                : otherCommit(asking)
+        if (reason === null) item = asking!
+        // the card is to say so too
+        else void read().catch(log)
+        return reason
       } catch (error) {
-        return { merged: false as const, reason: t().merge.notMergedAway(environment, reasonOf(error)) }
+        return t().merge.notMergedAway(environment, reasonOf(error))
       }
     }
+    // before GitHub is asked anything, and again right before the merge: GitHub may take seconds, and a hold counts
+    // until then
+    const held = shown && (await holds())
+    if (held) return { merged: false as const, reason: held }
     const key = itemKey({ bot, number })
     const before = (await merges())[key]
     let asksNow: string | null = null
     const mergedBefore = new Set(before && item && mergedWhileAsking(before, item.questionId) ? before.prs : [])
     const result = await mergeAndTell(
-      (linked) => mergePr(gh, { repo: linked.repo, number: linked.number, head, base }),
+      (linked) => mergePr(gh, { repo: linked.repo, number: linked.number, head, base }, holds),
       orcaCli,
       item,
       { repo, number: pr },
@@ -1276,8 +1345,8 @@ export default function activate(orca: OrcaWorkerApi): void {
       (question) => (asksNow = question)
     )
     if (!result.merged) {
-      // the card is to be looked at again: it has what the pull request is now before it hears of the refusal
-      if (result.changed && item) {
+      // the card has what the pull request is now before it hears of the refusal
+      if (item) {
         quality.readAgain({ repo, number: pr })
         const now = qualityPrs(item, codeRepos).filter((one) => prKey(one) === prKey({ repo, number: pr }))
         await quality.refresh(now, { unfolded: true })

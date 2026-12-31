@@ -1,6 +1,7 @@
 // The Markdown bots write (headings, lists, checklists, tables, bold, code, rules), parsed into blocks and drawn
 // as Preact elements: no HTML string ever reaches the page, so a bot's text cannot inject markup.
 import { LINK, plainText } from '../detail'
+import { markdownLines } from '../markdown-lines'
 import { taskLine, type StepState } from '../request-lines'
 
 export type Inline =
@@ -147,7 +148,7 @@ const NUMBERED = /^\s*\d+[.)]\s+(.*)$/
 
 const PIPE = /(?<!\\)\|/
 /** A line that opens another block, which ends a table even when it holds a pipe. */
-const BLOCK_START = /^\s*(?:[-*+]\s|\d+[.)]\s|#{1,6}\s|>|```)/
+const BLOCK_START = /^\s*(?:[-*+]\s|\d+[.)]\s|#{1,6}\s|>)/
 
 /** A table line's cells: its outer pipes are optional, and `\|` is a pipe inside a cell. */
 function cellsOf(line: string): string[] {
@@ -175,7 +176,8 @@ function rowOf(line: string, width: number): Inline[][] {
 
 export function parseMarkdown(source: string): Block[] {
   const blocks: Block[] = []
-  const lines = source.replace(/\r\n?/g, '\n').split('\n')
+  const read = markdownLines(source)
+  const lines = read.map(({ line }) => line)
   let paragraph: string[] = []
   const flush = () => {
     if (paragraph.length) blocks.push({ kind: 'paragraph', inline: parseInline(paragraph.join(' ')) })
@@ -183,10 +185,10 @@ export function parseMarkdown(source: string): Block[] {
   }
   for (let at = 0; at < lines.length; at++) {
     const line = lines[at]
-    if (/^\s*```/.test(line)) {
+    if (read[at].kind === 'fence') {
       flush()
       const code: string[] = []
-      while (++at < lines.length && !/^\s*```/.test(lines[at])) code.push(lines[at])
+      while (read[++at]?.kind === 'code') code.push(lines[at])
       blocks.push({ kind: 'code', text: code.join('\n') })
       continue
     }
@@ -229,7 +231,7 @@ export function parseMarkdown(source: string): Block[] {
       const head = cellsOf(line).map(parseInline)
       const rows: Inline[][][] = []
       at++
-      while (PIPE.test(lines[at + 1] ?? '') && !BLOCK_START.test(lines[at + 1]))
+      while (PIPE.test(lines[at + 1] ?? '') && read[at + 1].kind !== 'fence' && !BLOCK_START.test(lines[at + 1]))
         rows.push(rowOf(lines[++at], head.length))
       blocks.push({ kind: 'table', head, rows })
       continue

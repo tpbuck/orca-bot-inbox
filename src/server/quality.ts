@@ -182,7 +182,8 @@ const isUndecided = (read: PrRead | undefined) =>
 /**
  * The last read of each pull request asked for. One never read is read at once; an open one again once
  * `everyMs` has passed, or once a minute while its card is unfolded, or within minutes when its read
- * failed or GitHub had not worked out its merge; one found merged or closed is never asked about again.
+ * failed or GitHub had not worked out its merge; one found merged is never asked about again, one found
+ * closed only once its item moves on.
  * The list's are read one at a time, a card's at once beside them. `onRead` hears each read that changed.
  */
 export function qualityReader(
@@ -196,6 +197,8 @@ export function qualityReader(
   const measured = new Map<string, PrQuality>()
   const reading = new Map<string, Promise<boolean>>()
   const askingAgain = new Map<string, ReturnType<typeof setTimeout>>()
+  // to read on the next refresh, also when a read begun before was under way
+  const stale = new Set<string>()
   // one pass over the list at a time: the next works out what is due once the one before has read it
   let queue: Promise<unknown> = Promise.resolve()
 
@@ -203,15 +206,19 @@ export function qualityReader(
   function readOne(pr: PrToRead, asks = 0): Promise<boolean> {
     const key = prKey(pr)
     const under = reading.get(key)
-    if (under) return under
+    // one asked for again since that read began is read once more
+    if (under) return stale.has(key) ? under.then(() => readOne(pr)) : under
     clearTimeout(askingAgain.get(key))
     askingAgain.delete(key)
+    stale.delete(key)
     const read = readPrQuality(gh, pr, measured).then((found) => {
       const again = isUndecided(found) && asks < askAgainMs.length
       const kept: PrRead = again && typeof found === 'object' ? { ...found, checking: true } : found
-      const changed = JSON.stringify(kept) !== JSON.stringify(results.get(key))
+      // a read asked for again is news even when it says the same: what waited for it goes on
+      const awaited = readAt.get(key) === -Infinity && !stale.has(key)
+      const changed = awaited || JSON.stringify(kept) !== JSON.stringify(results.get(key))
       results.set(key, kept)
-      readAt.set(key, now())
+      readAt.set(key, stale.has(key) ? -Infinity : now())
       reading.delete(key)
       if (again) {
         const timer = setTimeout(() => void (results.has(key) && readOne(pr, asks + 1)), askAgainMs[asks])
@@ -228,12 +235,15 @@ export function qualityReader(
   function isDue(pr: PrToRead, unfolded: boolean): boolean {
     const last = results.get(prKey(pr))
     if (last === undefined) return true
-    if (typeof last === 'string') return false
+    if (last === 'merged') return false
+    const age = now() - readAt.get(prKey(pr))!
+    // a merge is for good, a closed one may be opened again: whoever opens its card is to see so
+    if (last === 'closed') return stale.has(prKey(pr)) || (unfolded && age >= UNFOLDED_EVERY_MS)
     // a repo added to the Code health repos setting, or taken out of it
     if (last.mergeOnly !== pr.mergeOnly) return true
     const wait = unfolded ? UNFOLDED_EVERY_MS : everyMs
     const soon = last.state === 'failed' || isUndecided(last)
-    return now() - readAt.get(prKey(pr))! >= (soon ? Math.min(wait, FAILED_EVERY_MS) : wait)
+    return age >= (soon ? Math.min(wait, FAILED_EVERY_MS) : wait)
   }
 
   async function readList(prs: readonly PrToRead[]): Promise<boolean> {
@@ -260,8 +270,14 @@ export function qualityReader(
   return {
     /** The pull request's last read; undefined before its first. */
     lastRead: (pr: PrRef) => results.get(prKey(pr)),
-    /** Reads the pull request on the next refresh, whatever its clock says: one just merged from the card. */
+    /** That read, unless it is to be read again: one that may be older than what it was asked for is none. */
+    readNow(pr: PrRef): PrQuality | undefined {
+      const last = results.get(prKey(pr))
+      return typeof last === 'object' && readAt.get(prKey(pr))! > -Infinity ? last : undefined
+    },
+    /** Reads the pull request on the next refresh, whatever its clock says: one just merged, or whose item moved on. */
     readAgain(pr: PrRef): void {
+      stale.add(prKey(pr))
       readAt.set(prKey(pr), -Infinity)
     },
     /** Reads what is due, `unfolded` for a card open now, ahead of the list; true when something changed. */

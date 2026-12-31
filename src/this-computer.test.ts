@@ -8,6 +8,7 @@ import {
   listBots,
   listItems,
   panelsOpened,
+  readPrs,
   readThrough,
   sentMail,
   showsItem,
@@ -24,7 +25,11 @@ const row = (bot: string, title: string) => ({
   title,
   createdAt: Date.now() - HOUR,
   lastActivityAt: Date.now() - HOUR,
-  question: { eventId: `ask-${bot}`, decisions: [{ question: 'Plant it?', replies: [{ label: 'Yes' }] }] },
+  question: {
+    eventId: `ask-${bot}`,
+    text: `Ready to merge: https://github.com/${REPO}/pull/42`,
+    decisions: [{ question: 'Plant it?', replies: [{ label: 'Yes' }] }]
+  },
   links: [
     { kind: 'pr', ref: `${REPO}#42`, pr: { url: `https://github.com/${REPO}/pull/42`, title: 'Beds', state: 'open' } }
   ],
@@ -83,7 +88,9 @@ test('with ORCA_ENVIRONMENT set to a server, this computer is still read and ans
 test('so are its merges and its nudges', async () => {
   const { request } = await start()
   const pr = { repo: REPO, pr: 42, head: 'a1', base: 'main' }
-  for (const at of [HERE, FAR]) assert.equal((await request('pr.merge', { ...at, ...pr })).merged, true)
+  await readPrs(worker!)
+  for (const at of [HERE, FAR])
+    assert.equal((await request('pr.merge', { ...at, asked: `ask-${at.bot}`, ...pr })).merged, true)
   // an answer the bot leaves alone for hours stalls its item
   for (const at of [HERE, FAR]) await request('item.answer', { ...at, answers: ANSWERS })
   const before = sentMail().length

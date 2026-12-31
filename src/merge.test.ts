@@ -1,6 +1,7 @@
 import { assert, test } from 'orca/testing'
-import { mergeablePrs, mergeAnswer, notReady, saysMerged, waitingPrs } from './merge'
-import type { LinkedPr, PrCheck, PrQuality } from './protocol'
+import { mergeablePrs, mergeAnswer, notReady, readyPrs, saysMerged, waitingPrs } from './merge'
+import type { BotItem, LinkedPr, PrCheck, PrQuality } from './protocol'
+import { item } from './test-fixtures'
 
 const linked = (number: number, fields: Partial<LinkedPr> = {}): LinkedPr => ({
   repo: 'example/garden-app',
@@ -42,18 +43,53 @@ test('an open pull request, mergeable, its checks passed and no change asked, is
   ])
 })
 
-test('what has no button says why, also while it is read, unless it is merged already', () => {
-  const failed = ready(42, { checks: [{ name: 'links', state: 'fail' }] })
+/** An item that links these pull requests, whose question says that they can all be merged now. */
+const saying = (prs: LinkedPr[], fields: Partial<BotItem> = {}) =>
+  item({
+    number: 7,
+    prs,
+    questionId: 'q7',
+    question: 'Merge?',
+    saidReady: prs.map((pr) => `${pr.repo}#${pr.number}`),
+    ...fields
+  })
+const numbersOf = (prs: readonly { number: number }[]) => prs.map((pr) => pr.number)
+
+test('ready takes all three: a question open to you, its bot saying so of this pull request, and GitHub agreeing', () => {
+  const both = [linked(42), linked(43)]
+  const read = [ready(42), ready(43)]
+  assert.deepEqual(numbersOf(readyPrs(saying(both), read)), [42, 43])
+  // said of one alone, whatever case its address is written in
+  assert.deepEqual(numbersOf(readyPrs(saying(both, { saidReady: ['Example/Garden-App#43'] }), read)), [43])
+  assert.deepEqual(readyPrs(saying(both, { saidReady: [] }), read), [], 'GitHub alone does not make it ready')
+  // answered from the panel, an item waits on its bot
+  for (const status of ['in_progress', 'waiting', 'planned'] as const) {
+    assert.deepEqual(readyPrs(saying(both, { status }), read), [], status)
+    assert.deepEqual(waitingPrs(saying(both, { status }), [ready(42, { state: 'draft' })]), [], status)
+  }
   assert.deepEqual(
-    waitingPrs([linked(42), linked(43), linked(44)], [failed, ready(43), { ...ready(44), state: 'reading' }]).map(
-      ({ pr, why }) => [pr.number, why]
-    ),
-    [
-      [42, 'checks'],
-      [44, 'checking']
-    ]
+    readyPrs(saying(both), [ready(42, { state: 'draft' }), ready(43)]).map((pr) => pr.number),
+    [43]
   )
-  assert.deepEqual(waitingPrs([linked(42, { state: 'merged' })], [failed]), [])
+  assert.deepEqual(numbersOf(readyPrs(saying(both, { merged: ['example/garden-app#42'] }), read)), [43])
+})
+
+test('one its bot says is ready and GitHub does not says why; of the others nothing is said', () => {
+  const failed = ready(42, { checks: [{ name: 'links', state: 'fail' }] })
+  const reading: PrQuality = { repo: 'example/garden-app', number: 44, state: 'reading' }
+  const why = (one: BotItem, read: PrQuality[]) => waitingPrs(one, read).map(({ pr, why }) => [pr.number, why])
+  assert.deepEqual(why(saying([linked(42), linked(43), linked(44)]), [failed, ready(43), reading]), [
+    [42, 'checks'],
+    [44, 'checking']
+  ])
+  assert.deepEqual(why(saying([linked(42)], { saidReady: [] }), [failed]), [])
+  assert.deepEqual(why(saying([linked(42)]), []), [[42, 'checking']], 'not read yet')
+  // GitHub is not asked about one that is over, and the line would be wrong of it
+  assert.deepEqual(why(saying([linked(42, { state: 'merged' }), linked(43, { state: 'closed' })]), []), [
+    [42, 'merged'],
+    [43, 'closed']
+  ])
+  assert.deepEqual(why(saying([linked(42)], { merged: ['example/garden-app#42'] }), [failed]), [], 'merged from here')
 })
 
 test('a pull request whose head runs no check is ready, and so is one measured by the factory', () => {
@@ -90,7 +126,7 @@ test('each pull request not ready to merge is left out, with why', () => {
       'checks'
     ],
     ['whose quality workflow runs, with no check listed yet', ready(42, { state: 'running', checks: [] }), 'running'],
-    ['with a cancelled check', ready(42, { checks: [{ name: 'lint', state: 'cancelled' }] }), 'checks'],
+    ['with a cancelled check', ready(42, { checks: [{ name: 'lint', state: 'cancelled' }] }), 'cancelled'],
     ['whose review asks for changes', ready(42, { merge: { ...base, changesRequested: true } }), 'changes'],
     ['whose checks were not read', ready(42, { checks: undefined }), 'unread'],
     ['with no last commit read', ready(42, { merge: { ...base, head: '' } }), 'unread'],
@@ -287,4 +323,18 @@ test('a question of any shape is weighed at once', () => {
     answered(`${part.repeat(Math.ceil((part === '_' ? 26 : 4000) / part.length))} ?`)
     assert.ok(performance.now() - started < 500, `${part}: ${Math.round(performance.now() - started)} ms`)
   }
+})
+
+test('new commits since the bot asked are said before what GitHub says of them', () => {
+  const read: PrQuality = {
+    repo: 'example/garden-app',
+    number: 42,
+    state: 'none',
+    newCommits: true,
+    checks: [{ name: 'test', state: 'fail' }],
+    merge: { base: 'main', head: 'ffff999', mergeable: 'MERGEABLE', changesRequested: false }
+  }
+  assert.equal(notReady(read), 'commits')
+  assert.equal(notReady({ ...read, checks: [] }), 'commits')
+  assert.equal(notReady({ ...read, state: 'draft' }), 'draft')
 })

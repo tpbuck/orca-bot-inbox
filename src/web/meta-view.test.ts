@@ -25,7 +25,7 @@ test('a name pill can say more than the name, in the colour of the name', () => 
 })
 
 test('a snoozed item says until when in place of its stage', () => {
-  const stage = (more = {}) => draw(Stage({ item: item({ number: 2, ...more }), now: NOW }))
+  const stage = (more = {}) => draw(Stage({ item: item({ number: 2, ...more }), quality: [], now: NOW }))
   assert.equal(findAll(stage({ snoozedUntil: NOW + DAY }), withClass('snoozed')).length, 1)
   assert.equal(textOf(stage()), 'Pas commencée')
 })
@@ -48,6 +48,19 @@ const linked = (number: number, checks: 'failure' | 'success' | null = null) => 
   title: `Pull request ${number}`,
   state: 'open' as const,
   checks
+})
+
+test('an open item is named ready to merge only when its bot says so', async () => {
+  await inLanguage('en', () => {
+    const merge = { base: 'main', head: 'a1', mergeable: 'MERGEABLE' as const, changesRequested: false }
+    const quality = [{ repo: 'example/garden-app', number: 42, state: 'none' as const, checks: [], merge }]
+    const link = linked(42, 'success')
+    const work = { url: link.url, state: link.state, checks: link.checks, changesRequested: false, link }
+    const pr = { prs: [link], progress: { ...item({ number: 2 }).progress, prs: [work] } }
+    const stage = (more = {}) => textOf(draw(Stage({ item: item({ number: 2, ...pr, ...more }), quality, now: NOW })))
+    assert.equal(stage({ saidReady: ['example/garden-app#42'] }), 'Ready to merge')
+    assert.equal(stage(), 'Pull request open')
+  })
 })
 
 test('the card’s Factory checks section gives each open pull request its checks and its quality, only failures and worse counts loud', async () => {

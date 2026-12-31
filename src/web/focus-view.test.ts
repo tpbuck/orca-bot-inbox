@@ -134,19 +134,40 @@ test('a line says Ready to merge in green beside what is asked, and never in its
   inLanguage('en', () => {
     const pr = { repo: 'example/garden-app', number: 7 }
     const linked = { ...pr, url: '', title: null, state: 'open' as const, checks: null }
-    const merging = { ...beds, prs: [linked] }
+    const merging = { ...beds, prs: [linked], saidReady: ['example/garden-app#7'] }
     const merge = { base: 'main', head: 'abc', mergeable: 'MERGEABLE' as const, changesRequested: false }
     const quality = { [itemKey(beds)]: [{ ...pr, state: 'none' as const, checks: [], merge }] }
     const line = (items: BotItem[], fresh: (one: BotItem) => boolean = () => false) =>
       lineOf(items, { fresh }, threadOf(...items), { quality })
-    assert.deepEqual(line([{ ...merging, status: 'in_progress', question: null, questionId: null }]), [
-      'go: Ready to merge'
-    ])
+    assert.deepEqual(line([{ ...merging, status: 'in_progress', question: null, questionId: null }]), ['Working'])
     assert.deepEqual(
       line([merging], () => true),
       ['need: New question', 'go: Ready to merge']
     )
     assert.deepEqual(line([merging, bin]), ['need: 2 questions', 'go: Ready to merge'])
+  }))
+
+test('in the list of its items one says Ready to merge, read or not, unless it is snoozed', () =>
+  inLanguage('en', () => {
+    const pr = { repo: 'example/garden-app', number: 7 }
+    const merge = { base: 'main', head: 'abc', mergeable: 'MERGEABLE' as const, changesRequested: false }
+    const quality = { [itemKey(beds)]: [{ ...pr, state: 'none' as const, checks: [], merge }] }
+    const state = (fields: Partial<BotItem>, fresh = () => false) => {
+      const one = { ...beds, prs: [{ ...pr, url: '', title: null, state: 'open' as const, checks: null }], ...fields }
+      const thread = threadOf(one)
+      const view = threadView(thread, board([one], [thread], { quality }))
+      const drawn = findAll(draw(ItemList({ view, now: NOW, fresh, onOpenItem: no })), withClass('turn'))
+      return { text: textOf(drawn).trim(), green: findAll(drawn, withClass('is-merge')).length > 0 }
+    }
+    const saidReady = ['example/garden-app#7']
+    assert.deepEqual(state({ saidReady }), { text: 'Ready to merge', green: true })
+    assert.deepEqual(
+      state({ saidReady }, () => true),
+      { text: 'Ready to merge', green: true }
+    )
+    assert.deepEqual(state({}), { text: 'Needs your answer', green: false })
+    const snoozed = state({ saidReady, snoozedUntil: NOW + DAY })
+    assert.ok(!snoozed.green && !snoozed.text.includes('Ready'), JSON.stringify(snoozed))
   }))
 
 test('a line of the bots says what would wait on a look first: a new item, a stall; else what they do', () =>
@@ -477,6 +498,7 @@ test('an item in a thread is opened from its line, and nudged and snoozed once i
       history: [],
       brief: null,
       pictures: [],
+      uncounted: [],
       files: { attached: [], names: [], on: null }
     }
     drawnThread([{ ...beds, stalled }], true, { ...did, detail: { status: 'ready', detail } }, (root) => {
@@ -499,6 +521,7 @@ test('an item unfolded in a thread takes a reply and merges, as in the list', ()
       history: [],
       brief: null,
       pictures: [],
+      uncounted: [],
       files: { attached: [], names: [], on: null }
     }
     const pr = {
@@ -517,7 +540,7 @@ test('an item unfolded in a thread takes a reply and merges, as in the list', ()
       merge: { base: 'main', head: 'a1b2c3d', mergeable: 'MERGEABLE', changesRequested: false }
     }
     drawnThread(
-      [{ ...beds, prs: [pr] }],
+      [{ ...beds, prs: [pr], saidReady: ['example/garden-app#7'] }],
       true,
       {
         detail: { status: 'ready', detail },
@@ -545,6 +568,7 @@ test('a key acts on the row it is pressed on; from the parts of a card, J and K 
       history: [],
       brief: null,
       pictures: [],
+      uncounted: [],
       files: { attached: [], names: [], on: null }
     }
     drawnThread([beds, bin], true, { detail: { status: 'ready', detail } }, (root) => {

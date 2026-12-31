@@ -339,7 +339,7 @@ test('the reader reads a pull request when first asked, then an open one once it
   assert.equal(open(reader.lastRead({ repo: 'Example/Garden-App', number: 2 }))?.state, 'measured')
 })
 
-test('a pull request found merged or closed is remembered and never asked about again', async () => {
+test('a pull request found merged or closed is remembered, and the list never asks about it again', async () => {
   let now = 0
   for (const state of ['MERGED', 'CLOSED']) {
     const { gh, calls } = fakeGh({ view: { headRefOid: HEAD, isDraft: false, state } })
@@ -348,7 +348,8 @@ test('a pull request found merged or closed is remembered and never asked about 
     assert.equal(reader.lastRead(one), state.toLowerCase())
     now += 3_600_000
     await reader.refresh([one])
-    await reader.refresh([one], { unfolded: true })
+    // a merge is for good, so that its card does not ask either
+    if (state === 'MERGED') await reader.refresh([one], { unfolded: true })
     assert.equal(calls.length, 1)
   }
 })
@@ -508,6 +509,70 @@ test('a pull request read again on purpose, once merged from the card, is read o
   assert.equal(calls.length, 1)
 })
 
+test('one asked for again while its read is under way is read once more: that read may be older than the change', async () => {
+  let calls = 0
+  let answer = () => {}
+  const gh = async () => {
+    calls++
+    if (calls === 1) await new Promise<void>((resolve) => (answer = resolve))
+    return JSON.stringify(mergeView({ isDraft: calls > 1 }))
+  }
+  const reader = qualityReader(gh, 10 * 60_000)
+  const pr = { repo: 'example/garden-app', number: 42, mergeOnly: true as const }
+  const first = reader.refresh([pr])
+  while (!calls) await new Promise((resolve) => setTimeout(resolve, 1))
+  reader.readAgain(pr)
+  answer()
+  await first
+  await reader.refresh([pr])
+  assert.equal(calls, 2)
+  assert.equal((reader.lastRead(pr) as PrQuality).state, 'draft')
+  await reader.refresh([pr])
+  assert.equal(calls, 2)
+})
+
+test('a read is of now until one is asked for again, and the one that follows is told of even when it says the same', async () => {
+  let told = 0
+  let answer = () => {}
+  let calls = 0
+  const gh = async () => {
+    calls++
+    if (calls === 2) await new Promise<void>((resolve) => (answer = resolve))
+    return JSON.stringify(mergeView())
+  }
+  const reader = qualityReader(gh, 10 * 60_000, Date.now, { onRead: () => told++ })
+  const pr = { repo: 'example/garden-app', number: 42, mergeOnly: true as const }
+  assert.equal(reader.readNow(pr), undefined)
+  await reader.refresh([pr])
+  assert.deepEqual([told, reader.readNow(pr)], [1, reader.lastRead(pr)])
+  reader.readAgain(pr)
+  assert.equal(reader.readNow(pr), undefined)
+  // asked for again while that read is under way: the refresh is over once a read begun since is in
+  const under = reader.refresh([pr])
+  while (calls < 2) await new Promise((resolve) => setTimeout(resolve, 1))
+  reader.readAgain(pr)
+  const since = reader.refresh([pr], { unfolded: true })
+  answer()
+  await under
+  await since
+  assert.equal(calls, 3)
+  assert.ok(told >= 2)
+  assert.ok(reader.readNow(pr))
+})
+
+test('one read closed is asked about once more when its item moves on: it may have been opened again', async () => {
+  const states = ['CLOSED', 'OPEN']
+  let calls = 0
+  const reader = qualityReader(async () => JSON.stringify(mergeView({ state: states[calls++] })), 10 * 60_000)
+  const pr = { repo: 'example/garden-app', number: 42, mergeOnly: true as const }
+  await reader.refresh([pr])
+  await reader.refresh([pr])
+  assert.deepEqual([calls, reader.lastRead(pr)], [1, 'closed'])
+  reader.readAgain(pr)
+  await reader.refresh([pr])
+  assert.deepEqual([calls, (reader.lastRead(pr) as PrQuality).state], [2, 'none'])
+})
+
 test('outside the code health repos only the pull request is read: one call, no run and no quality', async () => {
   const { gh, calls } = fakeGh({ view: mergeView() })
   assert.deepEqual(await readOpen(gh, { ...PR, mergeOnly: true }, new Map()), {
@@ -547,4 +612,26 @@ test('GitHub still working out a merge is asked again within seconds, a few time
     assert.equal(notReady(open(reader.lastRead(PR))!), settlesAt === 99 ? 'unknown' : null)
     assert.equal(heard, 2, 'told when it starts and when it is over')
   }
+})
+
+test('one read closed is asked about again once its card is opened, at most once a minute, with its item as it was', async () => {
+  const states = ['CLOSED', 'CLOSED', 'OPEN']
+  let calls = 0
+  let now = 0
+  const reader = qualityReader(
+    async () => JSON.stringify(mergeView({ state: states[calls++] })),
+    10 * 60_000,
+    () => now
+  )
+  const pr = { repo: 'example/garden-app', number: 42, mergeOnly: true as const }
+  await reader.refresh([pr])
+  now = 10 * 60 * 60_000
+  await reader.refresh([pr])
+  assert.equal(calls, 1, 'the list does not ask')
+  await reader.refresh([pr], { unfolded: true })
+  await reader.refresh([pr], { unfolded: true })
+  assert.deepEqual([calls, reader.lastRead(pr)], [2, 'closed'])
+  now += 60_000
+  assert.equal(await reader.refresh([pr], { unfolded: true }), true)
+  assert.deepEqual([calls, (reader.lastRead(pr) as PrQuality).state], [3, 'none'])
 })

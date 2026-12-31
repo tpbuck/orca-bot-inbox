@@ -409,3 +409,12 @@ test('long runs of brackets do not hold up the panel', () => {
       assert.ok(took < 300, `${before}${run}: ${Math.round(took)} ms`)
     }
 })
+
+test('a code block is drawn as one whatever its marks, and ends only at marks like those that opened it', () => {
+  const block = (text: string) => [{ kind: 'code', text }]
+  assert.deepEqual(parseMarkdown('~~~\n```\nx\n```\n~~~'), block('```\nx\n```'))
+  assert.deepEqual(parseMarkdown('````md\n```\nx\n```\n````'), block('```\nx\n```'))
+  assert.deepEqual(parseMarkdown('- ```\n  npm test\n  ```'), block('  npm test'))
+  const [first, second] = parseMarkdown('```npm test``` passes\n\n**All** of them')
+  assert.deepEqual([first!.kind, second!.kind], ['paragraph', 'paragraph'], 'the text after it is no code')
+})

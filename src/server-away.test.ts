@@ -267,6 +267,7 @@ test('nothing is sent on the word of an old copy: no answer, no nudge, no merge,
     number: 11,
     bot: 'Weeder',
     server: 'NAS',
+    asked: null,
     repo: 'example/garden-app',
     pr: 42,
     head: 'a1',
@@ -333,18 +334,19 @@ test('an item left unanswered is not nudged, nor called stuck, for the time its 
 test('a merge on an old copy goes by what its server says of the item once it answers', async () => {
   allAnswer()
   const link = { kind: 'pr', ref: 'example/garden-app#42', pr: { state: 'open', title: 'Beds' } }
-  const working = { status: 'in_progress', question: null }
-  listItems('Weeder', [row(11, 'Weeder', { ...working, links: [link] })])
-  // the item was given another pull request since
-  showsItem(11, row(11, 'Weeder', { ...working, links: [] }), 'NAS')
+  const text = 'Ready to merge: https://github.com/example/garden-app/pull/42'
+  const question = { eventId: 'seen', text, decisions: [{ question: 'Merge it?' }] }
+  listItems('Weeder', [row(11, 'Weeder', { question, links: [link] })])
+  // its bot put the pull request on hold since
+  showsItem(11, row(11, 'Weeder', { status: 'in_progress', question: null, links: [link] }), 'NAS')
   await start()
   await readAgain()
   for (const bot of FAR) listItems(bot, null)
   await readUntilLost()
   const pr = { repo: 'example/garden-app', pr: 42, head: 'a1', base: 'main' }
-  const merge = await worker!.request('pr.merge', { number: 11, bot: 'Weeder', server: 'NAS', ...pr })
+  const merge = await worker!.request('pr.merge', { number: 11, bot: 'Weeder', server: 'NAS', asked: 'seen', ...pr })
   assert.ok(!merge.merged)
-  assert.match(merge.reason, /no longer linked/)
+  assert.match(merge.reason, /Weeder no longer says that it is ready/)
 })
 
 const REPLY = [{ question: 'Plant it?', reply: 'Yes' }]
@@ -425,7 +427,7 @@ test('a nudge by hand on items read hours ago goes by what the item is now', asy
   assert.equal(nudges().length, before)
 })
 
-test('a merge on an old copy never answers a question asked since', async () => {
+test('a merge pressed on an old copy is not made once its bot asked something else since', async () => {
   allAnswer()
   const link = {
     kind: 'pr',
@@ -435,7 +437,11 @@ test('a merge on an old copy never answers a question asked since', async () => 
   const asks = (id: string, question: string) =>
     row(11, 'Weeder', {
       links: [link],
-      question: { eventId: id, decisions: [{ question, replies: [{ label: 'Merged' }, { label: 'Not yet' }] }] }
+      question: {
+        eventId: id,
+        text: `Ready to merge: ${link.pr.url}`,
+        decisions: [{ question, replies: [{ label: 'Merged' }, { label: 'Not yet' }] }]
+      }
     })
   listItems('Weeder', [asks('seen', 'Is it right?')])
   await start({
@@ -446,8 +452,8 @@ test('a merge on an old copy never answers a question asked since', async () => 
   await readUntilLost()
   showsItem(11, asks('unseen', 'Did you merge #42?'), 'NAS')
   const pr = { repo: 'example/garden-app', pr: 42, head: 'a1', base: 'main' }
-  const merge = await worker!.request('pr.merge', { number: 11, bot: 'Weeder', server: 'NAS', ...pr })
-  assert.deepEqual(merge, { merged: true, told: true, answered: false })
+  const merge = await worker!.request('pr.merge', { number: 11, bot: 'Weeder', server: 'NAS', asked: 'seen', ...pr })
+  assert.deepEqual(merge, { merged: false, reason: 'Nothing was merged: Weeder has asked something else since' })
 })
 
 for (const [what, spoil] of [
