@@ -10,6 +10,7 @@ import {
   asksOf,
   asOf,
   isItemKey,
+  openAsksOf,
   isOld,
   isSnoozed,
   itemKey,
@@ -46,7 +47,7 @@ import { qualityReader } from './server/quality.ts'
 import { prKey, qualityByItem, qualityPrs, withPrsRead, type PrRef } from './quality.ts'
 import { mergePr } from './server/merge.ts'
 import { askedCommit, askedCommitsFrom, withCommits, withNewCommits, type AskedCommits } from './asked-commits.ts'
-import { mergeAnswer, prRef, saidReadyPrs, type Settled } from './merge.ts'
+import { isWordOver, mergeAnswer, prRef, saidReadyPrs, type Settled } from './merge.ts'
 import { questionPictures, type AttachedPicture, type PicturePart } from './pictures.ts'
 import { fileReader, pictureReader } from './server/pictures.ts'
 import { closedSince, threadStore } from './server/threads.ts'
@@ -485,7 +486,11 @@ export function withAnswers(board: Board, answered: Answered, now: number): Boar
         yourAnswer,
         question: open[0]!,
         moreQuestions: open.length - 1,
-        part: { answered: asks.length - open.length, of: asks.length }
+        part: {
+          answered: asks.length - open.length,
+          of: asks.length,
+          open: item.asks.filter((ask) => open.includes(clean(ask)))
+        }
       }
     // the bot wrote on the item since: it has read the answer and the move is still its own
     if (item.activityAt > sent.at) return { ...item, status: 'waiting' as const, quickReply: null, yourAnswer }
@@ -645,7 +650,7 @@ async function answerOfMerge(
 export async function mergeAndTell(
   merge: Merge,
   runner: Runner,
-  item: Pick<BotItem, 'number' | 'bot' | 'prs' | 'questionId'> | null,
+  item: Pick<BotItem, 'number' | 'bot' | 'prs' | 'questionId' | 'asks' | 'part'> | null,
   pr: PrRef,
   environment: Environment,
   settled: (pr: PrRef) => Settled = () => 'open',
@@ -674,7 +679,7 @@ export async function mergeAndTell(
       runner,
       item,
       t().mergedSubject(item.number),
-      t().mergedBody(item.number, linked.url, answered?.answers[0], replaces),
+      t().mergedBody(item.number, linked.url, answered?.answers[0], replaces, openAsksOf(item).map(clean)),
       environment
     )
     return { merged: true, told: true, at, pr: linked, answered }
@@ -1370,7 +1375,8 @@ export default function activate(orca: OrcaWorkerApi): void {
         const alone = { ...latestRead!, items: now ? [now] : [] }
         const [asking] = withAnswers(alone, await answered(), Date.now()).items
         const reason =
-          answersLeaving.has(leavingKey({ bot, number })) || (asking && asking.answeredAt !== null)
+          answersLeaving.has(leavingKey({ bot, number })) ||
+          (asking && (asking.answeredAt !== null || isWordOver(asking, { repo, number: pr })))
             ? t().merge.answeredFirst(bot)
             : !asking || !saidReadyPrs(asking).some((one) => prKey(one) === prKey({ repo, number: pr }))
               ? t().merge.notSaidReady(bot)

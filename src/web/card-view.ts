@@ -334,6 +334,7 @@ export function Detail({
       class=${className}
       data-own=${index}
       data-field=${`answer ${index} of ${itemKey(item)}`}
+      data-question=${`${textAt(index)} of ${itemKey(item)}`}
       rows="1"
       maxlength=${MAX_REPLY}
       aria-label=${label}

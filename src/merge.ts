@@ -65,20 +65,35 @@ export function mergeablePrs(prs: readonly LinkedPr[], qualities: readonly PrQua
   })
 }
 
-type Asking = Pick<BotItem, 'status' | 'prs' | 'saidReady' | 'merged'>
+type Asking = Pick<BotItem, 'status' | 'prs' | 'saidReady' | 'merged' | 'readyFor' | 'part'>
 
 const isIn = (refs: readonly string[], pr: PrRef) => refs.some((ref) => ref.toLowerCase() === prKey(pr))
 /** The item's pull requests that the question it asked last calls ready. */
 export const calledReadyPrs = (item: Pick<BotItem, 'prs' | 'saidReady'>): LinkedPr[] =>
   item.prs.filter((pr) => isIn(item.saidReady, pr))
 
+const toMerge = (item: Asking): LinkedPr[] =>
+  asksForYou(item) ? calledReadyPrs(item).filter((pr) => !isIn(item.merged, pr)) : []
+
+/**
+ * Why the bot's word on the pull request holds no more once some of its several questions are answered: the one it
+ * is about is `answered`, or it is `unclear` which that is; null while it holds.
+ */
+function wordOver({ part, readyFor }: Asking, pr: PrRef): 'answered' | 'unclear' | null {
+  if (!part) return null
+  const about = readyFor[prKey(pr)]
+  if (about === undefined) return 'unclear'
+  return part.open.includes(about) ? null : 'answered'
+}
+
 /**
  * The pull requests the item's bot says can be merged, in the question it asks the person now, less those merged
- * from the panel since: none once the person answered, or while the item waits on something else.
+ * from the panel since: none once the person answered that question, or while the item waits on something else.
  */
-export function saidReadyPrs(item: Asking): LinkedPr[] {
-  return asksForYou(item) ? calledReadyPrs(item).filter((pr) => !isIn(item.merged, pr)) : []
-}
+export const saidReadyPrs = (item: Asking): LinkedPr[] => toMerge(item).filter((pr) => wordOver(item, pr) === null)
+/** Whether the bot's word on this pull request is over since the person answered. */
+export const isWordOver = (item: Asking, pr: PrRef): boolean =>
+  isIn(toMerge(item).map(prRef), pr) && !isIn(saidReadyPrs(item).map(prRef), pr)
 
 /** The item's pull requests ready to merge: the one rule every label, count, filter and button goes by. */
 export const readyPrs = (item: Asking, qualities: readonly PrQuality[] = []): MergeablePr[] =>
@@ -88,11 +103,11 @@ export const readyPrs = (item: Asking, qualities: readonly PrQuality[] = []): Me
 export function waitingPrs(
   item: Asking,
   qualities: readonly PrQuality[]
-): { pr: LinkedPr; why: NotReady | 'merged' | 'closed' }[] {
-  return saidReadyPrs(item).flatMap((pr): ReturnType<typeof waitingPrs> => {
+): { pr: LinkedPr; why: NotReady | 'merged' | 'closed' | 'answered' | 'unclear' }[] {
+  return toMerge(item).flatMap((pr): ReturnType<typeof waitingPrs> => {
     if (pr.state === 'merged' || pr.state === 'closed') return [{ pr, why: pr.state }]
     const quality = qualities.find((one) => prKey(one) === prKey(pr))
-    const why = quality ? notReady(quality) : 'checking'
+    const why = wordOver(item, pr) ?? (quality ? notReady(quality) : 'checking')
     return why ? [{ pr, why }] : []
   })
 }

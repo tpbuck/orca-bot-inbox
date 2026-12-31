@@ -3,8 +3,9 @@
 // the first question asked, with "The situation", "Risk" and "Evidence" of its own under it. What stands
 // before the first of them is about all. Nothing is guessed: when the numbers do not fit the questions,
 // the comment is shown as written.
-import { headingLevel, IN_A_QUESTION, linesOf, riskOf, sectionsOf, text, withoutScope, type Brief } from './brief.ts'
+import { headingLevel, IN_A_QUESTION, riskOf, sectionsOf, text, withoutScope, type Brief } from './brief.ts'
 import type { QuestionFile } from './files'
+import { markdownLines } from './markdown-lines.ts'
 import type { Picture } from './pictures'
 import { labelled } from './request-lines.ts'
 
@@ -30,7 +31,6 @@ export type QuestionParts = {
   parts: QuestionPart[]
 }
 
-const FENCE = /^\s*(?:```|~~~)/
 const QUESTION = /^question\s+(\d{1,3})(?![\p{L}\p{N}])/iu
 const PICTURES = labelled('Pictures?', '(.+)')
 const FILES = labelled('Files?', '(.+)')
@@ -46,10 +46,8 @@ function questionOn(line: string): number | null {
 function split(markdown: string): { before: string[]; under: { number: number; lines: string[] }[] } | null {
   const before: string[] = []
   const under: { number: number; lines: string[] }[] = []
-  let inCode = false
-  for (const line of linesOf(markdown)) {
-    if (FENCE.test(line)) inCode = !inCode
-    const number = inCode ? null : questionOn(line)
+  for (const { line, kind } of markdownLines(markdown)) {
+    const number = kind === 'text' ? questionOn(line) : null
     if (number === null) (under.at(-1)?.lines ?? before).push(line)
     else under.push({ number, lines: [] })
   }
@@ -103,6 +101,21 @@ export function questionsScope(markdown: string, asked: number): string | null {
   return found && sharedIn(found.before).scope
 }
 
+type Split = NonNullable<ReturnType<typeof split>>
+/** The lines under the heading of each question asked, in the order asked; null when the headings are not one for each. */
+function inOrder({ under }: Split, asked: number): string[][] | null {
+  const byNumber = new Map(under.map(({ number, lines }) => [number, lines]))
+  const found = Array.from({ length: asked }, (_, at) => byNumber.get(at + 1))
+  return under.length === asked && found.every((lines) => lines !== undefined) ? (found as string[][]) : null
+}
+
+/** What stands before the first question's heading, then under that of each, as written; null when that can't be told. */
+export function questionTexts(markdown: string, asked: number): { before: string; under: string[] } | null {
+  const found = asked > 1 ? split(markdown) : null
+  const under = found && inOrder(found, asked)
+  return under && { before: found.before.join('\n'), under: under.map((lines) => lines.join('\n')) }
+}
+
 /**
  * The comment read question by question; null when none has a heading of its own, or only one is asked, and
  * `misnumbered` when the headings are not one for each question asked: which is meant can't be told then.
@@ -115,8 +128,7 @@ export function questionParts(
 ): QuestionParts | 'misnumbered' | null {
   const found = asked > 1 ? split(markdown) : null
   if (!found) return null
-  const byNumber = new Map(found.under.map(({ number, lines }) => [number, lines]))
-  const inOrder = Array.from({ length: asked }, (_, at) => byNumber.get(at + 1))
-  if (found.under.length !== asked || inOrder.some((lines) => !lines)) return 'misnumbered'
-  return { ...sharedIn(found.before), parts: inOrder.map((lines) => partOf(lines!, pictures, files)) }
+  const under = inOrder(found, asked)
+  if (!under) return 'misnumbered'
+  return { ...sharedIn(found.before), parts: under.map((lines) => partOf(lines, pictures, files)) }
 }

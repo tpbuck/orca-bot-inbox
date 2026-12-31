@@ -35,10 +35,16 @@ const onNothing = () => {
   const on = holder()
   return !on || on === document.body || !on.isConnected
 }
-/** `data-field` names a field, one of a kind in the panel, however often it is drawn anew. */
+/**
+ * `data-field` names a field, one of a kind in the panel, however often it is drawn anew. `data-question` names the
+ * question it answers: asked again among others or alone, it has another field, and what is typed goes on there.
+ */
 const isSame = (one: HTMLElement | null, other: HTMLElement | null) =>
   one === other ||
-  (!!one?.matches('[data-field]') && one.getAttribute('data-field') === other?.getAttribute('data-field'))
+  ['data-field', 'data-question'].some((name) => {
+    const named = one?.getAttribute(name)
+    return !!named && named === other?.getAttribute(name)
+  })
 /** The field where it is drawn now. */
 const drawnNow = (field: HTMLElement) =>
   [...document.querySelectorAll<HTMLElement>('[data-field]')].find((one) => isSame(one, field))

@@ -75,6 +75,7 @@ const PARTS: Record<keyof BotItem, Check> = {
   prs: listOf(isObject),
   merged: listOf(isText),
   saidReady: listOf(isText),
+  readyFor: isObject,
   snoozedUntil: orNull(isNumber),
   stalled: orNull(isObject),
   uid: orNull(isText),

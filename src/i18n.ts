@@ -286,7 +286,12 @@ const en = {
       unread: 'Not ready yet: its checks or merge state could not be read'
     } as Record<NotReady | 'closed', string>,
     /** What the card says of one its bot still calls ready once it is over. */
-    over: { merged: 'Already merged', closed: 'Closed without a merge' },
+    over: {
+      merged: 'Already merged',
+      closed: 'Closed without a merge',
+      answered: 'No Merge button: you answered its question',
+      unclear: 'No Merge button: you answered some of the questions, and the bot did not say which one is about it'
+    },
     /** Why a pull request a bot's line calls ready has no button: the line does not count where, or as, it is written. */
     uncounted: {
       place: 'No Merge button: its "Ready to merge" line stands in code, a quote or a comment',
@@ -396,7 +401,9 @@ const en = {
     number: number,
     url: string,
     answer: { question: string; reply: string } | null = null,
-    replaces: string | null = null
+    replaces: string | null = null,
+    /** The questions of an item that asks several which this leaves open. */
+    open: readonly string[] = []
   ) =>
     [
       `Your owner merged ${url} from Bot Inbox.`,
@@ -405,6 +412,15 @@ const en = {
         ? [`This answers your question on item ${number}.`, `Question: ${answer.question}\nAnswer: ${answer.reply}`, '']
         : []),
       ...(replaces ? [`This replaces the answer sent at ${replaces}.`, ''] : []),
+      ...(open.length
+        ? [
+            'Your owner has not answered these questions yet:',
+            ...open.map((question) => `- ${question}`),
+            '',
+            'The merge is no answer to them: do not act on them, and never take silence as a yes. Unless the merge itself settles one, ask them again, word for word with the same choices, and leave the item in Needs you.',
+            ''
+          ]
+        : []),
       `Carry on with what follows the merge, then update item ${number} with orca bot item comment or set.`
     ].join('\n'),
   nudgeSubject: (number: number) => `Nudge on item ${number}`,
@@ -956,7 +972,13 @@ const fr: Strings = {
       changes: 'Pas encore prête : une revue demande des changements',
       unread: "Pas encore prête : ses vérifications ou son état de fusion n'ont pas pu être lus"
     },
-    over: { merged: 'Déjà fusionnée', closed: 'Fermée sans fusion' },
+    over: {
+      merged: 'Déjà fusionnée',
+      closed: 'Fermée sans fusion',
+      answered: 'Pas de bouton Fusionner : tu as répondu à sa question',
+      unclear:
+        "Pas de bouton Fusionner : tu as répondu à une partie des questions, et le bot n'a pas dit laquelle la concerne"
+    },
     uncounted: {
       place: 'Pas de bouton Fusionner : sa ligne « Ready to merge » est dans du code, une citation ou un commentaire',
       form: 'Pas de bouton Fusionner : sa ligne « Ready to merge » doit contenir son adresse GitHub complète et rien d’autre'
@@ -1061,7 +1083,7 @@ const fr: Strings = {
       'Fais le point sur le travail et reprends-le, ou dis sur la carte pourquoi elle attend, avec orca bot item comment ou set.'
     ].join('\n'),
   mergedSubject: (number) => `PR fusionnée sur la carte ${number}`,
-  mergedBody: (number, url, answer = null, replaces = null) =>
+  mergedBody: (number, url, answer = null, replaces = null, open = []) =>
     [
       `Ton propriétaire a fusionné ${url} depuis Bot Inbox.`,
       '',
@@ -1073,6 +1095,15 @@ const fr: Strings = {
           ]
         : []),
       ...(replaces ? [`Cette réponse remplace celle envoyée à ${replaces}.`, ''] : []),
+      ...(open.length
+        ? [
+            "Ton propriétaire n'a pas encore répondu à ces questions :",
+            ...open.map((question) => `- ${question}`),
+            '',
+            "La fusion n'y répond pas : n'agis pas dessus, et ne prends jamais un silence pour un oui. Sauf celle que la fusion règle à elle seule, repose-les mot pour mot, avec les mêmes choix, et laisse la carte en attente de réponse.",
+            ''
+          ]
+        : []),
       `Continue avec ce qui suit la fusion, puis mets la carte ${number} à jour avec orca bot item comment ou set.`
     ].join('\n'),
   nudgeSubject: (number) => `Relance de la carte ${number}`,
@@ -1608,7 +1639,12 @@ const ko: Strings = {
       changes: '아직 준비 안 됨: 리뷰에서 변경을 요청했습니다',
       unread: '아직 준비 안 됨: 검사나 병합 상태를 읽지 못했습니다'
     },
-    over: { merged: '이미 병합됨', closed: '병합 없이 닫힘' },
+    over: {
+      merged: '이미 병합됨',
+      closed: '병합 없이 닫힘',
+      answered: '병합 버튼 없음: 관련 질문에 이미 답했습니다',
+      unclear: '병합 버튼 없음: 질문 일부에 답했고, 어느 질문이 이것에 관한 것인지 봇이 밝히지 않았습니다'
+    },
     uncounted: {
       place: '병합 버튼 없음: 「Ready to merge」 줄이 코드, 인용문 또는 주석 안에 있습니다',
       form: '병합 버튼 없음: 「Ready to merge」 줄에는 전체 GitHub 주소만 있어야 합니다'
@@ -1713,7 +1749,7 @@ const ko: Strings = {
       '작업 상황을 확인하고 다시 시작하거나, 왜 기다리는지 orca bot item comment 또는 set 명령으로 항목에 남기세요.'
     ].join('\n'),
   mergedSubject: (number) => `항목 ${number}의 풀 리퀘스트 병합됨`,
-  mergedBody: (number, url, answer = null, replaces = null) =>
+  mergedBody: (number, url, answer = null, replaces = null, open = []) =>
     [
       `소유자가 봇 받은편지함에서 ${url}을(를) 병합했습니다.`,
       '',
@@ -1721,6 +1757,15 @@ const ko: Strings = {
         ? [`${number}번 항목의 질문에 대한 답변입니다.`, `질문: ${answer.question}\n답변: ${answer.reply}`, '']
         : []),
       ...(replaces ? [`이 답변은 ${replaces}에 보낸 답변을 대체합니다.`, ''] : []),
+      ...(open.length
+        ? [
+            '소유자가 아직 답하지 않은 질문입니다:',
+            ...open.map((question) => `- ${question}`),
+            '',
+            '병합은 이 질문에 대한 답이 아닙니다. 이에 대해서는 진행하지 말고, 침묵을 동의로 받아들이지 마세요. 병합만으로 해결된 질문을 빼고는 같은 문구와 같은 선택지로 다시 묻고, 항목을 답변 필요 상태로 두세요.',
+            ''
+          ]
+        : []),
       `병합 다음 작업을 이어서 진행한 뒤 orca bot item comment 또는 set 명령으로 ${number}번 항목을 업데이트하세요.`
     ].join('\n'),
   nudgeSubject: (number) => `항목 ${number} 재촉`,

@@ -25,7 +25,7 @@ export type BotItem = {
    * Set while some of its questions were answered from this panel and others not: it still needs the person, and
    * `question` and `moreQuestions` are those left. The worker sets it.
    */
-  part: { answered: number; of: number } | null
+  part: { answered: number; of: number; open: string[] } | null
   /** How many questions the person had left open when they answered the others, and its bot no longer asks. The worker sets it. */
   leftOpen: number
   /** How many pictures the bot attached to its question; one it posts in a comment of its own is not in Orca's list. */
@@ -62,6 +62,11 @@ export type BotItem = {
    * now (src/ready-lines.ts). Its word alone: src/merge.ts says which are ready.
    */
   saidReady: string[]
+  /**
+   * Of an item that asks several questions, the one each of `saidReady` is about, by `prKey`: that under whose heading
+   * its line stands. One whose line stands elsewhere, or in several places, is left out.
+   */
+  readyFor: Record<string, string>
   /** Set aside until then, in Orca or in this panel; null when it is not. */
   snoozedUntil: number | null
   /** Why the item looks stuck, by the rules of src/stall.ts; null while its work moves. */

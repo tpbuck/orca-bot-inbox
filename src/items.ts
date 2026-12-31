@@ -1,12 +1,12 @@
 // Pure logic shared by the worker (reading the CLI's JSON) and the panel (grouping and sorting).
 import type { Board, BotItem, ClosedItem, ItemStatus, LinkedPr } from './protocol'
-import type { PrRef } from './quality'
+import { prKey, type PrRef } from './quality.ts'
 import { language, t } from './i18n.ts'
 import { parseBrief } from './brief.ts'
 import { progressOf } from './stage.ts'
 import { checklistSteps, partOfRequest, requestStageOf } from './request-lines.ts'
 import { plainText, questionNames } from './detail.ts'
-import { questionsScope } from './question-parts.ts'
+import { questionsScope, questionTexts } from './question-parts.ts'
 import { prAt, readyLines, withoutReadyLines } from './ready-lines.ts'
 
 /** The statuses of an open item. */
@@ -98,6 +98,16 @@ const text = (value: unknown): string | null => (typeof value === 'string' && va
 
 /** The pull requests the question says can be merged now, by its own lines. */
 const saidReadyIn = (question: RawItem['question']) => readyLines(text(question?.text))
+/** Which of the questions asked each of those is about: the one whose heading its line alone stands under. */
+function readyForIn(question: RawItem['question'], asks: readonly string[]): Record<string, string> {
+  const found = questionTexts(text(question?.text) ?? '', asks.length)
+  if (!found) return {}
+  const places = [found.before, ...found.under].map((part) => readyLines(part).map(prKey))
+  const alone = (key: string) => places.filter((keys) => keys.includes(key)).length === 1
+  return Object.fromEntries(
+    asks.flatMap((ask, at) => places[at + 1]!.filter(alone).map((key): [string, string] => [key, ask]))
+  )
+}
 
 /** The item's pull requests: those its bot linked, then any its question says can be merged and no link names. */
 export function itemPrs({ links, question }: Pick<RawItem, 'links' | 'question'>): LinkedPr[] {
@@ -150,6 +160,7 @@ export function toBotItem(bot: string, raw: RawItem, now = Date.now()): BotItem 
   const waitsOn = status === 'waiting' ? text(raw.wait?.text) : null
   const createdAt = typeof raw.createdAt === 'number' ? raw.createdAt : now
   const prose = text(raw.question?.text)
+  const asks = questions.length > 1 ? questionNames(questions) : []
   return {
     bot,
     // the worker sets it: the row does not say which computer it was read on
@@ -159,7 +170,7 @@ export function toBotItem(bot: string, raw: RawItem, now = Date.now()): BotItem 
     title,
     question: questions[0] ?? null,
     moreQuestions: Math.max(0, questions.length - 1),
-    asks: questions.length > 1 ? questionNames(questions) : [],
+    asks,
     // the worker sets both once your answers are applied
     part: null,
     leftOpen: 0,
@@ -181,6 +192,7 @@ export function toBotItem(bot: string, raw: RawItem, now = Date.now()): BotItem 
     // the worker sets it once your merges are applied
     merged: [],
     saidReady: saidReadyIn(raw.question).map(({ repo, number }) => `${repo}#${number}`),
+    readyFor: readyForIn(raw.question, asks),
     snoozedUntil: typeof raw.snoozedUntil === 'number' && raw.snoozedUntil > now ? raw.snoozedUntil : null,
     // the worker sets it once your answers and nudges are applied
     stalled: null,
@@ -249,6 +261,9 @@ export const asksForYou = (item: Pick<BotItem, 'status'>) => item.status === 'ne
 /** What the item asks, as an answer names each question. */
 export const asksOf = (item: Pick<BotItem, 'asks' | 'question'>): string[] =>
   item.asks.length ? item.asks : item.question === null ? [] : [plainText(item.question)]
+
+/** Those of several questions the person has not answered yet; none of an item that asks only one. */
+export const openAsksOf = (item: Pick<BotItem, 'asks' | 'part'>): string[] => item.part?.open ?? item.asks
 
 /** Answered from this panel, and its bot has not read the answer yet: the bot's move, not yours. */
 export const hasYourAnswer = (item: BotItem) => item.answeredAt !== null

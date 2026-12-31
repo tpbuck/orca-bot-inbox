@@ -45,6 +45,7 @@ export function Questions({
   leaving,
   sending,
   replaced,
+  resting,
   plain,
   here,
   onFile,
@@ -67,6 +68,8 @@ export function Questions({
   sending: boolean
   /** The bot asks something else since: nothing more is sent to these. */
   replaced: boolean
+  /** A merge of the item runs: what is picked meanwhile stays here, as it would reach the bot after it was told of the merge. */
+  resting: boolean
   /** A press on a merge button is the one to make: no reply is recommended beside it. */
   plain: (label: string) => boolean
   here: PartHere
@@ -301,6 +304,8 @@ export function Questions({
     const label = isSeveral(ask) ? t().turn.addWords : ask.replies.length ? t().turn.ownWords : t().panel.write
     return html`<textarea
       class=${ask.replies.length ? 'own inline' : 'own'}
+      data-field=${`answer to ${names[index]} of ${itemKey(item)}`}
+      data-question=${`${names[index]} of ${itemKey(item)}`}
       rows="1"
       maxlength=${MAX_REPLY}
       aria-label=${label}
@@ -467,6 +472,7 @@ export function Questions({
 
   const staying = strings.staying(stillOpen, detail.moreDecisions)
   const send = byHand(() => {
+    if (resting) return
     fold(Object.fromEntries(toSend.map(({ question }) => [question, 'answered' as const])))
     onSend(toSend)
   })
@@ -501,7 +507,7 @@ export function Questions({
         </p>
         ${
           toSend.length || left
-            ? html`<button class="answer send" disabled=${!toSend.length || replaced} onClick=${send}>
+            ? html`<button class="answer send" disabled=${!toSend.length || replaced || resting} onClick=${send}>
                 ${toSend.length ? strings.send(toSend.length, toSend.length + left) : strings.sendNone}
               </button>`
             : null

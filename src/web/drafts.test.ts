@@ -384,5 +384,8 @@ test('a reply changed while the one before it was leaving is still to send', () 
 test('a draft stays while the item is answered in part', () => {
   const drafts = { 'Cofounder#7': several({ held: { 'Path?': 'Yes' } }) }
   const sent = { at: NOW + 1, answers: [{ question: 'Signs?', reply: 'No' }], noReply: false }
-  assert.equal(stillWanted(drafts, board([asking({ part: { answered: 1, of: 3 }, yourAnswer: sent })])), drafts)
+  assert.equal(
+    stillWanted(drafts, board([asking({ part: { answered: 1, of: 3, open: ['B', 'C'] }, yourAnswer: sent })])),
+    drafts
+  )
 })

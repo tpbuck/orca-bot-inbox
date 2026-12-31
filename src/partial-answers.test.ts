@@ -59,7 +59,7 @@ test('after an answer to one of three questions the item still needs you, for th
   assert.equal(item.answeredAt, null)
   assert.deepEqual(
     [item.question, item.moreQuestions, item.part],
-    ['Paper signs or boards?', 1, { answered: 1, of: 3 }]
+    ['Paper signs or boards?', 1, { answered: 1, of: 3, open: ['Paper signs or boards?', 'Which seeds?'] }]
   )
   assert.equal(bar(), 'Bots 1')
   const mail = sentMail()[0]!
@@ -73,7 +73,7 @@ test('a second answer adds to the first, and the item waits on its bot once ever
   await start(row('ask-1', [PATH, SIGNS, SEEDS]))
   await send('ask-1', ['Which seeds?', 'Beans, Peas'])
   await send('ask-1', ['May I close the path?', 'No'])
-  assert.deepEqual((await latest()).part, { answered: 2, of: 3 })
+  assert.deepEqual((await latest()).part, { answered: 2, of: 3, open: ['Paper signs or boards?'] })
   assert.ok(!/replaces|Beans/.test(sentMail()[1]!))
   assert.match(sentMail()[1]!, /not decided[^]*- Paper signs or boards\?\n(?!- )/)
   await send('ask-1', ['Paper signs or boards?', 'Paper'])
@@ -120,7 +120,7 @@ test('all answered at once is told as before, with nothing left open', async () 
 test('two questions in the same words are two answers', async () => {
   await start(row('ask-1', [SIGNS, SIGNS]))
   await send('ask-1', ['Paper signs or boards?', 'Paper'])
-  assert.deepEqual((await latest()).part, { answered: 1, of: 2 })
+  assert.deepEqual((await latest()).part, { answered: 1, of: 2, open: ['Paper signs or boards? (2)'] })
   await send('ask-1', ['Paper signs or boards? (2)', 'Boards'])
   assert.equal((await latest()).status, 'waiting')
 })
@@ -156,7 +156,10 @@ test('asked again, the open questions start over, and the item is in no way half
 
 test('a bot that wrote on the item but asks the same still needs the rest of you', () => {
   const item = after(raw('ask-1', [PATH, SIGNS, SEEDS], { lastActivityAt: START + 1 }))
-  assert.deepEqual([item.status, item.part], ['needs_you', { answered: 1, of: 3 }])
+  assert.deepEqual(
+    [item.status, item.part],
+    ['needs_you', { answered: 1, of: 3, open: ['Paper signs or boards?', 'Which seeds?'] }]
+  )
   assert.equal(waitingOnYou(board(item), START).length, 1)
 })
 

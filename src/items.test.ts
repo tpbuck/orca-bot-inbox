@@ -39,6 +39,7 @@ test('a CLI row keeps what the item shows and drops closed items', () => {
     prs: [],
     merged: [],
     saidReady: [],
+    readyFor: {},
     snoozedUntil: null,
     questionId: null,
     questionHash: null,
@@ -379,4 +380,26 @@ test('two links to one pull request, its repo written in another case, are one',
       linkedPrs(all).map(({ repo, number, state }) => [repo, number, state]),
       [['Example/Garden-App', 42, 'open']]
     )
+})
+
+test('a "Ready to merge" line is about the question whose heading it alone stands under, else about none known', () => {
+  const line = (number: number) => `Ready to merge: https://github.com/example/garden-app/pull/${number}`
+  const readyFor = (text: string, asked = ['Live?', 'Signs?']) =>
+    toBotItem('Cofounder', {
+      number: 7,
+      status: 'needs_you',
+      title: 'Bed map',
+      question: { text, decisions: asked.map((question) => ({ question })) }
+    })?.readyFor
+  const under = (first: string, second = '', before = '') =>
+    `## Your decision\n${before}\n\n## Question 1: Live?\n\n${first}\n\n## Question 2: Signs?\n\n${second}`
+  assert.deepEqual(readyFor(under(line(42), line(43))), {
+    'example/garden-app#42': 'Live?',
+    'example/garden-app#43': 'Signs?'
+  })
+  assert.deepEqual(readyFor(under('It is.', '', line(42))), {}, 'over all questions')
+  assert.deepEqual(readyFor(under(line(42), line(42))), {}, 'under two')
+  assert.deepEqual(readyFor(under(line(42)).replace('Question 2', 'Question 3')), {}, 'headings that do not fit')
+  assert.deepEqual(readyFor(under(`\`\`\`\n${line(42)}\n\`\`\``)), {}, 'in code')
+  assert.deepEqual(readyFor(under(line(42)), ['Live?']), {}, 'one question asked')
 })

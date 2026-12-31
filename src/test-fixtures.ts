@@ -40,6 +40,7 @@ export function item(fields: Partial<BotItem> & Pick<BotItem, 'number'>): BotIte
     prs: [],
     merged: [],
     saidReady: [],
+    readyFor: {},
     snoozedUntil: null,
     questionId: null,
     questionHash: null,

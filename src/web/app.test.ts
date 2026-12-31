@@ -3371,7 +3371,7 @@ test(
 test(
   'one question of a sent card changed and another answered since leave together',
   inEnglish(() => {
-    const item = stallsSent({ status: 'needs_you', answeredAt: null, part: { answered: 1, of: 2 } })
+    const item = stallsSent({ status: 'needs_you', answeredAt: null, part: { answered: 1, of: 2, open: ['B'] } })
     item.yourAnswer!.answers = [{ question: 'Which stalls?', reply: 'Seed swap' }]
     return panel(
       [item],
@@ -5762,7 +5762,7 @@ const choice = (root: MountedNode, at: number, label: string) =>
     .find((one) => one.all('.label')[0]?.text === label)!
 /** The first two of three questions answered, as the board shows it before the bot goes on. */
 const partly = (replies: [string, string][]) => ({
-  part: { answered: replies.length, of: 3 },
+  part: { answered: replies.length, of: 3, open: three().asks.filter((ask) => !replies.some(([one]) => one === ask)) },
   yourAnswer: { at: Date.now(), answers: replies.map(([question, reply]) => ({ question, reply })), noReply: false }
 })
 
@@ -6135,4 +6135,152 @@ test(
       { details: () => ({ decisions: THREE }) }
     )
   )
+)
+
+/** Three questions, of which the first is about a pull request that is ready to merge. */
+const threeToMerge = (fields: Partial<BotItem> = {}) => {
+  const { item: one, quality } = toMerge(1)
+  const readyFor = { 'example/garden-app#42': 'Snap to the grid?' }
+  return { item: three({ prs: one.prs, saidReady: one.saidReady, readyFor, ...fields }), quality }
+}
+
+test(
+  'while a merge runs the answers of several questions can be picked and written, not sent; one that fails gives Send back',
+  inEnglish(async () => {
+    const { item: one, quality } = threeToMerge()
+    let end = () => {}
+    await panel(
+      [one],
+      [pin(1)],
+      async (on) => {
+        const { root, asked, press, settle, type, button } = on
+        await openFirst(on)
+        await pickIn(on, 1, 'No')
+        await press('Merge example/garden-app#42')
+        await press('Merge')
+        assert.match(root.text, /Merging example\/garden-app#42/)
+        assert.ok(isOff(button('Send 1 of 3 answers')!))
+        root.all('.send')[0]!.press()
+        await type('Only by the pond', root.all('.qb')[0]!.all('.own')[0]!)
+        await settle(6_000)
+        assert.deepEqual(sent(asked), [])
+        end()
+        await settle(200)
+        assert.ok(!isOff(button('Send 2 of 3 answers')!))
+        await press('Send 2 of 3 answers')
+        await settle(5_000)
+        assert.deepEqual(repliesSent(asked), [['Only by the pond', 'No']])
+      },
+      quality,
+      { merged: false, reason: 'no' },
+      { details: () => ({ decisions: THREE }), mergeTakes: new Promise<void>((done) => (end = done)) }
+    )
+  })
+)
+
+test(
+  'a confirm closes as the questions are asked anew, and as the one about the merge is answered',
+  inEnglish(async () => {
+    const { item: one, quality } = threeToMerge()
+    const { item: again } = threeToMerge({ questionId: 'q2' })
+    const { item: no } = threeToMerge(partly([['Snap to the grid?', 'No']]))
+    for (const next of [again, no])
+      await panel(
+        [one],
+        [pin(1)],
+        async (on) => {
+          const { root, asked, press, change, button } = on
+          await openFirst(on)
+          await press('Merge example/garden-app#42')
+          assert.ok(button('Merge'))
+          await change([next])
+          assert.equal(button('Merge'), undefined)
+          assert.equal(asked.filter(({ name }) => name === 'pr.merge').length, 0)
+          if (next === no) {
+            assert.equal(button('Merge example/garden-app#42'), undefined)
+            assert.match(words(root, '.not-ready')[0]!, /garden-app#42 · No Merge button: you answered its question/)
+          } else assert.ok(button('Merge example/garden-app#42'))
+        },
+        quality,
+        {},
+        { details: () => ({ decisions: THREE }) }
+      )
+  })
+)
+
+test(
+  'the keyboard stays in the field of its question as the bot asks again in another order, and with that question alone',
+  inEnglish(async () => {
+    const [grid, paths, seeds] = THREE as [
+      ItemDetail['decisions'][0],
+      ItemDetail['decisions'][0],
+      ItemDetail['decisions'][0]
+    ]
+    for (const [what, next] of [
+      ['another order', [paths, seeds, grid]],
+      ['fewer', [seeds, paths]],
+      ['alone', [paths]]
+    ] as const) {
+      let decisions: ItemDetail['decisions'] = THREE
+      await panel(
+        [three()],
+        [pin(1)],
+        async (on) => {
+          const { root, asked, change, settle } = on
+          await openFirst(on)
+          root.all('.qb')[1]!.all('.own')[0]!.focus()
+          await typeOn(on, 'Not wi')
+          decisions = [...next]
+          const names = next.map(({ question }) => question)
+          const only = names.length === 1
+          await change([
+            three({ questionId: 'q2', question: names[0]!, asks: only ? [] : names, moreQuestions: names.length - 1 })
+          ])
+          await settle(200)
+          await typeOn(on, 'der')
+          const field = only
+            ? root.all('li.expanded .own')[0]!
+            : root
+                .all('.qb')
+                .find((box) => /Wide paths/.test(box.text))!
+                .all('.own')[0]!
+          assert.equal(field.attributes.value, 'Not wider', what)
+          assert.ok(focused() === field, what)
+          assert.deepEqual(acted(asked), [])
+        },
+        {},
+        {},
+        { details: () => ({ decisions }) }
+      )
+    }
+  })
+)
+
+test(
+  'words go on in their own field while the bot asks something else, until the person takes the new questions',
+  inEnglish(async () => {
+    let decisions: ItemDetail['decisions'] = THREE
+    await panel(
+      [three()],
+      [pin(1)],
+      async (on) => {
+        const { root, asked, change, settle } = on
+        await openFirst(on)
+        root.all('.qb')[1]!.all('.own')[0]!.focus()
+        await typeOn(on, 'Not wi')
+        decisions = [THREE[0]!, THREE[2]!]
+        await change([three({ questionId: 'q2', asks: ['Snap to the grid?', 'Which seeds?'], moreQuestions: 1 })])
+        await settle(200)
+        await typeOn(on, 'rjk')
+        assert.deepEqual(
+          root.all('.qb .own').map((field) => field.attributes.value ?? ''),
+          ['', 'Not wirjk', '']
+        )
+        assert.deepEqual([acted(asked), allOpen(root)], [[], [1]])
+      },
+      {},
+      {},
+      { details: () => ({ decisions }) }
+    )
+  })
 )
