@@ -1,7 +1,8 @@
 // The plugin's worker: reads every bot's open items through the `orca` CLI, since no host method
 // lists them, and keeps reading them while Orca runs, to count what waits on you in the status bar
 // and notify what newly does. It changes and closes nothing; it sends your answers and nudges as mail
-// to the bot, and stores the snoozes, those answers, those nudges and the pinned threads.
+// to the bot, and stores the snoozes, those answers, those nudges, the commits the bots asked about and
+// the pinned threads.
 import { randomUUID } from 'node:crypto'
 import type { PluginRequests } from 'orca'
 import type { OrcaWorkerApi } from 'orca/worker'
@@ -43,6 +44,7 @@ import { codeHealthReposOf, type CodeRepo } from './codehealth.ts'
 import { qualityReader } from './server/quality.ts'
 import { prKey, qualityByItem, qualityPrs, withPrsRead, type PrRef } from './quality.ts'
 import { mergePr } from './server/merge.ts'
+import { askedCommit, askedCommitsFrom, withCommits, withNewCommits, type AskedCommits } from './asked-commits.ts'
 import { mergeAnswer, prRef, saidReadyPrs, type Settled } from './merge.ts'
 import { questionPictures, type AttachedPicture, type PicturePart } from './pictures.ts'
 import { fileReader, pictureReader } from './server/pictures.ts'
@@ -752,6 +754,7 @@ const ASKED_KEY = 'snoozedQuestions'
 const ANSWERS_KEY = 'answers'
 const NUDGES_KEY = 'nudges'
 const MERGES_KEY = 'merges'
+const COMMITS_KEY = 'askedCommits'
 const STATUS_ITEM = 'needs-you'
 /** The watchdogs write their files every few minutes: once a minute is enough, and spares the NAS an ssh per read. */
 const WATCHDOGS_EVERY_MS = 60_000
@@ -841,6 +844,32 @@ export default function activate(orca: OrcaWorkerApi): void {
     return snoozesFrom(await orca.storage.get(SNOOZES_KEY).catch(() => null))
   }
 
+  // as the store holds it once it was read; `commitsStored` is what was last written there
+  let commits: AskedCommits | null = null
+  let commitsStored = ''
+  /**
+   * The commit each question was asked about, with those first read now. None while the store can't be read: a later
+   * commit is then not taken for the first.
+   */
+  async function askedCommits(board: Board): Promise<AskedCommits | null> {
+    if (!commits)
+      try {
+        commits = askedCommitsFrom(await orca.storage.get(COMMITS_KEY))
+        commitsStored = JSON.stringify(commits)
+      } catch (error) {
+        orca.log(`asked commits not read: ${reasonOf(error)}`)
+        return null
+      }
+    commits = withCommits(commits, board, quality.readNow)
+    const next = JSON.stringify(commits)
+    if (next !== commitsStored)
+      await orca.storage.set(COMMITS_KEY, commits).then(
+        () => void (commitsStored = next),
+        (error: unknown) => orca.log(`asked commits not stored: ${reasonOf(error)}`)
+      )
+    return commits
+  }
+
   let keeping: Promise<unknown> = Promise.resolve()
   /** Runs a change to what is stored after the ones before it, so that none is made on what another replaces. */
   function inTurn<T>(change: () => Promise<T>): Promise<T> {
@@ -923,13 +952,19 @@ export default function activate(orca: OrcaWorkerApi): void {
     const items = raw.items.map((item) => withPrsRead(item, quality.lastRead))
     const mergedBoard = withMerges(await settleSnoozes({ ...raw, items }, now), await merges())
     const answeredBoard = withAnswers(mergedBoard, await answered(), now)
+    const asked = await askedCommits(raw)
+    const read = qualityByItem(raw.items, codeRepos, quality.lastRead)
+    for (const item of raw.items) {
+      const own = read[itemKey(item)]
+      if (own) read[itemKey(item)] = withNewCommits(item, own, asked)
+    }
     const board = {
       ...withStalls(answeredBoard, await nudges(), now),
       areas,
       colors,
       watchdogs,
       codeHealth,
-      quality: qualityByItem(raw.items, codeRepos, quality.lastRead),
+      quality: read,
       closed,
       // by the newest read, which may have come in since: an older one would reopen what closed after it
       threads: await threadsOrNone((held) => withItems(held, latestRead!.items, now))
@@ -1257,10 +1292,15 @@ export default function activate(orca: OrcaWorkerApi): void {
   })
   // one merge at a time: the second of two merged together knows of the first, and both are kept
   let merging: Promise<unknown> = Promise.resolve()
-  async function mergeFrom({ number, bot, server, repo, pr, head, base }: MergeRequest) {
+  async function mergeFrom({ number, bot, server, asked, repo, pr, head, base }: MergeRequest) {
     const environment = await where({ bot, server, number })
     const shown = latestRead?.items.find((row) => row.number === number && row.bot === bot) ?? null
     let item = shown
+    /** Why the commit to merge is not one the item's question was asked about, or null. */
+    const otherCommit = (asking: BotItem): string | null => {
+      const about = askedCommit(commits, asking, { repo, number: pr })
+      return about === head ? null : t().merge.notReady[about === undefined ? 'unread' : 'commits']
+    }
     /** Reads the item again, for its bot's word of now: why its merge is not to be made, or null. */
     const holds = async (): Promise<string | null> => {
       try {
@@ -1272,9 +1312,9 @@ export default function activate(orca: OrcaWorkerApi): void {
             ? t().merge.answeredFirst(bot)
             : !asking || !saidReadyPrs(asking).some((one) => prKey(one) === prKey({ repo, number: pr }))
               ? t().merge.notSaidReady(bot)
-              : asking.questionId !== shown!.questionId
+              : asking.questionId !== asked
                 ? t().merge.askedSince(bot)
-                : null
+                : otherCommit(asking)
         if (reason === null) item = asking!
         // the card is to say so too
         else void read().catch(log)

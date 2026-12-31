@@ -136,12 +136,15 @@ export function SentReplies({
   sent,
   at,
   now,
+  disabled = false,
   onPick
 }: {
   replies: { label: string; recommended: boolean }[]
   sent: string | undefined
   at: number
   now: number
+  /** No other reply can be given for now. */
+  disabled?: boolean
   onPick: (label: string) => void
 }) {
   const labels = replies.map((reply) => plainText(reply.label))
@@ -156,7 +159,7 @@ export function SentReplies({
             ? html`<div class="reply static mine">
                 ${inner}<span class="sent-at">${t().panel.sentAt(clock(at, now))}</span>
               </div>`
-            : html`<button class="reply dim" onClick=${() => onPick(label)}>${inner}</button>`
+            : html`<button class="reply dim" disabled=${disabled} onClick=${() => onPick(label)}>${inner}</button>`
         }
       </li>`
     })}

@@ -1,7 +1,9 @@
 // A merge confirmed for a pull request that changed since the card was drawn, through the whole worker on
 // a stand-in `orca` CLI and `gh` (src/stand-in-worker.ts): only what the person saw is ever merged.
 import { afterEach, assert, test, type TestWorker } from 'orca/testing'
-import { readyPrs } from './merge'
+import { rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { readyPrs, waitingPrs } from './merge'
 import {
   answersAs,
   ghCalls,
@@ -53,8 +55,14 @@ case "$1 $2" in
 *) exit 1 ;;
 esac`
 
+// the worker keeps the clock it starts with, so this one stands from before
+const realNow = Date.now
+let ahead = 0
+Date.now = () => realNow() + ahead
+
 let worker: TestWorker | undefined
 afterEach(async () => {
+  ahead = 0
   await stopWorker(worker)
   worker = undefined
 })
@@ -68,16 +76,26 @@ async function offered() {
 /** The worker started on one item, once the card offers its merge. */
 async function start(gh = GH): Promise<void> {
   listBots([{ name: BOT }])
-  listItems(BOT, [ITEM])
-  showsItem(7, ITEM)
+  becomes(ITEM)
   viewsPr(VIEW)
   worker = await startWorker({ gh, settings: { language: 'en' } })
   await worker.request('board.load')
-  for (let tries = 0; tries < 120 && !(await offered()); tries++) await new Promise((done) => setTimeout(done, 25))
+  await until(offered, 'the merge offered')
   assert.deepEqual(await offered(), SEEN)
 }
+const becomes = (item: object) => {
+  listItems(BOT, [item])
+  showsItem(7, item)
+}
+async function until(check: () => Promise<unknown>, what: string): Promise<void> {
+  for (let tries = 0; tries < 120; tries++) {
+    if (await check()) return
+    await new Promise((done) => setTimeout(done, 25))
+  }
+  throw new Error(`never: ${what}`)
+}
 const confirm = (seen: object) =>
-  worker!.request('pr.merge', { number: 7, bot: BOT, repo: REPO, pr: 42, ...seen } as never)
+  worker!.request('pr.merge', { number: 7, bot: BOT, repo: REPO, pr: 42, asked: 'ask-1', ...seen } as never)
 const merges = () => ghCalls().filter((call) => call.startsWith('pr merge'))
 
 test('unchanged since the card showed it, a pull request is merged at that commit', async () => {
@@ -86,25 +104,160 @@ test('unchanged since the card showed it, a pull request is merged at that commi
   assert.deepEqual(merges(), [`pr merge 42 -R ${REPO} --squash --match-head-commit a1b2c3d`])
 })
 
-for (const [what, change, reason, now] of [
-  ['a new commit', { headRefOid: 'ffff999' }, /It has new commits\./, { ...SEEN, head: 'ffff999' }],
-  ['another base', { baseRefName: 'release' }, /into release, not main/, { ...SEEN, base: 'release' }]
-] as const)
-  test(`with ${what} since, nothing is merged or told, and the card has what it is now to look at`, async () => {
-    await start()
-    viewsPr({ ...VIEW, ...change })
-    const result = await confirm(SEEN)
-    assert.ok(!result.merged && result.changed)
-    assert.match(result.reason, reason)
-    assert.deepEqual(merges(), [])
-    assert.deepEqual(sentMail(), [])
-    // read again before the refusal is given: looking again shows no old commit
-    assert.deepEqual(await offered(), now)
-    assert.equal((await worker!.request('board.latest')).items[0]!.status, 'needs_you')
-    // confirmed anew for what it is now, it is merged
-    assert.equal((await confirm(now)).merged, true)
-    assert.equal(merges().length, 1)
+test('with another base since, nothing is merged or told, and the card has what it is now to look at', async () => {
+  await start()
+  viewsPr({ ...VIEW, baseRefName: 'release' })
+  const now = { ...SEEN, base: 'release' }
+  const result = await confirm(SEEN)
+  assert.ok(!result.merged && result.changed)
+  assert.match(result.reason, /into release, not main/)
+  assert.deepEqual(merges(), [])
+  assert.deepEqual(sentMail(), [])
+  // read again before the refusal is given: looking again shows no old base
+  assert.deepEqual(await offered(), now)
+  assert.equal((await worker!.request('board.latest')).items[0]!.status, 'needs_you')
+  // confirmed anew for what it is now, it is merged
+  assert.equal((await confirm(now)).merged, true)
+  assert.equal(merges().length, 1)
+})
+
+const LATER = { ...SEEN, head: 'ffff999' }
+const LATER_VIEW = { ...VIEW, headRefOid: LATER.head }
+const NEW_COMMITS = 'Not ready yet: there are new commits since the bot asked'
+/** Why the card has no Merge button. */
+async function reason() {
+  const { items, quality } = await worker!.request('board.latest')
+  return waitingPrs(items[0]!, Object.values(quality)[0] ?? [])[0]?.why
+}
+/** `act` some minutes later: a pull request may be read again by then. */
+function minutesOn<T>(minutes: number, act: () => Promise<T>): Promise<T> {
+  ahead += minutes * 60_000
+  return act()
+}
+const opensCard = (minutes = 2) => minutesOn(minutes, () => worker!.request('item.show', { number: 7, bot: BOT }))
+const restarts = async (change: () => void = () => undefined) => {
+  const storage = JSON.parse(JSON.stringify(worker!.host.data().storage))
+  await stopWorker(worker)
+  change()
+  worker = await startWorker({ gh: GH, storage, settings: { language: 'en' } })
+  await worker.request('board.load')
+}
+
+test('a commit pushed after the bot asked is not ready: no button, why, and no merge even when it is asked for', async () => {
+  await start()
+  viewsPr(LATER_VIEW)
+  await opensCard()
+  await until(async () => (await reason()) === 'commits', 'the new commits said')
+  assert.equal(await offered(), undefined)
+  assert.deepEqual(await confirm(LATER), { merged: false, reason: NEW_COMMITS })
+  assert.deepEqual(merges(), [])
+  assert.deepEqual(sentMail(), [])
+  // the commit it was asked about is back: nothing else was ever reviewed
+  viewsPr(VIEW)
+  await opensCard()
+  await until(offered, 'the merge offered again')
+  assert.deepEqual(await offered(), SEEN)
+})
+
+test('a commit that lands between the card and the press is refused, and is not offered in its place', async () => {
+  await start()
+  viewsPr(LATER_VIEW)
+  const result = await confirm(SEEN)
+  assert.ok(!result.merged && result.changed)
+  assert.match(result.reason, /It has new commits\./)
+  assert.equal(await offered(), undefined)
+  assert.equal(await reason(), 'commits')
+  assert.equal((await confirm(LATER)).merged, false)
+  assert.deepEqual(merges(), [])
+  assert.deepEqual(sentMail(), [])
+})
+
+test('the commit the bot asked about is remembered over a restart', async () => {
+  await start()
+  await restarts(() => viewsPr(LATER_VIEW))
+  await until(async () => (await reason()) === 'commits', 'the new commits said')
+  assert.deepEqual(await confirm(LATER), { merged: false, reason: NEW_COMMITS })
+  await restarts()
+  await until(async () => (await reason()) === 'commits', 'the new commits said again')
+  assert.equal(await offered(), undefined)
+  await restarts(() => viewsPr(VIEW))
+  await until(offered, 'the merge offered')
+  assert.equal((await confirm(SEEN)).merged, true)
+})
+
+test('a new question starts again with the commit of its moment', async () => {
+  await start()
+  viewsPr(LATER_VIEW)
+  await opensCard()
+  await until(async () => (await reason()) === 'commits', 'the new commits said')
+  becomes({ ...ITEM, question: { ...ITEM.question, eventId: 'ask-2' } })
+  await minutesOn(1, () => worker!.request('board.load'))
+  await until(offered, 'the merge offered')
+  assert.deepEqual(await offered(), LATER)
+  assert.equal((await confirm({ ...LATER, asked: 'ask-2' })).merged, true)
+  assert.deepEqual(merges(), [`pr merge 42 -R ${REPO} --squash --match-head-commit ffff999`])
+})
+
+test('a new question waits for a read of its own: the commit of an older read is never taken for the one it is about', async () => {
+  const held = GH.replace(`'pr view')`, `'pr view') while [ -f "$HOME/hold" ]; do sleep 0.05; done;`)
+  await start(held)
+  const hold = join(process.env.HOME!, 'hold')
+  writeFileSync(hold, '')
+  try {
+    viewsPr(LATER_VIEW)
+    becomes({ ...ITEM, question: { ...ITEM.question, eventId: 'ask-2' } })
+    await minutesOn(1, () => worker!.request('board.load'))
+    assert.equal(await offered(), undefined)
+    assert.equal(await reason(), 'checking')
+    assert.equal((await confirm({ ...SEEN, asked: 'ask-2' })).merged, false)
+  } finally {
+    rmSync(hold)
+  }
+  await until(offered, 'the merge offered')
+  assert.deepEqual(await offered(), LATER)
+})
+
+test('while what was stored of the commits cannot be read, nothing is offered or merged on trust', async () => {
+  await start()
+  const storage = JSON.parse(JSON.stringify(worker!.host.data().storage))
+  await stopWorker(worker)
+  viewsPr(LATER_VIEW)
+  let broken = true
+  worker = await startWorker({
+    gh: GH,
+    settings: { language: 'en' },
+    results: {
+      'storage.get': ({ key }: { key: string }) => {
+        if (broken && key === 'askedCommits') throw new Error('storage is locked')
+        return { value: storage[key] ?? null }
+      }
+    } as never
   })
+  await worker.request('board.load')
+  await until(async () => ghCalls().some((call) => call.startsWith('pr view')), 'the pull request read')
+  await new Promise((done) => setTimeout(done, 300))
+  assert.equal(await offered(), undefined)
+  assert.equal(await reason(), 'checking')
+  assert.equal((await confirm(LATER)).merged, false)
+  broken = false
+  await minutesOn(1, () => worker!.request('board.load'))
+  assert.equal(await reason(), 'commits')
+})
+
+test('a merge names the question it was pressed on: another one asked since merges nothing', async () => {
+  await start()
+  becomes({ ...ITEM, question: { ...ITEM.question, eventId: 'ask-2' } })
+  await minutesOn(1, () => worker!.request('board.load'))
+  await until(offered, 'the merge offered for the new question')
+  for (const asked of ['ask-1', null])
+    assert.deepEqual(await confirm({ ...SEEN, asked }), {
+      merged: false,
+      reason: 'Nothing was merged: Garden Builder has asked something else since'
+    })
+  assert.deepEqual(merges(), [])
+  assert.deepEqual(sentMail(), [])
+  assert.equal((await confirm({ ...SEEN, asked: 'ask-2' })).merged, true)
+})
 
 test('a confirm that names no commit or no base is refused, never merged on trust', async () => {
   await start()
@@ -168,10 +321,6 @@ async function confirmWhile(change: () => void | Promise<unknown>) {
   while (!ghCalls().some((call) => call.startsWith('repo view'))) await new Promise((done) => setTimeout(done, 10))
   await change()
   return merge
-}
-const becomes = (item: object) => {
-  listItems(BOT, [item])
-  showsItem(7, item)
 }
 
 for (const [what, item, reason] of [

@@ -32,7 +32,7 @@ import { NO_FILTER, filterName, isOn, listOf, type Filter } from './list'
 import { FilterBar, ItemsList, LineActs, ListLine } from './list-view'
 import { StallLine, type NudgeState } from './meta-view'
 import { StatusLine, StatusPanel } from './status-view'
-import { closeConfirms, nextMerge, requestMerge, type MergeEntry, type MergeStep } from './merge-view'
+import { closeConfirms, isMerging, nextMerge, requestMerge, type MergeEntry, type MergeStep } from './merge-view'
 import { prRef, readyPrs, type MergeablePr } from '../merge'
 import { prKey } from '../quality'
 import { ViewSwitch, type Tab } from './nav-view'
@@ -611,6 +611,8 @@ export function App() {
     const key = itemKey(item)
     // a refused answer can be sent again; one waiting or gone cannot be sent twice
     if (!answers.length || typeof quickOf(item) === 'string') return false
+    // a reply given while a merge runs would reach the bot after it was told of the merge
+    if ([...mergingNow.current.values()].includes(key)) return false
     // from its row it was not opened: it is seen once the answer has left
     if (isOpen(item)) sawQuestion(item, question)
     stopAnswering(item)
@@ -838,31 +840,39 @@ export function App() {
     const state = details[itemKey(item)]
     return state?.status === 'ready' ? state.detail.questionId : item.questionId
   }
+  const asking = (item: BotItem): MergeEntry['asks'] => [item.questionId, readAs(item)]
   const setMerge = (item: BotItem, pr: MergeablePr, state: MergeEntry['state'] | null) =>
     setMerges((all) => {
       const entries = { ...all[itemKey(item)] }
-      if (state) entries[prKey(pr)] = { pr, state, asks: [item.questionId, readAs(item)] }
+      // what it asked is that of the press on its button, whatever it asks by the confirm or the end of the merge
+      const before = state === 'confirming' ? undefined : entries[prKey(pr)]
+      if (state) entries[prKey(pr)] = { pr, state, asks: before?.asks ?? asking(item) }
       else delete entries[prKey(pr)]
       return { ...all, [itemKey(item)]: entries }
     })
-  // a confirm holds for the commit and base it was pressed for
+  // a confirm holds for the question, the commit and the base it was pressed for
   useEffect(() => {
     if (!board) return
     setMerges((all) => {
       const next = Object.entries(all).map(([key, entries]) => {
         const item = board.items.find((one) => itemKey(one) === key)
         const quality = board.quality[key] ?? []
-        return [key, closeConfirms(entries, quality, item ? readyPrs(item, quality) : [])] as const
+        return [
+          key,
+          closeConfirms(entries, quality, item ? readyPrs(item, quality) : [], item ? asking(item) : [])
+        ] as const
       })
       return next.some(([key, entries]) => entries !== all[key]) ? Object.fromEntries(next) : all
     })
-  }, [board])
-  // the merges under way, by item and pull request: a second press before the card redraws sends nothing
-  const mergingNow = useRef(new Set<string>())
+  }, [board, details])
+  // the merges under way, by item and pull request, each with its item: a second press before the card redraws sends
+  // nothing, and neither does a reply
+  const mergingNow = useRef(new Map<string, ItemKey>())
   /** A press asks to confirm; only the confirm merges, and the card then says how it went. */
   async function mergeStep(item: BotItem, pr: MergeablePr, step: MergeStep): Promise<void> {
     const key = `${itemKey(item)} ${prKey(pr)}`
-    const next = nextMerge(mergingNow.current.has(key) ? 'merging' : merges[itemKey(item)]?.[prKey(pr)]?.state, step)
+    const entry = merges[itemKey(item)]?.[prKey(pr)]
+    const next = nextMerge(mergingNow.current.has(key) ? 'merging' : entry?.state, step)
     if (next === undefined) return
     if (next === 'merging') {
       // the merge is said to be the answer: another one that has not left yet is taken back, so that the bot gets one
@@ -872,12 +882,13 @@ export function App() {
     setMerge(item, pr, next)
     if (step === 'look') void readDetail(item)
     if (next !== 'merging') return
-    mergingNow.current.add(key)
+    mergingNow.current.set(key, itemKey(item))
     try {
       const { state, answered } = await requestMerge(
         (input) => orca.plugin.request('pr.merge', input, { timeoutMs: MERGE_TIMEOUT_MS }),
         item,
-        pr
+        pr,
+        entry!.asks.at(-1)!
       )
       setMerge(item, pr, state)
       if (!answered) return
@@ -1352,7 +1363,7 @@ export function App() {
             ? null
             : html`<${LineActs}
                 item=${item}
-                replies=${unsentOf(item) === null}
+                replies=${unsentOf(item) === null && !isMerging(Object.values(merges[itemKey(item)] ?? {}))}
                 choosing=${threads.length >= MAX_THREADS ? false : null}
                 onReply=${atHand(() => quickAnswer(item))}
                 onSnooze=${

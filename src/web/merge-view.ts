@@ -22,9 +22,15 @@ export type MergeEntry = {
   /** As it was when its button was pressed: what the confirm names and sends. */
   pr: MergeablePr
   state: MergeState
-  /** What the item asked then, by the board and by its card: a merge made is not said of what it asks next. */
+  /**
+   * What the item asked when its button was pressed, by the board and, last, by its card, whose question the merge
+   * names: a merge is neither made for, nor said of, what it asks next.
+   */
   asks: readonly (string | null)[]
 }
+
+/** Whether one of the card's merges is under way. */
+export const isMerging = (entries: readonly MergeEntry[]) => entries.some((entry) => entry.state === 'merging')
 
 /** A step of a merge from the card: the press that asks to confirm, the confirm, taking the ask back, or looking again at what changed. */
 export type MergeStep = 'ask' | 'confirm' | 'cancel' | 'look'
@@ -44,15 +50,18 @@ export function nextMerge(now: MergeState | undefined, step: MergeStep): MergeSt
 /**
  * A card's merges, by pull request, once its pull requests were read again: an open confirm closes, and
  * says why, when the last commit or the base is no longer the one it was pressed for. It also closes
- * when the pull request is no longer one of the card's `ready` ones: the card says why, or asks something else.
+ * when the pull request is no longer one of the card's `ready` ones, as the card then says, and when the item asks
+ * another question, by the board or by its card (`asking`): the press was made on the one before.
  */
 export function closeConfirms(
   entries: Record<string, MergeEntry>,
   qualities: readonly PrQuality[],
-  ready: readonly MergeablePr[]
+  ready: readonly MergeablePr[],
+  asking: MergeEntry['asks']
 ): Record<string, MergeEntry> {
   const closed = Object.entries(entries).flatMap(([key, entry]): [string, MergeEntry | null][] => {
     if (entry.state !== 'confirming') return []
+    if (!asking.every((question) => entry.asks.includes(question))) return [[key, null]]
     const now = qualities.find((one) => prKey(one) === prKey(entry.pr))
     const changed = now?.merge && changedSince(entry.pr, now.merge)
     if (changed) return [[key, { ...entry, state: { changed } }]]
@@ -64,13 +73,14 @@ export function closeConfirms(
 }
 
 /**
- * Asks the worker to merge the item's pull request, once confirmed, and reads what came of it.
+ * Asks the worker to merge the item's pull request, once confirmed on the question `asked`, and reads what came of it.
  * `answered` when the merge was the answer to what the item asks.
  */
 export async function requestMerge(
   request: (input: MergeRequest) => Promise<MergeOutcome>,
   item: Pick<BotItem, 'number' | 'bot' | 'server'>,
-  pr: MergeablePr
+  pr: MergeablePr,
+  asked: string | null
 ): Promise<{ state: Exclude<MergeState, 'confirming' | 'merging'>; answered: boolean }> {
   try {
     const { repo, number, head, base } = pr
@@ -78,6 +88,7 @@ export async function requestMerge(
       number: item.number,
       bot: item.bot,
       server: item.server,
+      asked,
       repo,
       pr: number,
       head,

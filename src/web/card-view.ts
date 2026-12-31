@@ -31,7 +31,7 @@ import { SmallPictures } from './pictures-view'
 import { Icon } from './icon'
 import { isTypedIn } from './keys'
 import { InlineOrTable, LinkedText } from './markdown-view'
-import { MergeButtons, NotReadyLines, type MergeEntry, type MergeStep } from './merge-view'
+import { isMerging, MergeButtons, NotReadyLines, type MergeEntry, type MergeStep } from './merge-view'
 import { NamePill, SentReplies, YouSaid } from './meta-view'
 import { snoozeChoices } from './view'
 
@@ -274,13 +274,17 @@ export function Detail({
     onDraft(carried(from, detail!.questionId, detail!.decisions, Date.now()))
     setFocusNext('open')
   }
+  // while a merge runs no reply is given: it would reach the bot after it was told of the merge
+  const resting = isMerging(merge.entries)
   function leave(from: Draft): void {
+    if (resting) return
     // what the bot no longer asks is never sent: the last answer only brings its new questions
     if (replaced) return goOn(from)
     onAnswer(answersOf(from, asks), from.question)
     setFocusNext('undo')
   }
   function hold(index: number, reply: string): void {
+    if (resting) return
     const text = textAt(index)
     const before = draft.held[text]
     const after = save({
@@ -332,6 +336,7 @@ export function Detail({
     sentReply(index)
   /** Another reply to a question whose answer already left: all the card says is sent again with it. */
   function changeSent(index = -1, reply = ''): void {
+    if (resting) return
     const replies = asks.flatMap((ask, at): [string, string][] => {
       const answer = at === index ? reply : saysNow(at)
       return answer ? [[asked(ask), answer]] : []
@@ -363,7 +368,7 @@ export function Detail({
     ></textarea>`
   const useOwn = (index: number) =>
     draft.typed[textAt(index)]?.trim()
-      ? html`<button class="small-button" onClick=${() => holdOwn(index)}>${turn.useThis}</button>`
+      ? html`<button class="small-button" disabled=${resting} onClick=${() => holdOwn(index)}>${turn.useThis}</button>`
       : null
   // a digit answers the open question in view that has the keyboard, in the order its replies are listed, or ticks
   // one of several; the next digit writes your own
@@ -408,12 +413,14 @@ export function Detail({
       : quick === 'sending'
         ? html`<p class="pending">${strings.sending}</p>`
         : failed && canAnswer && !picking && reopened < 0 && !replaced && held.length
-          ? html`<button class="answer" onClick=${() => onAnswer(held, draft.question)}>${strings.sendAgain}</button>`
+          ? html`<button class="answer" disabled=${resting} onClick=${() => onAnswer(held, draft.question)}>
+              ${strings.sendAgain}
+            </button>`
           : unsent
             ? // the panel closed while they were leaving: they never leave by themselves
               html`<p class="pending" role="status">
                 <span>${turn.closedBefore(held.length)}</span>
-                <button class="answer" onClick=${() => (sentHere ? changeSent() : leave(draft))}>
+                <button class="answer" disabled=${resting} onClick=${() => (sentHere ? changeSent() : leave(draft))}>
                   ${turn.send(held.length)}
                 </button>
                 ${sentHere ? html`<button class="small-button" onClick=${() => onDraft(unsentWords(draft, sentHere.answers, now))}>${turn.keepAnswer}</button>` : null}
@@ -463,6 +470,7 @@ export function Detail({
     !openAsk.replies.some((reply) => saysMerged(plainText(reply.label)))
       ? html`<button
           class="nudge merged-reply"
+          disabled=${resting}
           title=${t().merge.iMergedTip(plainText(openAsk.question))}
           onClick=${() => hold(openIndex!, t().merge.iMerged)}
         >
@@ -493,7 +501,7 @@ export function Detail({
     }`
   const sendNow =
     canAnswer && !picking && !failed && !replaced && several && held.length > 0 && openIndex !== null && reopened < 0
-      ? html`<button class="act" onClick=${() => leave(draft)}>
+      ? html`<button class="act" disabled=${resting} onClick=${() => leave(draft)}>
           <${Icon} name="send" size=${13} />${turn.sendNow(held.length)}
         </button>`
       : null
@@ -563,7 +571,7 @@ export function Detail({
       <div class="actions">
         <button
           class="answer send-picks"
-          disabled=${!reply || replaced || reply === sentReply(index)}
+          disabled=${!reply || replaced || resting || reply === sentReply(index)}
           onClick=${() => (sentHere ? changeSent : hold)(index, reply)}
         >
           ${last ? turn.sendPicks : turn.nextQuestion}
@@ -597,6 +605,7 @@ export function Detail({
                       <button
                         class=${`reply${chosen ? ' chosen' : ''}${filled ? ' recommended' : ''}`}
                         aria-pressed=${chosen}
+                        disabled=${resting}
                         aria-keyshortcuts=${String(at + 1)}
                         onClick=${() => hold(index, label)}
                       >
@@ -629,6 +638,7 @@ export function Detail({
           ? html`<p class="keep">
               <button
                 class="small-button"
+                disabled=${resting}
                 onClick=${() => {
                   // the answer stays as it was, whatever was ticked or written meanwhile
                   const { picked, words } = picksOf(ask, before)
@@ -673,6 +683,7 @@ export function Detail({
                     sent=${sentReply(index)}
                     at=${sentHere.at}
                     now=${now}
+                    disabled=${resting}
                     onPick=${(reply: string) => changeSent(index, reply)}
                   />`
             }

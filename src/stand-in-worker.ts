@@ -5,6 +5,8 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import type { Board } from './protocol'
+import { itemKey } from './items'
+import { waitingPrs } from './merge'
 import { carryPost, carryStored, panelSide } from './orca-bridge'
 import { SERVER_RETRY_AFTER_MS } from './server/bot-reads'
 
@@ -164,6 +166,17 @@ export async function readThrough(worker: TestWorker): Promise<Board> {
     board = await worker.request('board.latest')
   }
   return board
+}
+
+/** The board once the pull requests its bots call ready were read: before that no card offers a merge. */
+export async function readPrs(worker: TestWorker): Promise<Board> {
+  for (let tries = 0; tries < 200; tries++) {
+    const board = await worker.request('board.latest')
+    const waits = board.items.flatMap((item) => waitingPrs(item, board.quality[itemKey(item)] ?? []))
+    if (!waits.some(({ why }) => why === 'checking')) return board
+    await new Promise((resolve) => setTimeout(resolve, 25))
+  }
+  throw new Error('the pull requests were never read')
 }
 
 /** Stops the worker, puts this machine's own settings back, and fails on what it posted or stored that Orca would not take. */

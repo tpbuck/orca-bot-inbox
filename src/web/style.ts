@@ -228,6 +228,7 @@ pre.large-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px
 .reply.recommended:hover { background: color-mix(in srgb, var(--fill-success) 88%, #000); }
 .reply.chosen { background: var(--muted); font-weight: 600; }
 .replies.plain .reply { min-height: 32px; font-size: 13px; }
+.reply:disabled, .small-button:disabled, .act:disabled { opacity: .5; cursor: default; pointer-events: none; }
 .reply:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
 .reply.recommended:focus-visible { outline-color: var(--on-fill); outline-offset: -4px; }
 .own:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }

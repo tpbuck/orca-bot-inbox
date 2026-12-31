@@ -206,14 +206,17 @@ export function qualityReader(
   function readOne(pr: PrToRead, asks = 0): Promise<boolean> {
     const key = prKey(pr)
     const under = reading.get(key)
-    if (under) return under
+    // one asked for again since that read began is read once more
+    if (under) return stale.has(key) ? under.then(() => readOne(pr)) : under
     clearTimeout(askingAgain.get(key))
     askingAgain.delete(key)
     stale.delete(key)
     const read = readPrQuality(gh, pr, measured).then((found) => {
       const again = isUndecided(found) && asks < askAgainMs.length
       const kept: PrRead = again && typeof found === 'object' ? { ...found, checking: true } : found
-      const changed = JSON.stringify(kept) !== JSON.stringify(results.get(key))
+      // a read asked for again is news even when it says the same: what waited for it goes on
+      const awaited = readAt.get(key) === -Infinity && !stale.has(key)
+      const changed = awaited || JSON.stringify(kept) !== JSON.stringify(results.get(key))
       results.set(key, kept)
       readAt.set(key, stale.has(key) ? -Infinity : now())
       reading.delete(key)
@@ -267,6 +270,11 @@ export function qualityReader(
   return {
     /** The pull request's last read; undefined before its first. */
     lastRead: (pr: PrRef) => results.get(prKey(pr)),
+    /** That read, unless it is to be read again: one that may be older than what it was asked for is none. */
+    readNow(pr: PrRef): PrQuality | undefined {
+      const last = results.get(prKey(pr))
+      return typeof last === 'object' && readAt.get(prKey(pr))! > -Infinity ? last : undefined
+    },
     /** Reads the pull request on the next refresh, whatever its clock says: one just merged, or whose item moved on. */
     readAgain(pr: PrRef): void {
       stale.add(prKey(pr))

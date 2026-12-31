@@ -8,6 +8,7 @@ import {
   listBots,
   listItems,
   panelsOpened,
+  readPrs,
   readThrough,
   sentMail,
   showsItem,
@@ -87,7 +88,9 @@ test('with ORCA_ENVIRONMENT set to a server, this computer is still read and ans
 test('so are its merges and its nudges', async () => {
   const { request } = await start()
   const pr = { repo: REPO, pr: 42, head: 'a1', base: 'main' }
-  for (const at of [HERE, FAR]) assert.equal((await request('pr.merge', { ...at, ...pr })).merged, true)
+  await readPrs(worker!)
+  for (const at of [HERE, FAR])
+    assert.equal((await request('pr.merge', { ...at, asked: `ask-${at.bot}`, ...pr })).merged, true)
   // an answer the bot leaves alone for hours stalls its item
   for (const at of [HERE, FAR]) await request('item.answer', { ...at, answers: ANSWERS })
   const before = sentMail().length

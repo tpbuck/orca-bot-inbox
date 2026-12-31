@@ -531,6 +531,35 @@ test('one asked for again while its read is under way is read once more: that re
   assert.equal(calls, 2)
 })
 
+test('a read is of now until one is asked for again, and the one that follows is told of even when it says the same', async () => {
+  let told = 0
+  let answer = () => {}
+  let calls = 0
+  const gh = async () => {
+    calls++
+    if (calls === 2) await new Promise<void>((resolve) => (answer = resolve))
+    return JSON.stringify(mergeView())
+  }
+  const reader = qualityReader(gh, 10 * 60_000, Date.now, { onRead: () => told++ })
+  const pr = { repo: 'example/garden-app', number: 42, mergeOnly: true as const }
+  assert.equal(reader.readNow(pr), undefined)
+  await reader.refresh([pr])
+  assert.deepEqual([told, reader.readNow(pr)], [1, reader.lastRead(pr)])
+  reader.readAgain(pr)
+  assert.equal(reader.readNow(pr), undefined)
+  // asked for again while that read is under way: the refresh is over once a read begun since is in
+  const under = reader.refresh([pr])
+  while (calls < 2) await new Promise((resolve) => setTimeout(resolve, 1))
+  reader.readAgain(pr)
+  const since = reader.refresh([pr], { unfolded: true })
+  answer()
+  await under
+  await since
+  assert.equal(calls, 3)
+  assert.ok(told >= 2)
+  assert.ok(reader.readNow(pr))
+})
+
 test('one read closed is asked about once more when its item moves on: it may have been opened again', async () => {
   const states = ['CLOSED', 'OPEN']
   let calls = 0

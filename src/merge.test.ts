@@ -324,3 +324,17 @@ test('a question of any shape is weighed at once', () => {
     assert.ok(performance.now() - started < 500, `${part}: ${Math.round(performance.now() - started)} ms`)
   }
 })
+
+test('new commits since the bot asked are said before what GitHub says of them', () => {
+  const read: PrQuality = {
+    repo: 'example/garden-app',
+    number: 42,
+    state: 'none',
+    newCommits: true,
+    checks: [{ name: 'test', state: 'fail' }],
+    merge: { base: 'main', head: 'ffff999', mergeable: 'MERGEABLE', changesRequested: false }
+  }
+  assert.equal(notReady(read), 'commits')
+  assert.equal(notReady({ ...read, checks: [] }), 'commits')
+  assert.equal(notReady({ ...read, state: 'draft' }), 'draft')
+})

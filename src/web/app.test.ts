@@ -78,6 +78,8 @@ type World = {
   itemsRead?: Promise<void>
   /** Until when an answer takes to leave. */
   answersTake?: Promise<void>
+  /** Until when a merge is under way. */
+  mergeTakes?: Promise<void>
   /** Until when a read of the board takes. */
   boardRead?: () => Promise<void> | undefined
   /** Why an answer is refused; null when it is taken. */
@@ -109,6 +111,7 @@ async function panel(
     files = () => ({ state: 'waiting' }),
     itemsRead,
     answersTake,
+    mergeTakes,
     boardRead,
     refuses = () => null,
     snoozeFails,
@@ -199,6 +202,7 @@ async function panel(
         if (name === 'item.snooze' && snoozeFails) throw new Error(snoozeFails)
         const output = answerTo(name, input)
         if (name === 'item.answer') await answersTake
+        if (name === 'pr.merge') await mergeTakes
         return { output }
       },
       'storage.get': ({ key }: { key: string }) => ({ value: stored.get(key) ?? null }),
@@ -890,6 +894,112 @@ test(
 )
 
 test(
+  'no reply can be given while a merge runs, from the card, its keys or its row; one that fails gives them back',
+  inEnglish(async () => {
+    const { item: one, quality } = toMerge(1)
+    let end = () => {}
+    await panel(
+      [one],
+      [],
+      async (on) => {
+        const { root, asked, button, press, type, key, settle } = on
+        const answers = () => asked.filter(({ name }) => name === 'item.answer').map(({ input }) => input)
+        root.all('button.item')[0]!.press()
+        await settle()
+        await type('Only by the pond', root.all('.own')[0])
+        await press('Merge example/garden-app#42')
+        await press('Merge')
+        assert.match(root.text, /Merging example\/garden-app#42/)
+        const replies = () => [...root.all('button.reply'), button('Use this answer')!]
+        assert.ok(replies().length >= 3)
+        assert.ok(replies().every((reply) => String(reply.attributes.disabled) === 'true'))
+        // a press that was already on its way to the button, and Enter in the words, give nothing either
+        for (const reply of replies()) reply.press()
+        await key('Enter', root.all('.own')[0])
+        await settle(6_000)
+        assert.deepEqual(answers(), [])
+        assert.equal(root.all('.pending').length, 0)
+        assert.equal(root.all('.answered').length, 0)
+        assert.equal(root.all('.own')[0]!.attributes.value, 'Only by the pond')
+        root.all('button.item')[0]!.press()
+        await settle()
+        assert.equal(root.all('.line-acts .send').length, 0)
+        root.all('button.item')[0]!.press()
+        end()
+        await settle(500)
+        assert.match(root.text, /not merged: HTTP 502/)
+        assert.ok(replies().every((reply) => !reply.attributes.disabled))
+        await press('No')
+        await settle(6_000)
+        assert.equal(answers().length, 1)
+      },
+      quality,
+      { merged: false, reason: 'HTTP 502' },
+      { mergeTakes: new Promise((done) => (end = done)) }
+    )
+  })
+)
+
+test(
+  'a reply pressed right after the confirm, before the card shows the merge, is not sent',
+  inEnglish(async () => {
+    const { item: one, quality } = toMerge(1)
+    await panel(
+      [one],
+      [],
+      async ({ root, asked, button, press, settle }) => {
+        root.all('button.item')[0]!.press()
+        await settle()
+        await press('Merge example/garden-app#42')
+        const [confirm, reply] = [button('Merge')!, button('No')!]
+        confirm.press()
+        reply.press()
+        await settle(7_000)
+        assert.deepEqual(
+          asked.map(({ name }) => name).filter((name) => name === 'item.answer' || name === 'pr.merge'),
+          ['pr.merge']
+        )
+      },
+      quality,
+      { merged: true, told: true, answered: true },
+      { mergeTakes: new Promise((done) => setTimeout(done, 1_000)) }
+    )
+  })
+)
+
+test(
+  'an open confirm closes when its bot asks something else, and a merge names the question it was pressed on',
+  inEnglish(async () => {
+    const { item: one, quality } = toMerge(1)
+    let asks = 'q1'
+    await panel(
+      [one],
+      [],
+      async ({ root, asked, button, press, change, settle }) => {
+        const sent = () =>
+          asked.filter(({ name }) => name === 'pr.merge').map(({ input }) => (input as { asked: string }).asked)
+        root.all('button.item')[0]!.press()
+        await settle()
+        await press('Merge example/garden-app#42')
+        assert.ok(button('Merge'))
+        asks = 'q2'
+        await change([{ ...one, questionId: 'q2' }])
+        await settle(500)
+        assert.ok(!button('Merge'), 'the confirm is closed')
+        assert.ok(button('Merge example/garden-app#42'), 'and the new question has its own button')
+        assert.deepEqual(sent(), [])
+        await press('Merge example/garden-app#42')
+        await press('Merge')
+        assert.deepEqual(sent(), ['q2'])
+      },
+      quality,
+      { merged: false, reason: 'HTTP 502' },
+      { details: () => ({ questionId: asks }) }
+    )
+  })
+)
+
+test(
   'a line that calls a pull request ready and does not count is told of on the card, while it asks you',
   inEnglish(async () => {
     const uncounted = [
@@ -966,7 +1076,16 @@ test(
         assert.deepEqual(sent(), [])
         await press('Merge')
         assert.deepEqual(sent(), [
-          { number: 1, bot: BOT, server: null, repo: 'example/garden-app', pr: 42, head: 'ffff999', base: 'release' }
+          {
+            number: 1,
+            bot: BOT,
+            server: null,
+            asked: 'q1',
+            repo: 'example/garden-app',
+            pr: 42,
+            head: 'ffff999',
+            base: 'release'
+          }
         ])
       },
       now
