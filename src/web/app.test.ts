@@ -913,10 +913,33 @@ test(
   })
 )
 
+/** The question boxes of the open card: where each stands, whether it is folded, and presses in the nth. */
+const states = (root: MountedNode) => words(root, '.qb-state')
+const shut = (root: MountedNode) => root.all('.qb').map((box) => box.matches('.shut'))
+async function openBox({ root, settle }: Pick<Panel, 'root' | 'settle'>, at: number): Promise<void> {
+  root.all('.fold-q')[at]!.press()
+  await settle()
+}
+async function pickIn({ root, settle }: Pick<Panel, 'root' | 'settle'>, at: number, label: string): Promise<void> {
+  const found = root
+    .all('.qb')
+    [at]!.all('.reply')
+    .find((one) => one.all('.label')[0]?.text === label)
+  assert.ok(found, `no choice "${label}" in question ${at + 1}`)
+  found.press()
+  await settle()
+}
+
 /** Two questions of one item, as its bot asks them. */
 const TWO = ['Snap to the grid?', 'Wide paths?'].map((question) => ({ question, replies: REPLIES }))
 const two = (fields: Partial<BotItem> = {}) =>
-  ask(1, { question: TWO[0]!.question, moreQuestions: 1, quickReply: null, ...fields })
+  ask(1, {
+    question: TWO[0]!.question,
+    moreQuestions: 1,
+    asks: TWO.map((one) => one.question),
+    quickReply: null,
+    ...fields
+  })
 /** What the panel says of what was just done, line by line. */
 const told = (root: MountedNode) => words(root, '.announce')
 const words = (root: MountedNode, match: string) => root.all(match).map((one) => one.text.replace(/\s+/g, ' ').trim())
@@ -934,10 +957,10 @@ for (const width of [380, 560, 1390, 2880])
           await press('Yes')
           await type('Only by the pond', root.all('.own')[0])
           const kept = () => {
-            assert.deepEqual(words(root, '.answered .aq'), ['Snap to the grid?'])
-            assert.deepEqual(words(root, '.answered .ar'), ['Yes'])
-            assert.match(words(root, '.q')[0]!, /Wide paths\?/)
-            assert.equal(root.all('.own')[0]!.attributes.value, 'Only by the pond')
+            assert.match(words(root, '.q').join(' '), /Snap to the grid\?.*Wide paths\?/)
+            assert.equal(words(root, '.qb-short .said')[0], 'Yes')
+            assert.deepEqual(states(root), ['Picked, not sent', 'Picked, not sent'])
+            assert.ok(root.text.includes('Only by the pond') || wrote(root) === 'Only by the pond')
           }
           kept()
           await reopen()
@@ -950,7 +973,7 @@ for (const width of [380, 560, 1390, 2880])
           kept()
           await settle(6_000)
           assert.deepEqual(sent(asked), [])
-          await press('Use this answer')
+          await press('Send all 2 answers')
           await settle(4_000)
           const answers = [
             { question: 'Snap to the grid?', reply: 'Yes' },
@@ -998,26 +1021,32 @@ test(
       [two()],
       [pin(1)],
       async (on) => {
-        const { root, asked, press, change, settle, type } = on
+        const { root, asked, press, change, settle, type, button } = on
         await pressLine(on, 0)
         await press('Yes')
         await type('Only by', root.all('.own')[0])
         decisions = [TWO[0]!, { question: 'Which colour?', replies: REPLIES }]
-        await change([two({ questionId: 'q1b' })])
+        await change([two({ questionId: 'q1b', asks: ['Snap to the grid?', 'Which colour?'] })])
         await settle()
-        assert.match(words(root, '.q')[0]!, /Wide paths\?/, 'the open question stays')
+        assert.match(words(root, '.q').join(' '), /Wide paths\?/, 'the open question stays')
         assert.equal(root.all('.own')[0]!.attributes.value, 'Only by')
         assert.match(
           root.text,
-          /Garden Builder asks something else now\. Nothing was sent\. 1 of your 1 answers still fits\./
+          /Garden Builder asks something else now\. Nothing was sent\. 1 of your 2 answers still fits\. What you wrote moves/
         )
-        // answering what was replaced sends nothing: it brings the new questions
-        await press('No')
-        assert.match(words(root, '.q')[0]!, /Which colour\?/)
-        assert.deepEqual(words(root, '.answered .ar'), ['Yes'], 'what still fits is kept')
+        assert.ok(isOff(button('Send all 2 answers')!), 'nothing is sent to what was replaced')
+        await press('Show the new questions')
+        assert.match(words(root, '.q').join(' '), /Snap to the grid\?.*Which colour\?/)
+        assert.deepEqual(
+          states(root),
+          ['Picked, not sent', 'Open'],
+          'what still fits is kept, words moved are no answer'
+        )
+        assert.equal(wrote(root), 'Only by')
         await settle(6_000)
         assert.deepEqual(sent(asked), [])
         await press('No')
+        await press('Send all 2 answers')
         await settle(4_000)
         const answers = [
           { question: 'Snap to the grid?', reply: 'Yes' },
@@ -1060,7 +1089,7 @@ test(
 
 for (const width of [380, 1390, 2880])
   test(
-    `at ${width} px an answer can be changed before it leaves and after, and the others are kept`,
+    `at ${width} px a pick can be changed before it is sent and after, and the others are kept`,
     inEnglish(() =>
       panel(
         [two()],
@@ -1070,11 +1099,12 @@ for (const width of [380, 1390, 2880])
           if (!root.all('li.expanded').length) await pressLine(on, 0)
           await press('Yes')
           await press('Yes')
-          await press('Change the answer to: Snap to the grid?')
+          await openBox(on, 0)
           await settle(6_000)
-          assert.deepEqual(sent(asked), [], 'nothing leaves while one is open')
+          assert.deepEqual(sent(asked), [], 'a pick sends nothing')
           await press('No')
-          assert.match(root.text, /No ?\(changed\)/)
+          assert.deepEqual(words(root, '.qb-short .said'), ['No', 'Yes'])
+          await press('Send all 2 answers')
           await settle(4_000)
           const answers = (first: string, second: string) => [
             { question: 'Snap to the grid?', reply: first },
@@ -1086,10 +1116,13 @@ for (const width of [380, 1390, 2880])
           const yourAnswer = { at: Date.now(), answers: answers('No', 'Yes'), noReply: false }
           await change([two({ status: 'waiting', answeredAt: Date.now(), yourAnswer })])
           await pressLine(on, 0)
-          root.all('.reply.dim')[1]!.press()
-          await settle()
+          assert.deepEqual(states(root), ['Sent', 'Sent'])
+          await openBox(on, 1)
+          await press('No')
+          assert.deepEqual(states(root), ['Sent', 'Changed, not sent'])
+          await press('Send this answer')
           await settle(4_000)
-          assert.deepEqual((sent(asked)[1] as { answers: unknown }).answers, answers('No', 'No'))
+          assert.deepEqual((sent(asked)[1] as { answers: unknown }).answers, [answers('No', 'No')[1]])
         },
         {},
         {},
@@ -1583,10 +1616,11 @@ test(
         ]
         await change([ask(1, { questionId: 'q9' })])
         await settle()
-        assert.match(words(root, '.replaced')[0]!, /asks something else now.*0 of your 1 answer.*What you wrote/)
+        assert.match(words(root, '.replaced')[0]!, /asks something else now.*0 of your 2 answer.*What you wrote/)
         await press('Show the new questions')
         assert.match(words(root, '.q')[0]!, /Snap to the grid\?/)
         assert.equal(wrote(root), 'Only by the pond')
+        assert.deepEqual(states(root), ['Open', 'Open'])
         await settle(5_000)
         assert.deepEqual(sent(asked), [])
       },
@@ -1619,7 +1653,7 @@ test(
   inEnglish(() => {
     let decisions = TWO
     return panel(
-      [ask(1), ask(2, { quickReply: { question: 'Ask 2?', label: 'Yes' } })],
+      [two(), ask(2)],
       [pin(1)],
       async (on) => {
         const { root, asked, press, type, settle, change, stored } = on
@@ -1628,16 +1662,18 @@ test(
             (stored.get('drafts') as Record<string, { typed: Record<string, string> }>)[key]?.typed ?? {}
           ).filter(Boolean)
         await press('Yes')
+        await press('Send 1 of 2 answers')
+        // written while the other answer leaves
         await type('Wide at the gate')
-        await press('Send this answer now')
         await settle(5_000)
-        assert.equal(sent(asked).length, 1)
+        assert.deepEqual(repliesSent(asked), [['Yes']])
         assert.deepEqual(typed(`${BOT}#1`), ['Wide at the gate'])
+        assert.equal(root.all('li.expanded').length, 1, 'the card stays for what is left')
         decisions = [{ question: 'And the gate?', replies: REPLIES }]
         await change([ask(1, { questionId: 'q8' }), ask(2)])
-        await pressLine(on, 0)
-        assert.equal(root.all('.replaced').length, 0, 'nothing is said to be unsent')
+        await press('Show the new questions')
         assert.equal(wrote(root), 'Wide at the gate')
+        assert.equal(sent(asked).length, 1)
       },
       {},
       {},
@@ -1903,11 +1939,12 @@ test(
       await panel(
         [ask(1)],
         [pin(1)],
-        async ({ root, press, type, change, reopen }) => {
+        async (on) => {
+          const { root, press, type, change, reopen } = on
           if (!changing) await type('Only by the pond')
           await press('Yes')
           if (changing) {
-            await press(`Change the answer to: ${TWO[0]!.question}`)
+            await openBox(on, 0)
             await type('Only by the pond')
           }
           decisions = [{ question: 'And the gate?', replies: REPLIES }]
@@ -2053,13 +2090,13 @@ test(
           }
           await opened()
           await press('Yes')
+          await press('Send 1 of 2 answers')
           await type(long)
-          await press('Send this answer now')
           await settle(5_000)
           decisions = [{ question: 'Delete the old map?', replies: REPLIES }]
           await change([ask(1, { questionId: 'q8' })])
           await opened()
-          await settle()
+          await press('Show the new questions')
           assert.equal(wrote(root), long)
           assert.match(words(root, '.moved')[0] ?? '', /You wrote this for an earlier question/)
           await type(`${long} and more`)
@@ -2807,16 +2844,21 @@ const SEEDS = {
 }
 /** Item 1 asks which seeds, several of them; no reply can be given from its row. */
 const seedsAsk = (fields: Partial<BotItem> = {}) => ask(1, { question: 'Which seeds?', quickReply: null, ...fields })
-const boxes = (root: MountedNode) => root.all('[type="checkbox"]')
+/** The boxes of the choices: on a card of one question each is a field, among several questions a button. */
+const boxes = (root: MountedNode) => root.all('[type="checkbox"], [role="checkbox"]')
+const labelOf = (box: MountedNode) => box.closest('.reply')!.all('.label')[0]!.text
 const ticked = (root: MountedNode) =>
-  boxes(root).flatMap((box) => (box.attributes.checked ? [box.closest('label')!.all('.label')[0]!.text] : []))
+  boxes(root).flatMap((box) =>
+    box.attributes.checked || box.attributes['aria-checked'] === 'true' ? [labelOf(box)] : []
+  )
 const sendButton = (root: MountedNode) => root.all('.send-picks')[0]!
 const isOff = (one: MountedNode) => one.attributes.disabled === 'true'
 /** Ticks or clears the box of the choice, as a press on it, its label or the space bar does. */
 const tick = async ({ root, settle }: Panel, label: string) => {
-  const box = boxes(root).find((one) => one.closest('label')!.all('.label')[0]!.text === label)
+  const box = boxes(root).find((one) => labelOf(one) === label)
   assert.ok(box, `no box "${label}"`)
-  box.send('change')
+  if (box.localName === 'button') box.press()
+  else box.send('change')
   await settle()
 }
 const openFirst = async (on: Panel) => {
@@ -2910,36 +2952,34 @@ test(
 )
 
 test(
-  'a card with both kinds: one press answers the one, boxes and a button the other, and all leave together',
+  'a card with both kinds: a choice folds its box, several ticks once they are done, and one press sends all',
   inEnglish(() => {
     const bed = { question: 'Which bed?', replies: REPLIES }
     return panel(
-      [seedsAsk()],
+      [seedsAsk({ asks: ['Which seeds?', 'Which bed?'] })],
       [pin(1)],
       async (on) => {
         const { root, asked, settle, press } = on
         await openFirst(on)
-        assert.equal(sendButton(root).text.trim(), 'Next question')
         await tick(on, 'Dill')
         await tick(on, 'Beans')
-        await press('Next question')
-        assert.equal(boxes(root).length, 0)
+        assert.deepEqual(shut(root), [false, false], 'more can be ticked')
+        await press('Done')
+        assert.deepEqual(shut(root), [true, false])
         assert.match(root.text, /Beans, Dill/)
-        await settle(5_000)
-        assert.deepEqual(sent(asked), [])
         // opened again, it shows what was picked
-        await press('Change the answer to: Which seeds?')
+        await openBox(on, 0)
         assert.deepEqual(ticked(root), ['Beans', 'Dill'])
         await tick(on, 'Dill')
-        await press('Keep my answer')
-        assert.match(root.text, /Beans, Dill/)
-        await press('Change the answer to: Which seeds?')
-        assert.deepEqual(ticked(root), ['Beans', 'Dill'], 'kept as it was')
-        await press('Keep my answer')
-        await press('Yes')
+        // a choice in another box: the person has gone on
+        await pickIn(on, 1, 'Yes')
+        assert.deepEqual(shut(root), [true, true])
+        await settle(5_000)
+        assert.deepEqual(sent(asked), [], 'the last pick sends nothing')
+        await press('Send all 2 answers')
         await settle(4_500)
         assert.deepEqual((sent(asked)[0] as { answers: unknown }).answers, [
-          { question: 'Which seeds?', reply: 'Beans, Dill' },
+          { question: 'Which seeds?', reply: 'Beans' },
           { question: 'Which bed?', reply: 'Yes' }
         ])
       },
@@ -3025,25 +3065,27 @@ const DAY_ASK = {
   replies: ['Saturday', 'Sunday'].map((label) => ({ label, recommended: false }))
 }
 /** Both questions of item 1 answered, and the bot has not read it. */
-const stallsSent = () =>
+const stallsSent = ({ reply = 'Seed swap', ...fields }: Partial<BotItem> & { reply?: string } = {}) =>
   seedsAsk({
     question: 'Which stalls?',
+    asks: ['Which stalls?', 'Which day?'],
     status: 'waiting',
     answeredAt: Date.now(),
     yourAnswer: {
       at: Date.now(),
       answers: [
-        { question: 'Which stalls?', reply: 'Seed swap' },
+        { question: 'Which stalls?', reply },
         { question: 'Which day?', reply: 'Saturday' }
       ],
       noReply: false
-    }
+    },
+    ...fields
   })
 const repliesSent = (asked: Panel['asked']) =>
   sent(asked).map((one) => (one as { answers: { reply: string }[] }).answers.map((answer) => answer.reply))
 
 test(
-  'what was changed on a question of several leaves with an answer pressed on another one, and Undo brings it back',
+  'only what was changed on a sent card is sent again, and Undo brings it back',
   inEnglish(() =>
     panel(
       [stallsSent()],
@@ -3051,23 +3093,21 @@ test(
       async (on) => {
         const { root, asked, settle, press, type } = on
         await openFirst(on)
-        assert.ok(!/Not sent yet/.test(root.text))
+        await openBox(on, 0)
         await tick(on, 'Honey')
         await type('and the choir')
-        assert.match(root.text, /Not sent yet: it leaves with the next answer you give on this card/)
-        await press('Sunday')
-        assert.match(root.text, /Undo/)
+        await press('Send this answer')
         await press('Undo')
+        assert.deepEqual(words(root, '.qb-short .said')[0], 'Seed swap, Honey, and the choir')
+        await openBox(on, 0)
         assert.deepEqual(ticked(root), ['Seed swap', 'Honey'])
-        assert.equal(root.all('.own')[0]!.attributes.value, 'and the choir')
         await press('Refresh')
         assert.deepEqual(ticked(root), ['Seed swap', 'Honey'], 'kept as the list is read again')
-        assert.ok(!isOff(sendButton(root)))
         await settle(5_000)
         assert.deepEqual(sent(asked), [])
-        await press('Sunday')
+        await press('Send this answer')
         await settle(4_500)
-        assert.deepEqual(repliesSent(asked), [['Seed swap, Honey, and the choir', 'Sunday']])
+        assert.deepEqual(repliesSent(asked), [['Seed swap, Honey, and the choir']])
       },
       {},
       {},
@@ -3077,20 +3117,20 @@ test(
 )
 
 test(
-  'with nothing left ticked, the card says that the earlier answer stays',
+  'with nothing left ticked, the answer sent stands and there is nothing to send',
   inEnglish(() =>
     panel(
       [stallsSent()],
       [pin(1)],
       async (on) => {
-        const { root, asked, settle, press } = on
+        const { root, asked, settle } = on
         await openFirst(on)
+        await openBox(on, 0)
         await tick(on, 'Seed swap')
-        assert.ok(isOff(sendButton(root)))
-        assert.match(root.text, /Nothing is picked: your earlier answer stays/)
-        await press('Sunday')
+        assert.deepEqual(states(root), ['Sent', 'Sent'])
+        assert.equal(root.all('.send').length, 0)
         await settle(4_500)
-        assert.deepEqual(repliesSent(asked), [['Seed swap', 'Sunday']])
+        assert.deepEqual(sent(asked), [])
       },
       {},
       {},
@@ -3100,19 +3140,21 @@ test(
 )
 
 test(
-  'two questions of several changed on a sent card leave together, by the Send of either',
+  'one question of a sent card changed and another answered since leave together',
   inEnglish(() => {
-    const item = stallsSent()
+    const item = stallsSent({ status: 'needs_you', answeredAt: null, part: { answered: 1, of: 2 } })
     item.yourAnswer!.answers = [{ question: 'Which stalls?', reply: 'Seed swap' }]
     return panel(
       [item],
       [pin(1)],
       async (on) => {
-        const { root, asked, settle } = on
+        const { root, asked, settle, press } = on
         await openFirst(on)
+        assert.deepEqual(states(root), ['Sent', 'Open'])
+        await openBox(on, 0)
         await tick(on, 'Honey')
         await tick(on, 'Peas')
-        root.all('.send-picks')[0]!.press()
+        await press('Send all 2 answers')
         await settle(4_500)
         assert.deepEqual(repliesSent(asked), [['Seed swap, Honey', 'Peas']])
       },
@@ -3124,7 +3166,7 @@ test(
 )
 
 test(
-  'a changed answer refused goes again with all that is on the card by then',
+  'a changed answer refused goes again with what is changed on the card by then',
   inEnglish(() => {
     let reason: string | null = 'The bot is away.'
     return panel(
@@ -3133,12 +3175,15 @@ test(
       async (on) => {
         const { root, asked, settle, press } = on
         await openFirst(on)
+        await openBox(on, 1)
         await press('Sunday')
+        await press('Send this answer')
         await settle(4_500)
         assert.match(root.text, /The bot is away/)
+        await openBox(on, 0)
         await tick(on, 'Honey')
         reason = null
-        await press('Send these 2 answers')
+        await press('Send all 2 answers')
         await settle(4_500)
         assert.deepEqual(repliesSent(asked).at(-1), ['Seed swap, Honey', 'Sunday'])
         await settle(1_000)
@@ -3151,55 +3196,49 @@ test(
 )
 
 test(
-  'a changed answer refused is still the one that leaves with the Send of another question',
+  'a changed answer refused stays on its card as changed, folded with what it says',
+  inEnglish(() =>
+    panel(
+      [stallsSent()],
+      [pin(1)],
+      async (on) => {
+        const { root, settle, press, reopen } = on
+        await openFirst(on)
+        await openBox(on, 1)
+        await press('Sunday')
+        await press('Send this answer')
+        await settle(4_500)
+        assert.deepEqual(states(root), ['Sent', 'Changed, not sent'])
+        await reopen()
+        assert.deepEqual(states(root), ['Sent', 'Changed, not sent'])
+        assert.deepEqual(words(root, '.qb-short .said')[1], 'Sunday')
+      },
+      {},
+      {},
+      { details: () => ({ decisions: [STALLS, DAY_ASK] }), refuses: () => 'The bot is away.' }
+    )
+  )
+)
+
+test(
+  'a part refused is said, stays picked, and goes with what is ticked since',
   inEnglish(() => {
     let reason: string | null = 'The bot is away.'
     return panel(
-      [stallsSent()],
+      [seedsAsk({ question: 'Which day?', asks: ['Which day?', 'Which stalls?'] })],
       [pin(1)],
       async (on) => {
         const { root, asked, settle, press } = on
         await openFirst(on)
         await press('Sunday')
-        await settle(4_500)
-        await tick(on, 'Honey')
-        reason = null
-        sendButton(root).press()
-        await settle(4_500)
-        assert.deepEqual(repliesSent(asked).at(-1), ['Seed swap, Honey', 'Sunday'])
-      },
-      {},
-      {},
-      { details: () => ({ decisions: [STALLS, DAY_ASK] }), refuses: () => reason }
-    )
-  })
-)
-
-test(
-  'an early part refused is not sent again without what is ticked on the open question',
-  inEnglish(() => {
-    let reason: string | null = 'The bot is away.'
-    return panel(
-      [seedsAsk({ question: 'Which day?' })],
-      [pin(1)],
-      async (on) => {
-        const { root, asked, settle, press, button, type } = on
-        await openFirst(on)
-        await press('Sunday')
-        await press('Send this answer now')
+        await press('Send 1 of 2 answers')
         await settle(4_500)
         assert.match(root.text, /The bot is away/)
-        assert.ok(button('Send again'))
+        assert.deepEqual(states(root), ['Picked, not sent', 'Open'])
         await tick(on, 'Honey')
-        assert.ok(!button('Send again'), 'what is ticked has its own Send')
         assert.match(root.text, /The bot is away/)
-        await press('Change the answer to: Which day?')
-        await type('Any day in May')
-        assert.ok(!button('Send again'), 'nor while an answer is being changed')
-        await press('Keep my answer')
-        assert.deepEqual(ticked(root), ['Honey'])
         reason = null
-        sendButton(root).press()
+        await press('Send all 2 answers')
         await settle(4_500)
         assert.deepEqual(repliesSent(asked).at(-1), ['Sunday', 'Honey'])
       },
@@ -3214,19 +3253,17 @@ test(
   'Keep my answer puts back the words of an answer of several, as it does the ticks',
   inEnglish(() =>
     panel(
-      [seedsAsk({ question: 'Which stalls?' })],
+      [stallsSent({ reply: 'Honey, and the choir' })],
       [pin(1)],
       async (on) => {
         const { root, press, type } = on
         await openFirst(on)
-        await tick(on, 'Honey')
-        await type('and the choir')
-        await press('Next question')
-        await press('Change the answer to: Which stalls?')
+        await openBox(on, 0)
         await tick(on, 'Seed swap')
         await type('and the brass band')
+        assert.deepEqual(states(root), ['Changed, not sent', 'Sent'])
         await press('Keep my answer')
-        await press('Change the answer to: Which stalls?')
+        assert.deepEqual(states(root), ['Sent', 'Sent'])
         assert.deepEqual(ticked(root), ['Honey'])
         assert.equal(root.all('.own')[0]!.attributes.value, 'and the choir')
       },
@@ -4391,20 +4428,19 @@ for (const width of [380, 1087, 2880])
   )
 
 test(
-  'with several questions the button of a file goes with the open one, and it stays once all are answered',
+  'with several questions a file no question names stands once over them, and stays once all are answered',
   inEnglish(async () => {
     const files = { attached: [PLAN], names: [], on: null }
     const under = (root: MountedNode) =>
-      root.all('.file-open').map((one) => one.closest('.ask-block')?.all('.q')[0]?.text.trim() ?? null)
+      root.all('.file-open').map((one) => one.closest('.ask-block, .qb')?.all('.q')[0]?.text.trim() ?? null)
     await panel(
       [two()],
       [],
       async (on) => {
         await pressItem(on, 1)
-        assert.deepEqual(under(on.root), ['Snap to the grid?'])
-        on.root.all('.ask-block.open .reply')[0]!.press()
-        await on.settle()
-        assert.deepEqual(under(on.root), ['Wide paths?'])
+        assert.deepEqual(under(on.root), [null])
+        await on.press('Yes')
+        assert.deepEqual(under(on.root), [null])
       },
       {},
       {},

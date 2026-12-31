@@ -17,7 +17,10 @@ import {
   carried,
   draftsFrom,
   lastWins,
+  leftAfter,
   progressOf,
+  sentOn,
+  standingOf,
   startDraft,
   stillWanted,
   unsentWords,
@@ -75,7 +78,7 @@ import {
 import { buildRequests } from '../request'
 import { RequestsList, type ItemRef } from './requests-view'
 import type { Hue } from '../topic'
-import { askOf, machineStallsOf, snoozeChoices, statusView, waitsOnYou } from './view'
+import { askOf, machineStallsOf, snoozeChoices, statusView, waitsOnYou, standingLabel, standingText } from './view'
 
 const REFRESH_EVERY_MS = 3 * 60_000
 /** How often the counts and ages follow the clock while nothing is read. */
@@ -118,6 +121,7 @@ export function Row({
   onSnooze,
   onAnswer,
   onUndo,
+  onFold,
   draft,
   onDraft,
   evidence,
@@ -155,6 +159,7 @@ export function Row({
   onSnooze: (until: number | null) => void
   onAnswer: (answers: Answer[], question: string | null) => void
   onUndo: () => void
+  onFold: () => void
   draft: Draft | undefined
   onDraft: (draft: Draft | null) => void
   evidence: EvidenceHere
@@ -167,6 +172,7 @@ export function Row({
   // open in a thread of several, or of another name, it is a sheet on the ground of the thread, under the head of that
   const sheet = thread !== null && expanded && inParts(thread, item)
   const ask = askOf(item, now)
+  const standing = expanded ? standingOf(item, draft) : null
   return html`<li id=${`item-${itemKey(item)}`} class=${expanded ? 'expanded' : ''}>
     <button
       class="item"
@@ -210,6 +216,13 @@ export function Row({
                 colors=${colors}
               />`
       }
+      ${
+        expanded && item.asks.length > 1 && item.status === 'needs_you'
+          ? html`<span class="progress"
+              >${standing ? standingLabel(standing) : t().several.questions(item.asks.length)}</span
+            >`
+          : null
+      }
     </button>
     ${group && expanded ? null : acts} ${thread && expanded && !sheet ? html`<${ThreadNote} view=${thread} />` : null}
     ${
@@ -229,6 +242,7 @@ export function Row({
             answers=${answers}
             onAnswer=${onAnswer}
             onUndo=${onUndo}
+            onFold=${onFold}
             foot=${group ? acts : null}
             draft=${draft}
             onDraft=${onDraft}
@@ -252,6 +266,7 @@ type RowActions = {
   answers: (item: BotItem) => Answer[] | undefined
   onAnswer: (item: BotItem, answers: Answer[], question: string | null) => void
   onUndo: (item: BotItem) => void
+  onFold: () => void
   isOpen: (item: BotItem) => boolean
   draft: (item: BotItem) => Draft | undefined
   onDraft: (item: BotItem, draft: Draft | null) => void
@@ -308,6 +323,7 @@ function rowOf(
     onSnooze=${(until: number | null) => actions.onSnooze(item, until)}
     onAnswer=${(answers: Answer[], question: string | null) => actions.onAnswer(item, answers, question)}
     onUndo=${() => actions.onUndo(item)}
+    onFold=${actions.onFold}
     draft=${actions.draft(item)}
     onDraft=${(draft: Draft | null) => actions.onDraft(item, draft)}
     evidence=${actions.evidence(item)}
@@ -560,9 +576,15 @@ export function App() {
     if (!leaving) return undefined
     const { state, question, board: asks } = leaving
     if (state === 'pending' || state === 'sending') return state
-    if (state === 'sent' && item.answeredAt !== null) return undefined
+    const onBoard = item.answeredAt !== null || (item.questionId === question && isSent(item, leaving.answers))
+    if (state === 'sent' && onBoard) return undefined
     const refused = typeof state === 'object' && drafts[itemKey(item)]?.question === question
     return refused || item.questionId === question || item.questionId === asks ? state : undefined
+  }
+  /** The board shows those answers among the ones sent to the questions asked now. */
+  const isSent = (item: BotItem, answers: readonly Answer[]) => {
+    const sent = sentOn(item)
+    return answers.every(({ question, reply }) => sent.some((one) => one.question === question && one.reply === reply))
   }
   const setState = (key: ItemKey, state: QuickState) =>
     setQuick((all) => (all[key] ? { ...all, [key]: { ...all[key], state } } : all))
@@ -573,6 +595,10 @@ export function App() {
     const state = quickOf(item)
     if (typeof state === 'object') return `${t().turn.notSent}: ${state.error}`
     const draft = drafts[itemKey(item)]
+    if (item.asks.length > 1) {
+      const standing = state ? null : standingOf(item, draft)
+      return standing?.unsent ? standingText(standing) : null
+    }
     if (state || !begun(draft) || item.questionId === null || draft.question !== item.questionId) return null
     const { answered, of } = progressOf(draft)
     return of > 0 && answered === of ? t().turn.notSent : null
@@ -607,7 +633,10 @@ export function App() {
   function sendAnswer(item: BotItem, answers: Answer[], question: string | null): boolean {
     const key = itemKey(item)
     // a refused answer can be sent again; one waiting or gone cannot be sent twice
-    if (!answers.length || typeof quickOf(item) === 'string') return false
+    const state = quickOf(item)
+    // but once some of several questions are answered, the next answers can follow
+    if (!answers.length || state === 'pending' || state === 'sending' || (state === 'sent' && item.asks.length < 2))
+      return false
     // from its row it was not opened: it is seen once the answer has left
     if (isOpen(item)) sawQuestion(item, question)
     stopAnswering(item)
@@ -701,9 +730,18 @@ export function App() {
       if (!answer.sent) return refused(answer.reason ?? t().panel.notSent)
       setState(key, 'sent')
       sawQuestion(item, question)
-      changeDraft(item, (draft) => unsentWords(draft, answers, Date.now()))
+      changeDraft(item, (draft) =>
+        draft && draft.asks.length > 1 && draft.question === question
+          ? leftAfter(draft, answers, Date.now())
+          : unsentWords(draft, answers, Date.now())
+      )
       tell(key, t().told.sent(cut(repliesOf(answers)), named(item), item.bot))
       goOnLater(item)
+      // with questions left open the card stays: what is next is on it
+      if (latest.current.leavesOpen(key, question, answers)) {
+        if (latest.current.openKey === key) await refresh()
+        return
+      }
       const wasOpen = goOnAfter(item)
       if (rows[at]?.closest('.thread')) {
         // the keyboard goes on with the first thread of yours, once the board says whose turn each is
@@ -1072,8 +1110,18 @@ export function App() {
 
   // the keyboard walks the rows on screen, top to bottom; a row's own keys act on the one the keyboard is on
   const [keysShown, setKeysShown] = useState(false)
-  const latest = useRef({ board, openKey })
-  latest.current = { board, openKey }
+  /** Whether the item still asks something once those answers left: its card knows all its questions. */
+  function leavesOpen(key: ItemKey, question: string | null, answers: readonly Answer[]): boolean {
+    const state = details[key]
+    const item = board?.items.find((one) => itemKey(one) === key)
+    const shown = state?.status === 'ready' && state.detail.questionId === question ? state.detail : null
+    const asked = shown ? shown.decisions.length + shown.moreDecisions : (item?.asks.length ?? 0)
+    if (asked < 2) return false
+    const before = item?.questionId === question ? sentOn(item) : []
+    return new Set([...before, ...answers].map((one) => one.question)).size < asked
+  }
+  const latest = useRef({ board, openKey, leavesOpen })
+  latest.current = { board, openKey, leavesOpen }
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement
@@ -1149,7 +1197,18 @@ export function App() {
             setFile(null)
             if (detailsBody()) detailsBody()!.scrollTop = 0
           },
-          onGo: () => (document.querySelector<HTMLElement>('.open-file') ?? detailsBody())?.focus()
+          onGo: () => (document.querySelector<HTMLElement>('.open-file') ?? detailsBody())?.focus(),
+          onQuestion: (index) => {
+            setFile(null)
+            setTimeout(() => {
+              const part = document.querySelector<HTMLElement>(`.side [data-question="${index}"]`)
+              part?.focus({ preventScroll: true })
+              const body = detailsBody()
+              // its own column scrolls, never the page: the card stays where it is
+              if (part && body)
+                body.scrollTop += part.getBoundingClientRect().top - body.getBoundingClientRect().top - 10
+            })
+          }
         }
       : { beside: false, open: place.details, onToggle: () => moveTo({ details: !place.details }) }
   /** What changes the thread, while it is edited: right under the head of its card. */
@@ -1256,6 +1315,8 @@ export function App() {
     answers: (item: BotItem) => quick[itemKey(item)]?.answers,
     onAnswer: (item: BotItem, answers: Answer[], question: string | null) => void sendAnswer(item, answers, question),
     onUndo: undoQuick,
+    // the page is held by what is drawn with the whole panel (steady.ts)
+    onFold: () => tick((count) => count + 1),
     onToggle: toggleItem,
     onOpenChat: openChat,
     onSnooze: snooze,

@@ -253,6 +253,21 @@ export function leftAfter(draft: Draft, sent: Answer[], now: number): Draft | nu
   return begun(left) ? left : null
 }
 
+/** The answers that left to the questions the item asks now; none when the last ones were to earlier questions. */
+export const sentOn = (item: Pick<BotItem, 'part' | 'answeredAt' | 'yourAnswer'>): Answer[] =>
+  item.part !== null || item.answeredAt !== null ? (item.yourAnswer?.answers ?? []) : []
+
+/** Where an item that asks several questions stands once some have an answer, sent or not. */
+export type Standing = { answered: number; of: number; unsent: boolean; next: string | null }
+export function standingOf(item: BotItem, draft: Draft | undefined): Standing | null {
+  if (item.asks.length < 2 || item.questionId === null) return null
+  const sent = sentOn(item)
+  const picked = draft?.question === item.questionId ? unsentIn(draft, draft.asks, sent) : []
+  const has = new Set([...sent, ...picked].map((answer) => answer.question))
+  const next = item.asks.find((ask) => !has.has(ask)) ?? null
+  return has.size ? { answered: has.size, of: item.asks.length, unsent: picked.length > 0, next } : null
+}
+
 /** The drafts less those of items answered since, or closed as far as their bot was read; the same object when none goes. */
 export function stillWanted(drafts: Drafts, board: Pick<Board, 'items' | 'failures' | 'reading' | 'readAt'>): Drafts {
   const items = new Map(board.items.map((item): [ItemKey, BotItem] => [itemKey(item), item]))

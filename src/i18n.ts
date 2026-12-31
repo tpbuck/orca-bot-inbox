@@ -6,6 +6,10 @@ import type { NotReady } from './merge'
 
 export type Language = 'en' | 'fr' | 'ko'
 
+/** "1, 3 and 4", as the language lists them. */
+const inWords = (numbers: readonly number[], locale: string) =>
+  new Intl.ListFormat(locale === 'en' ? 'en-GB' : locale, { type: 'conjunction' }).format(numbers.map(String))
+
 /** An answer as its message tells it: `before` is the reply it replaces, among several questions. */
 type GivenAnswer = { question: string; reply: string; before?: string }
 
@@ -486,6 +490,51 @@ const en = {
     snoozed: (item: string, day: string) => `${item}: snoozed until ${day}`,
     awake: (item: string) => `${item}: no longer snoozed`,
     undoSnooze: (item: string) => `Undo snoozing ${item}`
+  },
+  several: {
+    questions: (count: number) => `${count} questions`,
+    question: (at: number, of: number) => `Question ${at} of ${of}`,
+    /** How far the answers are, on the card, in its row and in its thread. */
+    answered: (count: number, of: number) => `${count} of ${of} answered`,
+    answeredNotSent: (count: number, of: number) => `${count} of ${of} answered, not sent`,
+    next: (question: string) => `Next: ${question}`,
+    leftOpen: (count: number) => (count === 1 ? '1 question was left open' : `${count} questions were left open`),
+    oneForAll: (bot: string, count: number) => `${bot} wrote one explanation for all ${count} questions.`,
+    noSituation: (bot: string) => `${bot} did not explain the situation of this question.`,
+    noRisk: (bot: string) => `${bot} gave no risk for this question.`,
+    open: 'Open',
+    picked: 'Picked, not sent',
+    changed: 'Changed, not sent',
+    leaving: 'Leaves in a few seconds',
+    sent: 'Sent',
+    yourPick: 'Your pick',
+    youSaid: 'You answered',
+    fold: (at: number) => `Fold question ${at}`,
+    unfold: (at: number) => `Open question ${at}`,
+    done: 'Done',
+    leaveOpen: 'Leave it open',
+    wordsStay: 'What you wrote is not sent: your choice is.',
+    toDetails: (at: number) => `How we'd notice, undo and evidence for question ${at}`,
+    noDetails: 'No pictures, links or evidence for this question.',
+    whole: 'The whole item',
+    nothing: 'Nothing picked yet',
+    howToSend: 'A press on a choice only marks it. This button sends.',
+    pickedCount: (count: number) =>
+      count === 1 ? '1 answer is picked, not sent' : `${count} answers are picked, not sent`,
+    sentCount: (count: number, of: number) => `${count} of ${of} answers sent`,
+    allSent: (of: number) => `All ${of} answers are sent`,
+    canChange: 'You can still change each one.',
+    canChangeSent: 'Open a question to change its answer.',
+    /** `elsewhere` are the questions past those on the card, which are answered in the chat. */
+    staying: (numbers: readonly number[], elsewhere: number) =>
+      numbers.length === 1 && !elsewhere
+        ? `Question ${numbers[0]} stays open. You can send it later.`
+        : numbers.length
+          ? `Questions ${inWords(numbers, 'en')} stay open. You can send them later.`
+          : `${elsewhere} more in the chat ${plural(elsewhere, 'stays', 'stay')} open.`,
+    send: (count: number, of: number) =>
+      count < of ? `Send ${count} of ${of} answers` : count === 1 ? 'Send this answer' : `Send all ${count} answers`,
+    sendNone: 'Send answers'
   },
   turn: {
     yours: 'Your turn',
@@ -1101,6 +1150,53 @@ const fr: Strings = {
     awake: (item) => `${item} : n'est plus reportée`,
     undoSnooze: (item) => `Annuler le report de ${item}`
   },
+  several: {
+    questions: (count) => `${count} questions`,
+    question: (at, of) => `Question ${at} sur ${of}`,
+    answered: (count, of) => `${count} sur ${of} avec réponse`,
+    answeredNotSent: (count, of) => `${count} sur ${of} avec réponse, pas envoyé`,
+    next: (question) => `Ensuite : ${question}`,
+    leftOpen: (count) => (count === 1 ? '1 question est restée ouverte' : `${count} questions sont restées ouvertes`),
+    oneForAll: (bot, count) => `${bot} a écrit une seule explication pour les ${count} questions.`,
+    noSituation: (bot) => `${bot} n'a pas expliqué la situation de cette question.`,
+    noRisk: (bot) => `${bot} n'a pas donné de risque pour cette question.`,
+    open: 'Ouverte',
+    picked: 'Choisie, pas envoyée',
+    changed: 'Changée, pas envoyée',
+    leaving: 'Part dans quelques secondes',
+    sent: 'Envoyée',
+    yourPick: 'Ton choix',
+    youSaid: 'Tu as répondu',
+    fold: (at) => `Replier la question ${at}`,
+    unfold: (at) => `Ouvrir la question ${at}`,
+    done: 'Terminé',
+    leaveOpen: 'Laisser ouverte',
+    wordsStay: "Ce que tu as écrit n'est pas envoyé : ton choix l'est.",
+    toDetails: (at) => `Comment on le verrait, retour en arrière et preuves de la question ${at}`,
+    noDetails: 'Ni image, ni lien, ni preuve pour cette question.',
+    whole: 'Toute la carte',
+    nothing: "Rien n'est encore choisi",
+    howToSend: 'Appuyer sur un choix ne fait que le marquer. Ce bouton envoie.',
+    pickedCount: (count) =>
+      count === 1 ? '1 réponse choisie, pas envoyée' : `${count} réponses choisies, pas envoyées`,
+    sentCount: (count, of) => `${count} ${plural(count, 'réponse envoyée', 'réponses envoyées')} sur ${of}`,
+    allSent: (of) => `Les ${of} réponses sont envoyées`,
+    canChange: 'Tu peux encore changer chacune.',
+    canChangeSent: 'Ouvre une question pour changer sa réponse.',
+    staying: (numbers, elsewhere) =>
+      numbers.length === 1 && !elsewhere
+        ? `La question ${numbers[0]} reste ouverte. Tu peux l'envoyer plus tard.`
+        : numbers.length
+          ? `Les questions ${inWords(numbers, 'fr')} restent ouvertes. Tu peux les envoyer plus tard.`
+          : `${elsewhere} de plus dans le chat ${plural(elsewhere, 'reste ouverte', 'restent ouvertes')}.`,
+    send: (count, of) =>
+      count < of
+        ? `Envoyer ${count} ${plural(count, 'réponse', 'réponses')} sur ${of}`
+        : count === 1
+          ? 'Envoyer cette réponse'
+          : `Envoyer les ${count} réponses`,
+    sendNone: 'Envoyer les réponses'
+  },
   turn: {
     yours: 'À toi',
     next: "Ensuite, t'attend aussi",
@@ -1695,6 +1791,45 @@ const ko: Strings = {
     snoozed: (item, day) => `${item}: ${day}까지 미룸`,
     awake: (item) => `${item}: 더 이상 미루지 않음`,
     undoSnooze: (item) => `${item} 미루기 취소`
+  },
+  several: {
+    questions: (count) => `질문 ${count}개`,
+    question: (at, of) => `질문 ${of}개 중 ${at}번`,
+    answered: (count, of) => `${of}개 중 ${count}개 답변함`,
+    answeredNotSent: (count, of) => `${of}개 중 ${count}개 답변함, 보내지 않음`,
+    next: (question) => `다음: ${question}`,
+    leftOpen: (count) => `질문 ${count}개가 답변 없이 남았습니다`,
+    oneForAll: (bot, count) => `${bot}이(가) 질문 ${count}개에 대해 하나의 설명을 썼습니다.`,
+    noSituation: (bot) => `${bot}이(가) 이 질문의 상황을 설명하지 않았습니다.`,
+    noRisk: (bot) => `${bot}이(가) 이 질문의 위험을 알리지 않았습니다.`,
+    open: '열림',
+    picked: '선택함, 보내지 않음',
+    changed: '변경함, 보내지 않음',
+    leaving: '몇 초 후 전송',
+    sent: '보냄',
+    yourPick: '내 선택',
+    youSaid: '내 답변',
+    fold: (at) => `질문 ${at} 접기`,
+    unfold: (at) => `질문 ${at} 열기`,
+    done: '완료',
+    leaveOpen: '답하지 않고 두기',
+    wordsStay: '직접 쓴 내용은 보내지 않고 선택한 답변을 보냅니다.',
+    toDetails: (at) => `질문 ${at}의 확인 방법, 되돌리기, 근거`,
+    noDetails: '이 질문에는 사진, 링크, 근거가 없습니다.',
+    whole: '항목 전체',
+    nothing: '아직 선택한 답변이 없습니다',
+    howToSend: '선택지를 누르면 표시만 됩니다. 이 버튼이 전송합니다.',
+    pickedCount: (count) => `답변 ${count}개 선택함, 보내지 않음`,
+    sentCount: (count, of) => `답변 ${of}개 중 ${count}개 보냄`,
+    allSent: (of) => `답변 ${of}개를 모두 보냈습니다`,
+    canChange: '아직 각각 바꿀 수 있습니다.',
+    canChangeSent: '질문을 열어 답변을 바꿀 수 있습니다.',
+    staying: (numbers, elsewhere) =>
+      numbers.length
+        ? `질문 ${inWords(numbers, 'ko')}은 열린 상태로 남습니다. 나중에 보낼 수 있습니다.`
+        : `채팅의 질문 ${elsewhere}개는 열린 상태로 남습니다.`,
+    send: (count, of) => (count < of ? `답변 ${of}개 중 ${count}개 보내기` : `답변 ${count}개 보내기`),
+    sendNone: '답변 보내기'
   },
   turn: {
     yours: '내 차례',

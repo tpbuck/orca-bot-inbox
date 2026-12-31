@@ -11,8 +11,8 @@ import { t } from '../i18n'
 import { Icon } from './icon'
 import { ItemNumber, NamePill, PictureMark, Stage } from './meta-view'
 import { StageStrip, type ItemRef } from './requests-view'
-import { begun, progressOf, type Draft } from './drafts'
-import { mergedLine } from './view'
+import { begun, progressOf, type Draft, standingOf } from './drafts'
+import { mergedLine, moreAsksLabel, standingLabel } from './view'
 
 type Colors = Readonly<Record<string, Hue>>
 
@@ -63,6 +63,20 @@ export function lineParts(
   const count = (list: ThreadEntry[]) => list.reduce((sum, one) => sum + 1 + one.item!.moreQuestions, 0)
   const questions = count(asks)
   const unread = count(asks.filter((one) => held.fresh(one.item!)))
+  // the questions of the item shown stand as they are answered; those of the thread's other items are said beside them
+  const standing = view.state === 'you' && view.shown ? standingOf(view.shown, draft) : null
+  if (standing) {
+    const others = asks.filter((one) => one.item !== view.shown)
+    const fresh = count(others.filter((one) => held.fresh(one.item!)))
+    return [
+      need(standingLabel(standing)),
+      ...(fresh
+        ? [need(strings.newQuestions(fresh, fresh))]
+        : others.length
+          ? [need(moreAsksLabel(count(others)))]
+          : [])
+    ]
+  }
   if (view.state === 'you' && begun(draft)) {
     const { answered, of } = progressOf(draft)
     if (draft.question !== null)
@@ -72,7 +86,9 @@ export function lineParts(
       ]
   }
   const fresh = view.strays.reduce((sum, one) => sum + one.items.length, 0)
+  const leftOpen = view.entries.reduce((sum, one) => sum + (one.item?.leftOpen ?? 0), 0)
   const parts = [
+    leftOpen ? need(t().several.leftOpen(leftOpen)) : null,
     questions ? need(unread ? strings.newQuestions(unread, questions) : strings.questions(questions)) : null,
     view.ready ? { text: strings.ready, tone: 'go' as const } : null,
     fresh ? need(strings.newItems(fresh)) : null,
@@ -297,7 +313,9 @@ export function ItemList({
   const canceled = closed.some((one) => one.closed?.status === 'canceled')
   const label = (one: ThreadEntry) =>
     one.item && unsent(one.item)
-      ? t().turn.notSent
+      ? one.item.asks.length > 1
+        ? t().several.picked
+        : t().turn.notSent
       : one.state === 'closed' && one.closed!.status === 'done'
         ? clock(one.closed!.at, now)
         : one.state === 'you' && !one.ready && fresh(one.item!)

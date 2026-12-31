@@ -7,15 +7,18 @@ import { useEffect, useLayoutEffect, useRef } from '../vendor/preact.mjs'
 const TREMBLE_PX = 4
 const MARK = 'data-at-hand'
 
-const rowOf = (element: Element | null) => element?.closest('li') ?? null
-/** What a press on the row is about: its item, and the question its check answers, while it has one. */
+/** What a press on the row is about: its item, or the part of a card it is, and the question its check answers, while it has one. */
 const aboutOf = (row: Element) => ({
   item: row.getAttribute('id'),
   asks: row.querySelector('.line-acts')?.getAttribute('data-asks') ?? null
 })
 
-/** Follows the pointer; the function it returns makes a press act only on the row the pointer was moved on. */
-export function useAtHand(): (act: () => void) => (event: MouseEvent) => void {
+/**
+ * Follows the pointer; the function it returns makes a press act only on the row the pointer was moved on. `rows`
+ * picks what counts as one: the rows of the list, or the question boxes of a card, which fold and move likewise.
+ */
+export function useAtHand(rows = 'li'): (act: () => void) => (event: MouseEvent) => void {
+  const rowOf = (element: Element | null) => element?.closest(rows) ?? null
   const hand = useRef<{ row: Element | null; about: ReturnType<typeof aboutOf> | null }>({ row: null, about: null })
   /** Where the pointer last moved with nothing slid under it. */
   const rest = useRef<{ x: number; y: number } | null>(null)

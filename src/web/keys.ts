@@ -1,4 +1,4 @@
-// Which row of the panel a key press acts on.
+// Which row of the panel, and which question of a card, a key press acts on.
 
 const ROW = 'button.item'
 
@@ -19,4 +19,22 @@ export function keyRows(target: HTMLElement): {
   const own = around?.matches('.thread') ? null : (around?.querySelector<HTMLButtonElement>(ROW) ?? null)
   const from = own ?? target.closest('li.thread')?.querySelector<HTMLButtonElement>(ROW) ?? null
   return { own, from }
+}
+
+/** Whether the middle of the element can be seen: on screen, and with nothing over it. */
+export function inView(element: Element | null | undefined): boolean {
+  if (!element) return false
+  const { left, top, width, height } = element.getBoundingClientRect()
+  return element.contains(document.elementFromPoint(left + width / 2, top + height / 2))
+}
+
+/**
+ * Whether a key pressed on `target` is for that open question, never one out of sight: the keyboard is in its
+ * card or on nothing.
+ */
+export function hasKeys(block: Element, target: HTMLElement): boolean {
+  if (!inView(block.querySelector('.q'))) return false
+  const card = target.closest('li.expanded')
+  if (card) return card.contains(block)
+  return !target.closest('button, a, summary, [tabindex]')
 }
