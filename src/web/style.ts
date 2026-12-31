@@ -251,6 +251,11 @@ li.expanded .item .title { font-size: 13px; font-weight: 600; }
 .large-stage { flex: 1; min-height: 0; display: flex; overflow: auto; }
 .large-stage img { max-width: 100%; max-height: 100%; margin: auto; object-fit: contain; }
 .large-stage.actual img { max-width: none; max-height: none; }
+/* a file opened over the panel: a text in a column wide enough to read, a page in all the room there is */
+.large-text { box-sizing: border-box; width: 100%; max-width: 820px; height: max-content; margin: 0 auto; padding: 4px 8px 24px; }
+pre.large-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; line-height: 1.5; }
+.large-page { flex: 1; min-height: 0; width: 100%; border: 1px solid var(--border); background: #fff; color-scheme: light; }
+.large-note { flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* the replies in one frame under the question: the recommended one filled green under white words, unless a merge is the press to make */
 .replies { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; border: 1px solid var(--input); border-radius: 9px; overflow: hidden; background: var(--surface); }
 .replies li { display: flex; align-items: center; padding: 0; }

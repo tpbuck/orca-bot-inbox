@@ -1,12 +1,13 @@
 import { execFile } from 'node:child_process'
-import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { assert, test } from 'orca/testing'
 import '../test-fixtures'
 import { CommandError, runForBytes } from './exec'
 import { MAX_PICTURE_BYTES } from '../pictures'
-import { NAS_PICTURES, PART_BYTES, nasReadCommand, pictureReader } from './pictures'
+import { MAX_PAGE_BYTES, MAX_TEXT_BYTES } from '../files'
+import { NAS_PICTURES, PART_BYTES, fileReader, nasReadCommand, pictureReader } from './pictures'
 
 const ID = '11111111-2222-4333-8444-555555555555'
 const at = (path: string, bytes: number | null) => ({ id: 'e1-0', name: 'beds.png', bytes, path })
@@ -180,4 +181,73 @@ test('a failed read is not kept: the next try reads again', async () => {
   })
   assert.equal((await read(nasPicture('beds.png', 4), 'NAS', 0)).state, 'waiting')
   assert.equal((await read(nasPicture('beds.png', 4), 'NAS', 0)).state, 'read')
+})
+
+const nasFile = (file: string) => ({ path: `/home/gardener/agent-session-attachments/${ID}/${file}` })
+
+test("a file on this computer is read from Orca's own folder of attachments, wherever its path points", () =>
+  inFolder(async (dir) => {
+    await mkdir(join(dir, ID))
+    await writeFile(join(dir, ID, 'the plan.md'), '# Beds')
+    const read = fileReader({ ssh: unused, folder: dir })
+    const inPart = (text: string, type: string) => ({
+      state: 'read',
+      type,
+      data: Buffer.from(text).toString('base64'),
+      parts: 1
+    })
+    assert.deepEqual(await read(nasFile('the plan.md'), null, 0), inPart('# Beds', 'text/markdown'))
+    // a file of that name elsewhere is not the one attached
+    assert.deepEqual(await read({ path: `/etc/${ID}/the plan.md` }, null, 0), inPart('# Beds', 'text/markdown'))
+    assert.deepEqual(await read({ path: '/etc/hosts.txt' }, null, 0), { state: 'unshown', reason: 'missing' })
+    assert.deepEqual(await read(nasFile('gone.md'), null, 0), { state: 'unshown', reason: 'missing' })
+    // neither a link to another file nor a folder is read
+    await writeFile(join(dir, 'secret'), 'secret')
+    await symlink(join(dir, 'secret'), join(dir, ID, 'link.txt'))
+    await mkdir(join(dir, ID, 'folder.txt'))
+    for (const file of ['link.txt', 'folder.txt'])
+      assert.deepEqual(await read(nasFile(file), null, 0), { state: 'unshown', reason: 'missing' }, file)
+    assert.deepEqual((await readdir(join(dir, ID))).sort(), ['folder.txt', 'link.txt', 'the plan.md'])
+  }))
+
+test('a file over its limit is not sent, a page having a higher one than a text', () =>
+  inFolder(async (dir) => {
+    await mkdir(join(dir, ID))
+    for (const [file, limit] of [
+      ['plan.md', MAX_TEXT_BYTES],
+      ['pages.html', MAX_PAGE_BYTES]
+    ] as const) {
+      const sizes: string[] = []
+      const ssh = (length: number) => async (args: string[]) => (sizes.push(args.at(-1)!), Buffer.alloc(length, 32))
+      for (const [length, state] of [
+        [limit, 'read'],
+        [limit + 1, 'unshown']
+      ] as const) {
+        await writeFile(join(dir, ID, file), Buffer.alloc(length, 32))
+        for (const server of [null, 'NAS']) {
+          const answer = await fileReader({ ssh: ssh(length), folder: dir })(nasFile(file), server, 0)
+          assert.equal(answer.state, state, `${file} ${server}`)
+          if (answer.state === 'unshown') assert.equal(answer.reason, 'size')
+        }
+      }
+      assert.match(sizes[0]!, new RegExp(`head -c ${limit + 1} `))
+    }
+  }))
+
+test('a NAS file is read from the same folder of copies, and says when it is not copied yet or out of reach', async () => {
+  const failing = (code?: number) => async (): Promise<Buffer> => {
+    throw new CommandError('failed', code)
+  }
+  const answer = (ssh: (args: string[]) => Promise<Buffer>, server = 'NAS') =>
+    fileReader({ ssh, folder: '/none' })(nasFile('plan.md'), server, 0)
+  let command = ''
+  await answer(async (args) => ((command = args.at(-1)!), Buffer.from('# Beds')))
+  assert.ok(command.includes(`'${NAS_PICTURES}/${ID}/plan.md'`))
+  assert.deepEqual(await answer(failing(44)), { state: 'waiting' })
+  assert.deepEqual(await answer(failing(255)), { state: 'unreachable' })
+  assert.deepEqual(await answer(unused, 'build-mac'), { state: 'unshown', reason: 'server' })
+  assert.deepEqual(await fileReader({ ssh: unused, folder: '/none' })(nasFile('plan.pdf'), 'NAS', 0), {
+    state: 'unshown',
+    reason: 'type'
+  })
 })

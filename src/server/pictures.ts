@@ -1,20 +1,23 @@
-// Reads one picture of a question, in parts small enough for one answer to the panel: from its file for
-// an item of this computer, and for one of the NAS from the folder a job there copies pictures to, over
-// the person's own `nas` ssh alias. Both only read.
-import { readFile, stat } from 'node:fs/promises'
-import { sep } from 'node:path'
+// Reads one picture or other file of a question, in parts small enough for one answer to the panel: from its file
+// for an item of this computer, and for one of the NAS from the folder a job there copies attachments to, over the
+// person's own `nas` ssh alias. Both only read.
+import { constants } from 'node:fs'
+import { open, readFile, stat } from 'node:fs/promises'
+import { join, sep } from 'node:path'
+import { fileType, maxFileBytes, type AttachedFile } from '../files.ts'
 import { MAX_PICTURE_BYTES, attachmentOf, pictureType, type AttachedPicture, type PicturePart } from '../pictures.ts'
 import { CommandError } from './exec.ts'
+import { orcaUserData } from './groups.ts'
 import { NAS_SSH } from './watchdogs.ts'
 
-/** Where the NAS copies the pictures of its items: `<attachment id>/<file name>`, both as Orca named them. */
+/** Where the NAS copies the pictures and files of its items: `<attachment id>/<file name>`, both as Orca named them. */
 export const NAS_PICTURES = '/volume1/appdata/orca-devbox/question-pictures'
-/** The paired server whose pictures are read there, as Orca names it. */
+/** The paired server whose attachments are read there, as Orca names it. */
 const NAS_SERVER = 'nas'
 
 /** An answer holds 1 MiB of JSON: this is 680 KiB of base64, and a multiple of 3 so the parts' base64 joins. */
 export const PART_BYTES = 510 * 1024
-/** Pictures read whole and not yet sent to the last part, kept at most. */
+/** Files read whole and not yet sent to the last part, kept at most. */
 const MAX_HELD = 3
 
 /** One word for the remote shell, whatever it holds: ssh hands its arguments to a shell as text. */
@@ -23,7 +26,7 @@ const quoted = (word: string) => `'${word.replaceAll("'", `'\\''`)}'`
 /** The exit code of the remote command when there is no such copy: a message would be in the NAS's language. */
 const NO_COPY = 44
 
-/** The remote command that reads at most `limit` bytes of a copied picture. */
+/** The remote command that reads at most `limit` bytes of a copied file. */
 export function nasReadCommand({ id, file }: { id: string; file: string }, limit: number, folder = NAS_PICTURES) {
   const path = quoted(`${folder}/${id}/${file}`)
   return `[ -e ${path} ] || exit ${NO_COPY}; head -c ${limit} ${path}`
@@ -44,47 +47,103 @@ async function readLocal(path: string, bytes: number): Promise<Buffer | null> {
   return file.isFile() && file.size === bytes ? readFile(path) : null
 }
 
+type Ssh = (args: string[]) => Promise<Buffer>
+
 /**
- * Reads pictures part by part. The whole picture is read with its first part and kept until its last
- * one left, so a large picture costs one read.
+ * Reads attachments part by part with `whole`. A file is read whole with its first part and kept until its last
+ * one left, so a large one costs one read.
  */
+function inParts<A extends { path: string }>(
+  whole: (attachment: A, server: string | null) => Promise<{ type: string; data: Buffer } | Refusal>
+) {
+  const held = new Map<string, { type: string; data: Buffer }>()
+  return async (attachment: A, server: string | null, part: number): Promise<PicturePart> => {
+    const key = `${server ?? ''} ${attachment.path}`
+    const read = (part > 0 && held.get(key)) || (await whole(attachment, server))
+    if (!('data' in read)) return read
+    const parts = Math.ceil(read.data.length / PART_BYTES)
+    if (!Number.isInteger(part) || part < 0 || part >= parts) return missing
+    held.delete(key)
+    if (part < parts - 1) held.set(key, read)
+    if (held.size > MAX_HELD) held.delete(held.keys().next().value!)
+    const slice = read.data.subarray(part * PART_BYTES, (part + 1) * PART_BYTES)
+    return { state: 'read', type: read.type, data: slice.toString('base64'), parts }
+  }
+}
+
+/** Whether files of the server can be read: this computer's, and the NAS's copies. */
+const isRead = (server: string | null) => server === null || server.toLowerCase() === NAS_SERVER
+
+/** Reads the pictures of a question, each only at the size its item records. */
 export function pictureReader({
   ssh,
   local = readLocal
 }: {
-  ssh: (args: string[]) => Promise<Buffer>
+  ssh: Ssh
   local?: (path: string, bytes: number) => Promise<Buffer | null>
 }) {
-  const held = new Map<string, Buffer>()
-
-  async function whole(picture: AttachedPicture, server: string | null): Promise<Buffer | Refusal> {
-    const { path, bytes } = picture
+  return inParts(async ({ path, bytes }: AttachedPicture, server) => {
+    const type = pictureType(path)
+    if (!type) return { state: 'unshown', reason: 'type' }
+    if ((bytes ?? 0) > MAX_PICTURE_BYTES) return { state: 'unshown', reason: 'size' }
+    if (!isRead(server)) return { state: 'unshown', reason: 'server' }
     const attachment = attachmentOf(path, server === null ? sep : '/')
     if (!attachment || bytes === null) return missing
-    if (server === null) return (await local(path, bytes).catch(() => null)) ?? missing
+    if (server === null) {
+      const data = await local(path, bytes).catch(() => null)
+      return data ? { type, data } : missing
+    }
     try {
       // one byte past the recorded size is enough to tell a file that is not the one recorded
       const data = await ssh([...NAS_SSH, nasReadCommand(attachment, bytes + 1)])
-      return data.length === bytes ? data : { state: 'waiting' }
+      return data.length === bytes ? { type, data } : { state: 'waiting' }
     } catch (error) {
       return nasRefusal(error)
     }
-  }
+  })
+}
 
-  return async (picture: AttachedPicture, server: string | null, part: number): Promise<PicturePart> => {
-    const type = pictureType(picture.path)
-    if (!type) return { state: 'unshown', reason: 'type' }
-    if ((picture.bytes ?? 0) > MAX_PICTURE_BYTES) return { state: 'unshown', reason: 'size' }
-    if (server !== null && server.toLowerCase() !== NAS_SERVER) return { state: 'unshown', reason: 'server' }
-    const key = `${server ?? ''} ${picture.path}`
-    const data = (part > 0 && held.get(key)) || (await whole(picture, server))
-    if (!Buffer.isBuffer(data)) return data
-    const parts = Math.ceil(data.length / PART_BYTES)
-    if (!Number.isInteger(part) || part < 0 || part >= parts) return missing
-    held.delete(key)
-    if (part < parts - 1) held.set(key, data)
-    if (held.size > MAX_HELD) held.delete(held.keys().next().value!)
-    const slice = data.subarray(part * PART_BYTES, (part + 1) * PART_BYTES)
-    return { state: 'read', type, data: slice.toString('base64'), parts }
+/** Reads the file up to `limit` bytes; null when it is no plain file, and a link to another file is none. */
+async function readUpTo(path: string, limit: number): Promise<Buffer | null> {
+  const file = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
+  try {
+    if (!(await file.stat()).isFile()) return null
+    const chunks: Buffer[] = []
+    for await (const chunk of file.createReadStream({ end: limit - 1, autoClose: false })) chunks.push(chunk as Buffer)
+    return Buffer.concat(chunks)
+  } finally {
+    await file.close()
   }
+}
+
+/**
+ * Reads the other files of a question. Their path comes from the bot's text, so on this computer only its last two
+ * names count, in the folder Orca keeps attachments in. Orca records no size for them: one byte past the limit is
+ * read, which tells a file that is over it.
+ */
+export function fileReader({
+  ssh,
+  folder = join(orcaUserData(), 'agent-session-attachments')
+}: {
+  ssh: Ssh
+  folder?: string
+}) {
+  return inParts(async ({ path }: Pick<AttachedFile, 'path'>, server) => {
+    const type = fileType(path)
+    if (!type) return { state: 'unshown', reason: 'type' }
+    if (!isRead(server)) return { state: 'unshown', reason: 'server' }
+    const attachment = attachmentOf(path, server === null ? sep : '/')
+    if (!attachment) return missing
+    const limit = maxFileBytes(type)
+    try {
+      const data =
+        server === null
+          ? await readUpTo(join(folder, attachment.id, attachment.file), limit + 1).catch(() => null)
+          : await ssh([...NAS_SSH, nasReadCommand(attachment, limit + 1)])
+      if (!data) return missing
+      return data.length > limit ? { state: 'unshown', reason: 'size' } : { type, data }
+    } catch (error) {
+      return nasRefusal(error)
+    }
+  })
 }

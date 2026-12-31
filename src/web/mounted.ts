@@ -129,6 +129,15 @@ export class MountedNode {
   private line: number | undefined
   select() {}
   scrollIntoView() {}
+  /** A `dialog`, open over the page until `close`, which tells it closed. */
+  open = false
+  showModal() {
+    this.open = true
+  }
+  close() {
+    this.open = false
+    this.send('close')
+  }
   querySelector(match: string): MountedNode | null {
     return this.all(match)[0] ?? null
   }

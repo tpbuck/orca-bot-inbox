@@ -65,7 +65,7 @@ function card(
     history: [],
     brief: null,
     pictures: [],
-    files: { names: [], on: null },
+    files: { attached: [], names: [], on: null },
     ...fields.detail
   }
   mounted(
