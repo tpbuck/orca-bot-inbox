@@ -8,7 +8,6 @@ import type { BotItem, FocusRequest, ItemDetail, PrQuality } from '../protocol'
 import { MAX_REPLY, plainText } from '../detail'
 import { prRef, readyPrs, saysMerged, type MergeablePr } from '../merge'
 import type { Hue } from '../topic'
-import { BriefWhy } from './brief-view'
 import type { DetailState } from './details'
 import {
   answersOf,
@@ -26,6 +25,7 @@ import {
   type Draft
 } from './drafts'
 import { evidenceLabel, Later, Why } from './evidence-view'
+import { withoutFileLines } from './files-view'
 import { SmallPictures } from './pictures-view'
 import { Icon } from './icon'
 import { isTypedIn } from './keys'
@@ -432,7 +432,6 @@ export function Detail({
     </div>`
 
   const asksNow = asks.length > 0
-  const { brief } = detail
   const several = asks.length > 1
   // with a merge to make that a reply only reports, the button is the press to make: the replies stay plain
   const readyFirst =
@@ -478,9 +477,7 @@ export function Detail({
   }
   // always here, whatever stands beside: the card keeps its height. What the brief says of questions not on the card
   // yet is said with the rest of it, marked as about those
-  const reasons = html`${brief && !replaced ? html`<${BriefWhy} brief=${brief} />` : null}
-    <${Why} item=${item} detail=${detail} newer=${replaced} />
-    ${
+  const reasons = html`<${Why} item=${item} detail=${detail} newer=${replaced} /> ${
       link && detail.pictures.length
         ? html`<${SmallPictures}
             item=${item}
@@ -570,6 +567,8 @@ export function Detail({
         ${goesAlong ? html`<span class="muted small" role="status">${goesAlong}</span>` : null}
       </div>`
   }
+  /** The question less the names of its files, whose buttons stand under it, unless it is only those. */
+  const shownAsk = (question: string) => withoutFileLines(question, detail.files.attached) || question
   const openBlock = (index: number) => {
     const ask = asks[index]!
     const changing = reopened >= 0
@@ -579,7 +578,7 @@ export function Detail({
       <p class="q-at">
         ${changing ? turn.changing(index + 1, asks.length) : several ? turn.questionOf(index + 1, asks.length) : null}
       </p>
-      <div class="q"><${InlineOrTable} source=${ask.question} /></div>
+      <div class="q"><${InlineOrTable} source=${shownAsk(ask.question)} /></div>
       ${reasons}
       ${
         isSeveral(ask)

@@ -1037,7 +1037,7 @@ for (const width of [380, 1390, 2880])
     )
   )
 
-const BRIEF = parseBrief(`## Your decision
+const BRIEF_TEXT = `## Your decision
 Scope: Garden app
 
 Snap the beds? The beta starts soon.
@@ -1052,7 +1052,8 @@ Snap the beds? The beta starts soon.
 Two testers dragged beds over each other.
 
 ## Evidence and links
-- The test log.`)!
+- The test log.`
+const BRIEF = parseBrief(BRIEF_TEXT)!
 
 for (const width of [380, 560, 1390, 2880])
   for (const pinned of [true, false])
@@ -4313,3 +4314,107 @@ for (const width of [380, 1087, 2880]) {
     )
   )
 }
+
+for (const width of [380, 1087, 2880])
+  test(
+    `the button of an attached file stands right under the open question, and where its name ends the evidence, at ${width} px`,
+    inEnglish(async () => {
+      const files = { attached: [PLAN], names: [], on: null }
+      const text = `${BRIEF_TEXT}\nplan.md`
+      const brief = parseBrief(text)
+      const opens = (root: MountedNode) =>
+        root
+          .all('.file-open')
+          .map((one) => [
+            one.closest('.brief-evidence') ? 'evidence' : one.closest('.ask-block')?.all('.q')[0]?.text.trim(),
+            one.all('button')[0]!.text.trim()
+          ])
+      for (const pinned of [true, false])
+        await panel(
+          [ask(1), ask(2)],
+          pinned ? [pin(1)] : [pin(2)],
+          async (on) => {
+            const { root, settle } = on
+            await pressItem(on, 1)
+            const card = root.all('li.expanded .ask-block.open')[0]!
+            const order = card.childNodes.map((one) => one.attributes?.class ?? '')
+            assert.equal(order.indexOf('file-open'), order.indexOf('q') + 1, order.join())
+            assert.ok(card.all('.file-open .icon').length)
+            if (!root.all('.brief-evidence').length) root.all('.evidence-link')[0]!.press()
+            await settle()
+            assert.deepEqual(opens(root), [
+              ['Ask 1?', 'Open plan.md'],
+              ['evidence', 'Open plan.md']
+            ])
+            for (const button of root.all('.file-open button')) {
+              button.press()
+              await settle()
+              assert.equal(root.all('dialog.large .large-name')[0]!.text, 'plan.md')
+              root.all('dialog.large .large-button')[0]!.press()
+              await settle()
+              assert.equal(root.all('dialog.large').length, 0)
+              assert.deepEqual(allOpen(root), [1])
+            }
+          },
+          {},
+          {},
+          { width, details: () => ({ brief, explanation: text, files }), files: () => fileRead('The **north** bed') }
+        )
+      // without a brief its button is close enough: the line with only its name is left out
+      await panel(
+        [ask(1), ask(2)],
+        [pin(2)],
+        async (on) => {
+          await pressItem(on, 1)
+          const { root, press } = on
+          assert.deepEqual(opens(root), [['Ask 1?', 'Open plan.md']])
+          assert.equal(words(root, '.explanation')[0], 'See plan.md first.Then the beds.')
+          assert.ok(!root.all('.file-why').length)
+          await press('Open plan.md')
+          assert.equal(root.all('dialog.large').length, 1)
+        },
+        {},
+        {},
+        {
+          width,
+          details: () => ({ explanation: 'See plan.md first.\n\nThen the beds.\n\nplan.md', files }),
+          files: () => fileRead('The **north** bed')
+        }
+      )
+    })
+  )
+
+test(
+  'with several questions the button of a file goes with the open one, and it stays once all are answered',
+  inEnglish(async () => {
+    const files = { attached: [PLAN], names: [], on: null }
+    const under = (root: MountedNode) =>
+      root.all('.file-open').map((one) => one.closest('.ask-block')?.all('.q')[0]?.text.trim() ?? null)
+    await panel(
+      [two()],
+      [],
+      async (on) => {
+        await pressItem(on, 1)
+        assert.deepEqual(under(on.root), ['Snap to the grid?'])
+        on.root.all('.ask-block.open .reply')[0]!.press()
+        await on.settle()
+        assert.deepEqual(under(on.root), ['Wide paths?'])
+      },
+      {},
+      {},
+      { details: () => ({ decisions: TWO, files }) }
+    )
+    await panel(
+      [ask(1, working)],
+      [],
+      async (on) => {
+        await pressItem(on, 1)
+        assert.deepEqual(under(on.root), [null])
+        assert.ok(on.button('Open plan.md'))
+      },
+      {},
+      {},
+      { details: () => ({ decisions: [], explanation: 'Planted.\n\nplan.md', files }) }
+    )
+  })
+)

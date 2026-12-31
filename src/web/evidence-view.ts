@@ -6,7 +6,7 @@ import { briefParts } from '../brief'
 import { language, t } from '../i18n'
 import { descriptionOpensFirst } from './details'
 import { BriefFirst, BriefLater, BriefScope, BriefWhy } from './brief-view'
-import { QuestionFiles } from './files-view'
+import { QuestionFiles, TextWithFiles, withoutFileLines } from './files-view'
 import { HistoryEvent } from './history-view'
 import { Icon } from './icon'
 import { Markdown } from './markdown-view'
@@ -91,29 +91,33 @@ function PullRequests({ prs }: { prs: LinkedPr[] }) {
 
 /**
  * What explains the question, in full: the brief's situation, risk, yes and no; without a brief, all its bot
- * wrote. Nothing here folds. `newer`: the bot asks something else than the card still shows.
+ * wrote. Its files come first, to stand right under the question. Nothing here folds. `newer`: the bot asks
+ * something else than the card still shows.
  */
 export function Why({ item, detail, newer = false }: { item: BotItem; detail: ItemDetail; newer?: boolean }) {
   const { brief, explanation, decisions, files } = detail
-  const attached = html`${files.attached.length ? html`<${QuestionFiles} item=${item} files=${files.attached} />` : null}
-  ${files.names.map(
+  const attached = files.attached.length ? html`<${QuestionFiles} item=${item} files=${files.attached} />` : null
+  const elsewhere = files.names.map(
     (name) => html`<p key=${name} class="muted small file-why">${t().panel.fileElsewhere(name, files.on)}</p>`
-  )}`
+  )
   const about = newer ? html`<p class="muted small">${t().turn.aboutNew}</p>` : null
   if (brief)
-    return html`${about}
+    return html`${about}${attached} ${newer ? null : html`<${BriefWhy} brief=${brief} />`}
       <div class="why-first">
         ${newer ? html`<${BriefWhy} brief=${brief} />` : null}
         <${BriefScope} brief=${brief} />
-        <${BriefFirst} brief=${brief} />
-        ${attached}
+        <${BriefFirst} brief=${brief} draw=${withFiles(item, files.attached)} />
+        ${elsewhere}
       </div>`
-  return explanation
-    ? html`${about}
-        <div class=${`explanation${decisions.length ? '' : ' news'}`}><${Markdown} source=${explanation} /></div>
-        ${attached}`
-    : attached
+  const said = explanation && withoutFileLines(explanation, files.attached)
+  return html`${said ? about : null}${attached}
+  ${said ? html`<div class=${`explanation${decisions.length ? '' : ' news'}`}><${Markdown} source=${said} /></div>` : null}
+  ${elsewhere}`
 }
+
+/** Draws a text of the brief with a button where a line only names a file the panel can open. */
+const withFiles = (item: BotItem, files: ItemDetail['files']['attached']) => (source: string) =>
+  html`<${TextWithFiles} source=${source} item=${item} files=${files} />`
 
 type LaterProps = {
   item: BotItem
@@ -145,7 +149,7 @@ function Rest({ item, detail, quality, folds = [] }: LaterProps) {
   const now = Date.now()
   return html`<${PullRequests} prs=${item.prs} />
     <${FactoryChecks} prs=${item.prs} qualities=${quality} />
-    ${detail.brief ? html`<${BriefLater} brief=${detail.brief} />` : null}
+    ${detail.brief ? html`<${BriefLater} brief=${detail.brief} draw=${withFiles(item, detail.files.attached)} />` : null}
     ${
       detail.description
         ? html`<${Fold}

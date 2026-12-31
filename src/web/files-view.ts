@@ -4,6 +4,7 @@ import { html, useEffect, useState } from '../vendor/preact.mjs'
 import type { BotItem } from '../protocol'
 import { maxFileBytes, type QuestionFile } from '../files'
 import { t } from '../i18n'
+import { Icon } from './icon'
 import { LargeDialog } from './large-dialog'
 import { inWrittenOrder } from './markdown'
 import { Markdown } from './markdown-view'
@@ -34,8 +35,10 @@ export const FileButtons = ({
 }) =>
   files.map(
     (file) =>
-      html`<p key=${file.id} class="small file-open">
-        <button class="link" aria-haspopup="dialog" onClick=${() => onOpen(file)}>${t().file.open(file.name)}</button>
+      html`<p key=${file.id} class="file-open">
+        <button class="link" aria-haspopup="dialog" onClick=${() => onOpen(file)}>
+          <${Icon} name="file" size=${14} />${t().file.open(file.name)}
+        </button>
       </p>`
   )
 
@@ -135,4 +138,43 @@ export function QuestionFiles({
   const [open, setOpen] = useState<QuestionFile | null>(null)
   return html`<${FileButtons} files=${files} onOpen=${setOpen} />
     ${open ? html`<${OpenFile} key=${open.id} item=${item} file=${open} onClosed=${() => setOpen(null)} />` : null}`
+}
+
+type Files = readonly QuestionFile[]
+/** The file a line of a bot's text is nothing but the name of, as Orca adds one at its end for each it attached. */
+const fileOf = (line: string, files: Files) => files.find((file) => file.name === line.trim())
+
+/** The text less the lines that only name a file which has its button close by. */
+export const withoutFileLines = (source: string, files: Files): string =>
+  source
+    .split('\n')
+    .filter((line) => !fileOf(line, files))
+    .join('\n')
+    .trim()
+
+/** A bot's text in which a line that only names a file is the button that opens it. */
+export function TextWithFiles({
+  source,
+  item,
+  files
+}: {
+  source: string
+  item: Pick<BotItem, 'number' | 'bot' | 'server'>
+  files: Files
+}) {
+  const parts: (string[] | QuestionFile)[] = [[]]
+  for (const line of source.split('\n')) {
+    const file = fileOf(line, files)
+    const last = parts.at(-1)!
+    if (file) parts.push(file)
+    else if (Array.isArray(last)) last.push(line)
+    else parts.push([line])
+  }
+  return parts.map((part) =>
+    !Array.isArray(part)
+      ? html`<${QuestionFiles} item=${item} files=${[part]} />`
+      : part.some((line) => line.trim())
+        ? html`<${Markdown} source=${part.join('\n')} />`
+        : null
+  )
 }

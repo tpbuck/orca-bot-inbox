@@ -196,6 +196,8 @@ li.expanded .item .title { font-size: 13px; font-weight: 600; }
 .picture-strip img, .picture-strip .picture-reading { display: block; border-radius: 6px; width: 100%; height: 72px; object-fit: cover; object-position: top; }
 .picture-why { grid-column: 1 / -1; margin: 0; font-size: 12px; overflow-wrap: anywhere; }
 :is(.picture-why, .file-why, .file-open) .link { padding: 0; }
+.file-open { margin: 0; }
+.file-open .link { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; font-size: inherit; color: var(--fg); text-align: left; overflow-wrap: anywhere; }
 /* a picture opened large: over the whole panel, fitted, or at its own size and scrolled */
 .large { width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 8px; border: 0; background: var(--surface); color: var(--fg); }
 .large:focus { outline: none; }
