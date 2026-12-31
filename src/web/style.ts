@@ -35,6 +35,8 @@ export const STYLES = `
 * { box-sizing: border-box; }
 ::-webkit-scrollbar { width: 10px; }
 ::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--muted-fg) 30%, transparent); border: 3px solid transparent; border-radius: 999px; background-clip: padding-box; }
+/* the scrollbar has its room, shown or not: the page is as wide when a list makes it longer */
+html { scrollbar-gutter: stable; }
 html, body { margin: 0; background: var(--surface); color: var(--fg); }
 body { font: 12px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
 button, select { font: inherit; color: inherit; }
@@ -600,7 +602,7 @@ kbd { font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px;
 .np-list > .ev-head .muted { font-size: 12px; }
 .np-list.under { margin-top: 10px; }
 .np-list.under > .ev-head { position: static; }
-.np-list.beside { position: sticky; top: 12px; max-height: calc(100vh - 92px); overflow-y: auto; scrollbar-width: thin; }
+.np-list.beside { position: sticky; top: 12px; max-height: var(--beside); overflow-y: auto; scrollbar-width: thin; }
 .np-body { display: flex; flex-direction: column; gap: 12px; padding: 8px 8px 10px; }
 /* a row of a pile: its bot, its title, when; the bots in one column where there is room */
 .pile-rows { list-style: none; margin: 0; padding: 0; }
@@ -625,7 +627,7 @@ kbd { font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px;
 .np-all:focus-visible, .pile:focus-visible, .row-act:focus-visible, .chooser-thread:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .row-act:hover, .chooser-thread:hover { background: var(--hover); color: var(--fg); }
 /* the evidence beside its question, with a scroll of its own */
-.evidence { position: sticky; top: 12px; max-height: calc(100vh - 92px); overflow-y: auto; scrollbar-width: thin; border: 1px solid var(--input); border-radius: 10px; font-size: 12px; }
+.evidence { position: sticky; top: 12px; max-height: var(--beside); overflow-y: auto; scrollbar-width: thin; border: 1px solid var(--input); border-radius: 10px; font-size: 12px; }
 .ev-head { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 10px; padding: 9px 14px; border-bottom: 1px solid var(--border); background: var(--surface); }
 .ev-head .link { margin-left: auto; padding: 0; font-size: 12px; }
 .ev-body, .ev-text { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
@@ -638,6 +640,8 @@ kbd { font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px;
   main.wide { width: 100%; max-width: 2276px; margin: 0 auto; padding: 12px 16px 20px; }
   /* the questions' part is as wide whatever stands beside it: nothing on a card moves when that opens or closes */
   .turns { display: grid; grid-template-columns: min(720px, 54%) minmax(0, 1fr); grid-template-rows: auto 1fr; gap: 26px 32px; }
+  /* what stands beside, 30px down, ends with the panel, and the page is as long without it: else the page, scrolled to its end, drops once a list closes */
+  .turns { --beside: calc(100vh - 102px); min-height: calc(var(--beside) + 30px); }
   .yours { grid-area: 1 / 1; min-width: 0; }
   .rest { grid-area: 2 / 1; }
   .side { grid-area: 1 / 2 / 3 / 3; min-width: 0; }

@@ -165,3 +165,17 @@ test('a row keeps room at the end of its title for the buttons it shows on hover
   assert.ok(room('li.triage .age') + gap >= 26 * 2 + 2)
   assert.ok(room('li.triage:has(.quickbar > .has-pictures) .age') + gap >= 26 * 2 + 14 + 2 * 2)
 })
+
+test('opening or closing a list beside the card changes neither the width nor the length of the page', () => {
+  assert.match(block('html'), /scrollbar-gutter: stable;/, 'the scrollbar has its room, shown or not')
+  const wide = STYLES.slice(STYLES.indexOf('@media (min-width: 1000px)'))
+  const turns = wide
+    .slice(0, wide.indexOf('.yours'))
+    .split('\n')
+    .filter((line) => line.startsWith('  .turns {'))
+    .join()
+  assert.match(turns, /--beside: calc\(100vh - \d+px\);/)
+  // the 30px are the line above what stands beside
+  assert.match(turns, /min-height: calc\(var\(--beside\) \+ 30px\);/)
+  for (const part of ['.np-list.beside', '.evidence']) assert.match(block(part), /max-height: var\(--beside\);/, part)
+})
