@@ -605,6 +605,8 @@ const en = {
     closedBefore: (count: number) =>
       plural(count, 'Your answer has not been sent.', `Your ${count} answers have not been sent.`),
     replaced: (bot: string) => `${bot} asks something else now. Nothing was sent.`,
+    replacedSince: (bot: string) =>
+      `${bot} asks something else now. What you began since your last answer was not sent.`,
     stillFit: (count: number, of: number) => `${count} of your ${of} answers still ${plural(count, 'fits', 'fit')}.`,
     wordsMove: 'What you wrote moves to the answer field of the new question.',
     movedHere: 'You wrote this for an earlier question. It is not sent until you use it.',
@@ -1287,6 +1289,8 @@ const fr: Strings = {
     closedBefore: (count) =>
       plural(count, "Ta réponse n'a pas été envoyée.", `Tes ${count} réponses n'ont pas été envoyées.`),
     replaced: (bot) => `${bot} demande autre chose maintenant. Rien n'a été envoyé.`,
+    replacedSince: (bot) =>
+      `${bot} demande autre chose maintenant. Ce que tu as commencé depuis ta dernière réponse n'a pas été envoyé.`,
     stillFit: (count, of) => `${count} de tes ${of} réponses ${plural(count, 'convient', 'conviennent')} encore.`,
     wordsMove: 'Ce que tu as écrit passe dans le champ de réponse de la nouvelle question.',
     movedHere: "Tu as écrit ceci pour une question précédente. Rien ne part tant que tu ne l'utilises pas.",
@@ -1935,6 +1939,7 @@ const ko: Strings = {
     send: (count) => (count === 1 ? '이 답변 보내기' : `답변 ${count}개 보내기`),
     closedBefore: (count) => (count === 1 ? '답변을 보내지 않았습니다.' : `답변 ${count}개를 보내지 않았습니다.`),
     replaced: (bot) => `${bot}에서 이제 다른 질문을 합니다. 아무것도 보내지 않았습니다.`,
+    replacedSince: (bot) => `${bot}에서 이제 다른 질문을 합니다. 마지막 답변 이후에 시작한 내용은 보내지 않았습니다.`,
     stillFit: (count, of) => `답변 ${of}개 중 ${count}개는 그대로 쓸 수 있습니다.`,
     wordsMove: '직접 쓴 내용은 새 질문의 답변란으로 옮겨집니다.',
     movedHere: '이전 질문에 쓴 내용입니다. 사용하기 전에는 전송되지 않습니다.',

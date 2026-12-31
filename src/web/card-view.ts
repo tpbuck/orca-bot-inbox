@@ -213,7 +213,9 @@ export function Detail({
   // your answer its bot has not read: marked among the replies, where another pick changes it
   const sentHere = item.answeredAt !== null && !given && !inBoxes ? item.yourAnswer : null
   // what left to these very questions: the board may not say so yet of the answer that just did
-  const isTheirs = (item.answeredAt !== null || item.part !== null) && detail?.questionId === item.questionId
+  const isSentBefore = replaced && item.yourAnswer?.asked === draft.question
+  const isTheirs =
+    isSentBefore || ((item.answeredAt !== null || item.part !== null) && detail?.questionId === item.questionId)
   const sentInBoxes = [
     ...((isTheirs && item.yourAnswer?.answers) || []).filter(
       ({ question }) => quick !== 'sent' || !answers?.some((one) => one.question === question)
@@ -712,7 +714,7 @@ export function Detail({
         replaced
           ? html`<div class="replaced" role="status">
               <p>
-                ${turn.replaced(item.bot)}${begunOn.length ? ` ${turn.stillFit(fits, begunOn.length)}` : null}${looseWords(draft, detail.decisions).length ? ` ${turn.wordsMove}` : null}
+                ${(isSentBefore ? turn.replacedSince : turn.replaced)(item.bot)}${begunOn.length ? ` ${turn.stillFit(fits, begunOn.length)}` : null}${looseWords(draft, detail.decisions).length ? ` ${turn.wordsMove}` : null}
               </p>
               <button class="small-button" onClick=${() => goOn(draft)}>${turn.showNew}</button>
             </div>`

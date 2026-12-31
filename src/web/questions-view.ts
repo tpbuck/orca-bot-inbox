@@ -164,6 +164,14 @@ export function Questions({
       held: without(draft.held, name)
     })
   }
+  const isUnused = (name: string) => !!draft.unused?.includes(name)
+  /** The words of the question become its answer, or part of it. */
+  const inUse = (name: string) => (isUnused(name) ? { unused: draft.unused!.filter((one) => one !== name) } : {})
+  /** Its field holds words that are no answer, and nothing else was said to it. */
+  const isWaiting = (index: number) => {
+    const name = names[index]!
+    return !!draft.typed[name]?.trim() && (draft.moved === name || (isUnused(name) && replyAt(index) === undefined))
+  }
   const type = (index: number, value: string) => {
     const name = names[index]!
     edit(
@@ -173,21 +181,26 @@ export function Questions({
         ...(isSeveral(asks[index]) ? { picked: { ...draft.picked, [name]: ticks(index) } } : {}),
         // words are the answer in the place of a choice, but not while they are those of another question
         held: draft.moved === name ? draft.held : without(draft.held, name),
-        ...(draft.moved === name && !value.trim() ? { moved: null } : {})
+        ...(draft.moved === name && !value.trim() ? { moved: null } : {}),
+        ...inUse(name)
       },
       true
     )
   }
-  /** Takes the words that came from another question as the answer to this one, then folds it. */
+  /** Takes the words that wait in its field as the answer to this one, then folds it. */
   const done = (index: number, withKeys: boolean) => {
     const name = names[index]!
-    const used = draft.moved === name && draft.typed[name]?.trim()
-    finish(index, withKeys, used ? { moved: null, held: without(draft.held, name) } : {})
+    const used = isWaiting(index)
+    finish(
+      index,
+      withKeys,
+      used ? { ...(draft.moved === name ? { moved: null } : {}), ...inUse(name), held: without(draft.held, name) } : {}
+    )
   }
   /** Leaves the question open again, words typed staying in their field, or its answer as it was sent. */
   const clear = (index: number) => {
     const name = names[index]!
-    const back = sentTo(name) !== undefined && { typed: without(draft.typed, name) }
+    const back = sentTo(name) !== undefined && !isUnused(name) && { typed: without(draft.typed, name) }
     edit(index, { ...back, held: without(draft.held, name), picked: without(draft.picked ?? {}, name) })
   }
 
@@ -390,9 +403,10 @@ export function Questions({
             ? strings.picked
             : strings.open
     const words = draft.typed[name]?.trim()
-    const moved = draft.moved === name && !!words
-    const unsaid = !isSeveral(ask) && !!words && !moved && draft.held[name] !== undefined && draft.held[name] !== words
-    const note = moved ? t().turn.movedHere : unsaid ? strings.wordsStay : null
+    const waiting = isWaiting(index)
+    const unsaid =
+      !!words && (isUnused(name) || (!isSeveral(ask) && draft.held[name] !== undefined && draft.held[name] !== words))
+    const note = waiting ? t().turn.movedHere : unsaid ? strings.wordsStay : null
     const rating = part?.risk?.rating
     const recommended = ask.replies.find((one) => one.recommended && !plain(plainText(one.label)))
     const toggle = byHand(() => fold({ [name]: shut ? undefined : reply === undefined ? 'hand' : 'answered' }))
@@ -456,10 +470,10 @@ export function Questions({
               </div>
               ${note ? html`<p class="moved muted small">${note}</p>` : null}
               ${
-                now !== undefined || moved
+                now !== undefined || waiting
                   ? html`<div class="qb-acts">
                       ${
-                        moved || draft.held[name] === undefined
+                        waiting || draft.held[name] === undefined
                           ? html`<button
                               class="small-button done"
                               onClick=${(event: MouseEvent) => byHand(() => done(index, byKey(event)))(event)}

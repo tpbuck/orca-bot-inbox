@@ -11,7 +11,7 @@ import { t } from '../i18n'
 import { Icon } from './icon'
 import { ItemNumber, NamePill, PictureMark, Stage } from './meta-view'
 import { StageStrip, type ItemRef } from './requests-view'
-import { begun, progressOf, type Draft, standingOf } from './drafts'
+import { isAnswering, progressOf, type Draft, standingOf } from './drafts'
 import { mergedLine, moreAsksLabel, standingLabel } from './view'
 
 type Colors = Readonly<Record<string, Hue>>
@@ -77,7 +77,7 @@ export function lineParts(
           : [])
     ]
   }
-  if (view.state === 'you' && begun(draft)) {
+  if (view.state === 'you' && isAnswering(draft)) {
     const { answered, of } = progressOf(draft)
     if (draft.question !== null)
       return [
