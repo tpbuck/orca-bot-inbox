@@ -229,7 +229,7 @@ export function Detail({
     return next
   }
 
-  // one question at a time, as Orca steps them: the first without a reply, or the one reopened to change it
+  // the question without a reply, or the one reopened to change it
   const next = asks.findIndex((_, index) => heldAt(index) === undefined)
   const reopened = draft.reopened === null ? -1 : asks.findIndex((ask) => asked(ask) === draft.reopened)
   const open = canAnswer ? (reopened >= 0 ? reopened : next) : -1
@@ -472,12 +472,6 @@ export function Detail({
           />`
         : null
     }`
-  const sendNow =
-    canAnswer && !picking && !failed && !replaced && several && held.length > 0 && openIndex !== null && reopened < 0
-      ? html`<button class="act" onClick=${() => leave(draft)}>
-          <${Icon} name="send" size=${13} />${turn.sendNow(held.length)}
-        </button>`
-      : null
 
   const answeredRow = (index: number, reply: string) => {
     const question = textAt(index)
@@ -505,16 +499,6 @@ export function Detail({
     const ask = asks[index]!
     const question = textAt(index)
     const reply = picksText(ask, pickedAt(index), wordsAt(index))
-    // on a card already answered, any answer given sends all of it: said before the press
-    const goesAlong =
-      !sentHere || !several || reply === sentReply(index)
-        ? null
-        : reply
-          ? turn.leavesWithNext
-          : sentReply(index)
-            ? turn.earlierStays
-            : null
-    const last = !!sentHere || asks.every((_, at) => at === index || heldAt(at) !== undefined)
     return html`<div role="group" aria-label=${`${question} ${turn.pickSeveral}`}>
         <p class="muted small pick-hint">${turn.pickSeveral}</p>
         <ol class="replies">
@@ -547,9 +531,8 @@ export function Detail({
           disabled=${!reply || replaced || reply === sentReply(index)}
           onClick=${() => (sentHere ? changeSent : hold)(index, reply)}
         >
-          ${last ? turn.sendPicks : turn.nextQuestion}
+          ${turn.sendPicks}
         </button>
-        ${goesAlong ? html`<span class="muted small" role="status">${goesAlong}</span>` : null}
       </div>`
   }
   /** The question less the names of its files, whose buttons stand under it, unless it is only those. */
@@ -560,9 +543,7 @@ export function Detail({
     const before = heldAt(index)
     const replies = shownReplies(ask)
     return html`<div class="ask-block open" key=${textAt(index)}>
-      <p class="q-at">
-        ${changing ? turn.changing(index + 1, asks.length) : several ? turn.questionOf(index + 1, asks.length) : null}
-      </p>
+      <p class="q-at">${changing ? turn.changing(index + 1, asks.length) : null}</p>
       <div class="q"><${InlineOrTable} source=${shownAsk(ask.question)} /></div>
       ${reasons}
       ${
@@ -694,13 +675,7 @@ export function Detail({
               </div>
               ${saidTo(index).length ? html`<${YouSaid} answer=${{ at: item.yourAnswer!.at, answers: saidTo(index) }} now=${now} underQuestion />` : null}
             </div>`
-          // the question left to change an earlier answer; the others to come are only counted
-          return reopened >= 0 && index === next
-            ? html`<p class="answered here" key=${asked(ask)}>
-                <span class="q-n tabular">${index + 1}</span><span class="aq">${asked(ask)}</span
-                ><span class="muted">${turn.youWereHere}</span>
-              </p>`
-            : null
+          return null
         })
 
   return html`<div class="detail" ref=${rootRef}>
@@ -736,7 +711,6 @@ export function Detail({
       ${/* under what was answered and its Undo, which leave in seconds */ openIndex === null && !inBoxes ? reasons : null}
     </section>
     <div class="acts">
-      ${sendNow}
       ${
         // setting aside is for what waits on you, and not once it is answered
         (item.status === 'needs_you' || isSnoozed(item, now)) && (!given || (inBoxes && quick === 'sent'))

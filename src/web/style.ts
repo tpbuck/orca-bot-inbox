@@ -247,12 +247,12 @@ pre.large-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px
 .left-open { margin: 0; color: var(--waiting-ink); font-size: 12px; font-weight: 600; }
 .qb { display: flex; flex-direction: column; gap: 11px; min-width: 0; padding: 12px 12px 10px 13px; border: 1px solid var(--input); border-left: 4px solid var(--needs); border-radius: 10px; background: color-mix(in srgb, var(--muted) 30%, transparent); }
 .qb.picked { border-left-color: var(--fg); }
-.qb.sent { border-left-color: var(--input); }
+.qb.has-sent { border-left-color: var(--input); }
 .qb-top { display: flex; align-items: flex-start; gap: 9px; cursor: pointer; }
-.qb-top .q { flex: 1; min-width: 0; padding-top: 1px; }
+.qb-top .q { flex: 1; min-width: 0; max-width: none; padding-top: 1px; }
 .qb-state { flex: none; font-size: 12px; line-height: 22px; white-space: nowrap; color: var(--waiting-ink); }
 .qb.picked .qb-state { color: var(--fg); font-weight: 600; }
-.qb.sent .qb-state { color: var(--muted-fg); }
+.qb.has-sent .qb-state { color: var(--muted-fg); }
 .q-dot { flex: none; display: inline-grid; place-items: center; box-sizing: border-box; width: 22px; height: 22px; border: 1.5px solid var(--needs); border-radius: 50%; color: var(--waiting-ink); font-size: 12px; font-weight: 700; line-height: 1; }
 .q-dot.done { border-color: var(--fg); background: var(--fg); color: var(--surface); }
 .fold-q { flex: none; display: grid; place-items: center; width: 26px; height: 22px; padding: 0; border: 0; border-radius: 5px; background: none; color: var(--muted-fg); cursor: pointer; }
@@ -261,7 +261,7 @@ pre.large-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px
 .fold-q[aria-expanded="true"] svg { transform: rotate(90deg); }
 .qb.shut { gap: 4px; padding-bottom: 11px; cursor: pointer; }
 .qb-short { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 8px; margin: 0 0 0 31px; font-size: 12.5px; overflow-wrap: anywhere; }
-.risk-short { white-space: nowrap; }
+.risk-short { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .rec { display: inline-flex; flex: none; align-items: center; gap: 5px; color: var(--success-ink); }
 .pick-mark { flex: none; display: grid; place-items: center; box-sizing: border-box; width: 16px; height: 16px; border: 1.5px solid var(--muted-fg); border-radius: 50%; }
 .pick-mark.box { border-radius: 4px; }

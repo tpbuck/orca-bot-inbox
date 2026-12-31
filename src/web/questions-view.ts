@@ -381,7 +381,7 @@ export function Questions({
     return html`<section
       key=${name}
       id=${`question-${itemKey(item)}-${index}`}
-      class=${`qb${reply === undefined ? '' : was !== undefined && !changed ? ' sent' : ' picked'}${shut ? ' shut' : ''}`}
+      class=${`qb${reply === undefined ? '' : was !== undefined && !changed ? ' has-sent' : ' picked'}${shut ? ' shut' : ''}`}
       data-at=${index}
       data-name=${name}
       aria-label=${strings.question(index + 1, asks.length)}
