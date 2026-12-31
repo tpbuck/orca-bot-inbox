@@ -635,3 +635,17 @@ test('one read closed is asked about again once its card is opened, at most once
   assert.equal(await reader.refresh([pr], { unfolded: true }), true)
   assert.deepEqual([calls, (reader.lastRead(pr) as PrQuality).state], [3, 'none'])
 })
+
+test('what is to be read first goes ahead of the list, also of one being read, and is kept by the lists asked before it', async () => {
+  const { gh, calls } = fakeGh({ view: { headRefOid: HEAD, isDraft: false, state: 'OPEN' } })
+  const reader = qualityReader(gh, 600_000, () => 0)
+  const prs = [1, 2, 3, 4].map((number) => ({ repo: PR.repo, number, mergeOnly: true as const }))
+  const [a, b, c, d] = prs as [(typeof prs)[0], (typeof prs)[0], (typeof prs)[0], (typeof prs)[0]]
+  const before = [reader.refresh([a, b, c]), reader.refresh([a, b, c])]
+  await reader.refresh([a, b, c, d], { first: [d] })
+  await Promise.all(before)
+  assert.equal(calls.length, 4)
+  const order = asked(calls)
+  assert.ok(order.indexOf('pr view 4') <= 1, order.join(', '))
+  assert.equal(open(reader.lastRead(d))?.state, 'none')
+})

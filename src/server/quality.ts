@@ -184,7 +184,8 @@ const isUndecided = (read: PrRead | undefined) =>
  * `everyMs` has passed, or once a minute while its card is unfolded, or within minutes when its read
  * failed or GitHub had not worked out its merge; one found merged is never asked about again, one found
  * closed only once its item moves on.
- * The list's are read one at a time, a card's at once beside them. `onRead` hears each read that changed.
+ * The list's are read one at a time, those to be read `first` ahead of the others, a card's at once beside them.
+ * `onRead` hears each read that changed.
  */
 export function qualityReader(
   gh: Gh,
@@ -201,6 +202,8 @@ export function qualityReader(
   const stale = new Set<string>()
   // one pass over the list at a time: the next works out what is due once the one before has read it
   let queue: Promise<unknown> = Promise.resolve()
+  // what goes ahead of that pass, also of one under way
+  let ahead: Promise<unknown> = Promise.resolve()
 
   /** Reads one pull request, once however many ask; true when what it says changed. */
   function readOne(pr: PrToRead, asks = 0): Promise<boolean> {
@@ -246,17 +249,29 @@ export function qualityReader(
     return age >= (soon ? Math.min(wait, FAILED_EVERY_MS) : wait)
   }
 
-  async function readList(prs: readonly PrToRead[]): Promise<boolean> {
-    const asked = new Map(prs.map((pr) => [prKey(pr), pr] as const))
+  /** Forgets the pull requests no item links any more; true when there were some. */
+  function forgetOthers(prs: readonly PrToRead[]): boolean {
+    const asked = new Set(prs.map(prKey))
+    const gone = [...results.keys()].filter((key) => !asked.has(key))
+    for (const key of gone) {
+      results.delete(key)
+      readAt.delete(key)
+    }
+    return gone.length > 0
+  }
+
+  /** Reads those due, one at a time: each is a call to GitHub or a few, and no card waits on them. */
+  async function readDue(prs: readonly PrToRead[], before: () => Promise<unknown>): Promise<boolean> {
     let changed = false
-    for (const key of [...results.keys()])
-      if (!asked.has(key)) {
-        results.delete(key)
-        readAt.delete(key)
-        changed = true
-      }
-    // one at a time: each is a call to GitHub or a few, and no card waits on them
-    for (const pr of asked.values()) if (isDue(pr, false) && (await readOne(pr))) changed = true
+    for (const pr of prs) {
+      await before()
+      if (isDue(pr, false) && (await readOne(pr))) changed = true
+    }
+    return changed
+  }
+
+  async function readList(prs: readonly PrToRead[]): Promise<boolean> {
+    const changed = await readDue(prs, () => ahead)
     // heads stay measured while a pull request still points at them
     const heads = new Set(
       [...results.values()].flatMap((one) =>
@@ -280,13 +295,23 @@ export function qualityReader(
       stale.add(prKey(pr))
       readAt.set(prKey(pr), -Infinity)
     },
-    /** Reads what is due, `unfolded` for a card open now, ahead of the list; true when something changed. */
-    async refresh(prs: readonly PrToRead[], { unfolded = false }: { unfolded?: boolean } = {}): Promise<boolean> {
+    /**
+     * Reads what is due, `unfolded` for a card open now, ahead of the list; of a list, those of `first` before any
+     * other. True when something changed.
+     */
+    async refresh(
+      prs: readonly PrToRead[],
+      { unfolded = false, first = [] }: { unfolded?: boolean; first?: readonly PrToRead[] } = {}
+    ): Promise<boolean> {
       if (unfolded)
         return (await Promise.all(prs.filter((pr) => isDue(pr, true)).map((pr) => readOne(pr)))).includes(true)
+      // at once: a pass that waits its turn would forget what was read ahead of it since
+      const forgot = forgetOthers(prs)
+      const urgent = ahead.then(() => readDue(first, async () => undefined))
+      ahead = urgent.catch(() => undefined)
       const next = queue.then(() => readList(prs))
       queue = next.catch(() => undefined)
-      return next
+      return [forgot, await urgent, await next].includes(true)
     }
   }
 }

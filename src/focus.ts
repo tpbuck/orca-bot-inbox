@@ -2,7 +2,7 @@
 // rules and stores them; the panel works out from the board what each card shows.
 import type { Board, BotItem, Thread, ThreadChange, ThreadItem } from './protocol'
 import { asksForYou, hasYourAnswer, isSnoozed, itemKey, unreadBots, type ItemKey } from './items.ts'
-import { readyPrs } from './merge.ts'
+import { readyPrs, waitingPrs, type Unsettled } from './merge.ts'
 
 export const MAX_THREADS = 3
 /** The longest name a card takes. */
@@ -214,6 +214,8 @@ export type ThreadView = {
   questions: number
   /** How many pull requests of its items are ready to merge. */
   ready: number
+  /** How many of its items may yet have one. */
+  unsettled: Unsettled
   /** How many of its items can't be read now. */
   unread: number
   /** Every item is closed. */
@@ -229,6 +231,18 @@ export type ThreadView = {
 /** The item's pull requests to merge now: none while it is set aside. */
 export const readyOn = (item: BotItem, board: Pick<Board, 'quality' | 'loadedAt'>) =>
   isSnoozed(item, board.loadedAt) ? [] : readyPrs(item, board.quality[itemKey(item)])
+
+/** How many of the items have nothing to merge now, as far as is known, but a pull request GitHub's word is missing on. */
+export function unsettledOf(items: readonly BotItem[], board: Pick<Board, 'quality' | 'loadedAt'>): Unsettled {
+  const reasons = items
+    .filter((item) => !isSnoozed(item, board.loadedAt) && !readyOn(item, board).length)
+    .map((item) => waitingPrs(item, board.quality[itemKey(item)] ?? []).map(({ why }) => why))
+  const checking = reasons.filter((whys) => whys.includes('checking')).length
+  const unread = reasons.filter(
+    (whys) => !whys.includes('checking') && (whys.includes('unread') || whys.includes('unsure'))
+  ).length
+  return { ...(checking ? { checking } : {}), ...(unread ? { unread } : {}) }
+}
 
 function turnOf(item: BotItem, board: Board): TurnState {
   if (isSnoozed(item, board.loadedAt)) return 'snoozed'
@@ -273,6 +287,10 @@ export function threadView(thread: Thread, board: Board, answering: readonly Ite
     needsYou: entries.filter((one) => one.state === 'you').length,
     questions: entries.reduce((sum, one) => sum + (one.state === 'you' ? 1 + one.item!.moreQuestions : 0), 0),
     ready: entries.reduce((sum, one) => sum + one.ready, 0),
+    unsettled: unsettledOf(
+      entries.flatMap((one) => one.item ?? []),
+      board
+    ),
     unread: entries.filter((one) => one.state === 'unread').length,
     done: entries.every((one) => one.state === 'closed'),
     closedAt: Math.max(0, ...entries.map((one) => one.closed?.at ?? 0)),

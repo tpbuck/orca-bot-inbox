@@ -91,6 +91,8 @@ export function lineParts(
     gone ? plain(t().several.countNoLongerAsked(gone)) : null,
     questions ? need(unread ? strings.newQuestions(unread, questions) : strings.questions(questions)) : null,
     view.ready ? { text: strings.ready, tone: 'go' as const } : null,
+    view.unsettled.checking ? plain(strings.mergeChecking(view.unsettled.checking, view.ready > 0)) : null,
+    view.unsettled.unread ? plain(strings.mergeUnread(view.unsettled.unread)) : null,
     fresh ? need(strings.newItems(fresh)) : null,
     view.entries.some((one) => one.state === 'stalled') ? need(t().stall.group) : null
   ].filter((part) => part !== null)

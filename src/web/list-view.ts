@@ -5,6 +5,7 @@ import type { FilterKind, GroupKind } from '../focus'
 import { picturesToSee, whenLabel } from '../items'
 import { stallLabel } from '../stall'
 import { t } from '../i18n'
+import { readyCount } from '../merge'
 import type { BotItem } from '../protocol'
 import type { Hue } from '../topic'
 import { standingOf } from './drafts'
@@ -21,7 +22,7 @@ export function FilterBar({
   fresh,
   onClear
 }: {
-  listed: Pick<Listed, 'shown' | 'all' | 'hidden'>
+  listed: Pick<Listed, 'shown' | 'unsettled' | 'all' | 'hidden'>
   /** What is on, in words. */
   name: string
   /** How many of those it hides that wait on the person were not opened yet. */
@@ -29,10 +30,10 @@ export function FilterBar({
   onClear: () => void
 }) {
   const strings = t().list
-  const { shown, all, hidden } = listed
+  const { shown, unsettled, all, hidden } = listed
   return html`<div class="filter-on">
     <div class="filter-bar">
-      <b class="tabular">${strings.of(shown, all)}</b><span>${name}</span
+      <b class="tabular">${readyCount(shown, unsettled, strings.of(shown, all))}</b><span>${name}</span
       ><button onClick=${onClear}><${Icon} name="cross" size=${12} />${strings.showAll(all)}</button>
     </div>
     <p class=${hidden.length ? 'filter-hides need' : 'filter-hides'} role="status">
@@ -46,8 +47,8 @@ function Filters({ listed, filter, onFilter }: { listed: Listed; filter: Filter;
   const strings = t().list
   const { filterByTopic, filterByBot, anyBotChip, groups, bots } = t().panel
   const pick = (kind: FilterKind) => onFilter({ ...filter, kind: filter.kind === kind ? null : kind })
-  const named = (all: { name: string; count: number }[]) =>
-    all.map(({ name, count }) => ({ value: name, label: name, count }))
+  const named = (all: Listed['topics']) =>
+    all.map(({ name, count, ...unsettled }) => ({ value: name, label: name, count: readyCount(count, unsettled) }))
   const byBot = 'bot:'
   const byGroup = 'group:'
   const team = filter.group && listed.teams.find(({ id }) => id === filter.group!.id)
@@ -62,14 +63,14 @@ function Filters({ listed, filter, onFilter }: { listed: Listed; filter: Filter;
   }
   return html`<div class="filters" role="group" aria-label=${strings.filters}>
     ${listed.kinds.map(
-      ({ kind, count }) =>
+      ({ kind, count, ...unsettled }) =>
         html`<button
           key=${kind}
-          class=${`chip${count || filter.kind === kind ? '' : ' none'}`}
+          class=${`chip${count || filter.kind === kind || Object.keys(unsettled).length ? '' : ' none'}`}
           aria-pressed=${filter.kind === kind}
           onClick=${() => pick(kind)}
         >
-          ${strings.kinds[kind]}<span class="n tabular">${count}</span>
+          ${strings.kinds[kind]}<span class="n tabular">${readyCount(count, unsettled)}</span>
         </button>`
     )}
     <${ChipMenu}
@@ -88,7 +89,11 @@ function Filters({ listed, filter, onFilter }: { listed: Listed; filter: Filter;
       options=${[
         {
           label: groups,
-          options: listed.teams.map(({ id, name, count }) => ({ value: byGroup + id, label: name, count }))
+          options: listed.teams.map(({ id, name, count, ...unsettled }) => ({
+            value: byGroup + id,
+            label: name,
+            count: readyCount(count, unsettled)
+          }))
         },
         { label: bots, options: named(listed.bots).map((one) => ({ ...one, value: byBot + one.value })) }
       ]}
@@ -116,7 +121,13 @@ export function ItemsList({
 }) {
   const strings = t().list
   const on = isOn(filter)
-  const { all, groups, pinned, pinnedToo } = listed
+  const { all, groups, unsettled, pinned, pinnedToo, pinnedUnsettled } = listed
+  /** Why the filter has no row, in two sentences: that nothing fits it is said only once it is known. */
+  const none = unsettled.checking
+    ? [strings.stillChecking, strings.staysOn]
+    : unsettled.unread
+      ? [strings.notChecked, strings.triedAgain]
+      : [strings.noMatch(name), strings.staysOn]
   // it takes the keyboard only for want of a row: a press on a card's text would give it the keys of that card
   return html`<section
     class=${`items-list${on ? ' filtered' : ''}`}
@@ -134,8 +145,14 @@ export function ItemsList({
     <${Filters} listed=${listed} filter=${filter} onFilter=${onFilter} />
     <div class="list-body">
       ${children}
-      ${on && !groups.length ? html`<p class="empty"><strong>${strings.noMatch(name)}</strong><span class="muted">${strings.staysOn}</span></p>` : null}
-      ${on && pinnedToo ? html`<p class="muted small">${strings.pinnedToo(pinnedToo)}</p>` : null}
+      ${on && !groups.length ? html`<p class="empty"><strong>${none[0]}</strong><span class="muted">${none[1]}</span></p>` : null}
+      ${
+        Object.keys(pinnedUnsettled).length
+          ? html`<p class="muted small">${strings.pinnedMaybe(readyCount(pinnedToo, pinnedUnsettled))}</p>`
+          : on && pinnedToo
+            ? html`<p class="muted small">${strings.pinnedToo(pinnedToo)}</p>`
+            : null
+      }
     </div>
   </section>`
 }

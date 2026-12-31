@@ -1,5 +1,6 @@
 import { assert, test } from 'orca/testing'
 import { askedCommitsFrom, withCommits, withNewCommits, type AskedCommits } from './asked-commits'
+import { notReady } from './merge'
 import { item } from './test-fixtures'
 import type { BotItem, PrQuality } from './protocol'
 
@@ -82,6 +83,12 @@ test('a read names what is not the commit asked about, and what no commit is kno
   assert.deepEqual(marks({}), ['checking', null])
   assert.deepEqual(marks(null), ['checking', null])
   assert.deepEqual(marks(FIRST, { questionId: 'q2' }), ['checking', null])
+})
+
+test('a commit that no read to come can tell is said to be unknown, never checking for good', () => {
+  const why = (awaited: boolean) => notReady(withNewCommits(asking(), [read(42, 'aaa')], {}, () => awaited)[0]!)
+  assert.equal(why(true), 'checking')
+  assert.equal(why(false), 'unsure')
 })
 
 test('only what was written in this shape is read from the store', () => {

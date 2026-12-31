@@ -1,8 +1,19 @@
 // The list of what is not pinned: its groups, the filters over it and what each of them counts. A filter stays on
 // until the person clears it, so one that matches nothing any more matches nothing. Pure, tested in Node.
-import { FILTERS, GROUPS, byGroup, groupOf, needsYouNow, restOf, type FilterKind, type GroupKind } from '../focus'
+import {
+  FILTERS,
+  GROUPS,
+  byGroup,
+  groupOf,
+  needsYouNow,
+  restOf,
+  unsettledOf,
+  type FilterKind,
+  type GroupKind
+} from '../focus'
 import { choices, itemKey, type ItemKey } from '../items'
 import { t } from '../i18n'
+import type { Unsettled } from '../merge'
 import type { Board, BotItem } from '../protocol'
 import { topicOf } from '../topic'
 import type { Spot } from './layout'
@@ -19,29 +30,33 @@ export const NO_FILTER: Filter = { kind: null, topic: null, bot: null, group: nu
 
 export const isOn = (filter: Filter): boolean => Object.values(filter).some((part) => part !== null)
 
-type Count = { name: string; count: number }
+/** What a choice would show, with what may yet join it when that is what is ready to merge. */
+type Count = { name: string; count: number } & Unsettled
 
 export type Listed = {
   /**
    * The rows, by group; a group with none is left out. `count`: how many shown belong to it now, which a row that
    * keeps its place while it is open does not change.
    */
-  groups: { kind: GroupKind; items: BotItem[]; count: number }[]
+  groups: ({ kind: GroupKind; items: BotItem[]; count: number } & Unsettled)[]
   /** How many the filter fits now, those behind the snoozed line included. */
   shown: number
+  /** How many it may yet fit, while it is on what is ready to merge. */
+  unsettled: Unsettled
   /** Every open item not pinned. */
   all: number
   /** What each choice would show, with the other filters as they are. */
-  kinds: { kind: FilterKind; count: number }[]
+  kinds: ({ kind: FilterKind; count: number } & Unsettled)[]
   topics: Count[]
   bots: Count[]
   teams: (Count & { id: string })[]
   /** How many of all wait on the person, and those of them that are not among the rows. */
   waiting: number
   hidden: BotItem[]
-  /** The open items that are pinned, and how many of them the filter fits. */
+  /** The open items that are pinned, and how many of them the filter fits, or may yet. */
   pinned: number
   pinnedToo: number
+  pinnedUnsettled: Unsettled
 }
 
 /**
@@ -70,12 +85,24 @@ export function listOf(
     (by.topic === null || topicOf(item, board.areas) === by.topic) &&
     (by.bot === null || item.bot === by.bot) &&
     (by.group === null || members(by.group.id).includes(item.bot))
-  const count = (by: Partial<Filter>) => rest.filter((item) => fits(item, { ...filter, ...by })).length
+  const live = { ...board, loadedAt: now }
+  /** Of the items, how many may yet be ready to merge, for a filter on that: each stands in another group until then. */
+  const unsettledIn = (items: readonly BotItem[], by: Filter): Unsettled =>
+    by.kind === 'ready'
+      ? unsettledOf(
+          items.filter((item) => fits(item, { ...by, kind: null })),
+          live
+        )
+      : {}
+  const count = (by: Partial<Filter>) => {
+    const narrowed = { ...filter, ...by }
+    return { count: rest.filter((item) => fits(item, narrowed)).length, ...unsettledIn(rest, narrowed) }
+  }
   const shown = rest.filter(
     (item) => itemKey(item) === open?.key || fits(item, filter) || fits(item, filter, placeOf(item))
   )
   const inSight = new Set(shown)
-  const waiting = rest.filter((item) => needsYouNow(item, { ...board, loadedAt: now }))
+  const waiting = rest.filter((item) => needsYouNow(item, live))
   // what is chosen stays in its menu when nothing has that name any more
   const names = (all: string[], chosen: string | null) => choices(chosen === null ? all : [...all, chosen])
   const teams = board.groups.filter((group) => rest.some((item) => group.members.includes(item.bot)))
@@ -84,28 +111,36 @@ export function listOf(
     groups: GROUPS.map((kind) => ({
       kind,
       items: shown.filter((item) => placeOf(item) === kind).sort((a, b) => byGroup(kind, placed(a), placed(b))),
-      count: shown.filter((item) => kindOf.get(item) === kind).length
+      count: shown.filter((item) => kindOf.get(item) === kind).length,
+      ...(filter.kind === null || filter.kind === kind
+        ? unsettledIn(rest, { ...filter, kind: kind as FilterKind })
+        : {})
     })).filter(({ items }) => items.length > 0),
-    shown: count({}),
+    shown: count({}).count,
+    unsettled: unsettledIn(rest, filter),
     all: rest.length,
-    kinds: FILTERS.map((kind) => ({ kind, count: count({ kind }) })),
+    kinds: FILTERS.map((kind) => ({ kind, ...count({ kind }) })),
     topics: names(
       rest.map((item) => topicOf(item, board.areas)),
       filter.topic
-    ).map((name) => ({ name, count: count({ topic: name }) })),
+    ).map((name) => ({ name, ...count({ topic: name }) })),
     bots: names(
       rest.map((item) => item.bot),
       filter.bot
-    ).map((name) => ({ name, count: count({ bot: name, group: null }) })),
+    ).map((name) => ({ name, ...count({ bot: name, group: null }) })),
     teams: [...teams, ...(chosen && !teams.some(({ id }) => id === chosen.id) ? [chosen] : [])].map(({ id, name }) => ({
       id,
       name,
-      count: count({ bot: null, group: { id, name } })
+      ...count({ bot: null, group: { id, name } })
     })),
     waiting: waiting.length,
     hidden: waiting.filter((item) => !inSight.has(item)),
     pinned: board.items.length - rest.length,
-    pinnedToo: board.items.filter((item) => !listed.has(item) && fits(item, filter)).length
+    pinnedToo: board.items.filter((item) => !listed.has(item) && fits(item, filter)).length,
+    pinnedUnsettled: unsettledIn(
+      board.items.filter((item) => !listed.has(item)),
+      filter
+    )
   }
 }
 

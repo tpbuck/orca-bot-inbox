@@ -47,11 +47,11 @@ import { qualityReader } from './server/quality.ts'
 import { prKey, qualityByItem, qualityPrs, withPrsRead, type PrRef } from './quality.ts'
 import { mergePr } from './server/merge.ts'
 import { askedCommit, askedCommitsFrom, withCommits, withNewCommits, type AskedCommits } from './asked-commits.ts'
-import { isWordOver, mergeAnswer, prRef, saidReadyPrs, type Settled } from './merge.ts'
+import { isWordOver, mergeAnswer, prRef, saidReadyPrs, type Settled, type Unsettled } from './merge.ts'
 import { questionPictures, type AttachedPicture, type PicturePart } from './pictures.ts'
 import { fileReader, pictureReader } from './server/pictures.ts'
 import { closedSince, threadStore } from './server/threads.ts'
-import { changeThreads, needsYouNow, readyOn, withItems } from './focus.ts'
+import { changeThreads, needsYouNow, readyOn, unsettledOf, withItems } from './focus.ts'
 import { botReads, cli, loadClosed, onServer, type Environment, type Runner } from './server/bot-reads.ts'
 import { savedBoard } from './server/saved-board.ts'
 
@@ -734,7 +734,9 @@ export function attentionLine(
   waiting: readonly BotItem[],
   unread: readonly string[] = [],
   /** How many of them have a pull request to merge. */
-  ready = 0
+  ready = 0,
+  /** How many of the others may yet have one. */
+  { checking = 0, unread: unchecked = 0 }: Unsettled = {}
 ): {
   text: string
   tone: 'neutral' | 'warning'
@@ -743,7 +745,12 @@ export function attentionLine(
   const bots = new Set(waiting.map((item) => item.bot)).size
   // a bot that could not be read may hold more: the count says it is a floor
   const partial = unread.length ? '+' : ''
-  const more = `${ready ? `, ${t().toMerge(ready)}` : ''}${unread.length ? `\n${t().unreadable(unread)}` : ''}`
+  const merges = [
+    ready ? t().toMerge(ready) : null,
+    checking ? t().mayMerge(checking, ready > 0) : null,
+    unchecked ? t().mergeUnread(unchecked) : null
+  ].filter((part) => part !== null)
+  const more = `${merges.map((part) => `, ${part}`).join('')}${unread.length ? `\n${t().unreadable(unread)}` : ''}`
   return {
     text: `Bots ${waiting.length}${partial}`,
     tone: waiting.length ? 'warning' : 'neutral',
@@ -1020,11 +1027,20 @@ export default function activate(orca: OrcaWorkerApi): void {
     const items = raw.items.map((item) => withPrsRead(item, quality.lastRead))
     const mergedBoard = withMerges(await settleSnoozes({ ...raw, items }, now), await merges())
     const answeredBoard = withAnswers(mergedBoard, await answered(), now)
-    const asked = await askedCommits(raw)
+    // as read before the commits are looked at: one read since is not taken for one whose commit can't be told
     const read = qualityByItem(raw.items, codeRepos, quality.lastRead)
+    const due = new Set(
+      Object.values(read)
+        .flat()
+        .filter((one) => !quality.readNow(one))
+        .map(prKey)
+    )
+    const asked = await askedCommits(raw)
     for (const item of raw.items) {
       const own = read[itemKey(item)]
-      if (own) read[itemKey(item)] = withNewCommits(item, own, asked)
+      // a store that can't be read is asked again with the next board, a bot that can't be may stay away for days
+      const awaited = (pr: PrRef) => !asked || !!raw.reading?.includes(item.bot) || due.has(prKey(pr))
+      if (own) read[itemKey(item)] = withNewCommits(item, own, asked, awaited)
     }
     const board = {
       ...withStalls(answeredBoard, await nudges(), now),
@@ -1045,7 +1061,10 @@ export default function activate(orca: OrcaWorkerApi): void {
     const unread = [...unreadBots(board)]
     const failed = board.failures.map((failure) => failure.bot)
     await orca.host
-      .call('statusBar.update', { id: STATUS_ITEM, ...attentionLine(yours, failed, ready) })
+      .call('statusBar.update', {
+        id: STATUS_ITEM,
+        ...attentionLine(yours, failed, ready, unsettledOf(yours, board))
+      })
       .catch(() => undefined)
     const note = notificationOf(arrivals(known, waiting))
     known = nextKnown(known, waiting, unread)
@@ -1218,20 +1237,21 @@ export default function activate(orca: OrcaWorkerApi): void {
 
   // as the code health: never waited on. A card open now is told at once, the list as its reads come in
   function refreshQuality(items: readonly BotItem[], unfolded = false): void {
-    void quality
-      .refresh(
-        items.flatMap((item) => qualityPrs(item, codeRepos)),
-        { unfolded }
-      )
-      .then(
-        (changed) => {
-          if (!changed || !latestRead) return
-          if (unfolded) publishAgain()
-          else publishSoon()
-        },
-        (error: unknown) =>
-          orca.log(`pull request quality not read: ${error instanceof Error ? error.message : String(error)}`)
-      )
+    const toRead = (item: BotItem) => qualityPrs(item, codeRepos)
+    // whether these can be merged is asked for in the panel: until they are read, their number is not known
+    const first = items.flatMap((item) => {
+      const called = new Set(saidReadyPrs(item).map(prKey))
+      return toRead(item).filter((pr) => called.has(prKey(pr)))
+    })
+    void quality.refresh(items.flatMap(toRead), { unfolded, first }).then(
+      (changed) => {
+        if (!changed || !latestRead) return
+        if (unfolded) publishAgain()
+        else publishSoon()
+      },
+      (error: unknown) =>
+        orca.log(`pull request quality not read: ${error instanceof Error ? error.message : String(error)}`)
+    )
   }
 
   /** An item as its bot's computer gives it now, whatever the board holds; null once it is closed. */

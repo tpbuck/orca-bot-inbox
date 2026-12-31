@@ -2434,11 +2434,15 @@ test(
       async (on) => {
         const { root, change } = on
         await choose(on, /^\s*Ready to merge/)
-        for (const undecided of [() => ({ checking: true as const }), unknown]) {
+        for (const [undecided, bar] of [
+          // asked again within seconds: until then no number is known
+          [() => ({ checking: true as const }), /^checking 2 ?Ready to merge/],
+          [unknown, /^0 of 10 ?Ready to merge/]
+        ] as const) {
           say(undecided)
           await change(items)
           assert.deepEqual(rowsIn(root), [])
-          assert.match(words(root, '.filter-bar')[0]!, /^0 of 10 ?Ready to merge/)
+          assert.match(words(root, '.filter-bar')[0]!, bar)
           say(() => ({}))
           await change(items)
           assert.deepEqual(rowsIn(root), [4, 5])

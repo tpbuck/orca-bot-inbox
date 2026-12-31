@@ -23,6 +23,8 @@ const listed = (more: Partial<Listed> = {}): Listed => ({
   hidden: [],
   pinned: 8,
   pinnedToo: 0,
+  unsettled: {},
+  pinnedUnsettled: {},
   ...more
 })
 const NAME = 'Ready to merge, Tool Shed'
@@ -164,3 +166,42 @@ test('a row gives the bot once, the title, and when it moved, with its question 
     assert.deepEqual(arrows({ expanded: true }), ['row-arrow chevron up'])
     assert.equal(findAll(draw(ListLine(props)), withClass('unread')).length, 1)
   }))
+
+test('a count of what is ready to merge that is not known yet is no 0, in every language', async () => {
+  const seen = () => {
+    const drawn = list(
+      { kind: 'ready' },
+      {
+        shown: 0,
+        kinds: [{ kind: 'ready', count: 0, checking: 2 }],
+        bots: [{ name: 'Tool Shed', count: 1, checking: 1 }],
+        unsettled: { checking: 2 },
+        pinnedToo: 1,
+        pinnedUnsettled: { unread: 1 }
+      }
+    )
+    return {
+      chip: says([chips(drawn)[0]!]),
+      grey: withClass('none')(chips(drawn)[0]!),
+      bot: textOf([findAll(drawn, (node) => node.type === 'option').at(-1)!]),
+      bar: textOf(findAll(findAll(drawn, withClass('filter-bar')), (node) => node.type === 'b')),
+      all: says(drawn)
+    }
+  }
+  await inLanguage('en', () => {
+    const { chip, grey, bot, bar, all } = seen()
+    assert.deepEqual(
+      [chip.trim(), grey, bot, bar],
+      ['Ready to mergechecking 2', false, 'Tool Shed (1, checking 1 more)', 'checking 2']
+    )
+    assert.match(all, /Still checking what can be merged/)
+    assert.match(all, /In your pinned threads: 1, couldn't check 1\./)
+    assert.ok(!all.includes('Nothing matches'))
+  })
+  for (const language of ['fr', 'ko'] as const)
+    await inLanguage(language, () => {
+      const { chip, bar, all } = seen()
+      for (const text of [chip, bar]) assert.ok(!/(^|\D)0/.test(text) && text.includes('2'), text)
+      assert.ok(!/checking|merged/.test(all), all)
+    })
+})

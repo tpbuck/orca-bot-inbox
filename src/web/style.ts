@@ -631,6 +631,7 @@ kbd { font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px;
 .filters { display: flex; flex-wrap: wrap; gap: 6px; padding: 9px 12px; }
 .chip { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; min-height: 24px; padding: 2px 9px; border: 1px solid var(--input); border-radius: 999px; background: none; color: var(--fg); font-size: 12px; text-align: left; cursor: pointer; }
 .chip:hover { background: var(--hover); }
+button.chip { flex-wrap: wrap; row-gap: 0; }
 .chip .n { color: var(--muted-fg); }
 .chip.none { border-color: var(--border); color: var(--muted-fg); }
 .chip[aria-pressed="true"], .chip.on { background: var(--fg); border-color: var(--fg); color: var(--surface); font-weight: 600; }

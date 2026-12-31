@@ -67,14 +67,20 @@ export function withCommits(
 
 /**
  * What was read of the item's pull requests, marked where the commit is not the one its question was asked about, or
- * where that one is not known yet; `kept` is null while the store can't be read.
+ * where that one is not known yet, or can't be; `kept` is null while the store can't be read. `awaited` tells whether
+ * a read still to come may say which it is.
  */
-export function withNewCommits(item: BotItem, qualities: readonly PrQuality[], kept: AskedCommits | null): PrQuality[] {
+export function withNewCommits(
+  item: BotItem,
+  qualities: readonly PrQuality[],
+  kept: AskedCommits | null,
+  awaited: (pr: PrRef) => boolean = () => true
+): PrQuality[] {
   const called = new Set(calledReadyPrs(item).map(prKey))
   return qualities.map((quality) => {
     if (!called.has(prKey(quality)) || !quality.merge?.head) return quality
     const head = askedCommit(kept, item, quality)
-    if (head === undefined) return { ...quality, checking: true }
+    if (head === undefined) return { ...quality, ...(awaited(quality) ? { checking: true } : { unsure: true }) }
     return head === quality.merge.head ? quality : { ...quality, newCommits: true }
   })
 }

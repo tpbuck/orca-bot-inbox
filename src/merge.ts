@@ -11,16 +11,27 @@ import { prKey, type PrRef } from './quality.ts'
 /**
  * Why a pull request is not ready to merge: `checking` while it is read or GitHub still works it out, `unread`
  * when what the rule needs could not be read, `cancelled` when checks were and none failed, `commits` when it has
- * new ones since its bot called it ready.
+ * new ones since its bot called it ready, `unsure` when it can't be known whether it has.
  */
 export type NotReady =
-  'checking' | 'draft' | 'commits' | 'conflict' | 'unknown' | 'checks' | 'cancelled' | 'running' | 'changes' | 'unread'
+  | 'checking'
+  | 'draft'
+  | 'commits'
+  | 'conflict'
+  | 'unknown'
+  | 'checks'
+  | 'cancelled'
+  | 'running'
+  | 'changes'
+  | 'unread'
+  | 'unsure'
 
 /** Why GitHub, as last read, does not find the pull request ready to merge, or null when it does. */
 export function notReady(quality: PrQuality): NotReady | null {
   if (quality.state === 'draft') return 'draft'
   if (quality.state === 'reading' || quality.checking) return 'checking'
   if (quality.newCommits) return 'commits'
+  if (quality.unsure) return 'unsure'
   if (!quality.checks || !quality.merge?.head) return 'unread'
   if (quality.merge.mergeable === 'CONFLICTING') return 'conflict'
   if (quality.merge.mergeable !== 'MERGEABLE') return 'unknown'
@@ -110,6 +121,23 @@ export function waitingPrs(
     const why = wordOver(item, pr) ?? (quality ? notReady(quality) : 'checking')
     return why ? [{ pr, why }] : []
   })
+}
+
+/**
+ * How many items may yet be ready to merge, beside those that are: `checking` while a pull request its bot calls
+ * ready is read, `unread` when it could not be. One that is 0 is left out.
+ */
+export type Unsettled = { checking?: number; unread?: number }
+
+/** How many items are ready to merge, in words that never give a number not known yet as 0; `known` words that number. */
+export function readyCount(count: number, { checking = 0, unread = 0 }: Unsettled, known = String(count)): string {
+  const strings = t().merge.count
+  const parts = [
+    count || !(checking || unread) ? known : null,
+    checking ? strings.checking(checking, count > 0) : null,
+    unread ? strings.unread(unread) : null
+  ]
+  return parts.filter((part) => part !== null).join(', ')
 }
 
 /** A pull request as people and `gh` name it: `owner/repo#12`. */

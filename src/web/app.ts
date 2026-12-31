@@ -37,7 +37,7 @@ import { FilterBar, ItemsList, LineActs, ListLine } from './list-view'
 import { StallLine, type NudgeState } from './meta-view'
 import { StatusLine, StatusPanel } from './status-view'
 import { closeConfirms, isMerging, nextMerge, requestMerge, type MergeEntry, type MergeStep } from './merge-view'
-import { prRef, readyPrs, type MergeablePr } from '../merge'
+import { prRef, readyCount, readyPrs, type MergeablePr } from '../merge'
 import { prKey } from '../quality'
 import { ViewSwitch, type Tab } from './nav-view'
 import { Icon } from './icon'
@@ -1497,7 +1497,7 @@ export function App() {
   const machineStalls = filtered ? [] : machineStallsOf(board)
   /** The rows of a group under its heading, which a filter for that group has said already. */
   const groupRows = (kind: GroupKind) => {
-    const { items, count } = listed.groups.find((group) => group.kind === kind) ?? { items: [], count: 0 }
+    const { items, count, ...unsettled } = listed.groups.find((group) => group.kind === kind) ?? { items: [], count: 0 }
     if (!items.length) return []
     const rows = (some: readonly BotItem[]) => some.map((item) => rowOf(item, live!, actions, null, kind))
     if (kind === 'snoozed')
@@ -1512,7 +1512,9 @@ export function App() {
       ]
     return filter.kind === null || listed.groups.length > 1
       ? [
-          html`<li key=${kind} class="part">${list.kinds[kind]} <span class="tabular">${count}</span></li>`,
+          html`<li key=${kind} class="part">
+            ${list.kinds[kind]} <span class="tabular">${readyCount(count, unsettled)}</span>
+          </li>`,
           ...rows(items)
         ]
       : rows(items)
