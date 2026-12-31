@@ -10,6 +10,7 @@ test('a file a bot attached is named in the text, not given by its path', () => 
     [`Read @${nas('plan.md')} first.`, 'Read plan.md first.'],
     [`Read "@${mac('the plan.md')}", either way.`, 'Read "the plan.md", either way.'],
     [`@${nas('plan.md')}\n@${nas('beds.tar.gz')}`, 'plan.md\nbeds.tar.gz'],
+    [`Both:\n\n@"${mac('the plan.md')}"\n@"${mac('beds.tar.gz')}" now`, 'Both:\n\nthe plan.md\nbeds.tar.gz now'],
     [`See C:\\orca\\agent-session-attachments\\${ID}\\plan.md.`, 'See plan.md.'],
     [`In \`${nas('plan')}\``, 'In `plan`'],
     ['Read /home/gardener/plan.md and a/b.', 'Read /home/gardener/plan.md and a/b.']

@@ -29,8 +29,12 @@ function named(text: string, onFile: (name: string) => void = () => undefined): 
     if (file && start) {
       const name = label(file[1]!)
       onFile(name)
-      done += rest.slice(0, at - start[0].length) + name
+      const before = rest.slice(0, at - start[0].length)
       rest = rest.slice(at + file[0].length)
+      // a path with a space in it is quoted after its `@`: both go with the path
+      const quoted = before.endsWith('@"') && rest.startsWith('"')
+      done += (quoted ? before.slice(0, -2) : before) + name
+      if (quoted) rest = rest.slice(1)
     } else {
       done += rest.slice(0, at + FOLDER.length)
       rest = rest.slice(at + FOLDER.length)

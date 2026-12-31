@@ -99,7 +99,11 @@ function OpenFile({
       open = false
     }
   }, [tries])
-  return html`<${LargeDialog} label=${file.name} keeps=".large-text, .large-button, .file-why" onClosed=${onClosed}>
+  return html`<${LargeDialog}
+    label=${file.name}
+    keeps=".large-text, .large-page, .large-button, .file-why"
+    onClosed=${onClosed}
+  >
     ${(close: () => void) =>
       html`<div class="large-head">
           <span class="large-name">${file.name}</span>
