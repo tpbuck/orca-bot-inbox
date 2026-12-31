@@ -101,7 +101,7 @@ const lineOf = (
 ) =>
   lineParts(
     threadView(thread, board(items, [thread], fields)),
-    { leaving: false, draft: undefined, ready: () => false, ...held },
+    { leaving: false, draft: undefined, ready: () => false, fresh: () => false, ...held },
     NOW
   ).map(({ text, tone }) => (tone ? `${tone}: ${text}` : text))
 const working = { ...beds, status: 'in_progress' as const, question: null, questionId: null }
@@ -113,10 +113,17 @@ test('a line says how many questions wait, and how far an answer begun on them i
   inLanguage('en', () => {
     assert.deepEqual(lineOf([beds]), ['need: 1 question'])
     assert.deepEqual(lineOf([{ ...beds, moreQuestions: 2 }, bin]), ['need: 4 questions'])
+    const fresh = (one: BotItem) => one === beds
+    assert.deepEqual(lineOf([beds], { fresh }), ['need: New question'])
+    assert.deepEqual(lineOf([beds, { ...bin, moreQuestions: 1 }], { fresh }), ['need: 3 questions, 1 new'])
     const asks = ['Snap?', 'Wide?'].map((question) => ({ question, replies: [] }))
     const draft = startDraft('q1', asks, NOW)
     assert.deepEqual(lineOf([beds], { draft }), ['need: 1 question'], 'nothing answered yet')
     assert.deepEqual(lineOf([beds], { draft: { ...draft, typed: { 'Snap?': 'only' } } }), ['need: Answer begun'])
+    assert.deepEqual(lineOf([beds], { fresh, draft: { ...draft, typed: { 'Snap?': 'only' } } }), [
+      'need: Answer begun',
+      'need: New question'
+    ])
     assert.deepEqual(lineOf([beds], { draft: { ...draft, held: { 'Snap?': 'Yes' } } }), ['need: 1 of 2 answered'])
     const all = { ...draft, held: { 'Snap?': 'Yes', 'Wide?': 'No' } }
     assert.deepEqual(lineOf([beds], { draft: all }), ['need: Answered, not sent'])
@@ -295,7 +302,7 @@ test('what a bot of the thread opened since is offered: Add, Leave out, one line
     }
     const pressed: string[] = []
     const one = show([fresh[0]!], pressed)
-    assert.match(textOf(one), /1 new from Garden Builder, not in this thread: Colour 1\s*Needs your answer/)
+    assert.match(textOf(one), /1 new from Garden Builder, not in this thread: item 71 Colour 1\s*Needs your answer/)
     press(findAll(one, labelled('Add Colour 1 to this thread'))[0]!)
     press(findAll(one, labelled('Leave Colour 1 out of this thread'))[0]!)
     assert.deepEqual(pressed, ['add 71', 'leave 71'])
@@ -364,6 +371,7 @@ function drawnThread(
     expanded,
     quality: [],
     fresh: false,
+    isNew: () => false,
     selected: false,
     snoozedHere: false,
     openNote: null,

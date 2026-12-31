@@ -23,9 +23,20 @@ import {
   type Drafts
 } from './drafts'
 import { EvidencePane, opensByItself } from './evidence-view'
-import { NO_PLACE, cardsOpen, placeFrom, roomOf, withEvidence, type ListKind, type Place } from './layout'
+import {
+  NO_PLACE,
+  cardsOpen,
+  mayOpen,
+  placeFrom,
+  roomOf,
+  withClosed,
+  withEvidence,
+  withOpened,
+  type ListKind,
+  type Place
+} from './layout'
 import { ListPane, NotPinned, PileLine, listName, recentHeading } from './piles-view'
-import { RowMeta, StallLine, type NudgeState } from './meta-view'
+import { ItemNumber, RowMeta, StallLine, type NudgeState } from './meta-view'
 import { StatusLine, StatusPanel } from './status-view'
 import { closeConfirms, nextMerge, requestMerge, type MergeEntry, type MergeStep } from './merge-view'
 import { prRef, readyPrs, undecided, type MergeablePr } from '../merge'
@@ -48,6 +59,7 @@ import {
   pileOrder,
   readyOn,
   restOf,
+  stillYours,
   threadView,
   turnsOf,
   type PileKind,
@@ -117,6 +129,7 @@ export function Row({
   snoozedHere,
   quality,
   fresh,
+  isNew,
   quick,
   answers,
   selected,
@@ -157,6 +170,8 @@ export function Row({
   /** What the item's pull requests do to the code health counts. */
   quality: PrQuality[]
   fresh: boolean
+  /** The same of any item of its thread. */
+  isNew: (item: BotItem) => boolean
   quick: QuickState | undefined
   answers: Answer[] | undefined
   selected: boolean
@@ -204,7 +219,8 @@ export function Row({
                       {
                         leaving: quick === 'pending',
                         draft,
-                        ready: (one) => one === item && readyPrs(item, quality).length > 0
+                        ready: (one) => one === item && readyPrs(item, quality).length > 0,
+                        fresh: isNew
                       },
                       now
                     )
@@ -225,9 +241,8 @@ export function Row({
             : html` <span class=${fresh ? 'unread on' : 'unread'} title=${fresh ? strings.newSince : undefined}
                   >${fresh ? html`<span class="visually-hidden">${strings.newPrefix}</span>` : null}</span
                 >
-                <span class="title"
-                  >${expanded ? html`<span class="number tabular">${item.number}</span>` : null}${item.title}</span
-                >
+                <${ItemNumber} number=${item.number} />
+                <span class="title">${item.title}</span>
                 <span class="age tabular">${whenLabel(item.activityAt, now)}</span>
                 ${
                   expanded || !ask
@@ -393,6 +408,7 @@ function rowOf(
     snoozedHere=${board.snoozedHere.includes(itemKey(item))}
     quality=${board.quality[itemKey(item)] ?? []}
     fresh=${actions.fresh(item)}
+    isNew=${actions.fresh}
     quick=${actions.quick(item)}
     answers=${actions.answers(item)}
     selected=${actions.selected === itemKey(item)}
@@ -642,8 +658,6 @@ export function App() {
   )
   const moveTo = (change: Partial<Place>) => setPlace((now) => ({ ...now, ...change }))
   const { editing } = place
-  // a card folded on a wide panel stays so until its width changes
-  useEffect(() => setPlace((now) => (now.chosen === null ? { ...now, chosen: undefined } : now)), [room])
   useEffect(() => {
     if (board && draftsRead) setDrafts((all) => stillWanted(all, board))
   }, [board, draftsRead])
@@ -657,17 +671,19 @@ export function App() {
 
   const pinned = (board?.threads.length ?? 0) > 0
   const threads = live ? live.threads.map((thread) => threadView(thread, live, answering)) : []
-  // the thread open by itself stays the same one while it waits on the person
-  const lastMain = useRef<ItemKey | null>(null)
+  const { yours, bots } = turnsOf(threads)
   const open = cardsOpen(
-    place,
+    { ...place, reading: stillYours(yours, place.reading) },
     threads.map((view) => ({ state: view.state, keys: view.entries.map(itemKey) })),
     // with threads pinned, an item in none of them opens in the list, beside whatever is open here
     new Set(pinned ? board!.threads.flatMap((thread) => thread.items.map(itemKey)) : board?.items.map(itemKey)),
     pinned ? room : 'narrow',
-    placeRead ? openByItself(turnsOf(threads).yours, lastMain.current) : null
+    placeRead ? openByItself(mayOpen(place.closed, yours)) : null
   )
-  lastMain.current = open.main
+  // the thread open by itself stays the same one while it waits on the person, also once the panel was closed
+  useEffect(() => {
+    if (board && placeRead && pinned && room !== 'narrow' && place.reading !== open.main) moveTo({ reading: open.main })
+  }, [board, placeRead, pinned, room, place.reading, open.main])
   const rest = board && pinned ? restOf(board).items : []
   /** The item open in the list of what is not pinned. */
   const listItem = place.list ? (rest.find((item) => itemKey(item) === place.item) ?? null) : null
@@ -721,19 +737,20 @@ export function App() {
           document.querySelector<HTMLElement>('.np-all'))
     )
   }
-  /** Folds the card if it is open: the one folded by hand stays so, one that is done with gives way to the next. */
+  const threadOf = (key: ItemKey) => threads.find((one) => one.entries.some((each) => itemKey(each) === key))
+  /** Folds the card if it is open: one folded by hand stays so, one that is done with gives way to the next. */
   const fold = (key: ItemKey, byHand = false) =>
-    setPlace((now) => ({
-      ...now,
-      aside: now.aside === key ? null : now.aside,
-      item: now.item === key ? null : now.item,
-      chosen:
-        now.chosen === key || (now.chosen === undefined && open.main === key && byHand)
-          ? byHand && key === open.main
-            ? null
-            : undefined
-          : now.chosen
-    }))
+    setPlace((now) => {
+      const next = {
+        ...now,
+        chosen: now.chosen === key ? null : now.chosen,
+        // where one card shows at a time, the one it hid stays away once it is closed
+        aside: now.aside === key || (byHand && room === 'narrow') ? null : now.aside,
+        item: now.item === key ? null : now.item
+      }
+      const view = byHand ? threadOf(key) : undefined
+      return view && isYourTurn(view) ? withClosed(next, threads, view) : next
+    })
   const [details, setDetails] = useState<Record<ItemKey, DetailState>>({})
   const [openNote, setOpenNote] = useState<{ key: ItemKey; text: string } | null>(null)
 
@@ -945,15 +962,17 @@ export function App() {
     const key = itemKey(item)
     if (isOpen(item)) return fold(key, true)
     markSeen(item)
-    const view = threads.find((one) => one.entries.some((each) => itemKey(each) === key))
+    const view = threadOf(key)
     // an item not pinned opens in the list, whatever the threads show; a thread of the bots beside yours
     if (pinned && !view) moveTo({ item: key, list: place.list ?? listOf(item) })
     else
-      moveTo(
-        room !== 'narrow' && view && !isYourTurn(view)
+      setPlace((now) => ({
+        ...now,
+        closed: view ? withOpened(now.closed, threads, view) : now.closed,
+        ...(room !== 'narrow' && view && !isYourTurn(view)
           ? { aside: key }
-          : { chosen: key, ...(room === 'narrow' ? { aside: null } : {}) }
-      )
+          : { chosen: key, ...(room === 'narrow' ? { aside: null } : {}) })
+      }))
     setOpenedFromNeedsYou(item.status === 'needs_you' ? key : null)
     setOpenNote(null)
     if (details[key]?.status !== 'ready') await readDetail(item)
@@ -1151,7 +1170,13 @@ export function App() {
   async function addItem(item: BotItem, thread: { id: string; name: string }, fromCard = false): Promise<void> {
     const rows = [...document.querySelectorAll<HTMLButtonElement>('button.item[data-key]')]
     const at = rows.findIndex((row) => row.dataset.key === itemKey(item))
-    const { bot, number, title } = item
+    const { bot, number, title, questionId } = item
+    // the person has just seen what it asks: a card they closed does not open for it
+    if (questionId)
+      setPlace((now) => {
+        const asks = now.closed[thread.id]
+        return asks ? { ...now, closed: { ...now.closed, [thread.id]: [...asks, questionId] } } : now
+      })
     if (!isPinned(await changeThread({ do: 'add', thread: thread.id, bot, number }), item)) return
     say(t().focus.added(title, thread.name))
     fold(itemKey(item))
@@ -1527,7 +1552,6 @@ export function App() {
     open=${statusOpen}
     onToggle=${() => setStatusOpen(!statusOpen)}
   />`
-  const { yours, bots } = turnsOf(threads)
   const openAt = yours.findIndex((view) => view.entries.some((one) => itemKey(one) === open.main))
   const snoozedShown = view.snoozed.filter((item) => snoozedOpen || itemKey(item) === openInView)
   // the list: everything, or with threads pinned what is in none of them
@@ -1612,7 +1636,10 @@ export function App() {
     </${ListPane}>`
   const needsYou = waitsOnYou(board.items, live!)
   const mainDetail = docked && details[itemKey(docked)]
-  return html`<main class=${docks ? `wide ${room}` : ''}>
+  // one width for every number, so that the titles after them start at one edge
+  const numbers = [...board.items, ...board.closed, ...board.threads.flatMap((thread) => thread.items)]
+  const digits = Math.max(...numbers.map((one) => String(one.number).length), 1)
+  return html`<main class=${docks ? `wide ${room}` : ''} style=${`--number: ${digits}ch`}>
     <div class="header">
       <${ViewSwitch}
         tab=${tab}
@@ -1735,13 +1762,15 @@ export function App() {
                     </h2>
                     ${yours.length ? null : html`<p class="turn-none">${t().turn.none}</p>`}
                     <ul class="threads">
-                      ${yours.slice(0, openAt + 1).map(cardOf)}
                       ${
-                        openAt >= 0 && openAt < yours.length - 1
-                          ? html`<li class="turn-next" key="next">${t().turn.next}</li>`
-                          : null
+                        // one list, so that a card stays the same element, with the keyboard, as it opens
+                        yours.flatMap((view, at) => [
+                          cardOf(view),
+                          ...(at === openAt && at < yours.length - 1
+                            ? [html`<li class="turn-next" key="next">${t().turn.next}</li>`]
+                            : [])
+                        ])
                       }
-                      ${yours.slice(openAt + 1).map(cardOf)}
                     </ul>
                   </section>
                   <div class="side">

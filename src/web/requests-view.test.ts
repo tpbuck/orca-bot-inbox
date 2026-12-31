@@ -129,7 +129,7 @@ test('what waits on you in a request is one press from its card', () => {
   const waiting = item({ number: 7, title: 'Pick the seed list' })
   const drawn = card({ row: row({ waiting, moreWaiting: 2 }), onOpenItem: (ref) => opened.push(ref) })
   const [line] = findAll(drawn, withClass('request-waiting'))
-  assert.equal(textOf([line!]), "T'attend : Pick the seed list et 2 autres")
+  assert.equal(textOf([line!]), "T'attend : carte 7 Cofounder Pick the seed list et 2 autres")
   const [link] = findAll([line!], (node) => node.type === 'a')
   ;(link!.props.onClick as (event: unknown) => void)({
     preventDefault: () => undefined,
@@ -207,7 +207,7 @@ test('a request whose items’ pull requests failed a check or made a count wors
     const [list] = findAll(unfolded, withClass('request-factory-items'))
     assert.equal(
       textOf([list!]).replace(/\s+/g, ' ').trim(),
-      'Weed the beds #42 1 check failed (e2e), design errors up 2'
+      'item 2 Weeder Weed the beds #42 1 check failed (e2e), design errors up 2'
     )
     const [link] = findAll([list!], (node) => node.type === 'a' && textOf([node]) === 'Weed the beds')
     ;(link!.props.onClick as (event: unknown) => void)({
@@ -284,4 +284,29 @@ test('an item of a request names it in a small line, and says when the request c
     assert.equal(textOf(drawn), 'Part of Compost rota · request not found')
     assert.ok(withClass('part-of')(drawn[0] as Drawn))
   })
+})
+
+test('a request and every item it names start with their number, and the bot whose count it is stands beside it', () => {
+  const drawn = card({
+    open: true,
+    row: row({
+      number: 42,
+      children: [{ bot: 'Weeder', number: 7, title: 'Weed the beds', status: 'done', open: false }],
+      waiting: item({ bot: 'Tool Shed', number: 120, title: 'Buy a hoe' }),
+      factory: { summary: ['1 failed'], items: [{ bot: 'Sower', number: 8, title: 'Sow', prs: [] }] }
+    })
+  })
+  const heads = ['request-head', 'request-waiting', 'request-factory-items', 'request-items']
+  assert.deepEqual(
+    heads.map((part) => {
+      const [found] = findAll(drawn, withClass(part))
+      return [textOf(findAll([found!], withClass('number'))), textOf(findAll([found!], withClass('name')))]
+    }),
+    [
+      ['carte 42', 'Seed Keeper'],
+      ['carte 120', 'Tool Shed'],
+      ['carte 8', 'Sower'],
+      ['carte 7', 'Weeder']
+    ]
+  )
 })

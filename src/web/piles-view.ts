@@ -9,7 +9,7 @@ import type { Hue } from '../topic'
 import type { QuickState } from './card-view'
 import { Icon } from './icon'
 import type { ListKind } from './layout'
-import { NamePill } from './meta-view'
+import { ItemNumber, NamePill } from './meta-view'
 import { moreAsksLabel } from './view'
 
 /** Whether the questions stand beside another pile: they are the other ones then. */
@@ -126,7 +126,7 @@ export function ListPane({
   </section>`
 }
 
-/** One item in a pile's list: its bot, its title and when it last moved; its question under it. */
+/** One item in a pile's list: its number, its bot, its title and when it last moved; its question under it. */
 export function PileLine({
   item,
   ready,
@@ -160,7 +160,11 @@ export function PileLine({
           : null
   return html`<span class=${fresh ? 'unread on' : 'unread'} title=${fresh ? strings.newSince : undefined}
       >${fresh ? html`<span class="visually-hidden">${strings.newPrefix}</span>` : null}</span
-    ><${NamePill} name=${item.bot} label=${room ? strings.inGroup(item.bot, room) : item.bot} colors=${colors} />
+    ><${ItemNumber} number=${item.number} /><${NamePill}
+      name=${item.bot}
+      label=${room ? strings.inGroup(item.bot, room) : item.bot}
+      colors=${colors}
+    />
     <span class="title">${item.title}</span>
     ${expanded ? null : html`<span class="when tabular">${whenLabel(item.activityAt, now)}</span>`}
     <span class=${`row-arrow chevron${expanded ? ' up' : ''}`}><${Icon} name="chevron" size=${12} /></span>
