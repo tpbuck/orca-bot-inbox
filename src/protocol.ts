@@ -204,6 +204,8 @@ export type ItemDetail = {
    * it is opened, the others its text names, by name, and the paired server they are on; null for this computer.
    */
   files: { attached: QuestionFile[]; names: string[]; on: string | null }
+  /** The pull requests its question calls ready to merge on a line that does not count, and why (src/ready-lines.ts). */
+  uncounted: { number: number; why: 'place' | 'form' }[]
 }
 
 /** A computer whose factory watchdog writes a status file: this laptop, or the NAS (read over ssh). */

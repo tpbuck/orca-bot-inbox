@@ -426,7 +426,7 @@ test('a nudge by hand on items read hours ago goes by what the item is now', asy
   assert.equal(nudges().length, before)
 })
 
-test('a merge on an old copy never answers a question asked since', async () => {
+test('a merge pressed on an old copy is not made once its bot asked something else since', async () => {
   allAnswer()
   const link = {
     kind: 'pr',
@@ -452,7 +452,7 @@ test('a merge on an old copy never answers a question asked since', async () => 
   showsItem(11, asks('unseen', 'Did you merge #42?'), 'NAS')
   const pr = { repo: 'example/garden-app', pr: 42, head: 'a1', base: 'main' }
   const merge = await worker!.request('pr.merge', { number: 11, bot: 'Weeder', server: 'NAS', ...pr })
-  assert.deepEqual(merge, { merged: true, told: true, answered: false })
+  assert.deepEqual(merge, { merged: false, reason: 'Nothing was merged: Weeder has asked something else since' })
 })
 
 for (const [what, spoil] of [

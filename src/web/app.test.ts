@@ -76,6 +76,8 @@ type World = {
   files?: (id: string) => PicturePart
   /** Until when the reads of an item take. */
   itemsRead?: Promise<void>
+  /** Until when an answer takes to leave. */
+  answersTake?: Promise<void>
   /** Why an answer is refused; null when it is taken. */
   refuses?: () => string | null
   /** The bots still being read. */
@@ -102,6 +104,7 @@ async function panel(
     details = () => ({}),
     files = () => ({ state: 'waiting' }),
     itemsRead,
+    answersTake,
     refuses = () => null,
     reading = () => [],
     at,
@@ -176,6 +179,7 @@ async function panel(
         brief: null,
         pictures: [{ id: 'p1', name: 'Bed map' }],
         files: { attached: [], names: [], on: null },
+        uncounted: [],
         ...details(number, bot)
       }
     }
@@ -185,7 +189,9 @@ async function panel(
     results: {
       'plugin.request': async ({ name, input }: { name: string; input: unknown }) => {
         if (name === 'item.show') await itemsRead
-        return { output: answerTo(name, input) }
+        const output = answerTo(name, input)
+        if (name === 'item.answer') await answersTake
+        return { output }
       },
       'storage.get': ({ key }: { key: string }) => ({ value: stored.get(key) ?? null }),
       'storage.set': ({ key, value }: { key: string; value: unknown }) => (stored.set(key, value), { ok: true })
@@ -536,7 +542,11 @@ test(
         assert.deepEqual([rowsIn(root), inList()], [[3], []], 'the filter hides the open card, which folds')
         await fire('item.focus', { bot: BOT, number: 5 })
         assert.deepEqual(inList(), [`${BOT}#5`])
-        assert.match(words(root, '.filter-bar')[0]!, /^2 of 3 ?Last hour/, 'the filter stays on')
+        assert.match(
+          words(root, '.filter-bar')[0]!,
+          /^1 of 3 ?Last hour/,
+          'the filter stays on, and counts what it fits'
+        )
         // asked for by its row alone, it is not opened when that is there
         await fire('item.focus', { bot: BOT, number: 3, unfold: false })
         await settle(200)
@@ -834,6 +844,73 @@ test(
         },
         quality,
         result
+      )
+  })
+)
+
+test(
+  'a merge takes back an answer that has not left yet, and waits for none that is on its way',
+  inEnglish(async () => {
+    const { item: one, quality } = toMerge(1)
+    for (const leaving of [false, true])
+      await panel(
+        [one],
+        [],
+        async ({ root, asked, press, settle }) => {
+          root.all('button.item')[0]!.press()
+          await settle()
+          await press('No')
+          if (leaving) await settle(5_500)
+          await press('Merge example/garden-app#42')
+          await press('Merge')
+          if (leaving) assert.match(root.text, /not merged:.*your answer to Garden Builder was sent, or is on its way/)
+          await settle(7_000)
+          assert.deepEqual(
+            asked.filter(({ name }) => name === 'item.answer' || name === 'pr.merge').map(({ name }) => name),
+            [leaving ? 'item.answer' : 'pr.merge'],
+            'the bot gets one of the two'
+          )
+        },
+        quality,
+        { merged: true, told: true, answered: true },
+        { answersTake: new Promise((done) => setTimeout(done, 1_500)) }
+      )
+  })
+)
+
+test(
+  'a line that calls a pull request ready and does not count is told of on the card, while it asks you',
+  inEnglish(async () => {
+    const uncounted = [
+      { number: 42, why: 'place' as const },
+      { number: 43, why: 'form' as const }
+    ]
+    const detail = { questionId: 'q1', uncounted }
+    for (const [item, told] of [
+      [ask(1), true],
+      [ask(1, { status: 'waiting', answeredAt: NOW }), false]
+    ] as const)
+      await panel(
+        [item],
+        [],
+        async ({ root, settle }) => {
+          root.all('button.item')[0]!.press()
+          await settle()
+          const lines = root.all('.not-ready li').map((line) => line.text.trim())
+          assert.equal(lines.length, told ? 2 : 0)
+          if (!told) return
+          assert.match(
+            lines[0]!,
+            /^#42 · No Merge button: its "Ready to merge" line stands in code, a quote or a comment$/
+          )
+          assert.match(
+            lines[1]!,
+            /^#43 · No Merge button: its "Ready to merge" line must hold its full GitHub address and nothing else$/
+          )
+        },
+        {},
+        {},
+        { details: () => detail }
       )
   })
 )
@@ -2544,7 +2621,7 @@ test(
         say(unknown)
         await change(items)
         assert.deepEqual(rowsIn(root), [4])
-        assert.match(words(root, '.filter-bar')[0]!, /^1 of 10/)
+        assert.match(words(root, '.filter-bar')[0]!, /^0 of 10/, 'what is open stays, and is not ready')
       },
       quality,
       {},
@@ -2585,7 +2662,7 @@ test(
 )
 
 test(
-  'an item answered in the list stays there until it folds, and is counted as long as it is there',
+  'an item answered in the list stays there until it folds, and is counted where it belongs',
   inEnglish(() =>
     panel(
       [ask(1), ask(2), ask(3), ask(4)],
@@ -2596,7 +2673,7 @@ test(
         await pressItem(on, 3)
         await change([ask(1), ask(2), answered(3, { activityAt: NOW + 5 }), ask(4)])
         assert.deepEqual(rowsIn(root), [2, 3, 4], 'where it was, though it moved last')
-        assert.match(words(root, '.filter-bar')[0]!, /^3 of 3/)
+        assert.match(words(root, '.filter-bar')[0]!, /^2 of 3/)
         await pressItem(on, 3)
         assert.deepEqual(rowsIn(root), [2, 4])
         assert.match(words(root, '.filter-bar')[0]!, /^2 of 3/)
@@ -2757,7 +2834,7 @@ test(
         // past midnight nothing is of today: the card being read stays, and its filter with it
         await pass(13 * HOUR)
         assert.deepEqual(listed(root), [3])
-        assert.match(words(root, '.filter-bar')[0]!, /^1 of 4 ?Earlier today/)
+        assert.match(words(root, '.filter-bar')[0]!, /^0 of 4 ?Earlier today/)
         assert.match(inbox(), /Inbox\s*5/)
         await choose(on, /^\s*Show all/)
         await pressItem(on, 3)

@@ -12,6 +12,7 @@ const detail: ItemDetail = {
   history: [],
   brief: null,
   pictures: [],
+  uncounted: [],
   files: { attached: [], names: [], on: null }
 }
 const [seven, eight, nine] = ['Cofounder#7', 'Cofounder#8', 'Cofounder#9']

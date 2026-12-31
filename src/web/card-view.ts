@@ -2,7 +2,7 @@
 // question and its replies, then what else can be done with it. The answers given so far live in a draft the
 // panel keeps (drafts.ts); nothing here is lost when the page closes, and nothing is sent by that.
 import { html, useEffect, useRef, useState } from '../vendor/preact.mjs'
-import { isSnoozed, itemKey } from '../items'
+import { asksForYou, isSnoozed, itemKey } from '../items'
 import { t } from '../i18n'
 import type { BotItem, FocusRequest, ItemDetail, PrQuality } from '../protocol'
 import { MAX_REPLY, plainText } from '../detail'
@@ -447,7 +447,12 @@ export function Detail({
       onCancel=${(pr: MergeablePr) => merge.onStep(pr, 'cancel')}
       onLook=${(pr: MergeablePr) => merge.onStep(pr, 'look')}
     />
-    <${NotReadyLines} item=${item} quality=${quality} merges=${merge.entries} />`
+    <${NotReadyLines}
+      item=${item}
+      quality=${quality}
+      merges=${merge.entries}
+      uncounted=${asksForYou(item) && !replaced ? detail.uncounted : []}
+    />`
   // a merge that may not be all the question asks leaves it open: one press says so, unless a reply already does, or
   // the question takes several answers
   const openAsk = openIndex === null || replaced ? undefined : asks[openIndex]

@@ -1223,8 +1223,9 @@ export default function activate(orca: OrcaWorkerApi): void {
   }
   // one answer at a time for an item: a panel that closed while its answer left may send it again on its return
   const answersLeaving = new Map<string, Promise<unknown>>()
+  const leavingKey = ({ bot, number }: { bot?: string; number: number }) => `${bot ?? ''}#${number}`
   orca.panels.handle('item.answer', (request) => {
-    const key = `${request.bot ?? ''}#${request.number}`
+    const key = leavingKey(request)
     const next = (answersLeaving.get(key) ?? Promise.resolve()).then(() => answerFrom(request))
     const settled = next
       .catch(() => undefined)
@@ -1258,31 +1259,40 @@ export default function activate(orca: OrcaWorkerApi): void {
   let merging: Promise<unknown> = Promise.resolve()
   async function mergeFrom({ number, bot, server, repo, pr, head, base }: MergeRequest) {
     const environment = await where({ bot, server, number })
-    let item = latestRead?.items.find((row) => row.number === number && row.bot === bot) ?? null
-    // its bot is taken at its word of now, not of the last read: the item is read again first
-    if (item) {
-      const { questionId } = item
+    const shown = latestRead?.items.find((row) => row.number === number && row.bot === bot) ?? null
+    let item = shown
+    /** Reads the item again, for its bot's word of now: why its merge is not to be made, or null. */
+    const holds = async (): Promise<string | null> => {
       try {
         const now = await itemNow({ number, bot, server: environment })
         const alone = { ...latestRead!, items: now ? [now] : [] }
         const [asking] = withAnswers(alone, await answered(), Date.now()).items
-        if (!asking || !saidReadyPrs(asking).some((one) => prKey(one) === prKey({ repo, number: pr }))) {
-          // the card is to say so too
-          void read().catch(log)
-          return { merged: false as const, reason: t().merge.notSaidReady(bot) }
-        }
-        // the question stays the one the card showed, so that a merge never answers one asked since
-        item = { ...asking, questionId }
+        const reason =
+          answersLeaving.has(leavingKey({ bot, number })) || (asking && asking.answeredAt !== null)
+            ? t().merge.answeredFirst(bot)
+            : !asking || !saidReadyPrs(asking).some((one) => prKey(one) === prKey({ repo, number: pr }))
+              ? t().merge.notSaidReady(bot)
+              : asking.questionId !== shown!.questionId
+                ? t().merge.askedSince(bot)
+                : null
+        if (reason === null) item = asking!
+        // the card is to say so too
+        else void read().catch(log)
+        return reason
       } catch (error) {
-        return { merged: false as const, reason: t().merge.notMergedAway(environment, reasonOf(error)) }
+        return t().merge.notMergedAway(environment, reasonOf(error))
       }
     }
+    // before GitHub is asked anything, and again right before the merge: GitHub may take seconds, and a hold counts
+    // until then
+    const held = shown && (await holds())
+    if (held) return { merged: false as const, reason: held }
     const key = itemKey({ bot, number })
     const before = (await merges())[key]
     let asksNow: string | null = null
     const mergedBefore = new Set(before && item && mergedWhileAsking(before, item.questionId) ? before.prs : [])
     const result = await mergeAndTell(
-      (linked) => mergePr(gh, { repo: linked.repo, number: linked.number, head, base }),
+      (linked) => mergePr(gh, { repo: linked.repo, number: linked.number, head, base }, holds),
       orcaCli,
       item,
       { repo, number: pr },

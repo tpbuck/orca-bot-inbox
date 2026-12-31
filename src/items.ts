@@ -71,7 +71,7 @@ export function linkedPrs(links: unknown): LinkedPr[] {
     const named = isPr ? prOf(link.ref) : link.kind === 'url' ? prAt(link.ref) : null
     if (!named) continue
     const { repo, number } = named
-    const key = `${repo}#${number}`
+    const key = `${repo.toLowerCase()}#${number}`
     // the first `pr:` link speaks for the pull request; an address only stands in until one does
     if (byRef.has(key) || (found.has(key) && !isPr)) continue
     if (isPr) byRef.add(key)

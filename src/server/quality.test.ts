@@ -339,7 +339,7 @@ test('the reader reads a pull request when first asked, then an open one once it
   assert.equal(open(reader.lastRead({ repo: 'Example/Garden-App', number: 2 }))?.state, 'measured')
 })
 
-test('a pull request found merged or closed is remembered and never asked about again', async () => {
+test('a pull request found merged or closed is remembered, and the list never asks about it again', async () => {
   let now = 0
   for (const state of ['MERGED', 'CLOSED']) {
     const { gh, calls } = fakeGh({ view: { headRefOid: HEAD, isDraft: false, state } })
@@ -348,7 +348,8 @@ test('a pull request found merged or closed is remembered and never asked about 
     assert.equal(reader.lastRead(one), state.toLowerCase())
     now += 3_600_000
     await reader.refresh([one])
-    await reader.refresh([one], { unfolded: true })
+    // a merge is for good, so that its card does not ask either
+    if (state === 'MERGED') await reader.refresh([one], { unfolded: true })
     assert.equal(calls.length, 1)
   }
 })
@@ -582,4 +583,26 @@ test('GitHub still working out a merge is asked again within seconds, a few time
     assert.equal(notReady(open(reader.lastRead(PR))!), settlesAt === 99 ? 'unknown' : null)
     assert.equal(heard, 2, 'told when it starts and when it is over')
   }
+})
+
+test('one read closed is asked about again once its card is opened, at most once a minute, with its item as it was', async () => {
+  const states = ['CLOSED', 'CLOSED', 'OPEN']
+  let calls = 0
+  let now = 0
+  const reader = qualityReader(
+    async () => JSON.stringify(mergeView({ state: states[calls++] })),
+    10 * 60_000,
+    () => now
+  )
+  const pr = { repo: 'example/garden-app', number: 42, mergeOnly: true as const }
+  await reader.refresh([pr])
+  now = 10 * 60 * 60_000
+  await reader.refresh([pr])
+  assert.equal(calls, 1, 'the list does not ask')
+  await reader.refresh([pr], { unfolded: true })
+  await reader.refresh([pr], { unfolded: true })
+  assert.deepEqual([calls, reader.lastRead(pr)], [2, 'closed'])
+  now += 60_000
+  assert.equal(await reader.refresh([pr], { unfolded: true }), true)
+  assert.deepEqual([calls, (reader.lastRead(pr) as PrQuality).state], [3, 'none'])
 })

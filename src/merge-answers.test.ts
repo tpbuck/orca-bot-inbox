@@ -3,7 +3,17 @@
 import { afterEach, assert, test, type TestWorker } from 'orca/testing'
 import { readFileSync, writeFileSync } from 'node:fs'
 import type { Board, BotItem } from './protocol'
-import { listBots, listItems, readThrough, sentMail, showsItem, startWorker, stopWorker } from './stand-in-worker'
+import {
+  ghCalls,
+  listBots,
+  listItems,
+  LOGS_GH,
+  readThrough,
+  sentMail,
+  showsItem,
+  startWorker,
+  stopWorker
+} from './stand-in-worker'
 
 const BOT = 'Garden Builder'
 const REPO = 'example/garden-app'
@@ -187,20 +197,26 @@ test('two pull requests, merged at the same moment: the second one answers, for 
   assert.deepEqual(item.merged, ['example/garden-app#42', 'example/garden-app#43'])
 })
 
-test('a question the bot asked since the card was drawn is not answered', async () => {
-  await start(row())
-  showsItem(7, row({ event: 'ask-2' }))
-  const result = await merge()
+/** Merges, with `change` made while GitHub is merging: too late to hold it. */
+async function mergeWhile(change: () => void) {
+  const merging = merge()
+  while (!ghCalls().some((call) => call.startsWith('pr merge'))) await new Promise((done) => setTimeout(done, 10))
+  change()
+  return merging
+}
+const SLOW_MERGE = { gh: `${LOGS_GH}\n${gh('sleep 0.5')}` }
+
+test('a question the bot asks while GitHub is merging is not answered', async () => {
+  await start(row(), SLOW_MERGE)
+  const result = await mergeWhile(() => showsItem(7, row({ event: 'ask-2' })))
   assert.deepEqual(result, { merged: true, told: true, answered: false })
   assert.equal((await shown()).status, 'needs_you')
   assert.ok(!/Question:/.test(sentMail()[0]!))
 })
 
-test('a merge made after the bot asked anew, before the board shows it, is still said beside the new question', async () => {
-  await start(row())
-  const next = row({ event: 'ask-2', prs: { 42: 'merged' } })
-  asksNow(next)
-  await merge()
+test('a merge made as the bot asks anew, before the board shows it, is still said beside the new question', async () => {
+  await start(row(), SLOW_MERGE)
+  await mergeWhile(() => asksNow(row({ event: 'ask-2', prs: { 42: 'merged' } })))
   assert.deepEqual((await shown()).merged, ['example/garden-app#42'])
   const realNow = Date.now
   let ahead = 20_000
@@ -233,7 +249,7 @@ test('once the question is answered, a confirm left open merges nothing', async 
   await worker!.request('item.answer', { number: 7, bot: BOT, answers })
   assert.deepEqual(await merge(), {
     merged: false,
-    reason: 'Nothing was merged: Garden Builder no longer says that it is ready to merge'
+    reason: 'Nothing was merged: your answer to Garden Builder was sent, or is on its way'
   })
   assert.equal(sentMail().length, 1, 'the answer alone')
   assert.deepEqual((await shown()).yourAnswer?.answers, answers)

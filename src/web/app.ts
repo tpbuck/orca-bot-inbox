@@ -859,6 +859,11 @@ export function App() {
     const key = `${itemKey(item)} ${prKey(pr)}`
     const next = nextMerge(mergingNow.current.has(key) ? 'merging' : merges[itemKey(item)]?.[prKey(pr)]?.state, step)
     if (next === undefined) return
+    if (next === 'merging') {
+      // the merge is said to be the answer: another one that has not left yet is taken back, so that the bot gets one
+      if (quickOf(item) === 'sending') return setMerge(item, pr, { error: t().merge.answeredFirst(item.bot) })
+      if (isLeaving(item)) undoQuick(item)
+    }
     setMerge(item, pr, next)
     if (step === 'look') void readDetail(item)
     if (next !== 'merging') return
@@ -1379,7 +1384,7 @@ export function App() {
   const machineStalls = filtered ? [] : machineStallsOf(board)
   /** The rows of a group under its heading, which a filter for that group has said already. */
   const groupRows = (kind: GroupKind) => {
-    const items = listed.groups.find((group) => group.kind === kind)?.items ?? []
+    const { items, count } = listed.groups.find((group) => group.kind === kind) ?? { items: [], count: 0 }
     if (!items.length) return []
     const rows = (some: readonly BotItem[]) => some.map((item) => rowOf(item, live!, actions, null, kind))
     if (kind === 'snoozed')
@@ -1387,14 +1392,14 @@ export function App() {
         html`<li key=${kind} class="part">
           <button class="snoozed-head" aria-expanded=${snoozedOpen} onClick=${() => setSnoozedOpen(!snoozedOpen)}>
             <span class="chevron"><${Icon} name="chevron" size=${12} /></span>
-            <${Icon} name="clock" size=${13} />${strings.snoozedCount(items.length)}
+            <${Icon} name="clock" size=${13} />${strings.snoozedCount(count)}
           </button>
         </li>`,
         ...rows(items.filter((item) => snoozedOpen || item === listItem))
       ]
     return filter.kind === null || listed.groups.length > 1
       ? [
-          html`<li key=${kind} class="part">${list.kinds[kind]} <span class="tabular">${items.length}</span></li>`,
+          html`<li key=${kind} class="part">${list.kinds[kind]} <span class="tabular">${count}</span></li>`,
           ...rows(items)
         ]
       : rows(items)

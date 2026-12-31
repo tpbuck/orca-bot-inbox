@@ -2,6 +2,7 @@
 // maybe a checklist of its steps, and each item for it has "Part of request: <title> (<uid>)". Read by
 // the worker from the CLI's rows; the checklist also by the panel, which draws it.
 import type { ChecklistSteps, PartOf } from './protocol'
+import { markdownLines } from './markdown-lines.ts'
 
 /** A request's stages in order; it closes once released to the people it is for. */
 export const REQUEST_STAGES = ['agreed', 'designed', 'built', 'merged', 'released'] as const
@@ -45,7 +46,6 @@ export type StepState = 'todo' | 'doing' | 'done'
 
 /** A GitHub task list line: a bullet, at any indent, then `[ ]`, `[x]` or the bots' own `[~]`, then the step. */
 const TASK_LINE = /^[ \t]*[-*+][ \t]+\[([ xX~])\][ \t]+(.*)$/
-const FENCE = /^\s*```/
 
 /** The step a task list line holds and where it stands; null for any other line. */
 export function taskLine(line: string): { state: StepState; text: string } | null {
@@ -58,10 +58,8 @@ export function taskLine(line: string): { state: StepState; text: string } | nul
 /** How many steps the description's checklist holds and how many are ticked, one partly done not being so; a line inside a code block is none. */
 export function checklistSteps(description: string | null): ChecklistSteps {
   const steps = { done: 0, total: 0 }
-  let inCode = false
-  for (const line of description?.split(/\r\n?|\n/) ?? []) {
-    if (FENCE.test(line)) inCode = !inCode
-    const step = inCode ? null : taskLine(line)
+  for (const { line, kind } of markdownLines(description ?? '')) {
+    const step = kind === 'code' || kind === 'fence' ? null : taskLine(line)
     if (step) {
       steps.total++
       if (step.state === 'done') steps.done++

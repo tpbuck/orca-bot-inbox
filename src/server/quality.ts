@@ -232,14 +232,15 @@ export function qualityReader(
   function isDue(pr: PrToRead, unfolded: boolean): boolean {
     const last = results.get(prKey(pr))
     if (last === undefined) return true
-    // a merge is for good, a closed one may be opened again
     if (last === 'merged') return false
-    if (last === 'closed') return stale.has(prKey(pr))
+    const age = now() - readAt.get(prKey(pr))!
+    // a merge is for good, a closed one may be opened again: whoever opens its card is to see so
+    if (last === 'closed') return stale.has(prKey(pr)) || (unfolded && age >= UNFOLDED_EVERY_MS)
     // a repo added to the Code health repos setting, or taken out of it
     if (last.mergeOnly !== pr.mergeOnly) return true
     const wait = unfolded ? UNFOLDED_EVERY_MS : everyMs
     const soon = last.state === 'failed' || isUndecided(last)
-    return now() - readAt.get(prKey(pr))! >= (soon ? Math.min(wait, FAILED_EVERY_MS) : wait)
+    return age >= (soon ? Math.min(wait, FAILED_EVERY_MS) : wait)
   }
 
   async function readList(prs: readonly PrToRead[]): Promise<boolean> {

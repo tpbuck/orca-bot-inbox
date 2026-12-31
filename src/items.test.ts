@@ -365,3 +365,15 @@ test('an item keeps what its question says can be merged, linked or not, and nev
   assert.equal(toBotItem('Seed Keeper', { ...raw, question: { text: line, gist: line } })!.question, line)
   assert.deepEqual(toBotItem('Seed Keeper', { ...raw, description: line, question: { text: 'Go?' } })!.saidReady, [])
 })
+
+test('two links to one pull request, its repo written in another case, are one', () => {
+  const links = [
+    { kind: 'pr', ref: 'Example/Garden-App#42', pr: { state: 'open' } },
+    { kind: 'url', ref: 'https://github.com/example/garden-app/pull/42' }
+  ]
+  for (const all of [links, [...links].reverse()])
+    assert.deepEqual(
+      linkedPrs(all).map(({ repo, number, state }) => [repo, number, state]),
+      [['Example/Garden-App', 42, 'open']]
+    )
+})

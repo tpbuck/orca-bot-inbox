@@ -3,6 +3,7 @@
 import { afterEach, assert, test, type TestWorker } from 'orca/testing'
 import { readyPrs } from './merge'
 import {
+  answersAs,
   ghCalls,
   listBots,
   listItems,
@@ -65,12 +66,12 @@ async function offered() {
   return pr && { head: pr.head, base: pr.base }
 }
 /** The worker started on one item, once the card offers its merge. */
-async function start(): Promise<void> {
+async function start(gh = GH): Promise<void> {
   listBots([{ name: BOT }])
   listItems(BOT, [ITEM])
   showsItem(7, ITEM)
   viewsPr(VIEW)
-  worker = await startWorker({ gh: GH, settings: { language: 'en' } })
+  worker = await startWorker({ gh, settings: { language: 'en' } })
   await worker.request('board.load')
   for (let tries = 0; tries < 120 && !(await offered()); tries++) await new Promise((done) => setTimeout(done, 25))
   assert.deepEqual(await offered(), SEEN)
@@ -156,4 +157,97 @@ test('once its bot asks something else without calling it ready, the press merge
   // the card catches up without waiting for the next read
   for (let tries = 0; tries < 120 && (await offered()); tries++) await new Promise((done) => setTimeout(done, 25))
   assert.equal(await offered(), undefined)
+})
+
+/** GitHub takes a moment over what a merge asks it first: time for the item to change after the press. */
+const SLOW_GH = GH.replace(`'repo view')`, `'repo view') sleep 0.6;`)
+const CONFIRMED_ANSWER = { number: 7, bot: BOT, answers: [{ question: 'May it go live?', reply: 'Not yet' }] }
+/** What the item becomes, from the moment the press has GitHub at work. */
+async function confirmWhile(change: () => void | Promise<unknown>) {
+  const merge = confirm(SEEN)
+  while (!ghCalls().some((call) => call.startsWith('repo view'))) await new Promise((done) => setTimeout(done, 10))
+  await change()
+  return merge
+}
+const becomes = (item: object) => {
+  listItems(BOT, [item])
+  showsItem(7, item)
+}
+
+for (const [what, item, reason] of [
+  [
+    'its bot takes it back to work',
+    { ...ITEM, status: 'in_progress', question: null },
+    'Nothing was merged: Garden Builder no longer says that it is ready to merge'
+  ],
+  [
+    'its bot asks on without the line',
+    { ...ITEM, question: { ...ITEM.question, eventId: 'ask-2', text: 'On hold.' } },
+    'Nothing was merged: Garden Builder no longer says that it is ready to merge'
+  ],
+  [
+    'its bot asks something else, with the line',
+    { ...ITEM, question: { ...ITEM.question, eventId: 'ask-2' } },
+    'Nothing was merged: Garden Builder has asked something else since'
+  ]
+] as const)
+  test(`when ${what} while GitHub is still being asked, the press merges nothing`, async () => {
+    await start(SLOW_GH)
+    assert.deepEqual(await confirmWhile(() => becomes(item)), { merged: false, reason })
+    assert.deepEqual(merges(), [])
+    assert.deepEqual(sentMail(), [])
+  })
+
+test('when the item closes, or cannot be read, while GitHub is still being asked, the press merges nothing', async () => {
+  await start(SLOW_GH)
+  const closed = await confirmWhile(() => becomes({ ...ITEM, status: 'done', question: null }))
+  assert.equal(closed.merged, false)
+  assert.deepEqual(merges(), [])
+  await stopWorker(worker)
+  await start(SLOW_GH)
+  const unread = await confirmWhile(() =>
+    answersAs('case "$*" in *"item show"*) echo "Orca is busy" >&2; exit 1 ;; esac')
+  )
+  assert.ok(!unread.merged)
+  assert.match(unread.reason, /^Nothing was merged: the item can't be read again on this computer/)
+  assert.deepEqual(merges(), [])
+})
+
+test('an answer given while GitHub is still being asked holds the merge, sent already or on its way', async () => {
+  const reason = 'Nothing was merged: your answer to Garden Builder was sent, or is on its way'
+  await start(SLOW_GH)
+  const sent = await confirmWhile(() => worker!.request('item.answer', CONFIRMED_ANSWER))
+  assert.deepEqual(sent, { merged: false, reason })
+  assert.deepEqual(merges(), [])
+  assert.equal(sentMail().length, 1, 'the bot has the one answer')
+  await stopWorker(worker)
+  await start(SLOW_GH)
+  answersAs('case "$*" in *send*) sleep 1.5 ;; esac')
+  let answering: Promise<unknown> | undefined
+  const leaving = await confirmWhile(() => {
+    answering = worker!.request('item.answer', CONFIRMED_ANSWER)
+  })
+  assert.deepEqual(leaving, { merged: false, reason })
+  await answering
+  assert.deepEqual(merges(), [])
+  assert.equal(sentMail().length, 1)
+})
+
+test('an answer on its way at the press holds the merge before GitHub is asked anything', async () => {
+  await start()
+  answersAs('case "$*" in *send*) sleep 0.5 ;; esac')
+  const before = ghCalls().length
+  const answering = worker!.request('item.answer', CONFIRMED_ANSWER)
+  assert.deepEqual(await confirm(SEEN), {
+    merged: false,
+    reason: 'Nothing was merged: your answer to Garden Builder was sent, or is on its way'
+  })
+  await answering
+  assert.deepEqual(
+    ghCalls()
+      .slice(before)
+      .filter((call) => !call.startsWith('pr view')),
+    []
+  )
+  assert.equal(sentMail().length, 1)
 })

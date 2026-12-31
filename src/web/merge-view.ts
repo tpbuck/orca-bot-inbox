@@ -4,7 +4,7 @@
 // person's gh login, for the commit and base the press was made on: when either changes, the confirm
 // closes and says why. The card then says merged, or the error gh gave.
 import { html } from '../vendor/preact.mjs'
-import type { BotItem, MergeOutcome, MergeRequest, PrQuality } from '../protocol'
+import type { BotItem, ItemDetail, MergeOutcome, MergeRequest, PrQuality } from '../protocol'
 import { prKey, type PrRef } from '../quality'
 import { changedSince, prRef, waitingPrs, type MergeablePr } from '../merge'
 import { t } from '../i18n'
@@ -184,20 +184,25 @@ export function MergeButtons({
   </section>`
 }
 
-/** Why a pull request its bot says can be merged has no button, a line each, in its place; those of `merges` say more. */
+/**
+ * Why a pull request its bot says can be merged has no button, a line each, in its place; those of `merges` say more.
+ * `uncounted`: those its bot says so of on a line that does not count.
+ */
 export function NotReadyLines({
   item,
   quality,
-  merges
+  merges,
+  uncounted
 }: {
   item: BotItem
   quality: readonly PrQuality[]
   merges: readonly MergeEntry[]
+  uncounted: ItemDetail['uncounted']
 }) {
   const waiting = waitingPrs(item, quality).filter(
     ({ pr }) => !merges.some((entry) => entry.state !== 'confirming' && prKey(entry.pr) === prKey(pr))
   )
-  if (!waiting.length) return null
+  if (!waiting.length && !uncounted.length) return null
   const strings = t().merge
   return html`<ul class="not-ready">
     ${waiting.map(
@@ -206,6 +211,12 @@ export function NotReadyLines({
           <${Icon} name=${why === 'checking' ? 'refresh' : 'blocked'} size=${13} /><span
             >${prRef(pr)} · ${why === 'merged' || why === 'closed' ? strings.over[why] : strings.notReady[why]}</span
           >
+        </li>`
+    )}
+    ${uncounted.map(
+      ({ number, why }) =>
+        html`<li key=${`line ${number}`}>
+          <${Icon} name="blocked" size=${13} /><span>#${number} · ${strings.uncounted[why]}</span>
         </li>`
     )}
   </ul>`

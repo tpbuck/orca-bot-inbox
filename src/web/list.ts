@@ -22,9 +22,12 @@ export const isOn = (filter: Filter): boolean => Object.values(filter).some((par
 type Count = { name: string; count: number }
 
 export type Listed = {
-  /** The rows, by group; a group with none is left out. */
-  groups: { kind: GroupKind; items: BotItem[] }[]
-  /** How many rows that is, those behind the snoozed line included. */
+  /**
+   * The rows, by group; a group with none is left out. `count`: how many shown belong to it now, which a row that
+   * keeps its place while it is open does not change.
+   */
+  groups: { kind: GroupKind; items: BotItem[]; count: number }[]
+  /** How many the filter fits now, those behind the snoozed line included. */
   shown: number
   /** Every open item not pinned. */
   all: number
@@ -42,8 +45,8 @@ export type Listed = {
 }
 
 /**
- * `open`: the item open in the list, with where it stood as it was opened: it stays there until it is folded.
- * `held`: where those stood that were answered a moment ago, which stay there too.
+ * `open`: the item open in the list, with where it stood as it was opened: its row stays there until it is folded.
+ * `held`: where those stood that were answered a moment ago, whose rows stay there too. Each counts where it belongs now.
  */
 export function listOf(
   board: Board,
@@ -55,17 +58,22 @@ export function listOf(
   const spotOf = (item: BotItem) => (open?.key === itemKey(item) ? open.spot : null) ?? held.get(itemKey(item))
   const rest = restOf(board).items
   const listed = new Set(rest)
-  const kindOf = new Map(board.items.map((item) => [item, spotOf(item)?.kind ?? groupOf(item, board, now)] as const))
+  /** The group each belongs to now: what every count and filter goes by. */
+  const kindOf = new Map(board.items.map((item) => [item, groupOf(item, board, now)] as const))
+  /** The group each has its row in. */
+  const placeOf = (item: BotItem) => spotOf(item)?.kind ?? kindOf.get(item)!
   /** The item as its place in its group is worked out. */
   const placed = (item: BotItem) => ({ ...item, activityAt: spotOf(item)?.at ?? item.activityAt })
   const members = (id: string) => board.groups.find((group) => group.id === id)?.members ?? []
-  const fits = (item: BotItem, by: Filter) =>
-    (by.kind === null || kindOf.get(item) === by.kind) &&
+  const fits = (item: BotItem, by: Filter, kind = kindOf.get(item)) =>
+    (by.kind === null || kind === by.kind) &&
     (by.topic === null || topicOf(item, board.areas) === by.topic) &&
     (by.bot === null || item.bot === by.bot) &&
     (by.group === null || members(by.group.id).includes(item.bot))
   const count = (by: Partial<Filter>) => rest.filter((item) => fits(item, { ...filter, ...by })).length
-  const shown = rest.filter((item) => itemKey(item) === open?.key || fits(item, filter))
+  const shown = rest.filter(
+    (item) => itemKey(item) === open?.key || fits(item, filter) || fits(item, filter, placeOf(item))
+  )
   const inSight = new Set(shown)
   const waiting = rest.filter((item) => needsYouNow(item, { ...board, loadedAt: now }))
   // what is chosen stays in its menu when nothing has that name any more
@@ -75,9 +83,10 @@ export function listOf(
   return {
     groups: GROUPS.map((kind) => ({
       kind,
-      items: shown.filter((item) => kindOf.get(item) === kind).sort((a, b) => byGroup(kind, placed(a), placed(b)))
+      items: shown.filter((item) => placeOf(item) === kind).sort((a, b) => byGroup(kind, placed(a), placed(b))),
+      count: shown.filter((item) => kindOf.get(item) === kind).length
     })).filter(({ items }) => items.length > 0),
-    shown: shown.length,
+    shown: count({}),
     all: rest.length,
     kinds: FILTERS.map((kind) => ({ kind, count: count({ kind }) })),
     topics: names(
