@@ -1,5 +1,5 @@
 // The evidence of a question: what is read before deciding, always in full and in the card itself, and what can wait
-// (pictures, pull requests, how to undo it, history), which on a wide panel stands beside the question.
+// (pictures, pull requests, how to undo it, history), which a press opens: beside the question on a wide panel.
 import { html, useState } from '../vendor/preact.mjs'
 import type { BotItem, FocusRequest, ItemDetail, LinkedPr, PrQuality } from '../protocol'
 import { briefParts } from '../brief'
@@ -10,7 +10,7 @@ import { HistoryEvent } from './history-view'
 import { Icon } from './icon'
 import { Markdown } from './markdown-view'
 import { FactoryChecks } from './meta-view'
-import { QuestionPictures, type PictureLayout } from './pictures-view'
+import { QuestionPictures } from './pictures-view'
 import { prSummary } from './view'
 
 /** The events of the history shown before the older ones. */
@@ -118,16 +118,15 @@ type LaterProps = {
   detail: ItemDetail
   quality: PrQuality[]
   folds?: FocusRequest['open']
-  layout?: PictureLayout
 }
 
-const Pictures = ({ item, detail, layout = 'one' }: Pick<LaterProps, 'item' | 'detail' | 'layout'>) =>
+const Pictures = ({ item, detail }: Pick<LaterProps, 'item' | 'detail'>) =>
   detail.pictures.length
     ? html`<section class="ev-pictures">
         <h3 class="brief-h">
           ${t().turn.pictures(detail.pictures.length)}<span class="muted ev-hint">${t().turn.enlarge}</span>
         </h3>
-        <${QuestionPictures} item=${item} pictures=${detail.pictures} layout=${layout} />
+        <${QuestionPictures} item=${item} pictures=${detail.pictures} />
       </section>`
     : null
 
@@ -198,34 +197,28 @@ export function evidenceLabel(item: Pick<BotItem, 'prs'>, detail: ItemDetail): s
   return list[0]!.toUpperCase() + list.slice(1)
 }
 
-/** Whether a wide panel opens the evidence by itself: its question is explained or has pictures, and there is some. */
-export const opensByItself = (item: Pick<BotItem, 'prs'>, detail: ItemDetail) =>
-  (detail.brief !== null || detail.explanation !== null || detail.pictures.length > 0) &&
-  evidenceLabel(item, detail) !== null
-
-/** The evidence beside its question, with its own scroll: text and pictures next to each other where there is room. */
+/** The evidence beside its question, with its own scroll: in the place of the list, or a part of its own. */
 export function EvidencePane({
+  back,
+  over = null,
   onClose,
-  split,
-  detail,
   ...props
 }: LaterProps & {
-  /** Room for the pictures beside the text, all of them at once. */
-  split: boolean
+  /** The way back to the list it stands in front of; null where it has its own place. */
+  back: string | null
+  /** What the list says at its top while it is filtered: said here too, as long as it can't be seen there. */
+  over?: unknown
   onClose: () => void
 }) {
   const strings = t().turn
-  const { item } = props
-  const beside = split && detail.pictures.length > 0
-  const pictures = html`<${Pictures} item=${item} detail=${detail} layout=${beside ? 'all' : 'one'} />`
   return html`<section class="evidence" aria-label=${strings.evidence}>
     <div class="ev-head">
-      <b>${strings.evidence}</b><span class="muted">${strings.evidenceFor(item.bot)}</span
-      ><button class="link" onClick=${onClose}>${strings.close}</button>
+      <b>${strings.evidence}</b><span class="muted">${strings.evidenceFor(props.item.bot)}</span
+      ><button class="link" onClick=${onClose}>
+        ${back ? html`<span class="chevron back"><${Icon} name="chevron" size=${12} /></span>` : null}${back ?? strings.close}
+      </button>
     </div>
-    <div class=${`ev-body${beside ? ' split' : ''}`}>
-      <div class="ev-text">${beside ? null : pictures}<${Rest} ...${props} detail=${detail} /></div>
-      ${beside ? pictures : null}
-    </div>
+    ${over}
+    <div class="ev-body"><${Pictures} ...${props} /><${Rest} ...${props} /></div>
   </section>`
 }

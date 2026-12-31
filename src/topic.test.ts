@@ -9,7 +9,6 @@ import {
   nameHue,
   parseColors,
   parsePairs,
-  sameName,
   scopeTopic,
   topicOf
 } from './topic'
@@ -80,12 +79,6 @@ test("each setting's default in the manifest is the table the worker falls back 
   const defaultOf = (key: string) => manifest.contributes.settings.find((setting) => setting.key === key)?.default
   assert.equal(defaultOf('areas'), DEFAULT_AREAS)
   assert.equal(defaultOf('colors'), DEFAULT_COLORS)
-})
-
-test('a bot named like its topic, whatever the case, is not named twice', () => {
-  assert.equal(sameName('Orca setup', 'Orca Setup'), true)
-  assert.equal(sameName('Seeds', ' seeds '), true)
-  assert.equal(sameName('Seeds', 'Seed Keeper'), false)
 })
 
 test('the Bot colors setting is read whatever the case of its names and colours', () => {

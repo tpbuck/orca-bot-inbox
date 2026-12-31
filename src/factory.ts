@@ -106,17 +106,6 @@ function wordsOf(problems: PrProblems): string {
   ].join(', ')
 }
 
-/** The row's one marker: a check failed, else a count got worse; null when neither. */
-export function factoryMarker(item: BotItem, qualities: readonly PrQuality[]): { label: string; title: string } | null {
-  const problems = problemsOf(item, qualities)
-  if (!problems.length) return null
-  const failed = problems.some((one) => one.failed.length || one.failedUnnamed)
-  return {
-    label: failed ? t().factory.marker : t().quality.worse,
-    title: problems.map((one) => t().factory.onPr(one.number, wordsOf(one))).join(' · ')
-  }
-}
-
 /** A request's items' pull requests that failed a check or made a count worse: in words, then by item and pull request. */
 export type FactoryWords = {
   summary: string[]

@@ -62,7 +62,6 @@ const en = {
     done: 'Done',
     canceled: 'Canceled'
   } as Record<ItemStatus | 'done' | 'canceled', string>,
-  snoozedGroup: 'Snoozed',
 
   age: (count: number, unit: 'minute' | 'hour' | 'day') => `${count}${{ minute: 'm', hour: 'h', day: 'd' }[unit]}`,
   shortDate: enShortDate,
@@ -71,16 +70,9 @@ const en = {
 
   needYou: (count: number) => plural(count, '1 item needs you', `${count} items need you`),
   acrossBots: (count: number) => ` across ${count} bots`,
-  oldest: 'Oldest: ',
-  oldestFor: (age: string) => `, open for ${age}.`,
-  oldestSince: (date: string) => `, open since ${date}.`,
-  haveYourAnswer: (count: number) =>
-    plural(count, '1 has your answer, not read yet.', `${count} have your answer, not read yet.`),
   youAnswered: (time: string, reply: string) => `You answered at ${time}: ${reply}`,
   waitsOn: (note: string) => `Waiting on: ${note}`,
-  more: (hidden: number) => `Show ${hidden} more`,
   moreAsks: (count: number) => `+${count} more ${plural(count, 'question', 'questions')}`,
-  otherWork: 'Other work',
   stall: {
     group: 'Stalled',
     missedWake: (time: string) => `Missed its ${time} wake-up`,
@@ -168,6 +160,7 @@ const en = {
   picture: {
     section: 'Pictures of the question',
     open: (name: string) => `Enlarge picture ${name}`,
+    show: (name: string) => `Show picture ${name}`,
     loading: (name: string) => `Reading ${name}…`,
     retry: 'Try again',
     close: 'Close',
@@ -243,9 +236,7 @@ const en = {
     orca: { failure: 'failing', pending: 'running', success: 'passed' },
     checkFailed: (count: number, names: string) => `${count} ${plural(count, 'check', 'checks')} failed (${names})`,
     checksFailed: 'checks failed',
-    countFailed: (count: number) => `${count} ${plural(count, 'check', 'checks')} failed`,
-    marker: 'check failed',
-    onPr: (number: number, words: string) => `#${number}: ${words}`
+    countFailed: (count: number) => `${count} ${plural(count, 'check', 'checks')} failed`
   },
   health: {
     title: 'Health',
@@ -380,11 +371,9 @@ const en = {
 
   focus: {
     needYou: (count: number) => `${count} ${plural(count, 'needs', 'need')} you`,
-    hint: 'Pin the item you are working on. It stays on top with what follows from it, and the rest folds away.',
+    hint: 'Pin the item you are working on. It stays on top with what follows from it, and the rest stays in the list.',
     pin: 'Pin as a new thread',
-    pinItem: (title: string) => `Pin ${title} as a new thread`,
     add: 'Add to a thread',
-    addItem: (title: string) => `Add ${title} to a thread`,
     unpin: 'Unpin this thread',
     unpinThread: (name: string) => `Unpin ${name}`,
     clear: 'Clear',
@@ -431,10 +420,7 @@ const en = {
     next: 'Next, also needs you',
     none: 'Nothing pinned needs you.',
     bots: "Bots' turn",
-    threads: (count: number) => `${count} ${plural(count, 'thread', 'threads')}`,
-    stalled: (count: number) => `${count} stalled`,
     newItems: (count: number) => `${count} new ${plural(count, 'item', 'items')}`,
-    show: 'Show',
     close: 'Close',
     fold: 'Fold',
     questions: (count: number) => `${count} ${plural(count, 'question', 'questions')}`,
@@ -498,29 +484,39 @@ const en = {
     enlarge: 'Press it to enlarge',
     checksPassed: (base: string) => `Checks passed, no conflict with ${base}`,
     noChecks: (base: string) => `No checks on this pull request, no conflict with ${base}`,
-    notPinned: 'Not pinned:',
-    nothingWaits: 'nothing needs you',
     inboxSum: (total: string, pinned: number | null, rest: number) =>
-      pinned === null ? total : `${total}: ${pinned} pinned, ${rest} not pinned`,
-    ofThemNew: (fresh: number, count: number) => (count === 1 ? 'new' : `${fresh} of them new`),
-    allItems: (count: number) => `All ${count} ${plural(count, 'item', 'items')}`,
-    allNotPinned: 'All items not pinned',
-    piles: {
-      ready: (count: number) => `${count} ready to merge`,
-      lastHour: (count: number) => `${count} in the last hour`,
-      earlier: (count: number) => `${count} earlier today`,
-      quiet: (count: number) => `${count} quiet for 5+ days`,
-      questions: (count: number) => `${count} ${plural(count, 'question', 'questions')}`,
-      others: (count: number) => `${count} other ${plural(count, 'question', 'questions')}`
-    },
-    lists: {
-      recent: 'Recent',
-      lastHour: 'In the last hour',
+      pinned === null ? total : `${total}: ${pinned} pinned, ${rest} not pinned`
+  },
+  list: {
+    all: 'All items',
+    /** The pinned items stand beside the list, or above it on a narrow panel. */
+    pinnedBeside: (count: number) => `${count} more pinned, on the left`,
+    pinnedAbove: (count: number) => `${count} more pinned, above`,
+    kinds: {
+      ready: 'Ready to merge',
+      lastHour: 'Last hour',
       earlier: 'Earlier today',
-      quiet: 'Quiet for 5+ days',
-      questions: 'Questions',
-      others: 'Other questions'
-    }
+      quiet: 'Quiet 5+ days',
+      questions: 'Other questions',
+      stalled: 'Stalled',
+      working: 'Working',
+      waiting: 'Waiting',
+      planned: 'Not started',
+      snoozed: 'Snoozed'
+    },
+    filters: 'Filters',
+    anyTopic: 'Any topic',
+    of: (shown: number, all: number) => `${shown} of ${all}`,
+    showAll: (all: number) => `Show all ${all}`,
+    hides: (count: number, fresh: number) =>
+      `This filter hides ${count} that ${plural(count, 'needs', 'need')} you${fresh ? (count === 1 ? ', a new one' : `, ${fresh} of them new`) : ''}.`,
+    hidesNone: 'This filter hides nothing that needs you.',
+    noMatch: (name: string) => `Nothing matches ${name}`,
+    staysOn: 'The filter stays on until you clear it.',
+    pinnedToo: (count: number) => `${count} more ${plural(count, 'is', 'are')} in your pinned threads.`,
+    allPinned: 'Every open item is pinned.',
+    back: (all: number) => `Back to all ${all} items`,
+    backTo: (shown: number, all: number) => `Back to ${shown} of ${all} items`
   },
   requests: {
     inbox: 'Inbox',
@@ -541,8 +537,6 @@ const en = {
     moreWaiting: (count: number) => ` and ${count} more`,
     itemsOf: (title: string) => `Items of ${title}`,
     released: (count: number) => `Released this week (${count})`,
-    partOf: (title: string) => `Part of ${title}`,
-    notFound: 'request not found',
     none: 'No requests open',
     howTheyAppear:
       'A bot opens a request when you ask it for a feature, and the items it splits it into show under it here.'
@@ -551,25 +545,10 @@ const en = {
     title: 'Bot Inbox',
     filterByBot: 'Filter by bot or group',
     filterByTopic: 'Filter by topic',
-    showAll: 'All work',
     anyBotChip: 'Any bot',
     groups: 'Groups',
     bots: 'Bots',
-    legend: {
-      in_progress: 'a bot or its worker is on it now.',
-      waiting: 'on something outside the bots, such as checks, a delivery or a reply.',
-      planned: 'agreed, not started.'
-    } as Record<Exclude<ItemStatus, 'needs_you'>, string>,
     snoozedCount: (count: number) => `${count} snoozed`,
-    all: 'All',
-    botTitle: (bot: string, needsYou: number, open: number) =>
-      `${bot}: ${needsYou ? `${needsYou} ${plural(needsYou, 'needs', 'need')} you, ` : ''}${open} open`,
-    botLabel: (bot: string, needsYou: number) =>
-      `${bot}${needsYou ? `, ${needsYou} ${plural(needsYou, 'needs', 'need')} you` : ''}`,
-    groupTitle: (group: string, members: readonly string[], needsYou: number, open: number) =>
-      `${group} · ${members.join(', ')}\n${needsYou ? `${needsYou} ${plural(needsYou, 'needs', 'need')} you, ` : ''}${open} open`,
-    groupLabel: (group: string, members: readonly string[], needsYou: number) =>
-      `${group}, group of ${members.join(', ')}${needsYou ? `, ${needsYou} ${plural(needsYou, 'needs', 'need')} you` : ''}`,
     inGroup: (bot: string, group: string) => `${bot} in ${group}`,
     openGroupChat: (group: string) => `Open the ${group} conversation`,
     linkedPrs: 'Linked pull requests',
@@ -584,18 +563,10 @@ const en = {
     snoozedUntil: (day: string) => `Snoozed until ${day}`,
     snooze: 'Snooze',
     snoozeMenu: 'Snooze the item until',
-    waitLine: {
-      needsYou: 'needs your answer',
-      answered: 'has your answer, not read yet',
-      waiting: 'is waiting',
-      working: 'is working on it',
-      planned: 'has it planned'
-    },
     notSent: 'The answer was not sent',
     send: (reply: string | null) => (reply ? `Send "${reply}"` : 'Send answer'),
     sending: 'Sending…',
     openChatOf: (bot: string) => `Open ${bot}'s chat`,
-    openChat: 'Open chat',
     sentTo: (bot: string) => `Sent to ${bot}, who picks the item back up.`,
     loadingItem: 'Loading the item',
     unreadableContent: (reason: string) => `Could not read the item: ${reason}`,
@@ -626,8 +597,6 @@ const en = {
     changeAnswer: 'Change your answer: pick another reply.',
     newSince: 'New since your last visit',
     newPrefix: 'New, ',
-    prOf: (ref: string, label: string) => `${ref}: ${label}`,
-    undoTitle: (reply: string) => `Undo sending "${reply}" (4s)`,
     undoLabel: (reply: string) => `Undo sending ${reply}`,
     undo: 'Undo',
     change: 'Change',
@@ -635,13 +604,7 @@ const en = {
     sendNow: 'Send now',
     sendAgain: 'Send again',
     answerLeaves: (reply: string) => `"${reply}" leaves in a few seconds`,
-    sendingNow: 'Sending',
-    sentShort: (bot: string) => `Sent to ${bot}`,
     withPictures: (count: number) => `${count} ${plural(count, 'picture', 'pictures')} with the question`,
-    replyTip: (reply: string, bot: string) => `Reply "${reply}" to ${bot}`,
-    replyLabel: (reply: string, bot: string) => `Reply ${reply} to ${bot}`,
-    snoozeTomorrowKey: 'Snooze until tomorrow, 9 AM (R)',
-    snoozeTomorrow: 'Snooze until tomorrow, 9 AM',
     itemWord: 'item',
     quickSent: (reply: string, bot: string, number: number) =>
       `"${reply}" sent to ${bot}. Item ${number} stays in the list until ${bot} reads it.`,
@@ -660,12 +623,9 @@ const en = {
     saved: (time: string) => `Saved at ${time}, reading the bots…`,
     thisComputer: 'this computer',
     refreshFailed: 'Last refresh failed',
-    noneFiltered: 'No items for this filter',
-    pickOther: 'Pick another topic or bot.',
     keysTitle: 'Keyboard shortcuts',
     keys: {
       move: 'next, previous item',
-      send: 'send the recommended answer',
       pick: 'answer the open question',
       fold: 'expand, collapse',
       snooze: 'snooze until tomorrow, 9 AM',
@@ -690,7 +650,6 @@ const fr: Strings = {
     done: 'Terminée',
     canceled: 'Annulée'
   },
-  snoozedGroup: 'Reportées',
 
   age: (count, unit) => `${count} ${{ minute: 'min', hour: 'h', day: 'j' }[unit]}`,
   shortDate: frShortDate,
@@ -699,16 +658,9 @@ const fr: Strings = {
 
   needYou: (count) => plural(count, "1 carte t'attend", `${count} cartes t'attendent`),
   acrossBots: (count) => ` chez ${count} bots`,
-  oldest: 'La plus ancienne : ',
-  oldestFor: (age) => `, ouverte depuis ${age}.`,
-  oldestSince: (date) => `, ouverte depuis le ${date}.`,
-  haveYourAnswer: (count) =>
-    plural(count, '1 a ta réponse, pas encore lue.', `${count} ont ta réponse, pas encore lue.`),
   youAnswered: (time, reply) => `Tu as répondu à ${time} : ${reply}`,
   waitsOn: (note) => `Attend : ${note}`,
-  more: (hidden) => (hidden === 1 ? "Voir l'autre carte" : `Voir les ${hidden} autres`),
   moreAsks: (count) => `+${count} ${plural(count, 'autre question', 'autres questions')}`,
-  otherWork: 'Autres travaux',
   stall: {
     group: 'Au point mort',
     missedWake: (time) => `A manqué son réveil de ${time}`,
@@ -797,6 +749,7 @@ const fr: Strings = {
   picture: {
     section: 'Images de la question',
     open: (name) => `Agrandir l'image ${name}`,
+    show: (name) => `Montrer l'image ${name}`,
     loading: (name) => `Lecture de ${name}…`,
     retry: 'Réessayer',
     close: 'Fermer',
@@ -870,9 +823,7 @@ const fr: Strings = {
     orca: { failure: 'en échec', pending: 'en cours', success: 'réussis' },
     checkFailed: (count, names) => `${count} ${plural(count, 'contrôle', 'contrôles')} en échec (${names})`,
     checksFailed: 'contrôles en échec',
-    countFailed: (count) => `${count} ${plural(count, 'contrôle', 'contrôles')} en échec`,
-    marker: 'contrôle en échec',
-    onPr: (number, words) => `#${number} : ${words}`
+    countFailed: (count) => `${count} ${plural(count, 'contrôle', 'contrôles')} en échec`
   },
   health: {
     title: 'État',
@@ -996,11 +947,9 @@ const fr: Strings = {
 
   focus: {
     needYou: (count) => (count === 1 ? "1 t'attend" : `${count} t'attendent`),
-    hint: 'Épingle la carte sur laquelle tu travailles. Elle reste en haut avec ce qui en découle, et le reste se replie.',
+    hint: 'Épingle la carte sur laquelle tu travailles. Elle reste en haut avec ce qui en découle, et le reste demeure dans la liste.',
     pin: 'Épingler comme nouveau fil',
-    pinItem: (title) => `Épingler ${title} comme nouveau fil`,
     add: 'Ajouter à un fil',
-    addItem: (title) => `Ajouter ${title} à un fil`,
     unpin: 'Désépingler ce fil',
     unpinThread: (name) => `Désépingler ${name}`,
     clear: 'Retirer',
@@ -1047,10 +996,7 @@ const fr: Strings = {
     next: "Ensuite, t'attend aussi",
     none: "Rien d'épinglé ne t'attend.",
     bots: 'Aux bots',
-    threads: (count) => `${count} ${plural(count, 'fil', 'fils')}`,
-    stalled: (count) => `${count} ${plural(count, 'bloqué', 'bloqués')}`,
     newItems: (count) => `${count} ${plural(count, 'nouvelle carte', 'nouvelles cartes')}`,
-    show: 'Afficher',
     close: 'Fermer',
     fold: 'Replier',
     questions: (count) => `${count} ${plural(count, 'question', 'questions')}`,
@@ -1115,31 +1061,40 @@ const fr: Strings = {
     enlarge: "Appuie dessus pour l'agrandir",
     checksPassed: (base) => `Contrôles réussis, pas de conflit avec ${base}`,
     noChecks: (base) => `Aucun contrôle sur cette PR, pas de conflit avec ${base}`,
-    notPinned: 'Non épinglées :',
-    nothingWaits: "rien ne t'attend",
     inboxSum: (total, pinned, rest) =>
       pinned === null
         ? total
-        : `${total} : ${pinned} ${plural(pinned, 'épinglée', 'épinglées')}, ${rest} ${plural(rest, 'non épinglée', 'non épinglées')}`,
-    ofThemNew: (fresh, count) => (count === 1 ? 'nouvelle' : `dont ${fresh} ${plural(fresh, 'nouvelle', 'nouvelles')}`),
-    allItems: (count) => (count === 1 ? 'Voir la carte' : `Les ${count} cartes`),
-    allNotPinned: 'Toutes les cartes non épinglées',
-    piles: {
-      ready: (count) => `${count} à fusionner`,
-      lastHour: (count) => `${count} dans la dernière heure`,
-      earlier: (count) => `${count} plus tôt aujourd'hui`,
-      quiet: (count) => `${count} sans activité depuis 5+ jours`,
-      questions: (count) => `${count} ${plural(count, 'question', 'questions')}`,
-      others: (count) => `${count} ${plural(count, 'autre question', 'autres questions')}`
-    },
-    lists: {
-      recent: 'Récentes',
-      lastHour: 'Dans la dernière heure',
+        : `${total} : ${pinned} ${plural(pinned, 'épinglée', 'épinglées')}, ${rest} ${plural(rest, 'non épinglée', 'non épinglées')}`
+  },
+  list: {
+    all: 'Toutes les cartes',
+    pinnedBeside: (count) => `${count} de plus ${plural(count, 'épinglée', 'épinglées')}, à gauche`,
+    pinnedAbove: (count) => `${count} de plus ${plural(count, 'épinglée', 'épinglées')}, au-dessus`,
+    kinds: {
+      ready: 'À fusionner',
+      lastHour: 'Dernière heure',
       earlier: "Plus tôt aujourd'hui",
-      quiet: 'Sans activité depuis 5+ jours',
-      questions: 'Questions',
-      others: 'Autres questions'
-    }
+      quiet: 'Sans activité 5+ jours',
+      questions: 'Autres questions',
+      stalled: 'Au point mort',
+      working: 'En cours',
+      waiting: 'En attente',
+      planned: 'Pas commencées',
+      snoozed: 'Reportées'
+    },
+    filters: 'Filtres',
+    anyTopic: 'Tous les sujets',
+    of: (shown, all) => `${shown} sur ${all}`,
+    showAll: (all) => `Afficher les ${all}`,
+    hides: (count, fresh) =>
+      `Ce filtre en cache ${count} qui ${plural(count, "t'attend", "t'attendent")}${fresh ? (count === 1 ? ', nouvelle' : `, dont ${fresh} ${plural(fresh, 'nouvelle', 'nouvelles')}`) : ''}.`,
+    hidesNone: "Ce filtre ne cache rien qui t'attend.",
+    noMatch: (name) => `Rien ne correspond à ${name}`,
+    staysOn: "Le filtre reste actif jusqu'à ce que tu l'enlèves.",
+    pinnedToo: (count) => `${count} de plus dans tes fils épinglés.`,
+    allPinned: 'Toutes les cartes ouvertes sont épinglées.',
+    back: (all) => `Retour aux ${all} cartes`,
+    backTo: (shown, all) => `Retour à ${shown} sur ${all} cartes`
   },
   requests: {
     inbox: 'Boîte',
@@ -1154,8 +1109,6 @@ const fr: Strings = {
     moreWaiting: (count) => (count === 1 ? ' et une autre' : ` et ${count} autres`),
     itemsOf: (title) => `Cartes de ${title}`,
     released: (count) => `Livrées cette semaine (${count})`,
-    partOf: (title) => `Fait partie de ${title}`,
-    notFound: 'demande introuvable',
     none: 'Aucune demande ouverte',
     howTheyAppear:
       "Un bot ouvre une demande quand tu lui demandes une fonctionnalité, et les cartes qu'il en tire s'affichent dessous, ici."
@@ -1164,23 +1117,10 @@ const fr: Strings = {
     title: 'Bot Inbox',
     filterByBot: 'Filtrer par bot ou groupe',
     filterByTopic: 'Filtrer par sujet',
-    showAll: 'Tout le travail',
     anyBotChip: 'Tous les bots',
     groups: 'Groupes',
     bots: 'Bots',
-    legend: {
-      in_progress: "un bot ou son worker s'en occupe en ce moment.",
-      waiting: 'attend quelque chose hors des bots : des checks, une livraison, une réponse.',
-      planned: 'convenu, pas commencé.'
-    },
     snoozedCount: (count) => (count === 1 ? '1 reportée' : `${count} reportées`),
-    all: 'Tous',
-    botTitle: (bot, needsYou, open) => `${bot} : ${needsYou ? `${needsYou} t'attendent, ` : ''}${open} ouvertes`,
-    botLabel: (bot, needsYou) => `${bot}${needsYou ? `, ${needsYou} t'attendent` : ''}`,
-    groupTitle: (group, members, needsYou, open) =>
-      `${group} · ${members.join(', ')}\n${needsYou ? `${needsYou} t'attendent, ` : ''}${open} ouvertes`,
-    groupLabel: (group, members, needsYou) =>
-      `${group}, groupe de ${members.join(', ')}${needsYou ? `, ${needsYou} t'attendent` : ''}`,
     inGroup: (bot, group) => `${bot} dans ${group}`,
     openGroupChat: (group) => `Ouvrir la conversation de ${group}`,
     linkedPrs: 'Pull requests liées',
@@ -1195,18 +1135,10 @@ const fr: Strings = {
     snoozedUntil: (day) => `Reportée au ${day}`,
     snooze: 'Reporter',
     snoozeMenu: "Reporter la carte jusqu'à",
-    waitLine: {
-      needsYou: 'attend ta réponse',
-      answered: 'a ta réponse, pas encore lue',
-      waiting: 'attend',
-      working: 'y travaille',
-      planned: "l'a prévue"
-    },
     notSent: "La réponse n'est pas partie",
     send: (reply) => `Envoyer ${reply ? `« ${reply} »` : 'la réponse'}`,
     sending: 'Envoi…',
     openChatOf: (bot) => `Ouvrir le chat de ${bot}`,
-    openChat: 'Ouvrir le chat',
     sentTo: (bot) => `Envoyée à ${bot}, qui reprend la carte.`,
     loadingItem: 'Lecture de la carte',
     unreadableContent: (reason) => `Contenu illisible : ${reason}`,
@@ -1237,8 +1169,6 @@ const fr: Strings = {
     changeAnswer: 'Pour changer ta réponse, choisis-en une autre.',
     newSince: 'Nouvelle depuis ton passage',
     newPrefix: 'Nouvelle, ',
-    prOf: (ref, label) => `${ref} : ${label}`,
-    undoTitle: (reply) => `Annuler l'envoi de « ${reply} » (4 s)`,
     undoLabel: (reply) => `Annuler l'envoi de ${reply}`,
     undo: 'Annuler',
     change: 'Changer',
@@ -1246,13 +1176,7 @@ const fr: Strings = {
     sendNow: 'Envoyer maintenant',
     sendAgain: 'Renvoyer',
     answerLeaves: (reply) => `« ${reply} » part dans quelques secondes`,
-    sendingNow: 'Envoi en cours',
-    sentShort: (bot) => `Envoyée à ${bot}`,
     withPictures: (count) => `${count} ${plural(count, 'image', 'images')} avec la question`,
-    replyTip: (reply, bot) => `Répondre « ${reply} » à ${bot}`,
-    replyLabel: (reply, bot) => `Répondre ${reply} à ${bot}`,
-    snoozeTomorrowKey: 'Reporter à demain, 9 h (R)',
-    snoozeTomorrow: 'Reporter à demain, 9 h',
     itemWord: 'carte',
     quickSent: (reply, bot, number) =>
       `« ${reply} » envoyé à ${bot}. La carte ${number} reste dans la liste jusqu'à ce qu'il la lise.`,
@@ -1271,12 +1195,9 @@ const fr: Strings = {
     saved: (time) => `Enregistré à ${time}, lecture des bots…`,
     thisComputer: 'cet ordinateur',
     refreshFailed: 'Dernier rafraîchissement en échec',
-    noneFiltered: 'Aucune carte pour ce filtre',
-    pickOther: 'Choisis un autre sujet ou un autre bot.',
     keysTitle: 'Raccourcis clavier',
     keys: {
       move: 'carte suivante, précédente',
-      send: 'envoyer la réponse conseillée',
       pick: 'répondre à la question ouverte',
       fold: 'déplier, replier',
       snooze: 'reporter à demain, 9 h',
@@ -1300,7 +1221,6 @@ const ko: Strings = {
     done: '완료',
     canceled: '취소됨'
   },
-  snoozedGroup: '나중에 보기',
 
   age: (count, unit) => `${count}${{ minute: '분', hour: '시간', day: '일' }[unit]}`,
   shortDate: koShortDate,
@@ -1309,15 +1229,9 @@ const ko: Strings = {
 
   needYou: (count) => `확인할 항목 ${count}개`,
   acrossBots: (count) => ` · 봇 ${count}개`,
-  oldest: '가장 오래된 항목: ',
-  oldestFor: (age) => `, ${age}째 열려 있음.`,
-  oldestSince: (date) => `, ${date}부터 열려 있음.`,
-  haveYourAnswer: (count) => `${count}개 항목이 내 답변을 아직 읽지 않음.`,
   youAnswered: (time, reply) => `${time}에 보낸 내 답변: ${reply}`,
   waitsOn: (note) => `기다리는 내용: ${note}`,
-  more: (hidden) => `${hidden}개 더 보기`,
   moreAsks: (count) => `질문 ${count}개 더`,
-  otherWork: '다른 작업',
   stall: {
     group: '멈춤',
     missedWake: (time) => `${time} 깨우기를 놓침`,
@@ -1399,6 +1313,7 @@ const ko: Strings = {
   picture: {
     section: '질문의 그림',
     open: (name) => `${name} 그림 크게 보기`,
+    show: (name) => `${name} 사진 보기`,
     loading: (name) => `${name} 읽는 중…`,
     retry: '다시 시도',
     close: '닫기',
@@ -1472,9 +1387,7 @@ const ko: Strings = {
     orca: { failure: '실패', pending: '실행 중', success: '통과' },
     checkFailed: (count, names) => `검사 ${count}개 실패 (${names})`,
     checksFailed: '검사 실패',
-    countFailed: (count) => `검사 ${count}개 실패`,
-    marker: '검사 실패',
-    onPr: (number, words) => `#${number}: ${words}`
+    countFailed: (count) => `검사 ${count}개 실패`
   },
   health: {
     title: '상태',
@@ -1593,11 +1506,9 @@ const ko: Strings = {
 
   focus: {
     needYou: (count) => `${count}개가 답변 대기 중`,
-    hint: '작업 중인 항목을 고정하세요. 이어지는 항목과 함께 맨 위에 머물고 나머지는 접힙니다.',
+    hint: '작업 중인 항목을 고정하세요. 이어지는 항목과 함께 맨 위에 머물고 나머지는 목록에 그대로 있습니다.',
     pin: '새 스레드로 고정',
-    pinItem: (title) => `${title} 항목을 새 스레드로 고정`,
     add: '스레드에 추가',
-    addItem: (title) => `${title} 항목을 스레드에 추가`,
     unpin: '이 스레드 고정 해제',
     unpinThread: (name) => `${name} 고정 해제`,
     clear: '치우기',
@@ -1642,10 +1553,7 @@ const ko: Strings = {
     next: '다음, 역시 답변 필요',
     none: '고정한 항목 중 답변할 것이 없습니다.',
     bots: '봇 차례',
-    threads: (count) => `스레드 ${count}개`,
-    stalled: (count) => `멈춤 ${count}개`,
     newItems: (count) => `새 항목 ${count}개`,
-    show: '보기',
     close: '닫기',
     fold: '접기',
     questions: (count) => `질문 ${count}개`,
@@ -1701,28 +1609,37 @@ const ko: Strings = {
     enlarge: '누르면 커집니다',
     checksPassed: (base) => `검사 통과, ${base}와 충돌 없음`,
     noChecks: (base) => `이 풀 리퀘스트에는 검사가 없음, ${base}와 충돌 없음`,
-    notPinned: '고정 안 함:',
-    nothingWaits: '확인할 항목 없음',
-    inboxSum: (total, pinned, rest) => (pinned === null ? total : `${total}: 고정 ${pinned}개, 고정 안 함 ${rest}개`),
-    ofThemNew: (fresh, count) => (count === 1 ? '새 항목' : `그중 새 항목 ${fresh}개`),
-    allItems: (count) => `전체 ${count}개`,
-    allNotPinned: '고정하지 않은 전체 항목',
-    piles: {
-      ready: (count) => `병합 가능 ${count}개`,
-      lastHour: (count) => `최근 1시간 ${count}개`,
-      earlier: (count) => `오늘 앞서 ${count}개`,
-      quiet: (count) => `5일 이상 활동 없음 ${count}개`,
-      questions: (count) => `질문 ${count}개`,
-      others: (count) => `다른 질문 ${count}개`
-    },
-    lists: {
-      recent: '최근',
+    inboxSum: (total, pinned, rest) => (pinned === null ? total : `${total}: 고정 ${pinned}개, 고정 안 함 ${rest}개`)
+  },
+  list: {
+    all: '모든 항목',
+    pinnedBeside: (count) => `고정된 항목 ${count}개는 왼쪽에 있음`,
+    pinnedAbove: (count) => `고정된 항목 ${count}개는 위에 있음`,
+    kinds: {
+      ready: '병합 가능',
       lastHour: '최근 1시간',
       earlier: '오늘 앞서',
       quiet: '5일 이상 활동 없음',
-      questions: '질문',
-      others: '다른 질문'
-    }
+      questions: '다른 질문',
+      stalled: '멈춤',
+      working: '작업 중',
+      waiting: '대기 중',
+      planned: '시작 전',
+      snoozed: '나중에 보기'
+    },
+    filters: '필터',
+    anyTopic: '모든 주제',
+    of: (shown, all) => `${all}개 중 ${shown}개`,
+    showAll: (all) => `전체 ${all}개 보기`,
+    hides: (count, fresh) =>
+      `이 필터가 답변 대기 항목 ${count}개를 숨기고 있습니다${fresh ? ` (새 항목 ${fresh}개)` : ''}.`,
+    hidesNone: '이 필터가 숨긴 답변 대기 항목은 없습니다.',
+    noMatch: (name) => `${name}에 맞는 항목이 없습니다`,
+    staysOn: '필터는 직접 해제할 때까지 유지됩니다.',
+    pinnedToo: (count) => `고정된 스레드에 ${count}개가 더 있습니다.`,
+    allPinned: '열린 항목이 모두 고정되어 있습니다.',
+    back: (all) => `전체 ${all}개 항목으로 돌아가기`,
+    backTo: (shown, all) => `${all}개 중 ${shown}개 항목으로 돌아가기`
   },
   requests: {
     inbox: '받은함',
@@ -1737,8 +1654,6 @@ const ko: Strings = {
     moreWaiting: (count) => ` 외 ${count}개`,
     itemsOf: (title) => `${title}의 항목`,
     released: (count) => `이번 주 출시됨 (${count})`,
-    partOf: (title) => `${title}의 일부`,
-    notFound: '요청을 찾을 수 없음',
     none: '열린 요청 없음',
     howTheyAppear: '기능을 요청하면 봇이 요청을 열고, 그 요청에서 나뉜 항목이 여기 아래에 보입니다.'
   },
@@ -1746,23 +1661,10 @@ const ko: Strings = {
     title: '봇 받은편지함',
     filterByBot: '봇 또는 그룹으로 필터링',
     filterByTopic: '주제로 필터링',
-    showAll: '모든 작업',
     anyBotChip: '모든 봇',
     groups: '그룹',
     bots: '봇',
-    legend: {
-      in_progress: '봇이나 그 작업자가 지금 처리하고 있습니다.',
-      waiting: '검사, 배송, 답장처럼 봇 밖의 일을 기다립니다.',
-      planned: '합의했지만 아직 시작하지 않았습니다.'
-    },
     snoozedCount: (count) => `나중에 보기 ${count}개`,
-    all: '전체',
-    botTitle: (bot, needsYou, open) => `${bot} · ${needsYou ? `답변 필요 ${needsYou}개 · ` : ''}열린 항목 ${open}개`,
-    botLabel: (bot, needsYou) => `${bot}${needsYou ? ` · 답변 필요 ${needsYou}개` : ''}`,
-    groupTitle: (group, members, needsYou, open) =>
-      `${group} · ${members.join(', ')}\n${needsYou ? `답변 필요 ${needsYou}개 · ` : ''}열린 항목 ${open}개`,
-    groupLabel: (group, members, needsYou) =>
-      `${group} 그룹: ${members.join(', ')}${needsYou ? ` · 답변 필요 ${needsYou}개` : ''}`,
     inGroup: (bot, group) => `${bot} (${group})`,
     openGroupChat: (group) => `${group} 그룹 대화 열기`,
     linkedPrs: '연결된 풀 리퀘스트',
@@ -1777,18 +1679,10 @@ const ko: Strings = {
     snoozedUntil: (day) => `${day}까지 미룸`,
     snooze: '미루기',
     snoozeMenu: '다시 표시할 시간',
-    waitLine: {
-      needsYou: '답변 필요',
-      answered: '내 답변을 아직 읽지 않음',
-      waiting: '대기 중',
-      working: '작업 중',
-      planned: '작업 예정'
-    },
     notSent: '답변을 보내지 못했습니다.',
     send: (reply) => (reply ? `「${reply}」 보내기` : '답변 보내기'),
     sending: '전송 중…',
     openChatOf: (bot) => `${bot} 채팅 열기`,
-    openChat: '채팅 열기',
     sentTo: (bot) => `${bot}에게 답변을 보냈습니다. 봇이 항목을 이어서 처리합니다.`,
     loadingItem: '항목 읽는 중',
     unreadableContent: (reason) => `항목을 읽지 못했습니다 · ${reason}`,
@@ -1818,8 +1712,6 @@ const ko: Strings = {
     changeAnswer: '답변을 바꾸려면 다른 답을 고르세요.',
     newSince: '지난 방문 이후 새 요청',
     newPrefix: '새 항목, ',
-    prOf: (ref, label) => `${ref} · ${label}`,
-    undoTitle: (reply) => `「${reply}」 전송 취소 (4초)`,
     undoLabel: (reply) => `「${reply}」 전송 취소`,
     undo: '취소',
     change: '바꾸기',
@@ -1827,13 +1719,7 @@ const ko: Strings = {
     sendNow: '지금 보내기',
     sendAgain: '다시 보내기',
     answerLeaves: (reply) => `「${reply}」 답변이 몇 초 뒤 전송됩니다.`,
-    sendingNow: '전송 중',
-    sentShort: (bot) => `${bot}에게 전송됨`,
     withPictures: (count) => `질문에 그림 ${count}개`,
-    replyTip: (reply, bot) => `${bot}에게 「${reply}」 답장하기`,
-    replyLabel: (reply, bot) => `${bot}에게 「${reply}」 답장하기`,
-    snoozeTomorrowKey: '내일 오전 9시까지 미루기 (R)',
-    snoozeTomorrow: '내일 오전 9시까지 미루기',
     itemWord: '항목',
     quickSent: (reply, bot, number) =>
       `${bot}에게 「${reply}」 답변을 보냈습니다. ${bot}에서 읽을 때까지 ${number}번 항목이 목록에 남습니다.`,
@@ -1852,12 +1738,9 @@ const ko: Strings = {
     saved: (time) => `${time}에 저장됨 · 봇을 읽는 중…`,
     thisComputer: '이 컴퓨터',
     refreshFailed: '최근 갱신 실패',
-    noneFiltered: '필터에 맞는 항목이 없습니다',
-    pickOther: '다른 주제나 봇을 선택하세요.',
     keysTitle: '키보드 단축키',
     keys: {
       move: '다음 또는 이전 항목',
-      send: '추천 답변 보내기',
       pick: '열린 질문에 답하기',
       fold: '펼치기 또는 접기',
       snooze: '내일 오전 9시까지 미루기',

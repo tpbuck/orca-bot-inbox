@@ -1,5 +1,5 @@
-// Focus: the pinned threads by whose turn it is, each a line that opens into its card, then the line the
-// rest folds into. Stateless: the panel keeps what is open and typed.
+// Focus: the pinned threads by whose turn it is, each a line that opens into its card. Stateless: the panel keeps
+// what is open and typed.
 import { html } from '../vendor/preact.mjs'
 import { MAX_NAME, MAX_THREADS, inOrder, isYourTurn, type ThreadEntry, type ThreadView, type TurnState } from '../focus'
 import { asksForYou, itemKey, type ItemKey } from '../items'
@@ -536,54 +536,33 @@ export const EditButton = ({ name, on, onPress }: { name: string; on: boolean; o
     <${Icon} name="pencil" size=${13} />${t().turn.edit}
   </button>`
 
-/** The bots' threads in one line, while something else has their place: how many, and what would wait on a look. */
-export function BotsLine({ views, onShow }: { views: readonly ThreadView[]; onShow: () => void }) {
-  const strings = t().turn
-  const stalled = views.filter((view) => view.entries.some((one) => one.state === 'stalled')).length
-  const fresh = views.reduce((sum, view) => sum + view.strays.reduce((all, one) => all + one.items.length, 0), 0)
-  return html`<p class="bots-line">
-    <span>${strings.bots}: ${strings.threads(views.length)}</span>
-    ${stalled ? html`<span class="need">${strings.stalled(stalled)}</span>` : null}
-    ${fresh ? html`<span class="need">${strings.newItems(fresh)}</span>` : null}
-    <button class="link" onClick=${onShow}>${strings.show}</button>
-  </p>`
-}
-
-/** What a press on a row's plus or pin still has to ask: the thread to add to, or the one to replace. */
+/** What a press to add or pin an item still has to ask: the thread to add to, or the one to replace. */
 export type Choosing = 'add' | 'pin'
 
-/** For an item outside the threads: a plus to add it to one, once there is one, and a pin to start one from it. */
+/** At the end of the card of an item outside the threads: adds it to one, once there is one, or starts one from it. */
 export function RowActs({
-  title,
   threads,
   choosing,
-  named = false,
   onAdd,
   onPin
 }: {
-  title: string
   /** How many threads are pinned. */
   threads: number
   choosing: Choosing | null
-  /** In words, at the end of the item's card; else as icons on its row. */
-  named?: boolean
   onAdd: () => void
   onPin: () => void
 }) {
   const strings = t().focus
-  const act = (kind: Choosing, asks: boolean, tip: string, label: string, onPress: () => void) =>
+  const act = (kind: Choosing, asks: boolean, label: string, onPress: () => void) =>
     html`<button
-      class=${`${named ? 'act' : 'row-act'}${choosing === kind ? ' on' : ''}`}
-      title=${named ? undefined : tip}
-      aria-label=${named ? undefined : label}
+      class=${`act${choosing === kind ? ' on' : ''}`}
       aria-expanded=${asks ? choosing === kind : undefined}
       onClick=${onPress}
     >
-      <${Icon} name=${kind === 'add' ? 'plus' : 'pin'} size=${kind === 'add' ? 14 : 13} />${named ? tip : null}
+      <${Icon} name=${kind === 'add' ? 'plus' : 'pin'} size=${kind === 'add' ? 14 : 13} />${label}
     </button>`
-  const acts = html`${threads ? act('add', threads > 1, strings.add, strings.addItem(title), onAdd) : null}
-  ${act('pin', threads >= MAX_THREADS, strings.pin, strings.pinItem(title), onPin)}`
-  return named ? acts : html`<span class="row-acts">${acts}</span>`
+  return html`${threads ? act('add', threads > 1, strings.add, onAdd) : null}
+  ${act('pin', threads >= MAX_THREADS, strings.pin, onPin)}`
 }
 
 /** The threads by number, to add an item to one or to pin it in the place of one: a press or its digit picks. */

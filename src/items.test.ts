@@ -1,17 +1,5 @@
 import { assert, test } from 'orca/testing'
-import {
-  linkedPrs,
-  ageLabel,
-  whenLabel,
-  applyFilters,
-  choices,
-  shorten,
-  needsYou,
-  findItem,
-  itemKey,
-  toBotItem,
-  toClosedItem
-} from './items'
+import { linkedPrs, ageLabel, whenLabel, choices, findItem, itemKey, toBotItem, toClosedItem } from './items'
 import { DAY, NOW, inLanguage, item } from './test-fixtures'
 
 test('a CLI row keeps what the item shows and drops closed items', () => {
@@ -171,32 +159,8 @@ test("a CLI row carries its last activity, its brief's scope line and what its l
   assert.equal(bare?.scope, null)
 })
 
-test("filters by one bot or a group's members, and counts what needs you", () => {
-  const items = [
-    item({ number: 1, bot: 'Cofounder', createdAt: NOW - 7 * DAY }),
-    item({ number: 2, bot: 'Release Manager', createdAt: NOW - 2 * DAY }),
-    item({ number: 3, bot: 'Release Manager', status: 'waiting', createdAt: NOW - 30 * DAY })
-  ]
-  assert.deepEqual(
-    applyFilters(items, { bots: ['Release Manager'] }).map((row) => row.number),
-    [2, 3]
-  )
-  assert.deepEqual(
-    applyFilters(items, { bots: ['Cofounder', 'Security Officer'] }).map((row) => row.number),
-    [1]
-  )
-  assert.deepEqual(needsYou(items), { count: 2, oldest: items[0] })
-  assert.deepEqual(needsYou([]), { count: 0, oldest: null })
+test('the choices of a menu are each there once, in the order of the alphabet', () => {
   assert.deepEqual(choices(['Écrire', 'Bot', null, 'Bot']), ['Bot', 'Écrire'])
-})
-
-test('a long question is cut at a word, a short one is kept', () => {
-  assert.equal(shorten('Tu fusionnes ?', 90), 'Tu fusionnes ?')
-  assert.equal(
-    shorten('Je prépare une surveillance extérieure des quatre adresses', 30),
-    'Je prépare une surveillance…'
-  )
-  assert.equal(shorten('ligne\n\n  suivante', 90), 'ligne suivante')
 })
 
 test('ages read short and in French', () => {

@@ -1,0 +1,120 @@
+// The list of what is not pinned: its groups, the filters over it and what each of them counts. A filter stays on
+// until the person clears it, so one that matches nothing any more matches nothing. Pure, tested in Node.
+import { FILTERS, GROUPS, byGroup, groupOf, needsYouNow, restOf, type FilterKind, type GroupKind } from '../focus'
+import { choices, itemKey, type ItemKey } from '../items'
+import { t } from '../i18n'
+import type { Board, BotItem } from '../protocol'
+import { topicOf } from '../topic'
+
+/** What narrows the list: an item has to fit all that is set. A bot and a group are never set together. */
+export type Filter = {
+  kind: FilterKind | null
+  topic: string | null
+  bot: string | null
+  /** With its name, to say it once the group is gone. */
+  group: { id: string; name: string } | null
+}
+export const NO_FILTER: Filter = { kind: null, topic: null, bot: null, group: null }
+
+export const isOn = (filter: Filter): boolean => Object.values(filter).some((part) => part !== null)
+
+type Count = { name: string; count: number }
+
+export type Listed = {
+  /** The rows, by group; a group with none is left out. */
+  groups: { kind: GroupKind; items: BotItem[] }[]
+  /** How many rows that is, those behind the snoozed line included. */
+  shown: number
+  /** Every open item not pinned. */
+  all: number
+  /** What each choice would show, with the other filters as they are. */
+  kinds: { kind: FilterKind; count: number }[]
+  topics: Count[]
+  bots: Count[]
+  teams: (Count & { id: string })[]
+  /** How many of all wait on the person, and those of them that are not among the rows. */
+  waiting: number
+  hidden: BotItem[]
+  /** The open items that are pinned, and how many of them the filter fits. */
+  pinned: number
+  pinnedToo: number
+}
+
+/** `open`: the item open in the list, with where it stood as it was opened: it stays there until it is folded. */
+export function listOf(
+  board: Board,
+  filter: Filter,
+  now: number,
+  open: { key: ItemKey; spot: { kind: GroupKind; at: number } | null } | null
+): Listed {
+  const rest = restOf(board).items
+  const listed = new Set(rest)
+  const kindOf = new Map(
+    board.items.map(
+      (item) => [item, (open?.key === itemKey(item) ? open.spot?.kind : null) ?? groupOf(item, board, now)] as const
+    )
+  )
+  /** The item as its place in its group is worked out. */
+  const placed = (item: BotItem) =>
+    open?.spot && open.key === itemKey(item) ? { ...item, activityAt: open.spot.at } : item
+  const members = (id: string) => board.groups.find((group) => group.id === id)?.members ?? []
+  const fits = (item: BotItem, by: Filter) =>
+    (by.kind === null || kindOf.get(item) === by.kind) &&
+    (by.topic === null || topicOf(item, board.areas) === by.topic) &&
+    (by.bot === null || item.bot === by.bot) &&
+    (by.group === null || members(by.group.id).includes(item.bot))
+  const count = (by: Partial<Filter>) => rest.filter((item) => fits(item, { ...filter, ...by })).length
+  const shown = rest.filter((item) => itemKey(item) === open?.key || fits(item, filter))
+  const inSight = new Set(shown)
+  const waiting = rest.filter((item) => needsYouNow(item, { ...board, loadedAt: now }))
+  // what is chosen stays in its menu when nothing has that name any more
+  const names = (all: string[], chosen: string | null) => choices(chosen === null ? all : [...all, chosen])
+  const teams = board.groups.filter((group) => rest.some((item) => group.members.includes(item.bot)))
+  const chosen = filter.group
+  return {
+    groups: GROUPS.map((kind) => ({
+      kind,
+      items: shown.filter((item) => kindOf.get(item) === kind).sort((a, b) => byGroup(kind, placed(a), placed(b)))
+    })).filter(({ items }) => items.length > 0),
+    shown: shown.length,
+    all: rest.length,
+    kinds: FILTERS.map((kind) => ({ kind, count: count({ kind }) })),
+    topics: names(
+      rest.map((item) => topicOf(item, board.areas)),
+      filter.topic
+    ).map((name) => ({ name, count: count({ topic: name }) })),
+    bots: names(
+      rest.map((item) => item.bot),
+      filter.bot
+    ).map((name) => ({ name, count: count({ bot: name, group: null }) })),
+    teams: [...teams, ...(chosen && !teams.some(({ id }) => id === chosen.id) ? [chosen] : [])].map(({ id, name }) => ({
+      id,
+      name,
+      count: count({ bot: null, group: { id, name } })
+    })),
+    waiting: waiting.length,
+    hidden: waiting.filter((item) => !inSight.has(item)),
+    pinned: board.items.length - rest.length,
+    pinnedToo: board.items.filter((item) => !listed.has(item) && fits(item, filter)).length
+  }
+}
+
+/** What is on, in words: "Other questions, Tool Shed". */
+export function filterName({ kind, topic, bot, group }: Filter, board: Pick<Board, 'groups'>): string {
+  const team = group && (board.groups.find(({ id }) => id === group.id)?.name ?? group.name)
+  return [kind && t().list.kinds[kind], topic, bot, team].filter(Boolean).join(', ')
+}
+
+const textOrNull = (value: unknown) => (typeof value === 'string' ? value : null)
+
+/** The filter the plugin's store holds, less anything not in the shape it is written in. */
+export function filterFrom(stored: unknown): Filter {
+  const one = (stored && typeof stored === 'object' ? stored : {}) as Record<keyof Filter, unknown>
+  const group = one.group as Partial<NonNullable<Filter['group']>> | null | undefined
+  return {
+    kind: FILTERS.find((kind) => kind === one.kind) ?? null,
+    topic: textOrNull(one.topic),
+    bot: textOrNull(one.bot),
+    group: typeof group?.id === 'string' && typeof group.name === 'string' ? { id: group.id, name: group.name } : null
+  }
+}

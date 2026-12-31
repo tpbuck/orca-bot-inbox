@@ -209,11 +209,3 @@ export function RequestsList({
       : null
   }`
 }
-
-/** Under an item of a request: the request's title, and when Bot Inbox cannot see the request, that it is not found. */
-export function PartOfLine({ line }: { line: { title: string; found: boolean } }) {
-  const strings = t().requests
-  return html`<span class="part-of">
-    ${strings.partOf(line.title)}${line.found ? '' : html` · <span class="not-found">${strings.notFound}</span>`}
-  </span>`
-}

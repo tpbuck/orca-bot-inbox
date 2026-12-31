@@ -7,7 +7,6 @@ import { itemKey } from '../items'
 import { draw, findAll, textOf, withClass, type Drawn } from './drawn'
 import { mounted, MountedNode } from './mounted'
 import {
-  BotsLine,
   EditThread,
   ItemList,
   RowActs,
@@ -164,20 +163,6 @@ test('a line says when an answer left, and what was merged when that was the ans
     const sent = { ...beds, status: 'waiting' as const, answeredAt: at, yourAnswer }
     assert.match(lineOf([sent])[0]!, /^Answered at .+, not read yet$/)
     assert.deepEqual(lineOf([{ ...sent, merged: ['example/garden-app#7'] }]), ['go: Merged example/garden-app#7'])
-  }))
-
-test('the bots in one line: how many threads, what is stalled and what is new', () =>
-  inLanguage('en', () => {
-    let shown = 0
-    const stalled = {
-      ...working,
-      stalled: { kind: 'quiet' as const, at: NOW - DAY, nudgedAt: null, autoNudged: false }
-    }
-    const views = [stalled, bin].map((one) => threadView(threadOf(one), board([one])))
-    const drawn = draw(BotsLine({ views, onShow: () => shown++ }))
-    assert.match(textOf(drawn), /Bots' turn: 2 threads\s*1 stalled/)
-    press(findAll(drawn, withClass('link'))[0]!)
-    assert.equal(shown, 1)
   }))
 
 test('a thread of one item says under its name how far its request is', () =>
@@ -370,15 +355,14 @@ test('what a bot of the thread opened since is offered: Add, Leave out, one line
     assert.deepEqual(show([]), [])
   }))
 
-test('every row offers the pin, and the plus once there is a thread to add to', () =>
+test('the card of an item in no thread offers the pin, and the plus once there is a thread to add to', () =>
   inLanguage('en', () => {
     const acts = (threads: number) =>
-      findAll(
-        draw(RowActs({ title: 'Beds', threads, choosing: null, onAdd: no, onPin: no })),
-        (node) => node.type === 'button'
-      ).map((node) => node.props['aria-label'])
-    assert.deepEqual(acts(0), ['Pin Beds as a new thread'])
-    assert.deepEqual(acts(2), ['Add Beds to a thread', 'Pin Beds as a new thread'])
+      findAll(draw(RowActs({ threads, choosing: null, onAdd: no, onPin: no })), (node) => node.type === 'button').map(
+        (node) => textOf([node])
+      )
+    assert.deepEqual(acts(0), ['Pin as a new thread'])
+    assert.deepEqual(acts(2), ['Add to a thread', 'Pin as a new thread'])
   }))
 
 test('the thread is chosen by a press or its digit, and the keys stay inside the chooser', () =>
@@ -560,14 +544,10 @@ test('a key acts on the row it is pressed on; from the parts of a card, J and K 
     drawnThread([beds, bin], true, { detail: { status: 'ready', detail } }, (root) => {
       const [row] = root.all('.item')
       const rows = (node: MountedNode) => keyRows(node as unknown as HTMLElement) as unknown as Record<string, unknown>
-      assert.deepEqual(rows(row!), { own: row, from: row, onRow: true })
+      assert.deepEqual(rows(row!), { own: row, from: row })
       const other = root.all('.item-link')[0]!
-      assert.deepEqual(rows(other), { own: null, from: row, onRow: false }, 'the keys never act on another item')
+      assert.deepEqual(rows(other), { own: null, from: row }, 'the keys never act on another item')
       const snooze = root.all('.act')[0]!
-      assert.deepEqual(
-        rows(snooze),
-        { own: row, from: row, onRow: false },
-        'Enter on a button beside the row presses it'
-      )
+      assert.deepEqual(rows(snooze), { own: row, from: row }, 'Enter on a button beside the row presses it')
     })
   }))

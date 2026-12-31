@@ -105,7 +105,7 @@ const inBox = (root: MountedNode) =>
 test('Merge comes first in the card, before the question that waits for it, and nowhere else', () => {
   card({ detail: { brief: BRIEF } }, (root) => {
     assert.equal(root.all('.merge').length, 1)
-    assert.deepEqual(inBox(root), ['who', 'merge', 'ask-block'])
+    assert.deepEqual(inBox(root), ['merge', 'ask-block'])
   })
 })
 
@@ -117,10 +117,10 @@ test('the merge is the one green press while a reply only reports it; a question
   card({ detail: { decisions: [colour] } }, (root) => assert.equal(root.all('.reply.recommended').length, 1))
 })
 
-test('on a card that asks nothing, Merge comes first, right under who it is from', () => {
+test('on a card that asks nothing, Merge comes first', () => {
   card({ detail: { decisions: [] }, item: { status: 'waiting', waitsOn: 'The next tray' } }, (root) => {
     assert.equal(root.all('.merge').length, 1)
-    assert.deepEqual(inBox(root).slice(0, 3), ['who', 'merge', 'q'])
+    assert.deepEqual(inBox(root).slice(0, 2), ['merge', 'q'])
   })
 })
 

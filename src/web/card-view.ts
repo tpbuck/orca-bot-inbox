@@ -26,6 +26,7 @@ import {
   type Draft
 } from './drafts'
 import { evidenceLabel, Later, Why } from './evidence-view'
+import { SmallPictures } from './pictures-view'
 import { Icon } from './icon'
 import { isTypedIn } from './keys'
 import { InlineOrTable, LinkedText } from './markdown-view'
@@ -152,15 +153,6 @@ function Snooze({
   </span>`
 }
 
-/** The detail's first line after the bot's name: what the bot does with the card now. */
-function waitLine(item: BotItem): string {
-  const line = t().panel.waitLine
-  if (item.status === 'needs_you') return line.needsYou
-  if (item.status === 'waiting') return item.answeredAt ? line.answered : line.waiting
-  if (item.status === 'in_progress') return line.working
-  return line.planned
-}
-
 /** Whether the middle of the element can be seen: on screen, and with nothing over it. */
 function inView(element: Element | null | undefined): boolean {
   if (!element) return false
@@ -170,8 +162,7 @@ function inView(element: Element | null | undefined): boolean {
 
 /**
  * Whether a key pressed on `target` is for that open question, never one out of sight: the keyboard is in its
- * card or, when it is on nothing, this is the only one in view, or the only one that is yours beside one of
- * the bots'.
+ * card or, when it is on nothing, this is the only one in view.
  */
 function hasKeys(block: HTMLElement, target: HTMLElement): boolean {
   const seen = (one: HTMLElement) => inView(one.querySelector('.q'))
@@ -180,14 +171,12 @@ function hasKeys(block: HTMLElement, target: HTMLElement): boolean {
   if (card) return card.contains(block)
   if (target.closest('button, a, summary, [tabindex]')) return false
   const all = [...document.querySelectorAll<HTMLElement>('.ask-block.open')].filter(seen)
-  const yours = all.filter((one) => !one.closest('.bots'))
-  return all.length === 1 || (yours.length === 1 && yours[0] === block)
+  return all.length === 1
 }
 
 export function Detail({
   item,
   room,
-  inThread = false,
   state,
   openNote,
   quick,
@@ -201,7 +190,6 @@ export function Detail({
   onSnooze,
   onOpenChat,
   folds = [],
-  colors,
   quality,
   merge,
   foot = null
@@ -209,8 +197,6 @@ export function Detail({
   item: BotItem
   /** The group whose room the item was raised in, by name. */
   room: string | null
-  /** In the card of a pinned thread or under a row whose head names the bot. */
-  inThread?: boolean
   state: DetailState | undefined
   openNote: string | null
   /** The answer given from this panel, while it waits out its undo delay, leaves, or is refused. */
@@ -228,8 +214,6 @@ export function Detail({
   onSnooze: (until: number | null) => void
   onOpenChat: () => void
   folds?: FocusRequest['open']
-  /** The colours the Bot colors setting chooses, by name in lower case. */
-  colors: Readonly<Record<string, Hue>>
   /** The checks of the item's pull requests and what they do to the code health counts: shown beside them. */
   quality: PrQuality[]
   merge: MergeActions
@@ -483,13 +467,29 @@ export function Detail({
           ${t().merge.iMerged}
         </button>`
       : null
-  // always here, whatever stands beside: the card keeps its height. What the brief says of questions not on the card
-  // yet is said with the rest of it, marked as about those
-  const reasons = html`${brief && !replaced ? html`<${BriefWhy} brief=${brief} />` : null}
-    <${Why} detail=${detail} newer=${replaced} />`
   const fits = replaced ? answersOf(carried(draft, detail.questionId, detail.decisions, now)).length : 0
   const link = asksNow || evidence.beside ? evidenceLabel(item, detail) : null
   const later = !evidence.beside && (evidence.open || !asksNow)
+  // in the card, the evidence opens under the replies: the picture pressed comes into view
+  const showPicture = () => {
+    if (!evidence.open) evidence.onToggle()
+    if (!evidence.beside)
+      setTimeout(() => rootRef.current?.querySelector('.ev-pictures')?.scrollIntoView({ block: 'nearest' }), 100)
+  }
+  // always here, whatever stands beside: the card keeps its height. What the brief says of questions not on the card
+  // yet is said with the rest of it, marked as about those
+  const reasons = html`${brief && !replaced ? html`<${BriefWhy} brief=${brief} />` : null}
+    <${Why} detail=${detail} newer=${replaced} />
+    ${
+      link && detail.pictures.length
+        ? html`<${SmallPictures}
+            item=${item}
+            pictures=${detail.pictures}
+            shown=${evidence.open}
+            onShow=${showPicture}
+          />`
+        : null
+    }`
   const sendNow =
     canAnswer && !picking && !failed && !replaced && several && held.length > 0 && openIndex !== null && reopened < 0
       ? html`<button class="act" onClick=${() => leave(draft)}>
@@ -704,19 +704,6 @@ export function Detail({
     </p>
     ${saidBefore.length ? html`<${YouSaid} answer=${{ at: item.yourAnswer!.at, answers: saidBefore }} now=${now} />` : null}
     <section class="decision" aria-label=${asksNow ? strings.botAsks : strings.itemStands}>
-      ${
-        inThread
-          ? null
-          : html`<p class="who">
-              <span class=${`dot ${item.status}`}></span
-              ><${NamePill}
-                name=${item.bot}
-                label=${room ? strings.inGroup(item.bot, room) : item.bot}
-                colors=${colors}
-              />
-              ${waitLine(item)}
-            </p>`
-      }
       ${mergeButtons}
       ${
         replaced

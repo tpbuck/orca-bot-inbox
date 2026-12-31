@@ -2,7 +2,7 @@ import { assert, test } from 'orca/testing'
 import { NOW, DAY, inLanguage, item } from '../test-fixtures'
 import type { RequestRow } from '../request'
 import { draw, findAll, textOf, withClass, type Drawn } from './drawn'
-import { PartOfLine, RequestCard, RequestsList, StageStrip } from './requests-view'
+import { RequestCard, RequestsList, StageStrip } from './requests-view'
 
 const row = (fields: Partial<RequestRow> = {}): RequestRow => ({
   uid: 'uid-1',
@@ -272,18 +272,6 @@ test('each request unfolds on its own', () => {
     findAll(drawn, withClass('request-toggle')).map((toggle) => toggle.props['aria-expanded']),
     [false, true]
   )
-})
-
-test('an item of a request names it in a small line, and says when the request cannot be found', async () => {
-  assert.equal(
-    textOf(draw(PartOfLine({ line: { title: 'Garden planner', found: true } }))),
-    'Fait partie de Garden planner'
-  )
-  await inLanguage('en', () => {
-    const drawn = draw(PartOfLine({ line: { title: 'Compost rota', found: false } }))
-    assert.equal(textOf(drawn), 'Part of Compost rota · request not found')
-    assert.ok(withClass('part-of')(drawn[0] as Drawn))
-  })
 })
 
 test('a request and every item it names start with their number, and the bot whose count it is stands beside it', () => {

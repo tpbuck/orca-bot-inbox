@@ -1,7 +1,7 @@
 import { assert, test } from 'orca/testing'
 import { inLanguage, item } from './test-fixtures'
 import type { LinkedPr, PrCheck, PrQuality, QualityMetric } from './protocol'
-import { factoryMarker, factoryPrs, factoryWords } from './factory'
+import { factoryPrs, factoryWords } from './factory'
 
 const pr = (number: number, fields: Partial<LinkedPr> = {}): LinkedPr => ({
   repo: 'example/garden-app',
@@ -106,28 +106,6 @@ test('a pull request whose quality was read, worse counts first in amber, comes 
     assert.deepEqual(read([pr(42, { state: 'draft' })], [{ repo: 'example/garden-app', number: 42, state: 'draft' }]), [
       [42, 'not read yet', 'Quality: not measured (draft)']
     ])
-  })
-})
-
-test('the row carries one small marker, only when a check failed or a count got worse', async () => {
-  await inLanguage('en', () => {
-    const calm = item({ number: 7, prs: [pr(42, { checks: 'success' })] })
-    assert.equal(factoryMarker(calm, [measured(42, [metric('duplication:lines', 812, 800)])]), null)
-    assert.equal(factoryMarker(calm, [measured(42, [], [check('build', 'running')])]), null)
-    assert.deepEqual(factoryMarker(calm, [measured(42, [metric('design:errors', 141, 147)])]), {
-      label: 'quality ↑',
-      title: '#42: design errors up 6'
-    })
-    assert.deepEqual(factoryMarker(calm, [measured(42, [metric('design:errors', 141, 147)], [check('e2e', 'fail')])]), {
-      label: 'check failed',
-      title: '#42: 1 check failed (e2e), design errors up 6'
-    })
-    // a failure Orca saw on a pull request whose checks are not read by name
-    const failing = item({
-      number: 8,
-      prs: [pr(43, { checks: 'failure' }), pr(44, { state: 'merged', checks: 'failure' })]
-    })
-    assert.deepEqual(factoryMarker(failing, []), { label: 'check failed', title: '#43: checks failed' })
   })
 })
 
