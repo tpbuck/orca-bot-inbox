@@ -46,7 +46,6 @@ export function lineParts(
   held: {
     leaving: boolean
     draft: Draft | undefined
-    ready: (item: BotItem) => boolean
     /** It asks something not read here yet. */
     fresh: (item: BotItem) => boolean
   },
@@ -61,8 +60,7 @@ export function lineParts(
     return [plain((canceled ? t().focus.allClosed : t().focus.allDone)(view.entries.length, clock(view.closedAt, now)))]
   }
   const { draft } = held
-  // a question that only asks for its merge is not counted beside it
-  const asks = view.entries.filter((one) => one.state === 'you' && !held.ready(one.item!))
+  const asks = view.entries.filter((one) => one.state === 'you')
   const count = (list: ThreadEntry[]) => list.reduce((sum, one) => sum + 1 + one.item!.moreQuestions, 0)
   const questions = count(asks)
   const unread = count(asks.filter((one) => held.fresh(one.item!)))
@@ -177,13 +175,16 @@ export function ThreadHead({
   parts,
   colors,
   acts,
+  form = null,
   onFold
 }: {
   view: ThreadView
   parts: LinePart[]
   colors: Colors
-  /** What changes the thread, and closes its card. */
+  /** The buttons that change the thread, and close its card. */
   acts: unknown
+  /** The form that changes it, while it is edited. */
+  form?: unknown
   onFold: () => void
 }) {
   const several = view.entries.length > 1
@@ -218,6 +219,7 @@ export function ThreadHead({
           </div>`
         : null
     }
+    ${form}
   </header>`
 }
 
@@ -448,6 +450,31 @@ export function EditThread({
   </div>`
 }
 
+export type LeavingAnswer = { item: BotItem; reply: string }
+
+/** The answers that can still be taken back whose own card is not in sight, each with its Undo. */
+export function StillLeaving({
+  answers,
+  onUndo
+}: {
+  answers: readonly LeavingAnswer[]
+  onUndo?: (item: BotItem) => void
+}) {
+  if (!answers.length) return null
+  const strings = t().panel
+  return html`<div class="still-leaving" role="status">
+    ${answers.map(
+      ({ item, reply }) =>
+        html`<p key=${itemKey(item)}>
+          <${ItemNumber} number=${item.number} /><span class="clamp1">${strings.answerLeaves(reply)}</span
+          ><button class="small-button" aria-label=${strings.undoLabel(reply)} onClick=${() => onUndo?.(item)}>
+            ${strings.undo}
+          </button>
+        </p>`
+    )}
+  </div>`
+}
+
 /**
  * One pinned thread: a line, or its open card, in which the open item has a sheet of its own. `row` is the row of the item it shows, drawn as the list
  * draws its own; without one, the line stands alone.
@@ -459,6 +486,8 @@ export function ThreadCard({
   row,
   head = null,
   list = null,
+  leaving = [],
+  onUndo,
   open,
   editing,
   edit,
@@ -475,6 +504,9 @@ export function ThreadCard({
   /** Its head and the list of its items, where it is drawn apart from the item open in it. */
   head?: unknown
   list?: unknown
+  /** Its items not shown whose answer can still be taken back, with what each says. */
+  leaving?: readonly LeavingAnswer[]
+  onUndo?: (item: BotItem) => void
   open: boolean
   editing: boolean
   /** The form that changes the thread, for one without a row to hold it. */
@@ -498,7 +530,7 @@ export function ThreadCard({
               view=${view}
               item=${null}
               room=${null}
-              parts=${lineParts(view, { leaving: false, draft: undefined, ready: () => false, fresh: () => false }, now)}
+              parts=${lineParts(view, { leaving: false, draft: undefined, fresh: () => false }, now)}
               colors=${colors}
             />
             ${
@@ -523,6 +555,7 @@ export function ThreadCard({
         : null
     }
     ${list}
+    <${StillLeaving} answers=${leaving} onUndo=${onUndo} />
   </li>`
 }
 

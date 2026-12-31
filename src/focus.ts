@@ -301,8 +301,8 @@ export const turnsOf = (views: readonly ThreadView[]) => ({
 })
 
 /**
- * The item a card shows: one whose answer can still be taken back, for its Undo, else the one unfolded
- * in it, else the one that matters most.
+ * The item a card shows: the one unfolded in it, else one whose answer can still be taken back, for its Undo, else
+ * the one that matters most.
  */
 export function itemOnCard(
   view: ThreadView,
@@ -310,7 +310,7 @@ export function itemOnCard(
   expanded: ItemKey | null
 ): BotItem | null {
   const items = view.entries.flatMap((one) => one.item ?? [])
-  return items.find(leaving) ?? items.find((one) => itemKey(one) === expanded) ?? view.shown
+  return items.find((one) => itemKey(one) === expanded) ?? items.find(leaving) ?? view.shown
 }
 
 function straysOf(thread: Thread, board: Board): ThreadView['strays'] {
