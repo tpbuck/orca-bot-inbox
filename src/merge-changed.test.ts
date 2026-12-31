@@ -133,7 +133,7 @@ for (const [what, view, reason] of [
     assert.equal(await offered(), undefined)
   })
 
-test('once its bot asks something else without calling it ready, the press merges nothing and GitHub is not asked', async () => {
+test('once its bot asks something else without calling it ready, the press merges nothing', async () => {
   await start()
   const held = {
     ...ITEM,
