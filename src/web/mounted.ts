@@ -119,6 +119,9 @@ export class MountedNode {
   contains(node: MountedNode | null): boolean {
     return !!node && (node === this || this.contains(node.parentNode))
   }
+  get isConnected(): boolean {
+    return this.parentNode ? this.parentNode.isConnected : this.childNodes.some((one) => one.localName === 'body')
+  }
   focus() {
     ;(globalThis.document as unknown as { activeElement: MountedNode }).activeElement = this
   }

@@ -2,17 +2,16 @@ import { assert, test } from 'orca/testing'
 import { afterAnswer } from './answering'
 
 test('a sent answer reads the board again when its card was open, so the list goes back to its rows', () => {
-  assert.deepEqual(afterAnswer(['Cofounder#7'], 'Cofounder#7'), { readBoard: true })
-  assert.deepEqual(afterAnswer(['Cofounder#9', 'Cofounder#7'], 'Cofounder#7'), { readBoard: true })
+  assert.deepEqual(afterAnswer('Cofounder#7', 'Cofounder#7'), { readBoard: true })
 })
 
-test('one sent from a folded row leaves the list and the cards open elsewhere as they are', () => {
-  assert.deepEqual(afterAnswer(['Cofounder#9'], 'Cofounder#7'), { readBoard: false })
-  assert.deepEqual(afterAnswer([], 'Cofounder#7'), { readBoard: false })
+test('one sent from a folded row leaves the list and the card open elsewhere as they are', () => {
+  assert.deepEqual(afterAnswer('Cofounder#9', 'Cofounder#7'), { readBoard: false })
+  assert.deepEqual(afterAnswer(null, 'Cofounder#7'), { readBoard: false })
 })
 
 test('an answer sent on one computer leaves the card of the same number on the other open', () => {
-  assert.deepEqual(afterAnswer(['Greenhouse#7'], 'Cofounder#7'), { readBoard: false })
+  assert.deepEqual(afterAnswer('Greenhouse#7', 'Cofounder#7'), { readBoard: false })
 })
 
 test('a sent answer is announced as staying in the list until its bot reads it', async () => {

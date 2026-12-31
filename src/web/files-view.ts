@@ -1,11 +1,11 @@
-// The files of the question a card asks that are no pictures: a button for each, which reads the file and shows it over
-// the panel. Markdown and text are drawn as text, never as HTML; a web page is drawn sealed in a frame.
-import { html, useEffect, useState } from '../vendor/preact.mjs'
+// The files of the question a card asks that are no pictures: a button for each, which reads the file and shows it in
+// the column of the details, or over the panel where there is none. Markdown and text are drawn as text, never as HTML; a web page is drawn sealed in a frame.
+import { html, useEffect, useRef, useState } from '../vendor/preact.mjs'
 import type { BotItem } from '../protocol'
 import { maxFileBytes, type QuestionFile } from '../files'
 import { t } from '../i18n'
 import { Icon } from './icon'
-import { LargeDialog } from './large-dialog'
+import { keepKeysQuiet, LargeDialog } from './large-dialog'
 import { inWrittenOrder } from './markdown'
 import { Markdown } from './markdown-view'
 import { mayRetry, readParts, type ReadPart, type Why } from './pictures-view'
@@ -28,15 +28,18 @@ export async function loadFile(
 
 export const FileButtons = ({
   files,
-  onOpen
+  onOpen,
+  over
 }: {
   files: readonly QuestionFile[]
   onOpen: (file: QuestionFile) => void
+  /** It opens over the panel. */
+  over: boolean
 }) =>
   files.map(
     (file) =>
       html`<p key=${file.id} class="file-open">
-        <button class="link" aria-haspopup="dialog" onClick=${() => onOpen(file)}>
+        <button class="link" aria-haspopup=${over ? 'dialog' : undefined} onClick=${() => onOpen(file)}>
           <${Icon} name="file" size=${14} />${t().file.open(file.name)}
         </button>
       </p>`
@@ -79,16 +82,11 @@ export function FileContent({
   }
 }
 
-/** One file over the panel, read when it opens and forgotten when it closes. */
-function OpenFile({
-  item,
-  file,
-  onClosed
-}: {
-  item: Pick<BotItem, 'number' | 'bot' | 'server'>
-  file: QuestionFile
-  onClosed: () => void
-}) {
+type FileOf = Pick<BotItem, 'number' | 'bot' | 'server'>
+type OpenFileProps = { item: FileOf; file: QuestionFile; onClosed: () => void }
+
+/** The file as it is read, for as long as it is open, and what reads it again. */
+function useFile(item: FileOf, file: QuestionFile) {
   const [state, setState] = useState<FileState | undefined>(undefined)
   const [tries, setTries] = useState(0)
   useEffect(() => {
@@ -104,40 +102,85 @@ function OpenFile({
       open = false
     }
   }, [tries])
+  return { state, retry: () => setTries(tries + 1) }
+}
+
+const FileHead = ({ file, onClose }: { file: QuestionFile; onClose: () => void }) =>
+  html`<div class="large-head">
+    <span class="large-name">${file.name}</span>
+    ${file.type === 'text/html' ? html`<span class="muted large-note">${t().file.sealed}</span>` : null}
+    <button class="large-button" onClick=${onClose}>${t().picture.close}</button>
+  </div>`
+
+/** One file in the place of the details: what is typed on it is not for the card, and Escape closes it. */
+export function FileBeside({ item, file, onClosed }: OpenFileProps) {
+  const { state, retry } = useFile(item, file)
+  const section = useRef<HTMLElement | null>(null)
+  useEffect(() => section.current?.focus({ preventScroll: true }), [])
+  return html`<section
+    class="open-file"
+    ref=${section}
+    tabindex="-1"
+    aria-label=${file.name}
+    onKeyDown=${(event: KeyboardEvent) => {
+      event.stopPropagation()
+      if (event.key !== 'Escape') return
+      // held down, it would go on to fold the card
+      keepKeysQuiet()
+      onClosed()
+    }}
+  >
+    <${FileHead} file=${file} onClose=${onClosed} />
+    <${FileContent}
+      file=${file}
+      state=${state}
+      onRetry=${() => {
+        // the button pressed goes, and would take the keyboard with it
+        section.current?.focus({ preventScroll: true })
+        retry()
+      }}
+    />
+  </section>`
+}
+
+/** One file over the panel, read when it opens and forgotten when it closes. */
+function FileOver({ item, file, onClosed }: OpenFileProps) {
+  const { state, retry } = useFile(item, file)
   return html`<${LargeDialog}
     label=${file.name}
     keeps=".large-text, .large-page, .large-button, .file-why"
     onClosed=${onClosed}
   >
     ${(close: () => void) =>
-      html`<div class="large-head">
-          <span class="large-name">${file.name}</span>
-          ${file.type === 'text/html' ? html`<span class="muted large-note">${t().file.sealed}</span>` : null}
-          <button class="large-button" onClick=${close}>${t().picture.close}</button>
-        </div>
+      html`<${FileHead} file=${file} onClose=${close} />
         <${FileContent}
           file=${file}
           state=${state}
           onRetry=${(event: MouseEvent) => {
             // the button pressed goes, and would take the keyboard out of the dialog
             ;(event.target as HTMLElement).closest('dialog')?.focus()
-            setTries(tries + 1)
+            retry()
           }}
         />`}
   <//>`
 }
 
-/** The question's files on an open card: named there, and shown over the panel one at a time. */
+/** What opens a file beside its card; null where it opens over the panel. */
+export type OpenBeside = ((file: QuestionFile) => void) | null
+
+/** The question's files on an open card: named there, and shown one at a time. */
 export function QuestionFiles({
   item,
-  files
+  files,
+  onOpen
 }: {
-  item: Pick<BotItem, 'number' | 'bot' | 'server'>
+  item: FileOf
   files: readonly QuestionFile[]
+  onOpen: OpenBeside
 }) {
   const [open, setOpen] = useState<QuestionFile | null>(null)
-  return html`<${FileButtons} files=${files} onOpen=${setOpen} />
-    ${open ? html`<${OpenFile} key=${open.id} item=${item} file=${open} onClosed=${() => setOpen(null)} />` : null}`
+  return html`<${FileButtons} files=${files} onOpen=${onOpen ?? setOpen} over=${onOpen === null} />
+    ${open && !onOpen ? html`<${FileOver} key=${open.id} item=${item} file=${open} onClosed=${() => setOpen(null)} />` : null}`
 }
 
 type Files = readonly QuestionFile[]
@@ -156,11 +199,13 @@ export const withoutFileLines = (source: string, files: Files): string =>
 export function TextWithFiles({
   source,
   item,
-  files
+  files,
+  onOpen
 }: {
   source: string
-  item: Pick<BotItem, 'number' | 'bot' | 'server'>
+  item: FileOf
   files: Files
+  onOpen: OpenBeside
 }) {
   const parts: (string[] | QuestionFile)[] = [[]]
   for (const line of source.split('\n')) {
@@ -172,7 +217,7 @@ export function TextWithFiles({
   }
   return parts.map((part) =>
     !Array.isArray(part)
-      ? html`<${QuestionFiles} item=${item} files=${[part]} />`
+      ? html`<${QuestionFiles} item=${item} files=${[part]} onOpen=${onOpen} />`
       : part.some((line) => line.trim())
         ? html`<${Markdown} source=${part.join('\n')} />`
         : null

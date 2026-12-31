@@ -210,7 +210,7 @@ li.expanded .item .title { font-size: 13px; font-weight: 600; }
 .large-stage { flex: 1; min-height: 0; display: flex; overflow: auto; }
 .large-stage img { max-width: 100%; max-height: 100%; margin: auto; object-fit: contain; }
 .large-stage.actual img { max-width: none; max-height: none; }
-/* a file opened over the panel: a text in a column wide enough to read, a page in all the room there is */
+/* an opened file: a text in a column wide enough to read, a page in all the room there is */
 .large-text { box-sizing: border-box; width: 100%; max-width: 820px; height: max-content; margin: 0 auto; padding: 4px 8px 24px; }
 pre.large-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; line-height: 1.5; }
 .large-page { flex: 1; min-height: 0; width: 100%; border: 1px solid var(--border); background: #fff; color-scheme: light; }
@@ -447,13 +447,13 @@ kbd { font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px;
 .pr-ci.success { color: var(--success); }
 .pr-ci.failure { color: var(--destructive); }
 .prs-more { align-self: flex-start; margin: 2px 6px 0; }
-/* yours and the bots' threads with the list under them; beside them where there is room */
+/* yours and the bots' threads with the list under them, and the details of the open item beside them where there is room */
 .focus-hint { display: flex; align-items: flex-start; gap: 7px; margin: -2px 6px; font-size: 11.5px; color: var(--muted-fg); }
 .focus-hint .icon { margin-top: 2px; }
 .need { color: var(--waiting-ink); }
 .go { display: inline-flex; align-items: center; gap: 5px; color: var(--sent-ink); }
 .turns { display: flex; flex-direction: column; gap: 22px; padding: 2px 4px 0; }
-.pinned { display: flex; flex-direction: column; gap: 22px; min-width: 0; }
+.pinned, .left { display: flex; flex-direction: column; gap: 22px; min-width: 0; }
 .turn-head { display: flex; align-items: center; justify-content: space-between; min-height: 22px; margin: 0 0 8px; font-size: 12px; font-weight: 400; color: var(--muted-fg); }
 .turn-head.need > span { padding: 1px 10px; border-radius: 999px; background: var(--needs); color: #18181b; font-weight: 600; }
 .turn-none { margin: 0; font-size: 14px; }
@@ -562,11 +562,12 @@ kbd { font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px;
 .items-list { min-width: 0; display: flex; flex-direction: column; border: 1px solid var(--input); border-radius: 10px; }
 .items-list:focus { outline: none; }
 .items-list.filtered { border-color: var(--fg); }
-.items-list.covered { visibility: hidden; }
 .list-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; padding: 11px 14px 0; font-size: 12px; }
 .list-head b { font-size: 13px; }
 .list-pinned { margin-left: auto; }
-.filter-on { background: var(--surface); border-radius: 9px 9px 0 0; }
+/* the list goes with the page: that a filter is on, and what it hides, stay in sight */
+.filter-on { position: sticky; top: 0; z-index: 3; padding-bottom: 7px; background: var(--surface); border-radius: 9px 9px 0 0; }
+.filter-on + .filters { padding-top: 2px; }
 .filter-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 7px 8px 7px 14px; border-radius: 9px 9px 0 0; background: var(--fg); color: var(--surface); font-size: 13px; overflow-wrap: anywhere; }
 .filter-bar > span { flex: 1 1 0; min-width: 90px; }
 .filter-bar button { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 26px; padding: 2px 11px; border: 1px solid color-mix(in srgb, var(--surface) 50%, transparent); border-radius: 7px; background: none; color: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; }
@@ -607,7 +608,7 @@ kbd { font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px;
 .pile-rows .item .title { grid-column: 2 / 6; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 13px; font-weight: 400; line-height: 1.4; }
 .pile-rows .under { grid-column: 2 / 6; min-width: 0; font-size: 12px; color: var(--muted-fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pile-rows .under.need { white-space: normal; }
-.pile-rows li.expanded { background: none; }
+.pile-rows li.expanded { background: var(--muted); border-radius: 8px; }
 .pile-rows li.expanded .title { display: block; font-weight: 600; }
 .pile-rows .detail { max-width: none; padding: 4px 8px 12px 24px; }
 /* what a folded row does in one press lies over the end of its question, or over its age where there is none: never
@@ -633,37 +634,29 @@ li:hover:not([data-at-hand]) > .line-acts > .icon-button:not(:focus-visible)::af
 .check-failed { margin-right: 7px; color: var(--danger-ink); }
 .pile-rows .stallbar { margin: 0 8px 8px 24px; padding: 0; }
 .pile-rows .chooser { flex: 1 0 100%; margin: 0; }
-/* the evidence of a question, in the place of the list or beside it, with a scroll of its own */
+.pile-rows .to-replies { margin: 0; background: var(--muted); }
+/* the details of the open item, beside its card, with a scroll of their own; a file opens in their place */
 .evidence { min-width: 0; border: 1px solid var(--input); border-radius: 10px; font-size: 12px; }
 .ev-head { display: flex; align-items: center; gap: 10px; padding: 9px 14px; border-bottom: 1px solid var(--border); }
-.ev-head .link { flex: none; display: inline-flex; align-items: center; gap: 6px; margin-left: auto; padding: 0; font-size: 12px; color: var(--fg); }
-.chevron.back { transform: rotate(180deg); }
-.evidence .filter-bar { border-radius: 0; }
-.evidence .filter-hides { padding-bottom: 7px; border-bottom: 1px solid var(--border); }
 .ev-body { display: flex; flex-direction: column; gap: 12px; min-width: 0; padding: 12px 14px 14px; }
 .ev-pictures { min-width: 0; }
 .ev-pictures .brief-h { margin-bottom: 6px; }
 .ev-hint { font-weight: 400; }
+.ev-body:focus, .open-file:focus { outline: none; }
+.ev-body[hidden] { display: none; }
+.open-file { flex: 1; display: flex; flex-direction: column; gap: 8px; min-width: 0; min-height: 0; padding: 10px 14px 14px; }
+.side-none { margin: 0; padding: 14px 16px; border: 1px dashed var(--border); border-radius: 10px; font-size: 12.5px; }
+/* for the keyboard: it shows once Tab reaches it */
+.to-details:not(:focus) { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 @media (min-width: 1000px) {
   main.wide { width: 100%; max-width: 2276px; margin: 0 auto; padding: 12px 16px 20px; }
-  /* the questions' part is as wide whatever stands beside it: nothing on a card moves when that opens or closes */
-  .wide .told { width: min(720px, 54%); }
   .wide .turns { display: grid; grid-template-columns: min(720px, 54%) minmax(0, 1fr); gap: 32px; align-items: start; padding: 0; }
-  /* the list and the evidence are as tall as the panel leaves room for, whatever they hold: the page is as long with either */
-  .wide .turns { --beside: calc(100vh - 72px); min-height: var(--beside); }
-  .wide .side { display: grid; min-width: 0; position: sticky; top: 12px; }
-  .wide .items-list, .wide .evidence { box-sizing: border-box; grid-area: 1 / 1; height: var(--beside); }
-  .wide .evidence { display: flex; flex-direction: column; }
-  .wide .list-body, .wide .ev-body { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
-  /* the line on what a filter hides stands under the filters, close to the rows */
-  .items-list > .filter-on { display: contents; }
-  .items-list .filter-hides { order: 1; padding: 0 14px 9px; }
-  .items-list .list-body { order: 2; }
-  .wide .pinned .evidence-link { padding: 0 6px; margin: 0 -6px; }
-  .wide .pinned .evidence-link.on { background: var(--muted); }
-  /* with nothing pinned the list stands alone, no wider than its lines are read in */
-  .wide.alone .turns { grid-template-columns: minmax(0, 1480px); justify-content: center; --beside: calc(100vh - 104px); }
-  .wide.alone .focus-hint { box-sizing: border-box; width: 100%; max-width: 1480px; margin: -2px auto; padding: 0 6px; }
+  .wide .told { width: min(720px, 54%); }
+  .wide .side { min-width: 0; position: sticky; top: 12px; }
+  .wide .evidence { box-sizing: border-box; display: flex; flex-direction: column; max-height: calc(100vh - 72px); }
+  .wide .evidence:has(> .open-file) { height: calc(100vh - 72px); }
+  .wide .ev-head { flex: none; }
+  .wide .ev-body { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
   .pile-rows { display: grid; grid-template-columns: 12px auto auto minmax(0, 1fr) auto 12px; column-gap: 9px; }
   .pile-rows > .part { grid-column: 1 / -1; }
   .pile-rows > li:not(.part), .pile-rows .item { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; }
@@ -671,20 +664,12 @@ li:hover:not([data-at-hand]) > .line-acts > .icon-button:not(:focus-visible)::af
   .pile-rows .item .title, .pile-rows .under { grid-column: 4; }
   .pile-rows .when { grid-column: 5; }
   .pile-rows .row-arrow { grid-column: 6; }
-  .pile-rows .detail { grid-column: 4 / -1; max-width: 720px; margin: 0; padding: 4px 8px 12px 0; }
-  .pile-rows .stallbar { grid-column: 4 / -1; margin: 0; padding: 4px 8px 12px 0; }
-  .pile-rows > li > .chooser { grid-column: 4 / -1; }
-}
-/* beside the threads on a middling panel, the title's column is too narrow for a question */
-@media (min-width: 1000px) and (max-width: 1399px) {
-  .wide:not(.alone) .pile-rows :is(.detail, .stallbar) { grid-column: 2 / -1; }
+  .pile-rows :is(.detail, .stallbar) { grid-column: 2 / -1; margin: 0; padding: 4px 8px 12px 0; }
+  .pile-rows > li > .chooser { grid-column: 2 / -1; }
 }
 @media (min-width: 2300px) {
-  .wide.three .turns { grid-template-columns: 720px minmax(0, 1fr); }
-  .wide.three.alone .turns { grid-template-columns: minmax(0, 1480px); }
-  .wide .side { gap: 32px; }
-  .wide .side:has(> .evidence) { grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); }
-  .wide .evidence { grid-area: 1 / 2; }
+  .wide .turns { grid-template-columns: 880px minmax(0, 1fr); }
+  .wide .told { width: 880px; }
 }
 @media (max-width: 999px) {
   .thread.open.parts, .thread.yours.open.parts { padding: 10px 0 8px; }
@@ -703,9 +688,6 @@ li:hover:not([data-at-hand]) > .line-acts > .icon-button:not(:focus-visible)::af
   .bots-named .turn { grid-area: 1 / 3; }
   .bots-named .row-arrow, .bots-named li > .link:not(.item-link) { grid-area: 1 / 4; }
   .bots-named .item-link, .bots-named .item-name { grid-area: 2 / 2 / 3 / 5; }
-  /* the list goes with the page: that a filter is on, and what it hides, stay in sight */
-  .items-list .filter-on { position: sticky; top: 0; z-index: 3; padding-bottom: 7px; }
-  .filter-on + .filters { padding-top: 2px; }
   .thread .number { margin-right: -4px; }
   .thread .line-name { flex-basis: 76px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .thread.open .line-name { white-space: normal; }
@@ -723,7 +705,7 @@ li:hover:not([data-at-hand]) > .line-acts > .icon-button:not(:focus-visible)::af
 .chooser p { margin: 0 0 4px; }
 .chooser-thread { display: flex; align-items: flex-start; gap: 8px; padding: 5px 4px; border: 0; border-radius: 5px; background: transparent; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
 /* Orca's light grey is under 4.5:1 on a tint: a shade darker there */
-:root.light :is(.thread, .edit-thread, .chooser, .menu, li:has(> .chooser)) { --muted-fg: #5f5f66; }
+:root.light :is(.thread, .pile-rows li.expanded, .edit-thread, .chooser, .menu, li:has(> .chooser)) { --muted-fg: #5f5f66; }
 /* a request: the chevron that unfolds it and its title that opens its card, then its bot, its five-step stage strip and how many of its steps and items are done */
 .requests { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
 .request-head { display: grid; grid-template-columns: 12px auto minmax(0, 1fr); align-items: baseline; gap: 2px 6px; padding: 8px 6px; border-radius: 7px; cursor: pointer; }

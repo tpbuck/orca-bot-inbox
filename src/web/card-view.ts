@@ -24,6 +24,7 @@ import {
   type Answer,
   type Draft
 } from './drafts'
+import type { QuestionFile } from '../files'
 import { evidenceLabel, Later, Why } from './evidence-view'
 import { withoutFileLines } from './files-view'
 import { SmallPictures } from './pictures-view'
@@ -55,14 +56,17 @@ export type QuickState = 'pending' | 'sending' | 'sent' | { error: string }
 /** The merges a card asked about, and the steps of one: a press asks, the confirm merges. */
 export type MergeActions = { entries: MergeEntry[]; onStep: (pr: MergeablePr, step: MergeStep) => void }
 
-/** What a card shows of its evidence, by the room the panel has. */
-export type EvidenceHere = {
-  /** Its link opens the part beside the question rather than under it. */
-  beside: boolean
-  /** That part is open now. */
-  open: boolean
-  onToggle: () => void
-}
+/** Where the details of a card are, by the room the panel has: in a column of their own, or in the card by a press. */
+export type EvidenceHere =
+  | {
+      beside: true
+      onFile: (file: QuestionFile) => void
+      /** Brings the pictures into view there. */
+      onPictures: () => void
+      /** The keyboard goes there. */
+      onGo: () => void
+    }
+  | { beside: false; open: boolean; onToggle: () => void }
 
 const dayLabel = (at: number) => t().dayLabel(at)
 
@@ -162,16 +166,13 @@ function inView(element: Element | null | undefined): boolean {
 
 /**
  * Whether a key pressed on `target` is for that open question, never one out of sight: the keyboard is in its
- * card or, when it is on nothing, this is the only one in view.
+ * card or on nothing.
  */
 function hasKeys(block: HTMLElement, target: HTMLElement): boolean {
-  const seen = (one: HTMLElement) => inView(one.querySelector('.q'))
-  if (!seen(block)) return false
+  if (!inView(block.querySelector('.q'))) return false
   const card = target.closest('li.expanded')
   if (card) return card.contains(block)
-  if (target.closest('button, a, summary, [tabindex]')) return false
-  const all = [...document.querySelectorAll<HTMLElement>('.ask-block.open')].filter(seen)
-  return all.length === 1
+  return !target.closest('button, a, summary, [tabindex]')
 }
 
 export function Detail({
@@ -467,22 +468,23 @@ export function Detail({
         </button>`
       : null
   const fits = replaced ? answersOf(carried(draft, detail.questionId, detail.decisions, now)).length : 0
-  const link = asksNow || evidence.beside ? evidenceLabel(item, detail) : null
+  const label = asksNow || evidence.beside ? evidenceLabel(item, detail) : null
   const later = !evidence.beside && (evidence.open || !asksNow)
+  const onFile = evidence.beside ? evidence.onFile : null
   // in the card, the evidence opens under the replies: the picture pressed comes into view
   const showPicture = () => {
+    if (evidence.beside) return evidence.onPictures()
     if (!evidence.open) evidence.onToggle()
-    if (!evidence.beside)
-      setTimeout(() => rootRef.current?.querySelector('.ev-pictures')?.scrollIntoView({ block: 'nearest' }), 100)
+    setTimeout(() => rootRef.current?.querySelector('.ev-pictures')?.scrollIntoView({ block: 'nearest' }), 100)
   }
   // always here, whatever stands beside: the card keeps its height. What the brief says of questions not on the card
   // yet is said with the rest of it, marked as about those
-  const reasons = html`<${Why} item=${item} detail=${detail} newer=${replaced} /> ${
-      link && detail.pictures.length
+  const reasons = html`<${Why} item=${item} detail=${detail} newer=${replaced} onFile=${onFile} /> ${
+      label && detail.pictures.length
         ? html`<${SmallPictures}
             item=${item}
             pictures=${detail.pictures}
-            shown=${evidence.open}
+            shown=${evidence.beside || evidence.open}
             onShow=${showPicture}
           />`
         : null
@@ -750,25 +752,23 @@ export function Detail({
           : null
       }
       ${
-        link
-          ? html`<button
-              class=${`act evidence-link${evidence.open ? ' on' : ''}`}
-              aria-expanded=${evidence.open}
-              onClick=${evidence.onToggle}
-            >
-              ${
-                evidence.beside
-                  ? html`<${Icon} name="beside" size=${13} />`
-                  : html`<span class="chevron"><${Icon} name="chevron" size=${12} /></span>`
-              }${link}
-            </button>`
-          : null
+        evidence.beside
+          ? html`<button class="act to-details" onClick=${evidence.onGo}>${turn.toDetails}</button>`
+          : label
+            ? html`<button
+                class=${`act evidence-link${evidence.open ? ' on' : ''}`}
+                aria-expanded=${evidence.open}
+                onClick=${evidence.onToggle}
+              >
+                <span class="chevron"><${Icon} name="chevron" size=${12} /></span>${label}
+              </button>`
+            : null
       }
       ${foot}
     </div>
-    ${later ? html`<${Later} item=${item} detail=${detail} quality=${quality} folds=${folds} />` : null}
+    ${later ? html`<${Later} item=${item} detail=${detail} quality=${quality} folds=${folds} onFile=${onFile} />` : null}
     ${
-      later && link
+      later && label
         ? html`<div class="to-replies">
             <button
               class="small-button"

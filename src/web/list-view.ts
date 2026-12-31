@@ -102,8 +102,6 @@ export function ItemsList({
   filter,
   name,
   bar,
-  beside,
-  covered,
   onFilter,
   children
 }: {
@@ -112,33 +110,19 @@ export function ItemsList({
   name: string
   /** What says so while one is on. */
   bar: unknown
-  /** It stands beside the threads, not under them. */
-  beside: boolean
-  /** The evidence of a card stands in its place: it keeps where it was scrolled to, out of sight. */
-  covered: boolean
   onFilter: (filter: Filter) => void
   children: unknown
 }) {
   const strings = t().list
   const on = isOn(filter)
   const { all, pinned, pinnedToo, shown } = listed
-  return html`<section
-    class=${`items-list${on ? ' filtered' : ''}${covered ? ' covered' : ''}`}
-    aria-label=${strings.all}
-    tabindex="-1"
-  >
+  return html`<section class=${`items-list${on ? ' filtered' : ''}`} aria-label=${strings.all} tabindex="-1">
     ${
       on
         ? bar
         : html`<div class="list-head">
             <b>${strings.all}</b><span class="muted tabular">${all}</span>
-            ${
-              pinned
-                ? html`<span class="muted list-pinned"
-                    >${beside ? strings.pinnedBeside(pinned) : strings.pinnedAbove(pinned)}</span
-                  >`
-                : null
-            }
+            ${pinned ? html`<span class="muted list-pinned">${strings.pinnedAbove(pinned)}</span>` : null}
           </div>`
     }
     <${Filters} listed=${listed} filter=${filter} onFilter=${onFilter} />

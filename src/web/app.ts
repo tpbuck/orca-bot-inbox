@@ -1,9 +1,10 @@
-// The panel: a header with the Inbox and Requests switch, the pinned threads by whose turn it is, and the list of
-// everything else beside or under them. The evidence of a pinned question opens in the list's place. What is
-// open, picked and typed is kept in the plugin's store: Orca closes this page whenever its sidebar is collapsed.
+// The panel: a header with the Inbox and Requests switch, then the pinned threads by whose turn it is and the list of
+// everything else under them, all in one column. One card is open at a time; its details stand in a column beside
+// where there is room, else in the card. What is open, picked and typed is kept in the plugin's store: Orca closes this page whenever its sidebar is collapsed.
 import { html, useEffect, useMemo, useRef, useState } from '../vendor/preact.mjs'
 import { findItem, isSnoozed, itemKey, type ItemKey } from '../items'
 import { t } from '../i18n'
+import type { QuestionFile } from '../files'
 import type { Board, BotItem, FocusRequest, PrQuality, ThreadChange } from '../protocol'
 import { detailsAfterBoardRead, detailsReading, type DetailState } from './details'
 import { afterAnswer } from './answering'
@@ -25,8 +26,8 @@ import {
   type Draft,
   type Drafts
 } from './drafts'
-import { EvidencePane, evidenceLabel } from './evidence-view'
-import { NO_PLACE, folded, mergedPlace, opened, placeFrom, roomOf, withEvidence, type Place, type Spot } from './layout'
+import { DetailsBeside } from './evidence-view'
+import { NO_PLACE, folded, mergedPlace, opened, placeFrom, roomOf, type Place, type Spot } from './layout'
 import { NO_FILTER, filterName, isOn, listOf, type Filter } from './list'
 import { FilterBar, ItemsList, LineActs, ListLine } from './list-view'
 import { StallLine, type NudgeState } from './meta-view'
@@ -270,6 +271,10 @@ type RowActions = {
   acts: (item: BotItem, thread: ThreadView | null) => unknown
 }
 
+/** The group whose room the item was raised in, by name. */
+const roomNameOf = (item: BotItem, board: Board): string | null =>
+  board.groups.find((entry) => entry.id === item.groupId)?.name ?? null
+
 /** An item's row with what the panel holds for it, listed or in the card of its thread. */
 function rowOf(
   item: BotItem,
@@ -285,7 +290,7 @@ function rowOf(
     thread=${thread}
     group=${group}
     acts=${actions.acts(item, thread)}
-    room=${board.groups.find((entry) => entry.id === item.groupId)?.name ?? null}
+    room=${roomNameOf(item, board)}
     colors=${board.colors}
     now=${board.loadedAt}
     expanded=${actions.isOpen(item)}
@@ -359,8 +364,7 @@ const rowButton = (item: BotItem) =>
   document.querySelector<HTMLButtonElement>(`button.item[data-key="${CSS.escape(itemKey(item))}"]`)
 
 /** Every row that can be seen, top to bottom. */
-const drawnRows = () =>
-  [...document.querySelectorAll<HTMLButtonElement>('button.item[data-key]')].filter((row) => !row.closest('.covered'))
+const drawnRows = () => [...document.querySelectorAll<HTMLButtonElement>('button.item[data-key]')]
 /** Where the keyboard goes in the list: its first row, else the list itself. */
 const listStart = () =>
   document.querySelector<HTMLElement>('.items-list .item') ?? document.querySelector<HTMLElement>('.items-list')
@@ -439,29 +443,25 @@ export function App() {
   const threads = live ? live.threads.map((thread) => threadView(thread, live, answering)) : []
   const { yours, bots } = turnsOf(threads)
   const threadOf = (key: ItemKey) => threads.find((one) => one.entries.some((each) => itemKey(each) === key))
+  /** The item whose card is open, in a thread or in the list. */
+  const openItem = board?.items.find((item) => itemKey(item) === place.chosen) ?? null
+  const openKey = openItem && itemKey(openItem)
+  const isOpen = (item: BotItem) => itemKey(item) === openKey
+  const listItem = openKey !== null && !threadOf(openKey) ? openItem : null
+  const fold = (key: ItemKey) => setPlace((all) => folded(all, key))
   // an item that is over folds its card, so that none opens by itself if it is asked again; not while its bot was
   // never read since the worker started, whose items may be missing until then
   useEffect(() => {
-    const gone = [place.chosen, place.item].filter((key) => {
-      if (key === null || !board || board.items.some((item) => itemKey(item) === key)) return false
-      const bot = key.slice(0, key.lastIndexOf('#'))
-      return board.readAt?.[bot] !== undefined && !board.reading?.includes(bot)
-    })
-    if (gone.length && placeRead) setPlace((all) => gone.reduce<Place>((now, key) => folded(now, key!), all))
-  }, [board, placeRead, place.chosen, place.item])
-  /** The item open in the list: one card can be open there and one in the threads. */
-  const listItem =
-    board?.items.find((item) => itemKey(item) === place.item && threadOf(itemKey(item)) === undefined) ?? null
-  const chosen = place.chosen && threadOf(place.chosen) ? place.chosen : null
-  const openKeys = [chosen, listItem && itemKey(listItem)].filter((key) => key !== null)
-  const isOpen = (item: BotItem) => openKeys.includes(itemKey(item))
+    const key = place.chosen
+    if (key === null || !board || !placeRead || openItem) return
+    const bot = key.slice(0, key.lastIndexOf('#'))
+    if (board.readAt?.[bot] !== undefined && !board.reading?.includes(bot)) fold(key)
+  }, [board, placeRead, place.chosen])
   /** Where the items answered in the list stood then: their rows stay there until the panel has said it was sent. */
   const spots = useRef(new Map<ItemKey, Spot>())
   const spotOf = (item: BotItem): Spot => ({ kind: groupOf(item, board!, Date.now()), at: item.activityAt })
   const held = new Map([...spots.current].filter(([key]) => answering.includes(key)))
-  const listed =
-    live && listOf(live, place.filter, now, listItem && { key: itemKey(listItem), spot: place.itemIn }, held)
-  const fold = (key: ItemKey) => setPlace((all) => folded(all, key))
+  const listed = live && listOf(live, place.filter, now, listItem && { key: itemKey(listItem), spot: place.spot }, held)
   const [details, setDetails] = useState<Record<ItemKey, DetailState>>({})
   const [openNote, setOpenNote] = useState<{ key: ItemKey; text: string } | null>(null)
 
@@ -481,9 +481,9 @@ export function App() {
       const next = await orca.plugin.request('board.load', undefined, { timeoutMs: 45_000 })
       setBoard(next)
       // an open card keeps its detail while it is read again; the others are read when they open
-      const shown = latest.current.openKeys
+      const shown = latest.current.openKey
       setDetails((all) => detailsAfterBoardRead(all, next.items, shown))
-      for (const item of next.items) if (shown.includes(itemKey(item))) void readDetail(item)
+      for (const item of next.items) if (itemKey(item) === shown) void readDetail(item)
       setError(null)
     } catch (failure) {
       if (attempt < FIRST_READ_RETRIES) {
@@ -612,7 +612,7 @@ export function App() {
     // from its row it was not opened: it is seen once the answer has left
     if (isOpen(item)) sawQuestion(item, question)
     stopAnswering(item)
-    if (!threadOf(key)) spots.current.set(key, isOpen(item) && place.itemIn ? place.itemIn : spotOf(item))
+    if (!threadOf(key)) spots.current.set(key, isOpen(item) && place.spot ? place.spot : spotOf(item))
     delete beforeQuick.current[key]
     setAnswering((list) => [...list, key])
     setQuick((all) => ({ ...all, [key]: { state: 'pending', answers, question, board: item.questionId } }))
@@ -675,7 +675,7 @@ export function App() {
     // an unfolded card puts the keyboard back on the question itself
     const thread = threadOf(key)
     if (!isOpen(item))
-      (rowButton(item) ?? (thread && inCard(thread.id, '.item')))?.focus({ preventScroll: openKeys.length > 0 })
+      (rowButton(item) ?? (thread && inCard(thread.id, '.item')))?.focus({ preventScroll: openKey !== null })
   }
   async function deliver(item: BotItem, key: ItemKey, answers: Answer[], question: string | null): Promise<void> {
     delete timers.current[key]
@@ -715,8 +715,9 @@ export function App() {
       // the list keeps its place: once the card has folded, the row after it is in view, with the keyboard if it had it
       const next = rows[at + 1] ?? rows[at - 1]
       if (hadFocus) next?.focus({ preventScroll: true })
-      const othersOpen = latest.current.openKeys.some((one) => one !== key)
-      if ((hadFocus || wasOpen) && !othersOpen) setTimeout(() => next?.scrollIntoView({ block: 'nearest' }))
+      const open = latest.current.openKey
+      if ((hadFocus || wasOpen) && (open === null || open === key))
+        setTimeout(() => next?.scrollIntoView({ block: 'nearest' }))
     } catch (failure) {
       refused(failure instanceof Error ? failure.message : String(failure))
     }
@@ -724,7 +725,7 @@ export function App() {
 
   /** After an answer sent, its open card folds and the board is read again; null when it was folded, and the list stays. */
   function goOnAfter(item: BotItem): Promise<void> | null {
-    const { readBoard } = afterAnswer(latest.current.openKeys, itemKey(item))
+    const { readBoard } = afterAnswer(latest.current.openKey, itemKey(item))
     if (!readBoard) return null
     fold(itemKey(item))
     return refresh()
@@ -753,7 +754,7 @@ export function App() {
     for (const item of board?.items ?? []) {
       const key = itemKey(item)
       if (item.questionId !== null && seenAhead.current[key] === item.questionId && isFresh(item)) markSeen(item)
-      if (!openKeys.includes(key)) continue
+      if (key !== openKey) continue
       const state = details[key]
       const stale =
         state?.status === 'ready' &&
@@ -769,7 +770,7 @@ export function App() {
       readFor.current[key] = item.questionId
       void readDetail(item)
     }
-  }, [board, details, openKeys.join(' ')])
+  }, [board, details, openKey])
 
   async function readDetail(item: BotItem): Promise<void> {
     const key = itemKey(item)
@@ -890,7 +891,7 @@ export function App() {
     try {
       setBoard(await orca.plugin.request('item.snooze', { number: item.number, bot: item.bot, until }))
       // set aside, it leaves its group: fold it rather than keep it there
-      if (until === null) return endTold(({ id }) => id === key)
+      if (until === null) return tell(key, t().told.awake(named(item)))
       fold(key)
       // an answer still leaving keeps its place, and its Undo
       if (isLeaving(item)) return
@@ -994,31 +995,32 @@ export function App() {
     return () => subscription.dispose()
   }, [])
   /** The item a thread's row is about: the one open in it, else the one that matters most. */
-  const shownIn = (view: ThreadView) =>
-    itemOnCard(view, isLeaving, chosen !== null && threadOf(chosen)?.id === view.id ? chosen : null)
-  // beside the question is where its evidence goes, where there is room; else it is in its card
-  const docks = pinned && room !== 'narrow' && tab === 'inbox'
-  const mainThread = chosen === null ? undefined : threadOf(chosen)
-  // a card keeps the item just answered while it can be taken back, and its evidence with it
-  const mainItem = docks && mainThread ? shownIn(mainThread) : null
-  const mainRead = mainItem ? details[itemKey(mainItem)] : undefined
-  const mainDetail = mainRead?.status === 'ready' ? mainRead.detail : null
-  const showsEvidence = (item: BotItem) => place.evidence.includes(itemKey(item))
-  const showEvidence = (item: BotItem, open: boolean) => setPlace((all) => withEvidence(all, itemKey(item), open))
-  const docked =
-    mainItem && mainDetail && showsEvidence(mainItem) && evidenceLabel(mainItem, mainDetail) !== null ? mainItem : null
-  /** The evidence stands in the place of the list, which keeps where it was scrolled to. */
-  const covered = docked !== null && room === 'two'
+  const shownIn = (view: ThreadView) => itemOnCard(view, isLeaving, openKey)
+  /** The details of the open item stand beside its card, not in it. */
+  const wide = room === 'wide'
+  // a file open beside its card, and what had the keyboard as it was opened; it goes with the card
+  const [file, setFile] = useState<{ of: ItemKey; file: QuestionFile; from: HTMLElement | null } | null>(null)
+  const openFile = file && file.of === openKey ? file : null
+  useEffect(() => setFile(null), [openKey])
+  const openBeside = (item: BotItem, one: QuestionFile) =>
+    setFile({ of: itemKey(item), file: one, from: document.activeElement as HTMLElement | null })
+  function closeFile(): void {
+    setFile(null)
+    // drawn again first: the details, where its button may be, are hidden behind it
+    setTimeout(() => {
+      if (openFile?.from?.isConnected) openFile.from.focus({ preventScroll: true })
+      else if (openItem) rowButton(openItem)?.focus({ preventScroll: true })
+    })
+  }
+  const detailsBody = () => document.querySelector<HTMLElement>('.ev-body')
   /** Its own card is on screen, which says what becomes of an answer. */
-  const inSight = (item: BotItem) => tab === 'inbox' && isOpen(item) && !(covered && item === listItem)
+  const inSight = (item: BotItem) => tab === 'inbox' && isOpen(item)
   /** So is its row, folded or not, with an Undo of its own while an answer leaves. */
   const rowInSight = (item: BotItem) => {
     const thread = threadOf(itemKey(item))
     if (tab !== 'inbox') return false
     if (thread) return shownIn(thread) === item
-    return (
-      !covered && listed!.groups.some(({ kind, items }) => items.includes(item) && (kind !== 'snoozed' || snoozedOpen))
-    )
+    return listed!.groups.some(({ kind, items }) => items.includes(item) && (kind !== 'snoozed' || snoozedOpen))
   }
   useEffect(() => {
     if (focus === null || !board || !placeRead) return
@@ -1029,8 +1031,6 @@ export function App() {
     setFocus(null)
     setTab('inbox')
     const thread = board.threads.find((one) => one.items.some((each) => itemKey(each) === itemKey(item)))
-    // the list may be behind the evidence of the open card
-    if (!thread && docked) showEvidence(docked, false)
     if (isSnoozed(item, Date.now())) setSnoozedOpen(true)
     // unfold: false only puts the keyboard on the row, as J and K do; one that is not drawn is only seen unfolded:
     // a card shows one item of its thread, and the list may be filtered
@@ -1044,8 +1044,8 @@ export function App() {
     }
     if (isOpen(item)) sawCard(item)
     else void toggleItem(item)
-    // what it is asked to unfold is among the evidence
-    if (focus.open?.length) showEvidence(item, true)
+    // what it is asked to unfold is among the details
+    if (focus.open?.length) moveTo({ details: true })
     // with the head of its thread, which stands over it, and the keyboard, unless it is in a field
     setTimeout(() => {
       if (!document.activeElement || !isTypedIn(document.activeElement as HTMLElement))
@@ -1071,8 +1071,8 @@ export function App() {
 
   // the keyboard walks the rows on screen, top to bottom; a row's own keys act on the one the keyboard is on
   const [keysShown, setKeysShown] = useState(false)
-  const latest = useRef({ board, openKeys })
-  latest.current = { board, openKeys }
+  const latest = useRef({ board, openKey })
+  latest.current = { board, openKey }
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement
@@ -1080,7 +1080,7 @@ export function App() {
       const rows = drawnRows()
       const { own, from } = keyRows(target)
       const at = from ? rows.indexOf(from) : -1
-      const { board: current, openKeys: shown } = latest.current
+      const { board: current, openKey: shown } = latest.current
       const item = own ? current?.items.find((one) => itemKey(one) === own.dataset.key) : undefined
       const move = (step: number) => {
         const next = rows[at < 0 ? (step > 0 ? 0 : rows.length - 1) : Math.max(0, Math.min(rows.length - 1, at + step))]
@@ -1095,8 +1095,8 @@ export function App() {
       else if (key === '?') setKeysShown((shown) => !shown)
       else if (key === 'Escape' && keysShown) setKeysShown(false)
       else if (!item) return
-      else if (key === 'ArrowRight' && !shown.includes(itemKey(item))) void toggleItem(item)
-      else if ((key === 'ArrowLeft' || key === 'Escape') && shown.includes(itemKey(item))) void toggleItem(item)
+      else if (key === 'ArrowRight' && itemKey(item) !== shown) void toggleItem(item)
+      else if ((key === 'ArrowLeft' || key === 'Escape') && itemKey(item) === shown) void toggleItem(item)
       else if (key === 'r' && (item.status === 'needs_you' || readyRefs(item).length))
         void snooze(item, snoozeChoices(Date.now())[0]!.until)
       else if (key === 'c' && item.chatId) void openChat(item)
@@ -1139,11 +1139,18 @@ export function App() {
   }
 
   const notice = readNotice(board)
-  const evidenceHere = (item: BotItem): EvidenceHere => ({
-    beside: item === mainItem,
-    open: showsEvidence(item),
-    onToggle: () => showEvidence(item, !showsEvidence(item))
-  })
+  const evidenceHere = (item: BotItem): EvidenceHere =>
+    wide
+      ? {
+          beside: true,
+          onFile: (one) => openBeside(item, one),
+          onPictures: () => {
+            setFile(null)
+            if (detailsBody()) detailsBody()!.scrollTop = 0
+          },
+          onGo: () => (document.querySelector<HTMLElement>('.open-file') ?? detailsBody())?.focus()
+        }
+      : { beside: false, open: place.details, onToggle: () => moveTo({ details: !place.details }) }
   /** What changes the thread, while it is edited: right under the head of its card. */
   const editForm = (view: ThreadView) =>
     editing?.thread === view.id
@@ -1157,11 +1164,7 @@ export function App() {
           onClose=${() => void endRename(view)}
           onOpenItem=${setFocus}
           onTakeOut=${(one: ThreadEntry) => void takeOut(view, one)}
-          onAddItem=${() => {
-            // an item is added from its card in the list, which the evidence may cover
-            if (docked) showEvidence(docked, false)
-            setTimeout(() => listStart()?.focus(), 100)
-          }}
+          onAddItem=${() => void setTimeout(() => listStart()?.focus(), 100)}
           onUnpin=${() => void unpin(view)}
         />`
       : null
@@ -1355,15 +1358,13 @@ export function App() {
     // other rows are read from the first one, with what narrows them in view
     setTimeout(() => {
       const shown = document.querySelector<HTMLElement>('.items-list')
-      const body = shown?.querySelector('.list-body')
-      if (body) body.scrollTop = 0
       if (shown && shown.getBoundingClientRect().top < 0) shown.scrollIntoView({ block: 'start' })
     })
   }
   /** Clears the filter, with the keyboard on what follows its button, which goes. */
   const clearFilter = () => {
     filterBy(NO_FILTER)
-    focusSoon(() => document.querySelector<HTMLElement>(docked ? '.ev-head .link' : '.items-list .chip'))
+    focusSoon(() => document.querySelector<HTMLElement>('.items-list .chip'))
   }
   /** What was just done, less what an open card says itself, with the Undo of an answer whose row is not in sight. */
   const toldNow = told.flatMap(({ id, text, undo }) => {
@@ -1426,10 +1427,7 @@ export function App() {
     fresh=${freshHidden}
     onClear=${clearFilter}
   />`
-  return html`<main
-    class=${tab === 'inbox' && room !== 'narrow' ? `wide ${room}${pinned ? '' : ' alone'}` : ''}
-    style=${`--number: ${digits}ch`}
-  >
+  return html`<main class=${tab === 'inbox' && wide ? 'wide' : ''} style=${`--number: ${digits}ch`}>
     <div class="header">
       <${ViewSwitch}
         tab=${tab}
@@ -1507,12 +1505,13 @@ export function App() {
               ? html`<div class="notice danger" role="alert"><strong>${t().focus.notSaved}</strong>${threadError}</div>`
               : null
           }
+          <div class="turns">
+            <div class="left">
           ${
             !pinned && board.items.length
               ? html`<p class="focus-hint"><${Icon} name="pin" size=${12} /><span>${t().focus.hint}</span></p>`
               : null
           }
-          <div class="turns">
             ${
               pinned
                 ? html`<div class="pinned">
@@ -1520,7 +1519,7 @@ export function App() {
                       <h2 class=${`turn-head${yours.length ? ' need' : ''}`}>
                         <span>${t().turn.yours}</span>
                         ${
-                          room === 'narrow' && openAt >= 0
+                          !wide && openAt >= 0
                             ? html`<button
                                 class="act"
                                 onClick=${() => foldCard(yours[openAt]!, shownIn(yours[openAt]!)!)}
@@ -1556,14 +1555,11 @@ export function App() {
                   </div>`
                 : null
             }
-            <div class="side">
               <${ItemsList}
                 listed=${listed}
                 filter=${filter}
                 bar=${filtered ? filterBar : null}
                 name=${filterName(filter, board)}
-                beside=${docks}
-                covered=${covered}
                 onFilter=${filterBy}
               >
                 <ul class="pile-rows" aria-label=${list.all}>
@@ -1571,24 +1567,30 @@ export function App() {
                 </ul>
                 ${listed.all || filtered ? null : html`<p class="empty">${nothing}</p>`}
               </${ItemsList}>
-              ${
-                docked
-                  ? html`<${EvidencePane}
-                      key=${`${itemKey(docked)}:${docked.questionId ?? ''} ${foldsOpen?.key === itemKey(docked) ? foldsOpen.seq : 0}`}
-                      item=${docked}
-                      detail=${mainDetail}
-                      quality=${board.quality[itemKey(docked)] ?? []}
-                      folds=${foldsOpen?.key === itemKey(docked) ? foldsOpen.open : []}
-                      back=${covered ? (filtered ? list.backTo(listed.shown, listed.all) : list.back(listed.all)) : null}
-                      over=${covered && filtered ? filterBar : null}
-                      onClose=${() => {
-                        showEvidence(docked, false)
-                        focusSoon(() => document.querySelector<HTMLElement>('.pinned .evidence-link'))
-                      }}
-                    />`
-                  : null
-              }
             </div>
+            ${
+              wide
+                ? html`<div class="side">
+                    ${
+                      openItem
+                        ? html`<${DetailsBeside}
+                            key=${`${openKey}:${openItem.questionId ?? ''} ${foldsOpen?.key === openKey ? foldsOpen.seq : 0}`}
+                            item=${openItem}
+                            room=${roomNameOf(openItem, board)}
+                            state=${details[openKey!]}
+                            quality=${board.quality[openKey!] ?? []}
+                            folds=${foldsOpen?.key === openKey ? foldsOpen.open : []}
+                            file=${openFile?.file ?? null}
+                            onFile=${(one: QuestionFile) => openBeside(openItem, one)}
+                            onFileClosed=${closeFile}
+                            onLeave=${() => rowButton(openItem)?.focus()}
+                            colors=${board.colors}
+                          />`
+                        : html`<p class="muted side-none">${t().turn.detailsHere}</p>`
+                    }
+                  </div>`
+                : null
+            }
           </div>`
     }
   </main>`

@@ -150,20 +150,22 @@ test('what says an answer was sent reads at 4.5:1 or more, on the darkest tint i
 /** The rules of the wide panel, from 1,000 px. */
 const wide = STYLES.slice(STYLES.indexOf('@media (min-width: 1000px)'))
 
-test('the part a card stands in is as wide whatever is beside it, so nothing on it wraps anew when evidence opens', () => {
+test('the column a card stands in is as wide whatever is open, so nothing on it wraps anew when an item opens', () => {
   const columns = STYLES.split('\n').filter((line) => /\.turns\b.*grid-template-columns/.test(line))
-  // one rule for two parts, one for three, one each with nothing pinned: none for a panel with evidence open
+  // one rule from 1,000 px and one for the widest panels: none for a panel with an item open
   assert.deepEqual(
     columns.map((line) => /^\s*([^{]+?) \{/.exec(line)![1]),
-    ['.wide .turns', '.wide.alone .turns', '.wide.three .turns', '.wide.three.alone .turns']
+    ['.wide .turns', '.wide .turns']
   )
+  assert.match(block('html'), /scrollbar-gutter: stable;/, 'the scrollbar has its room, shown or not')
 })
 
-test('the list and the evidence are as tall as each other, so opening either changes neither the page nor its scrollbar', () => {
-  assert.match(block('html'), /scrollbar-gutter: stable;/, 'the scrollbar has its room, shown or not')
-  assert.match(wide, /\.wide \.turns \{ --beside: calc\(100vh - \d+px\); min-height: var\(--beside\); \}/)
-  assert.match(wide, /\.wide \.items-list, \.wide \.evidence \{[^}]*height: var\(--beside\);/)
-  assert.match(block('.items-list.covered'), /visibility: hidden;/, 'out of sight, it keeps where it was scrolled to')
+test('the details stay in view and scroll by themselves, and the list goes with the page', () => {
+  assert.match(wide, /\.wide \.side \{[^}]*position: sticky; top: 12px;/)
+  assert.match(wide, /\.wide \.evidence \{[^}]*max-height: calc\(100vh - \d+px\);/)
+  assert.match(wide, /\.wide \.ev-body \{[^}]*overflow-y: auto;/)
+  assert.ok(!/overflow|height/.test(block('.list-body')))
+  assert.match(block('.filter-on'), /position: sticky; top: 0;/, 'that a filter is on stays in sight')
 })
 
 test('a small picture has one size, read or not', () => {

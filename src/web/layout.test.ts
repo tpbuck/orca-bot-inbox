@@ -1,37 +1,27 @@
 import { assert, test } from 'orca/testing'
-import { NO_PLACE, folded, mergedPlace, opened, placeFrom, roomOf, withEvidence, type Place } from './layout'
+import { NO_PLACE, folded, mergedPlace, opened, placeFrom, roomOf, type Place } from './layout'
 import { NO_FILTER } from './list'
 
 const QUIET = { kind: 'quiet' as const, at: 5 }
 
-test('the room is one part under 1,000 px, two parts, then three', () => {
-  assert.deepEqual([380, 999, 1000, 1390, 2299, 2300, 3840].map(roomOf), [
-    'narrow',
-    'narrow',
-    'two',
-    'two',
-    'two',
-    'three',
-    'three'
-  ])
+test('the room is one column under 1,000 px, and two from there', () => {
+  assert.deepEqual([380, 999, 1000, 1390, 2300, 3840].map(roomOf), ['narrow', 'narrow', 'wide', 'wide', 'wide', 'wide'])
 })
 
-test('one card is open in the threads and one in the list, each in the place of the one before', () => {
-  const both = opened(opened(NO_PLACE, 'A#1', null), 'D#9', QUIET)
-  assert.deepEqual([both.chosen, both.item, both.itemIn], ['A#1', 'D#9', QUIET])
-  const next = opened(both, 'B#1', null)
-  assert.deepEqual([next.chosen, next.item], ['B#1', 'D#9'])
-  assert.deepEqual(folded(folded(next, 'B#1'), 'D#9'), NO_PLACE)
-  assert.deepEqual(folded(next, 'Z#1'), next)
+test('one card is open, in the threads or in the list, in the place of the one before', () => {
+  const inList = opened(opened(NO_PLACE, 'A#1', null), 'D#9', QUIET)
+  assert.deepEqual([inList.chosen, inList.spot], ['D#9', QUIET])
+  const inThread = opened(inList, 'B#1', null)
+  assert.deepEqual([inThread.chosen, inThread.spot], ['B#1', null])
+  assert.deepEqual(folded(inThread, 'B#1'), NO_PLACE)
+  assert.deepEqual(folded(inThread, 'Z#1'), inThread)
 })
 
-test('evidence opens and closes by a press alone, and goes with its card', () => {
-  const both = opened(opened(NO_PLACE, 'A#1', null), 'D#9', QUIET)
-  const shown = withEvidence(withEvidence(both, 'A#1', true), 'D#9', true)
-  assert.deepEqual(shown.evidence, ['A#1', 'D#9'])
-  assert.deepEqual(withEvidence(shown, 'A#1', false).evidence, ['D#9'])
-  assert.deepEqual(folded(shown, 'D#9').evidence, ['A#1'])
-  assert.deepEqual(opened(shown, 'B#1', null).evidence, ['D#9'], 'another card has its own')
+test('details opened in a card go with it', () => {
+  const shown = { ...opened(NO_PLACE, 'A#1', null), details: true }
+  assert.equal(folded(shown, 'D#9').details, true, 'folding another card leaves them')
+  assert.equal(folded(shown, 'A#1').details, false)
+  assert.equal(opened(shown, 'B#1', null).details, false)
 })
 
 test('a filter stored before is not lost to a card opened while it was read', () => {
@@ -43,9 +33,8 @@ test('a filter stored before is not lost to a card opened while it was read', ()
 test('a stored place is read back, less what is not in its shape', () => {
   const place: Place = {
     chosen: 'A#1',
-    item: 'D#9',
-    itemIn: QUIET,
-    evidence: ['A#1'],
+    spot: QUIET,
+    details: true,
     filter: { ...NO_FILTER, kind: 'ready', topic: 'Paths' },
     editing: { thread: 't1', name: 'Spring op' }
   }
@@ -54,15 +43,15 @@ test('a stored place is read back, less what is not in its shape', () => {
     null,
     3,
     [],
-    { chosen: 4, item: 4, itemIn: { kind: 'recent', at: 5 }, evidence: [3], filter: 'x', editing: { thread: 1 } }
+    { chosen: 4, spot: { kind: 'recent', at: 5 }, details: 'yes', filter: 'x', editing: { thread: 1 } }
   ])
     assert.deepEqual(placeFrom(odd), NO_PLACE)
 })
 
-test('a place stored by an earlier version is read: its cards are open, and no filter is on', () => {
-  const kept = { chosen: 'A#1', item: 'D#9', editing: null }
-  const before = { ...kept, aside: 'C#1', evidence: { 'A#1:q1': true }, list: 'recent', closed: { t1: ['q1'] } }
-  assert.deepEqual(placeFrom(before), { ...NO_PLACE, ...kept })
+test('a place stored by an earlier version is read: its thread card is open, and what it no longer has is left out', () => {
+  const before =
+    '{"chosen":"A#1","aside":"C#1","item":"D#9","evidence":{"A#1:q1":true},"list":"recent","closed":{"t1":["q1"]},"editing":null}'
+  assert.deepEqual(placeFrom(JSON.parse(before)), { ...NO_PLACE, chosen: 'A#1' })
 })
 
 test('the item of a list that 0.4.8 had hidden is not open after the update', () => {

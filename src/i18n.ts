@@ -439,6 +439,7 @@ const en = {
     sent: (reply: string, item: string, bot: string) =>
       `"${reply}" to ${item}, was sent to ${bot}. It stays in the list until ${bot} reads it.`,
     snoozed: (item: string, day: string) => `${item}: snoozed until ${day}`,
+    awake: (item: string) => `${item}: no longer snoozed`,
     undoSnooze: (item: string) => `Undo snoozing ${item}`
   },
   turn: {
@@ -500,8 +501,11 @@ const en = {
         : count
           ? 'Set this question aside until'
           : 'Set aside until',
-    evidence: 'Evidence',
-    evidenceFor: (bot: string) => `for ${bot}'s question`,
+    details: 'Details of the open item',
+    /** The one line of their column while no item is open. */
+    detailsHere: 'The details of an opened item show here.',
+    noDetails: 'This item has no pictures, links or history.',
+    toDetails: 'Go to the details',
     pictures: (count: number) => `${count} ${plural(count, 'picture', 'pictures')}`,
     pullRequests: (count: number) => `${count} pull ${plural(count, 'request', 'requests')}`,
     links: 'evidence',
@@ -515,8 +519,6 @@ const en = {
   },
   list: {
     all: 'All items',
-    /** The pinned items stand beside the list, or above it on a narrow panel. */
-    pinnedBeside: (count: number) => `${count} more pinned, on the left`,
     pinnedAbove: (count: number) => `${count} more pinned, above`,
     kinds: {
       ready: 'Ready to merge',
@@ -540,9 +542,7 @@ const en = {
     noMatch: (name: string) => `Nothing matches ${name}`,
     staysOn: 'The filter stays on until you clear it.',
     pinnedToo: (count: number) => `${count} more ${plural(count, 'is', 'are')} in your pinned threads.`,
-    allPinned: 'Every open item is pinned.',
-    back: (all: number) => `Back to all ${all} items`,
-    backTo: (shown: number, all: number) => `Back to ${shown} of ${all} items`
+    allPinned: 'Every open item is pinned.'
   },
   requests: {
     inbox: 'Inbox',
@@ -1046,6 +1046,7 @@ const fr: Strings = {
     sent: (reply, item, bot) =>
       `« ${reply} » pour ${item}, envoyé à ${bot}. La carte reste dans la liste jusqu'à ce qu'il la lise.`,
     snoozed: (item, day) => `${item} : reportée au ${day}`,
+    awake: (item) => `${item} : n'est plus reportée`,
     undoSnooze: (item) => `Annuler le report de ${item}`
   },
   turn: {
@@ -1108,8 +1109,10 @@ const fr: Strings = {
         : count
           ? "Mettre cette question de côté jusqu'à"
           : "Mettre de côté jusqu'à",
-    evidence: 'Éléments',
-    evidenceFor: (bot) => `pour la question de ${bot}`,
+    details: 'Détails de la carte ouverte',
+    detailsHere: "Les détails d'une carte ouverte s'affichent ici.",
+    noDetails: "Cette carte n'a ni image, ni lien, ni historique.",
+    toDetails: 'Aller aux détails',
     pictures: (count) => `${count} ${plural(count, 'image', 'images')}`,
     pullRequests: (count) => `${count} ${plural(count, 'pull request', 'pull requests')}`,
     links: 'éléments',
@@ -1125,7 +1128,6 @@ const fr: Strings = {
   },
   list: {
     all: 'Toutes les cartes',
-    pinnedBeside: (count) => `${count} de plus ${plural(count, 'épinglée', 'épinglées')}, à gauche`,
     pinnedAbove: (count) => `${count} de plus ${plural(count, 'épinglée', 'épinglées')}, au-dessus`,
     kinds: {
       ready: 'À fusionner',
@@ -1149,9 +1151,7 @@ const fr: Strings = {
     noMatch: (name) => `Rien ne correspond à ${name}`,
     staysOn: "Le filtre reste actif jusqu'à ce que tu l'enlèves.",
     pinnedToo: (count) => `${count} de plus dans tes fils épinglés.`,
-    allPinned: 'Toutes les cartes ouvertes sont épinglées.',
-    back: (all) => `Retour aux ${all} cartes`,
-    backTo: (shown, all) => `Retour à ${shown} sur ${all} cartes`
+    allPinned: 'Toutes les cartes ouvertes sont épinglées.'
   },
   requests: {
     inbox: 'Boîte',
@@ -1634,6 +1634,7 @@ const ko: Strings = {
     sent: (reply, item, bot) =>
       `${item}: ${bot}에게 「${reply}」 답변을 보냈습니다. ${bot}에서 읽을 때까지 목록에 남습니다.`,
     snoozed: (item, day) => `${item}: ${day}까지 미룸`,
+    awake: (item) => `${item}: 더 이상 미루지 않음`,
     undoSnooze: (item) => `${item} 미루기 취소`
   },
   turn: {
@@ -1687,8 +1688,10 @@ const ko: Strings = {
     showNew: '새 질문 보기',
     snoozeUntil: '나중에…',
     setAside: (count) => (count > 1 ? `질문 ${count}개를 다음까지 미루기` : '다음까지 미루기'),
-    evidence: '근거',
-    evidenceFor: (bot) => `${bot}의 질문`,
+    details: '열린 항목의 세부 정보',
+    detailsHere: '항목을 열면 세부 정보가 여기에 표시됩니다.',
+    noDetails: '이 항목에는 그림, 링크, 기록이 없습니다.',
+    toDetails: '세부 정보로 이동',
     pictures: (count) => `그림 ${count}개`,
     pullRequests: (count) => `풀 리퀘스트 ${count}개`,
     links: '근거',
@@ -1701,7 +1704,6 @@ const ko: Strings = {
   },
   list: {
     all: '모든 항목',
-    pinnedBeside: (count) => `고정된 항목 ${count}개는 왼쪽에 있음`,
     pinnedAbove: (count) => `고정된 항목 ${count}개는 위에 있음`,
     kinds: {
       ready: '병합 가능',
@@ -1725,9 +1727,7 @@ const ko: Strings = {
     noMatch: (name) => `${name}에 맞는 항목이 없습니다`,
     staysOn: '필터는 직접 해제할 때까지 유지됩니다.',
     pinnedToo: (count) => `고정된 스레드에 ${count}개가 더 있습니다.`,
-    allPinned: '열린 항목이 모두 고정되어 있습니다.',
-    back: (all) => `전체 ${all}개 항목으로 돌아가기`,
-    backTo: (shown, all) => `${all}개 중 ${shown}개 항목으로 돌아가기`
+    allPinned: '열린 항목이 모두 고정되어 있습니다.'
   },
   requests: {
     inbox: '받은함',

@@ -35,8 +35,6 @@ const list = (filter: Partial<Filter> = {}, more: Partial<Listed> = {}, props = 
       bar: isOn({ ...NO_FILTER, ...filter })
         ? FilterBar({ listed: listed(more), name: NAME, fresh: 5, onClear: () => onFilter(NO_FILTER), ...props })
         : null,
-      beside: true,
-      covered: false,
       onFilter,
       children: null,
       ...props
@@ -47,8 +45,7 @@ const chips = (drawn: ReturnType<typeof draw>) => findAll(drawn, withClass('chip
 
 test('with no filter the head says how many items there are, and where the pinned ones stand', () =>
   inLanguage('en', () => {
-    assert.match(says(list()), /All items ?170.*8 more pinned, on the left/)
-    assert.match(says(list({}, {}, { beside: false })), /8 more pinned, above/)
+    assert.match(says(list()), /All items ?170.*8 more pinned, above/)
     assert.ok(!says(list({}, { pinned: 0 })).includes('pinned'))
     assert.equal(findAll(list(), withClass('filter-bar')).length, 0)
     assert.equal(findAll(list(), withClass('filtered')).length, 0)
