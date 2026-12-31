@@ -11,6 +11,7 @@ const detail: ItemDetail = {
   description: null,
   history: [],
   brief: null,
+  parts: null,
   pictures: [],
   files: { attached: [], names: [], on: null }
 }

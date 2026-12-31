@@ -22,14 +22,22 @@ export type Brief = {
   evidence: string
 }
 
-type Section = 'decision' | 'risk' | 'situation' | 'evidence'
+export type Section = 'decision' | 'risk' | 'situation' | 'evidence'
+type Names = readonly (readonly [Section, RegExp])[]
 
-const SECTIONS: [Section, RegExp][] = [
+const SECTIONS: Names = [
   ['decision', /^[\s*_]*your\s+decision(?![\p{L}\p{N}])[\s:.\-–—*_]*(.*)$/iu],
   ['risk', /^[\s*_]*risks?(?![\p{L}\p{N}])[\s:.\-–—*_]*(.*)$/iu],
   ['situation', /^[\s*_]*the\s+situation(?![\p{L}\p{N}])[\s:.\-–—*_]*(.*)$/iu],
   ['evidence', /^[\s*_]*evidence\s*(?:and|&)\s*links?(?![\p{L}\p{N}])[\s:.\-–—*_]*(.*)$/iu]
 ]
+
+/** Under a heading of its own question, "Evidence" alone names the section too. */
+export const IN_A_QUESTION: Names = SECTIONS.map(([section, pattern]) =>
+  section === 'evidence'
+    ? [section, /^[\s*_]*evidence(?:\s*(?:and|&)\s*links?)?(?![\p{L}\p{N}])[\s:.\-–—*_]*(.*)$/iu]
+    : [section, pattern]
+)
 
 const MARKS = ' \t*_'
 
@@ -43,8 +51,8 @@ function strip(text: string, chars: string, ends: 'both' | 'start' = 'both'): st
 }
 
 /** The section a label names, and what follows the name; with `exact`, nothing may follow it. */
-function named(label: string, exact: boolean): { section: Section; rest: string } | null {
-  for (const [section, pattern] of SECTIONS) {
+function named(label: string, exact: boolean, names: Names): { section: Section; rest: string } | null {
+  for (const [section, pattern] of names) {
     const match = pattern.exec(label)
     if (match && !(exact && match[1]!.trim())) return { section, rest: match[1]!.trim() }
   }
@@ -52,20 +60,20 @@ function named(label: string, exact: boolean): { section: Section; rest: string 
 }
 
 /** A line that opens a section: a heading, a bold line ("**Risk**", "**Risk:** Low"), or the bare name. */
-function sectionStart(line: string): { section: Section; rest: string } | null {
+function sectionStart(line: string, names: Names): { section: Section; rest: string } | null {
   const heading = /^\s{0,3}#{1,6}\s+(.*)$/.exec(line)
-  if (heading) return named(strip(heading[1]!, ' \t#'), false)
+  if (heading) return named(strip(heading[1]!, ' \t#'), false, names)
   const bold = /^\s*(\*\*|__)(.+?)\1(.*)$/.exec(line)
   if (bold) {
     const after = bold[3]!.replace(/^[\s:.\-–—]+/, '').trim()
-    const inside = named(bold[2]!, after !== '')
+    const inside = named(bold[2]!, after !== '', names)
     return inside && { section: inside.section, rest: [inside.rest, after].filter(Boolean).join(' ') }
   }
-  return named(line, true)
+  return named(line, true, names)
 }
 
 /** How high a heading stands, a line all in bold under every other; no heading stands lowest. */
-const headingLevel = (line: string) =>
+export const headingLevel = (line: string) =>
   /^\s{0,3}(#{1,6})\s/.exec(line)?.[1]!.length ?? (/^\s*(\*\*|__)[^*_]+\1\s*:?\s*$/.test(line) ? 7 : 8)
 
 /** A "Scope: …" line's value, emphasis dropped, or null. */
@@ -144,7 +152,7 @@ function ratingOf(line: string): { rating: RiskRating; note: string } | null {
   return { rating: found[1]!.toLowerCase() as RiskRating, note: alone ? rest : line.trim() }
 }
 
-function riskOf(lines: string[]): Brief['risk'] {
+export function riskOf(lines: string[]): Brief['risk'] {
   let rating: RiskRating | null = null
   let note = ''
   const labelled: Brief['risk']['lines'] = []
@@ -181,24 +189,24 @@ function riskOf(lines: string[]): Brief['risk'] {
 }
 
 /** The lines as one text, each run of blank lines kept as one. */
-const text = (lines: string[]) =>
+export const text = (lines: string[]) =>
   lines
     .filter((line, at) => line.trim() || lines[at - 1]?.trim())
     .join('\n')
     .trim()
 
-/**
- * The brief's sections, or null when the text lacks one of the four. With the ask Orca already
- * shows, the decision keeps only what the ask does not say: why it is asked, and why now.
- */
-export function parseBrief(markdown: string, ask?: { question: string; replies: string[] }): Brief | null {
+/** The lines of each section, and which of them the lines name; what stands before the first goes to the decision. */
+export function sectionsOf(
+  lines: readonly string[],
+  names: Names
+): { parts: Record<Section, string[]>; seen: Set<Section> } {
   const parts: Record<Section, string[]> = { decision: [], risk: [], situation: [], evidence: [] }
   const seen = new Set<Section>()
   // text before the first section belongs with the decision, which comes first
   let current: Section = 'decision'
   let evidenceLevel = 0
-  for (const line of markdown.replace(/\r\n?/g, '\n').split('\n')) {
-    const start = sectionStart(line)
+  for (const line of lines) {
+    const start = sectionStart(line, names)
     // a section of the bot's own after the evidence is no part of it: it is read with the situation
     if (!start && current === 'evidence' && headingLevel(line) <= evidenceLevel) current = 'situation'
     if (!start) {
@@ -211,13 +219,29 @@ export function parseBrief(markdown: string, ask?: { question: string; replies: 
     seen.add(current)
     if (start.rest) parts[current].push(start.rest)
   }
+  return { parts, seen }
+}
+
+export const linesOf = (markdown: string) => markdown.replace(/\r\n?/g, '\n').split('\n')
+
+/** The scope the lines give, and the lines without that one. */
+export function withoutScope(lines: string[]): { scope: string | null; rest: string[] } {
+  const at = lines.findIndex((line) => scopeOf(line) !== null)
+  return at < 0
+    ? { scope: null, rest: lines }
+    : { scope: scopeOf(lines[at]!), rest: lines.filter((_, one) => one !== at) }
+}
+
+/**
+ * The brief's sections, or null when the text lacks one of the four. With the ask Orca already
+ * shows, the decision keeps only what the ask does not say: why it is asked, and why now.
+ */
+export function parseBrief(markdown: string, ask?: { question: string; replies: string[] }): Brief | null {
+  const { parts, seen } = sectionsOf(linesOf(markdown), SECTIONS)
   if (seen.size < SECTIONS.length) return null
 
-  let decision = parts.decision
-  const scopeAt = decision.findIndex((line) => scopeOf(line) !== null)
-  const scope = scopeAt >= 0 ? scopeOf(decision[scopeAt]!) : null
-  if (scopeAt >= 0) decision = decision.filter((_, at) => at !== scopeAt)
-  if (ask) decision = withoutAsk(decision, ask)
+  const { scope, rest } = withoutScope(parts.decision)
+  const decision = ask ? withoutAsk(rest, ask) : rest
   return {
     scope,
     decision: text(decision),

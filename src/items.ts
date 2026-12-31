@@ -5,6 +5,7 @@ import { language, t } from './i18n.ts'
 import { parseBrief } from './brief.ts'
 import { progressOf } from './stage.ts'
 import { checklistSteps, partOfRequest, requestStageOf } from './request-lines.ts'
+import { questionsScope } from './question-parts.ts'
 import { prAt, readyLines, withoutReadyLines } from './ready-lines.ts'
 
 /** The statuses of an open item. */
@@ -135,6 +136,10 @@ const pictureCount = (images: unknown): number =>
     ? images.filter((image: { path?: unknown } | null) => typeof image?.path === 'string').length
     : 0
 
+/** The scope line of the decision brief the question is, or of the one that explains each of its questions by itself. */
+const scopeIn = (prose: string, asked: number): string | null =>
+  questionsScope(prose, asked) ?? parseBrief(prose)?.scope ?? null
+
 /** One row of `orca bot item list --json`, or null when it is closed or not an item. */
 export function toBotItem(bot: string, raw: RawItem, now = Date.now()): BotItem | null {
   const status = raw.status
@@ -163,7 +168,7 @@ export function toBotItem(bot: string, raw: RawItem, now = Date.now()): BotItem 
     waitsOn,
     createdAt,
     activityAt: typeof raw.lastActivityAt === 'number' ? raw.lastActivityAt : createdAt,
-    scope: prose === null ? null : (parseBrief(prose)?.scope ?? null),
+    scope: prose === null ? null : scopeIn(prose, questions.length),
     progress: progressOf(raw.links),
     chatId: typeof raw.chat?.id === 'string' ? raw.chat.id : null,
     groupId: null,

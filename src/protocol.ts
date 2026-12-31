@@ -3,6 +3,7 @@ import type { Brief } from './brief'
 import type { Hue } from './topic'
 import type { QuestionFile } from './files'
 import type { Picture, PicturePart } from './pictures'
+import type { QuestionParts } from './question-parts'
 
 export type ItemStatus = 'needs_you' | 'in_progress' | 'waiting' | 'planned'
 
@@ -197,6 +198,8 @@ export type ItemDetail = {
   history: { at: number; who: 'owner' | 'bot'; text: string }[]
   /** The explanation read as a decision brief, when it has the four sections; else null. */
   brief: Brief | null
+  /** The explanation read question by question, when each has a "Question N" heading of its own; else null. */
+  parts: QuestionParts | null
   /** The pictures of the question asked now, without their content: each is read once its card is open. */
   pictures: Picture[]
   /**

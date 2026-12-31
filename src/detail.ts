@@ -6,6 +6,7 @@ import { t } from './i18n.ts'
 import { parseBrief } from './brief.ts'
 import { filesIn, questionFiles, withFilesNamed } from './files.ts'
 import { questionPictures } from './pictures.ts'
+import { questionParts } from './question-parts.ts'
 import { withoutReadyLines } from './ready-lines.ts'
 
 /** Lists in the detail view stop at five, as the owner's reading style asks. */
@@ -161,6 +162,8 @@ export function toItemDetail(given: RawShow, on: string | null = null): ItemDeta
   const briefSource = askedText ? prose : explanation
 
   const attached = questionFiles(given).map(({ id, name, type }) => ({ id, name, type }))
+  const pictures = questionPictures(raw).map(({ id, name }) => ({ id, name }))
+  const split = briefSource ? questionParts(briefSource, decisions.length, pictures, attached) : null
   const named = filesIn([given.item?.question?.text, given.item?.description, shown?.data?.text])
 
   const history = events
@@ -198,17 +201,20 @@ export function toItemDetail(given: RawShow, on: string | null = null): ItemDeta
     explanation,
     description: str(item.description),
     history: history.slice(0, MAX_HISTORY),
-    // a brief is read from the whole question, since its decision may restate the ask
-    brief: briefSource
-      ? parseBrief(
-          briefSource,
-          decisions[0] && {
-            question: decisions[0].question,
-            replies: decisions[0].replies.map((reply) => reply.label)
-          }
-        )
-      : null,
-    pictures: questionPictures(raw).map(({ id, name }) => ({ id, name })),
+    // a brief is read from the whole question, since its decision may restate the ask; one that explains each
+    // question by itself is none, even when its parts cannot be told apart: it is shown as written
+    brief:
+      briefSource && !split
+        ? parseBrief(
+            briefSource,
+            decisions[0] && {
+              question: decisions[0].question,
+              replies: decisions[0].replies.map((reply) => reply.label)
+            }
+          )
+        : null,
+    parts: split === 'misnumbered' ? null : split,
+    pictures,
     files: { attached, names: named.filter((name) => !attached.some((file) => file.name === name)), on }
   }
 }

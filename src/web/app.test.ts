@@ -174,6 +174,7 @@ async function panel(
         description: null,
         history: [],
         brief: null,
+        parts: null,
         pictures: [{ id: 'p1', name: 'Bed map' }],
         files: { attached: [], names: [], on: null },
         ...details(number, bot)
