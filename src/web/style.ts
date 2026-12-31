@@ -574,6 +574,11 @@ kbd { font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px;
 .parts .rows > li { margin-top: 12px; padding: 14px; border: 1px solid var(--input); border-radius: 9px; background: var(--surface); }
 .parts .thread-head > .edit-thread { margin: 6px 0 0; background: var(--surface); }
 .thread .item .stage { flex: none; margin-left: auto; }
+/* over the end of the card, or of what can be seen of it: it comes and goes, and nothing moves for it */
+.still-leaving p { display: flex; align-items: center; gap: 8px; margin: 0; padding: 6px 10px; font-size: 12px; }
+.still-leaving .small-button { margin-left: auto; }
+.thread.open > .still-leaving { position: sticky; bottom: 8px; z-index: 4; height: 0; }
+.thread.open > .still-leaving p { transform: translateY(-100%); border: 1px solid var(--input); border-radius: 9px; background: var(--surface); }
 /* every item of the thread in one line, or in two on a narrow panel */
 .thread-items { margin-top: 14px; font-size: 13px; }
 .thread-items h4, .thread-items .part { margin: 0; font-size: 12px; font-weight: 600; }

@@ -3149,6 +3149,7 @@ for (const width of [380, 1585, 2880])
           assert.ok(!seen()?.includes('q1b'), 'nobody has been there yet')
           await type('Not')
           assert.ok(seen().includes('q1b'))
+          await type('')
           await change([ask(1, { questionId: 'q1c' }), ask(2)])
           await on.settle()
           assert.ok(!seen().includes('q1c'))
@@ -3551,6 +3552,328 @@ test(
         await press('Spring')
         assert.deepEqual(openCards(root), [], 'its name folds it')
         assert.match(lines(root, '.yours')[0]!, /^item 1 ?Garden Builder ?Spring/)
+      },
+      {},
+      {},
+      { width: 1087, opened: 1, details: none }
+    )
+  )
+)
+
+const focused = () => (document.activeElement as unknown as MountedNode | null)?.attributes['data-key']
+const seenIn = ({ stored }: Panel) => (stored.get('seen') as Record<string, string> | undefined)?.[`${BOT}#1`]
+/** Item 1 with a question of its own and a pull request ready to merge. */
+const asksAndMerges = toMerge(1)
+
+for (const width of [380, 1087, 2880]) {
+  test(
+    `nothing is open once the open thread is unpinned, replaced or emptied, whether others are pinned or not, at ${width} px`,
+    inEnglish(async () => {
+      const expanded = (root: MountedNode) => root.all('li.expanded').length
+      const world = { width, opened: 1, details: none }
+      for (const last of ['Unpin Item 1', 'Take Item 1 out of this thread'])
+        await panel(
+          [ask(1), ask(2)],
+          [pin(1)],
+          async ({ root, press }) => {
+            await press('Edit thread Item 1')
+            await press(last)
+            assert.equal(root.all('li.thread').length, 0)
+            assert.equal(expanded(root), 0, last)
+          },
+          {},
+          {},
+          world
+        )
+      await panel(
+        [ask(1), ask(2)],
+        [pin(1), pin(2)],
+        async (on) => {
+          await on.press('Edit thread Item 1')
+          await on.press('Unpin Item 1')
+          await pressItem(on, 2)
+          await on.press('Edit thread Item 2')
+          await on.press('Unpin Item 2')
+          assert.equal(expanded(on.root), 0, 'nor the one unpinned before')
+        },
+        {},
+        {},
+        world
+      )
+      await panel(
+        [ask(1), ask(2), ask(3), ask(4)],
+        [pin(1), pin(2), pin(3)],
+        async (on) => {
+          await openList(on, '.np-all')
+          await on.press('Pin Item 4 as a new thread')
+          on.root.all('.chooser-thread')[0]!.press()
+          await on.settle()
+          for (const number of [2, 3, 4]) {
+            await on.press(`Edit thread Item ${number}`).catch(async () => {
+              await pressItem(on, number)
+              await on.press(`Edit thread Item ${number}`)
+            })
+            await on.press(`Unpin Item ${number}`)
+          }
+          assert.equal(expanded(on.root), 0, 'nor the one whose place another took')
+        },
+        {},
+        {},
+        world
+      )
+    })
+  )
+
+  test(
+    `an item pressed while the answer of another of its thread leaves opens at once, with the Undo of that one in sight, at ${width} px`,
+    inEnglish(async () => {
+      for (const undone of [false, true])
+        await panel(
+          [ask(1), ask(2)],
+          two1(),
+          async (on) => {
+            const { root, asked, press, button, settle } = on
+            await press('Yes')
+            link(root.all('.thread-items')[0]!, /Item 2/)!.press()
+            await settle(200)
+            assert.deepEqual(openCards(root), [2])
+            assert.match(root.all('.thread-items .here')[0]!.text, /Item 2/)
+            assert.match(words(root, '.still-leaving')[0]!, /^item 1 ?"Yes" leaves in a few seconds ?Undo$/)
+            assert.ok(button('Undo sending Yes'))
+            if (undone) await press('Undo sending Yes')
+            await settle(4_500)
+            assert.deepEqual(openCards(root), [2], 'the card stays as it was')
+            assert.equal(root.all('.still-leaving').length, 0)
+            assert.deepEqual(
+              sent(asked),
+              undone
+                ? []
+                : [{ number: 1, bot: BOT, server: null, answers: [{ question: 'Ask 1?', reply: 'Yes' }], asked: 'q1' }]
+            )
+            if (!undone) return
+            assert.equal(focused(), `${BOT}#2`)
+            link(root.all('.thread-items')[0]!, /Item 1/)!.press()
+            await settle(200)
+            assert.ok(button('Send this answer'), 'what was picked is kept')
+          },
+          {},
+          {},
+          { width, opened: 1, details: none }
+        )
+    })
+  )
+
+  test(
+    `the answers of two items of a thread leave one beside the other, each with its Undo, at ${width} px`,
+    inEnglish(() =>
+      panel(
+        [ask(1), ask(2)],
+        two1(),
+        async (on) => {
+          const { root, asked, press, settle } = on
+          await press('Yes')
+          link(root.all('.thread-items')[0]!, /Item 2/)!.press()
+          await settle(200)
+          root
+            .all('.ask-block.open .reply')
+            .find((one) => /No/.test(one.text))!
+            .press()
+          await settle()
+          await pressItem(on, 2)
+          assert.deepEqual(openCards(root), [], 'folded')
+          assert.equal(root.all('button').filter((one) => /^Undo/.test(one.text.trim())).length, 2)
+          await press('Undo')
+          await settle(4_500)
+          assert.deepEqual(
+            sent(asked).map((one) => (one as { number: number }).number),
+            [2]
+          )
+        },
+        {},
+        {},
+        { width, opened: 1, details: none }
+      )
+    )
+  )
+
+  test(
+    `the keyboard goes to the item opened from the list of its thread, and to the line of the thread once folded, at ${width} px`,
+    inEnglish(() =>
+      panel(
+        [ask(1), ask(2), ask(3)],
+        [...two1(), pin(3)],
+        async (on) => {
+          const { root, settle } = on
+          const other = link(root.all('.thread-items')[0]!, /Item 2/)!
+          other.focus()
+          other.press()
+          await settle(200)
+          assert.deepEqual(openCards(root), [2])
+          assert.equal(focused(), `${BOT}#2`)
+          const name = root.all('.thread-name')[0]!
+          name.focus()
+          name.press()
+          await settle(200)
+          assert.deepEqual(openCards(root), [])
+          assert.equal(focused(), `${BOT}#1`, 'the row the line stands for')
+        },
+        {},
+        {},
+        { width, opened: 1, details: none }
+      )
+    )
+  )
+
+  test(
+    `a question beside a pull request ready to merge is said on the row and in the head, at ${width} px`,
+    inEnglish(() =>
+      panel(
+        [asksAndMerges.item, ask(2, working)],
+        two1(),
+        async (on) => {
+          const { root, change, settle } = on
+          await change([ask(1, { ...asksAndMerges.item, questionId: 'q1b' }), ask(2, working)])
+          assert.match(lines(root, '.yours')[0]!, /New question ?Ready to merge/)
+          await pressItem(on, 1)
+          link(root.all('.thread-items')[0]!, /Item 2/)!.press()
+          await settle(200)
+          assert.match(words(root, '.thread-head')[0]!, /1 question ?Ready to merge/)
+          await change([ask(1, { ...asksAndMerges.item, questionId: 'q1c' }), ask(2, working)])
+          assert.match(words(root, '.thread-head')[0]!, /New question ?Ready to merge/)
+        },
+        asksAndMerges.quality,
+        {},
+        { width, details: none }
+      )
+    )
+  )
+
+  test(
+    `a question a press showed before the board had it is not new once the board has it, at ${width} px`,
+    inEnglish(() => {
+      let ahead = false
+      return panel(
+        [ask(1), ask(2)],
+        [pin(1), pin(2)],
+        async (on) => {
+          ahead = true
+          await pressItem(on, 1)
+          await on.settle()
+          assert.match(on.root.all('.yours')[0]!.text, /And 1\?/)
+          await pressItem(on, 2)
+          if (width < 1000) assert.deepEqual(openCards(on.root), [2])
+          await on.change([asksNew(1), ask(2)])
+          assert.equal(seenIn(on), 'q1b')
+          assert.match(lineWith(on.root, 1), /1 question/)
+        },
+        {},
+        {},
+        {
+          width,
+          details: (number) =>
+            ahead && number === 1
+              ? { questionId: 'q1b', decisions: [{ question: 'And 1?', replies: REPLIES }], pictures: [] }
+              : { pictures: [] }
+        }
+      )
+    })
+  )
+
+  test(
+    `a question nobody had on screen stays new: read by itself after a failed read, or asked under words begun, at ${width} px`,
+    inEnglish(async () => {
+      let fails = false
+      const details = () => {
+        if (fails) throw new Error('not answering')
+        return { pictures: [] }
+      }
+      await panel(
+        [ask(1), ask(2)],
+        [pin(1), pin(2)],
+        async (on) => {
+          fails = true
+          await on.press('Refresh')
+          assert.match(on.root.all('.yours')[0]!.text, /not answering/)
+          fails = false
+          await on.change([asksNew(1), ask(2)], false)
+          await on.press('Refresh')
+          await on.settle()
+          assert.match(on.root.all('.yours')[0]!.text, /And 1\?/)
+          assert.equal(seenIn(on), 'q1')
+          await pressItem(on, 1)
+          assert.equal(seenIn(on), 'q1b', 'closing it is having read it')
+        },
+        {},
+        {},
+        { width, opened: 1, details }
+      )
+      await panel(
+        [ask(1), ask(2)],
+        [pin(1), pin(2)],
+        async (on) => {
+          await on.type('Wide')
+          await on.change([asksNew(1), ask(2)])
+          await on.settle()
+          await on.type('Wider')
+          assert.equal(seenIn(on), 'q1', 'the card still shows the question before it')
+          await pressItem(on, 1)
+          assert.equal(seenIn(on), 'q1')
+          assert.match(lineWith(on.root, 1), /New question/)
+          await pressItem(on, 1)
+          await on.press('Show the new questions')
+          assert.equal(seenIn(on), 'q1b')
+        },
+        {},
+        {},
+        { width, opened: 1, details: none }
+      )
+    })
+  )
+}
+
+for (const width of [1087, 2880])
+  test(
+    `a card left open beside one of the bots is open again once its bot was read last, at ${width} px`,
+    inEnglish(() => {
+      let reading: string[] = []
+      const late = ask(3, { bot: 'Seed Keeper' })
+      return panel(
+        [ask(1, working), late],
+        [{ do: 'pin', bot: 'Seed Keeper', number: 3 }, pin(1)],
+        async (on) => {
+          const { root, change, reopen } = on
+          root.all('.yours button.item')[0]!.press()
+          await on.settle()
+          assert.deepEqual(openCards(root), [3, 1])
+          for (const left of [['Seed Keeper'], []]) {
+            // still being read, then read and failed
+            reading = left
+            await change([ask(1, working)], false)
+            await reopen()
+            assert.deepEqual(openCards(root), [1])
+            reading = []
+            await change([ask(1, working), late])
+            assert.deepEqual(openCards(root), [3, 1])
+          }
+        },
+        {},
+        {},
+        { width, opened: 1, details: none, reading: () => reading }
+      )
+    })
+  )
+
+test(
+  'while a thread is edited its bots and counts stay under its name, over the form',
+  inEnglish(() =>
+    panel(
+      [ask(1), ask(2)],
+      two1(),
+      async ({ root, press }) => {
+        await press('Edit thread Item 1')
+        const parts = root.all('.thread-head')[0]!.childNodes.map((one) => one.attributes?.class ?? '')
+        assert.ok(parts.indexOf('thread-facts') < parts.indexOf('edit-thread'), parts.join())
+        assert.ok(parts.includes('thread-facts'))
       },
       {},
       {},

@@ -102,7 +102,7 @@ const lineOf = (
 ) =>
   lineParts(
     threadView(thread, board(items, [thread], fields)),
-    { leaving: false, draft: undefined, ready: () => false, fresh: () => false, ...held },
+    { leaving: false, draft: undefined, fresh: () => false, ...held },
     NOW
   ).map(({ text, tone }) => (tone ? `${tone}: ${text}` : text))
 const working = { ...beds, status: 'in_progress' as const, question: null, questionId: null }
@@ -131,17 +131,23 @@ test('a line says how many questions wait, and how far an answer begun on them i
     assert.deepEqual(lineOf([beds], { draft: all, leaving: true }), ['Leaves in a few seconds'])
   }))
 
-test('a line says Ready to merge in green, and counts what is asked beside the merge', () =>
+test('a line says Ready to merge in green beside what is asked, and never in its place', () =>
   inLanguage('en', () => {
     const pr = { repo: 'example/garden-app', number: 7 }
     const linked = { ...pr, url: '', title: null, state: 'open' as const, checks: null }
     const merging = { ...beds, prs: [linked] }
     const merge = { base: 'main', head: 'abc', mergeable: 'MERGEABLE' as const, changesRequested: false }
     const quality = { [itemKey(beds)]: [{ ...pr, state: 'none' as const, checks: [], merge }] }
-    const line = (items: BotItem[]) =>
-      lineOf(items, { ready: (one) => one.prs.length > 0 }, threadOf(...items), { quality })
-    assert.deepEqual(line([merging]), ['go: Ready to merge'])
-    assert.deepEqual(line([merging, bin]), ['need: 1 question', 'go: Ready to merge'])
+    const line = (items: BotItem[], fresh: (one: BotItem) => boolean = () => false) =>
+      lineOf(items, { fresh }, threadOf(...items), { quality })
+    assert.deepEqual(line([{ ...merging, status: 'in_progress', question: null, questionId: null }]), [
+      'go: Ready to merge'
+    ])
+    assert.deepEqual(
+      line([merging], () => true),
+      ['need: New question', 'go: Ready to merge']
+    )
+    assert.deepEqual(line([merging, bin]), ['need: 2 questions', 'go: Ready to merge'])
   }))
 
 test('a line of the bots says what would wait on a look first: a new item, a stall; else what they do', () =>

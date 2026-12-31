@@ -525,14 +525,14 @@ test('an item of another request is not offered as new to a thread; one of the s
   assert.equal(strays(garden(8, { createdAt: NOW + 1 })), 1)
 })
 
-test('a card shows the item whose answer can be taken back before the one unfolded in it', () => {
+test('a card shows the item unfolded in it, else one whose answer can be taken back', () => {
   const items = [garden(1), garden(2)]
   const threads = threadOf(items)
   const view = threadView(threads[0]!, board(items, threads))
   const shown = (leaving: number, expanded: string | null) =>
     itemOnCard(view, (one) => one.number === leaving, expanded)?.number
   assert.deepEqual(
-    [shown(2, itemKey(items[0]!)), shown(0, itemKey(items[1]!)), shown(0, null)],
-    [2, 2, view.shown!.number]
+    [shown(2, itemKey(items[0]!)), shown(2, null), shown(0, itemKey(items[1]!)), shown(0, null)],
+    [1, 2, 2, view.shown!.number]
   )
 })
