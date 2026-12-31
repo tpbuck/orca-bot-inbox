@@ -1,40 +1,55 @@
 // The pictures of the question a card asks: thumbnails beside it, read once the card is open, and the
 // large view a press opens over the panel. A picture that can't be read is one line saying why. Names come
 // from bots and are only ever drawn as text; a picture is only ever an <img>, which runs no script.
-import { html, useEffect, useRef, useState } from '../vendor/preact.mjs'
+import { html, useEffect, useState } from '../vendor/preact.mjs'
 import type { BotItem, ItemAt } from '../protocol'
 import type { Picture, PicturePart } from '../pictures'
 import { t } from '../i18n'
+import { LargeDialog } from './large-dialog'
 
-/** Why a picture does not show: as the worker says it, a request that failed, or a file the browser can't draw. */
-type Why = 'waiting' | 'unreachable' | Extract<PicturePart, { state: 'unshown' }>['reason'] | 'failed' | 'broken'
-/** A picture read, as a data URL, or why it is not. */
-export type PictureState = { src: string } | Why
+/** Why a file does not show: as the worker says it, or a request that failed. */
+export type Why = 'waiting' | 'unreachable' | Extract<PicturePart, { state: 'unshown' }>['reason'] | 'failed'
+/** A picture read, as a data URL, or why it is not; `broken` when the browser can't draw its file. */
+export type PictureState = { src: string } | Why | 'broken'
 type States = Record<string, PictureState | undefined>
 
 /** What a later try may change; the others stay as they are. */
-const RETRIED: readonly PictureState[] = ['waiting', 'unreachable', 'failed']
-const mayRetry = (state: PictureState) => RETRIED.includes(state)
+const RETRIED: readonly unknown[] = ['waiting', 'unreachable', 'failed']
+export const mayRetry = (state: unknown) => RETRIED.includes(state)
 const srcOf = (state: PictureState | undefined) => (typeof state === 'object' ? state.src : null)
 
-/** Reads one picture, part after part; whatever goes wrong is a state of it, never an error of the card. */
-export async function loadPicture(
-  request: (input: ItemAt & { id: string; part: number }) => Promise<PicturePart>,
+export type ReadPart = (input: ItemAt & { id: string; part: number }) => Promise<PicturePart>
+
+/** Reads a picture or another file part after part, as base64, for as long as it is wanted; else why it is not read. */
+export async function readParts(
+  request: ReadPart,
   item: Pick<BotItem, 'number' | 'bot' | 'server'>,
-  id: string
-): Promise<PictureState> {
+  id: string,
+  isWanted: () => boolean = () => true
+): Promise<{ type: string; data: string } | Why> {
   try {
     let data = ''
-    for (let part = 0; ; part++) {
+    for (let part = 0; isWanted(); part++) {
       const answer = await request({ number: item.number, bot: item.bot, server: item.server, id, part })
       if (answer.state === 'unshown') return answer.reason
       if (answer.state !== 'read') return answer.state
       data += answer.data
-      if (part + 1 >= answer.parts) return { src: `data:${answer.type};base64,${data}` }
+      if (part + 1 >= answer.parts) return { type: answer.type, data }
     }
   } catch {
-    return 'failed'
+    // told below
   }
+  return 'failed'
+}
+
+/** Reads one picture; whatever goes wrong is a state of it, never an error of the card. */
+export async function loadPicture(
+  request: ReadPart,
+  item: Pick<BotItem, 'number' | 'bot' | 'server'>,
+  id: string
+): Promise<PictureState> {
+  const read = await readParts(request, item, id)
+  return typeof read === 'string' ? read : { src: `data:${read.type};base64,${read.data}` }
 }
 
 /**
@@ -212,7 +227,6 @@ export function QuestionPictures({
   const [tries, setTries] = useState(0)
   const [openId, setOpenId] = useState<string | null>(null)
   const [actual, setActual] = useState(false)
-  const dialog = useRef<HTMLDialogElement | null>(null)
   const setState = (id: string, state: PictureState) => setStates((all) => ({ ...all, [id]: state }))
   // the card's detail is read again every few minutes: the same pictures are not
   useEffect(() => {
@@ -233,15 +247,10 @@ export function QuestionPictures({
   const seen = pictures.filter((picture) => srcOf(states[picture.id]))
   const index = seen.findIndex((picture) => picture.id === openId)
   const src = index < 0 ? null : srcOf(states[seen[index]!.id])
-  // a modal dialog keeps the keyboard inside, closes on Escape and gives the focus back to the thumbnail
-  useEffect(() => {
-    if (src && dialog.current && !dialog.current.open) dialog.current.showModal()
-  }, [src])
   const step = (by: number) => {
     if (openId) setOpenId(stepPicture(pictures, states, openId, by))
     setActual(false)
   }
-  const close = () => dialog.current?.close()
   return html`<${PictureThumbs}
       pictures=${pictures}
       states=${states}
@@ -257,32 +266,27 @@ export function QuestionPictures({
     />
     ${
       src
-        ? html`<dialog
-            class="large"
-            ref=${dialog}
-            aria-label=${seen[index]!.name}
-            onClose=${() => setOpenId(null)}
-            onClick=${(event: MouseEvent) => {
-              if (!(event.target as HTMLElement).closest('img, .large-button')) close()
-            }}
-            onKeyDown=${(event: KeyboardEvent) => {
-              // the panel's own keys answer, snooze and fold the card behind it
-              event.stopPropagation()
+        ? html`<${LargeDialog}
+            label=${seen[index]!.name}
+            keeps="img, .large-button"
+            onClosed=${() => setOpenId(null)}
+            onKey=${(event: KeyboardEvent) => {
               if (actual || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return
               event.preventDefault()
               step(event.key === 'ArrowLeft' ? -1 : 1)
             }}
           >
-            <${LargePicture}
-              pictures=${seen}
-              index=${index}
-              src=${src}
-              actual=${actual}
-              onStep=${step}
-              onActual=${() => setActual(!actual)}
-              onClose=${close}
-            />
-          </dialog>`
+            ${(close: () => void) =>
+              html`<${LargePicture}
+                pictures=${seen}
+                index=${index}
+                src=${src}
+                actual=${actual}
+                onStep=${step}
+                onActual=${() => setActual(!actual)}
+                onClose=${close}
+              />`}
+          <//>`
         : null
     }`
 }

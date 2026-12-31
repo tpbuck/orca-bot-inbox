@@ -108,7 +108,7 @@ test('more than five questions keep five and count the rest; a question with no 
     history: [],
     brief: null,
     pictures: [],
-    files: { names: [], on: null }
+    files: { attached: [], names: [], on: null }
   })
 })
 
@@ -220,10 +220,10 @@ test('a file attached to the question is named in its text and told of apart, wi
     'NAS'
   )
   assert.equal(asking.decisions[0]!.question, 'Plant it? See plan.md')
-  assert.deepEqual(asking.files, { names: ['plan.md'], on: 'NAS' })
+  assert.deepEqual(asking.files, { attached: [], names: ['plan.md'], on: 'NAS' })
   const told = toItemDetail({ item: {}, events: [said(`The plan: @${path}/plan.md`)] })
   assert.equal(told.explanation, 'The plan: plan.md')
-  assert.deepEqual(told.files, { names: ['plan.md'], on: null })
+  assert.deepEqual(told.files, { attached: [], names: ['plan.md'], on: null })
 })
 
 test('a question that takes several answers keeps the mark Orca puts on it, the others have none', () => {
@@ -249,4 +249,22 @@ test('a question that takes several answers keeps the mark Orca puts on it, the 
     { question: 'Which bed?', replies },
     { question: 'Which path?', replies }
   ])
+})
+
+test("the current question's own files are to open, by an id and never a path; any other is only named", () => {
+  const at = (name: string) => `@/home/gardener/agent-session-attachments/11111111-2222-4333-8444-555555555555/${name}`
+  const text = `Which plan?\n\n${at('plan.md')}\n${at('beds.pdf')}`
+  const detail = toItemDetail(
+    {
+      item: { status: 'needs_you', description: `From ${at('older.md')}`, question: { eventId: 'e1', text } },
+      events: [{ id: 'e1', kind: 'commented', at: 1, actor: { kind: 'bot' }, data: { ask: {}, text } }]
+    },
+    'NAS'
+  )
+  assert.deepEqual(detail.files, {
+    attached: [{ id: 'e1-f0', name: 'plan.md', type: 'text/markdown' }],
+    names: ['beds.pdf', 'older.md'],
+    on: 'NAS'
+  })
+  assert.ok(!JSON.stringify(detail).includes('agent-session-attachments'))
 })

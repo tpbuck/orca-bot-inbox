@@ -1,7 +1,7 @@
 // The whole worker on a stand-in `orca` CLI that answers from files, for tests: `ssh` and `gh` stand in
 // too, and the home folder is empty, so nothing of this machine is read and nothing leaves it.
 import { mockHost, mountWorker, type MockHostOptions, type TestWorker } from 'orca/testing'
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import type { Board } from './protocol'
@@ -53,8 +53,15 @@ export function listBots(bots: { name: string; server?: string }[], unreachable:
 export const listItems = (bot: string, items: unknown[] | null) =>
   items ? answer(bot, { items, nextCursor: null }) : rmSync(join(home, `${bot}.json`), { force: true })
 /** One item as `orca bot item show` gives it, on this computer or on the paired server given. */
-export const showsItem = (number: number, item: unknown, server = 'here') =>
-  answer(`show-${server}-${number}`, { item, events: [] })
+export const showsItem = (number: number, item: unknown, server = 'here', events: unknown[] = []) =>
+  answer(`show-${server}-${number}`, { item, events })
+/** Puts a file where this computer's Orca keeps an attachment, and gives its path. */
+export function attach(id: string, name: string, text: string): string {
+  const folder = join(home, 'agent-session-attachments', id)
+  mkdirSync(folder, { recursive: true })
+  writeFileSync(join(folder, name), text)
+  return join(folder, name)
+}
 /** What the stand-in `orca` runs first for every command: a pause, say. */
 export const answersAs = (body: string) => writeFileSync(join(home, 'first.sh'), body)
 /** A paired server that answers no command, null for none; `paired: false` when this computer no longer knows it. */

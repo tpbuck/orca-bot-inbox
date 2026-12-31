@@ -486,7 +486,7 @@ export function Detail({
   // always here, whatever stands beside: the card keeps its height. What the brief says of questions not on the card
   // yet is said with the rest of it, marked as about those
   const reasons = html`${brief && !replaced ? html`<${BriefWhy} brief=${brief} />` : null}
-    <${Why} detail=${detail} newer=${replaced} />`
+    <${Why} item=${item} detail=${detail} newer=${replaced} />`
   const fits = replaced ? answersOf(carried(draft, detail.questionId, detail.decisions, now)).length : 0
   const link = asksNow || evidence.beside ? evidenceLabel(item, detail) : null
   const later = !evidence.beside && (evidence.open || !asksNow)

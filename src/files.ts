@@ -1,6 +1,15 @@
 // The files a bot attached that are no pictures. Orca writes them into the text as a path on the computer that
-// holds the item, which says nothing to a person and can't be opened from here: the text gets the file's name.
-import { pictureType } from './pictures.ts'
+// holds the item, which says nothing to a person: the text gets the file's name. Those of the question asked now
+// that the panel can show open from its card.
+import {
+  attachmentOf,
+  label,
+  pictureType,
+  questionComments,
+  typeIn,
+  type RawEvent,
+  type RawPictures
+} from './pictures.ts'
 
 const FOLDER = 'agent-session-attachments'
 /** From the folder on: an attachment's id, then its file name, up to its last extension or the next space. */
@@ -8,9 +17,6 @@ const IN_FOLDER =
   /^agent-session-attachments[\\/][0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}[\\/]([^\s\\/"'`<>|()]+(?: [^\s\\/"'`<>|()]+){0,11}?(?:\.[A-Za-z0-9]{1,8})+|[^\s\\/"'`<>|()]+)(?![A-Za-z0-9])/i
 /** What stands before the folder: the path's start, in one word but for the space macOS has in its own folder. */
 const BEFORE = /@?(?:[A-Za-z]:|~)?[\\/](?:[^\s"'`<>|()]|(?<=[\\/]Application) (?=Support[\\/])){0,1000}$/
-
-/** The name without the characters that would hide it or reorder the words around it. */
-const label = (name: string) => name.replace(/[\p{Cc}\p{Cf}]/gu, '')
 
 /** The text with each attached file by its name, and `onFile` told of each. */
 function named(text: string, onFile: (name: string) => void = () => undefined): string {
@@ -23,8 +29,12 @@ function named(text: string, onFile: (name: string) => void = () => undefined): 
     if (file && start) {
       const name = label(file[1]!)
       onFile(name)
-      done += rest.slice(0, at - start[0].length) + name
+      const before = rest.slice(0, at - start[0].length)
       rest = rest.slice(at + file[0].length)
+      // a path with a space in it is quoted after its `@`: both go with the path
+      const quoted = before.endsWith('@"') && rest.startsWith('"')
+      done += (quoted ? before.slice(0, -2) : before) + name
+      if (quoted) rest = rest.slice(1)
     } else {
       done += rest.slice(0, at + FOLDER.length)
       rest = rest.slice(at + FOLDER.length)
@@ -49,3 +59,42 @@ export function filesIn(texts: readonly unknown[]): string[] {
   for (const text of texts) if (typeof text === 'string') named(text, (name) => found.add(name))
   return [...found].filter((name) => !pictureType(name))
 }
+
+const TYPES = new Map([
+  ['md', 'text/markdown'],
+  ['txt', 'text/plain'],
+  ['html', 'text/html']
+] as const)
+export type FileType = 'text/markdown' | 'text/plain' | 'text/html'
+
+/** The type of a file the panel opens, from its file name; null for any other file. */
+export const fileType = (file: string): FileType | null => typeIn<FileType>(TYPES, file)
+
+/** Past this size a text is not read: far more than a person reads, and still drawn at once. */
+export const MAX_TEXT_BYTES = 1024 * 1024
+/** Past this size a web page, which holds its pictures, is not read: what a picture may have. */
+export const MAX_PAGE_BYTES = 10 * 1024 * 1024
+export const maxFileBytes = (type: FileType) => (type === 'text/html' ? MAX_PAGE_BYTES : MAX_TEXT_BYTES)
+
+/** One file of the question, as its card names it. */
+export type QuestionFile = { id: string; name: string; type: FileType }
+/** A file with where it is; the panel never gets the path. Orca records no size for it. */
+export type AttachedFile = QuestionFile & { path: string }
+
+/** An attached file as Orca writes it into a comment: `@` and its path, quoted when that holds a space. */
+const ATTACHED = /@"((?:\\"|[^"]){1,4000})"|@([^\s"]{1,4000})/g
+const IN_STORE = /^(?:[/\\]|[A-Za-z]:[/\\]).*[/\\]agent-session-attachments[/\\][^/\\]+[/\\][^/\\]+$/
+
+function filesOf(event: RawEvent): AttachedFile[] {
+  const text = event.data?.text
+  if (typeof text !== 'string') return []
+  const paths = [...text.matchAll(ATTACHED)].map(([, quoted, bare]) => quoted?.replaceAll('\\"', '"') ?? bare!)
+  return [...new Set(paths)].flatMap((path, index) => {
+    const attachment = IN_STORE.test(path) ? attachmentOf(path, path.startsWith('/') ? '/' : '\\') : null
+    const type = attachment && fileType(attachment.file)
+    return type ? [{ id: `${String(event.id)}-f${index}`, name: label(attachment.file), type, path }] : []
+  })
+}
+
+/** The files the panel can open of the question the item asks now, from what Orca gives, its paths untouched. */
+export const questionFiles = (raw: RawPictures): AttachedFile[] => questionComments(raw).flatMap(filesOf)

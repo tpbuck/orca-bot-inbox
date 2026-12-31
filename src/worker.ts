@@ -17,7 +17,7 @@ import {
   wasRead,
   type ItemKey
 } from './items.ts'
-import { withFilesNamed } from './files.ts'
+import { questionFiles, withFilesNamed, type AttachedFile } from './files.ts'
 import { askedFrom, askedNow, endedByQuestions, snoozeEnd, type AskedAtSnooze } from './server/snoozes.ts'
 import { MAX_REPLY, plainText, toItemDetail, type RawShow } from './detail.ts'
 import { resolveLanguage, setLanguage, t } from './i18n.ts'
@@ -45,7 +45,7 @@ import { prKey, qualityByItem, qualityPrs, withPrsRead, type PrRef } from './qua
 import { mergePr } from './server/merge.ts'
 import { mergeAnswer, prRef, type Settled } from './merge.ts'
 import { questionPictures, type AttachedPicture, type PicturePart } from './pictures.ts'
-import { pictureReader } from './server/pictures.ts'
+import { fileReader, pictureReader } from './server/pictures.ts'
 import { closedSince, threadStore } from './server/threads.ts'
 import { changeThreads, needsYouNow, readyOn, withItems } from './focus.ts'
 import { botReads, cli, loadClosed, onServer, type Environment, type Runner } from './server/bot-reads.ts'
@@ -141,26 +141,37 @@ export async function showItem(runner: Runner, number: number, environment: Envi
 }
 
 /**
- * Shows items and reads the pictures of their questions. The panel names a picture by the id `show` gave
- * it, never by a path: only what the item itself attached to its question is ever read.
+ * Shows items and reads the pictures and files of their questions. The panel names one by the id `show` gave
+ * it, never by a path. Orca records which pictures a comment has, but its other files only as paths in its text: a
+ * bot that writes the path of another item's attachment there gets that one named and read, for the panel alone.
  */
-export function itemPictures(runner: Runner, read: ReturnType<typeof pictureReader>) {
-  // by server and number, the pictures of the question each item asked when last shown
-  const named = new Map<string, AttachedPicture[]>()
+export function itemAttachments(
+  runner: Runner,
+  read: { picture: ReturnType<typeof pictureReader>; file: ReturnType<typeof fileReader> }
+) {
+  type Attached = { pictures: AttachedPicture[]; files: AttachedFile[] }
+  // by server and number, what is attached to the question each item asked when last shown
+  const named = new Map<string, Attached>()
   const readItem = async (number: number, environment: Environment) => {
     const raw = await readShow(runner, number, environment)
-    const pictures = questionPictures(raw)
-    named.set(`${environment ?? ''} ${number}`, pictures)
-    return { raw, pictures }
+    const attached = { pictures: questionPictures(raw), files: questionFiles(raw) }
+    named.set(`${environment ?? ''} ${number}`, attached)
+    return { raw, attached }
   }
+  // a worker started since the card opened has shown nothing yet: the item is read first
+  const attachedTo = async (number: number, environment: Environment): Promise<Attached> =>
+    named.get(`${environment ?? ''} ${number}`) ?? (await readItem(number, environment)).attached
+  const missing: PicturePart = { state: 'unshown', reason: 'missing' }
   return {
     show: async (number: number, environment: Environment): Promise<ItemDetail> =>
       toItemDetail((await readItem(number, environment)).raw, environment),
-    part: async (number: number, id: string, part: number, environment: Environment): Promise<PicturePart> => {
-      // a worker started since the card opened has shown nothing yet: the item is read first
-      const pictures = named.get(`${environment ?? ''} ${number}`) ?? (await readItem(number, environment)).pictures
-      const picture = pictures.find((one) => one.id === id)
-      return picture ? read(picture, environment, part) : { state: 'unshown', reason: 'missing' }
+    picture: async (number: number, id: string, part: number, environment: Environment): Promise<PicturePart> => {
+      const picture = (await attachedTo(number, environment)).pictures.find((one) => one.id === id)
+      return picture ? read.picture(picture, environment, part) : missing
+    },
+    file: async (number: number, id: string, part: number, environment: Environment): Promise<PicturePart> => {
+      const file = (await attachedTo(number, environment)).files.find((one) => one.id === id)
+      return file ? read.file(file, environment, part) : missing
     }
   }
 }
@@ -1151,10 +1162,8 @@ export default function activate(orca: OrcaWorkerApi): void {
     settle = setTimeout(() => void read().catch(log), SETTLE_MS)
   })
 
-  const pictures = itemPictures(
-    orcaCli,
-    pictureReader({ ssh: (args) => runForBytes('ssh', args, undefined, PICTURE_TIMEOUT_MS) })
-  )
+  const ssh = (args: string[]) => runForBytes('ssh', args, undefined, PICTURE_TIMEOUT_MS)
+  const attachments = itemAttachments(orcaCli, { picture: pictureReader({ ssh }), file: fileReader({ ssh }) })
   orca.commands.register('bot-inbox.open', () => openPanel(orcaCli))
   orca.panels.handle('board.load', async () => {
     await settingsRead
@@ -1334,10 +1343,13 @@ export default function activate(orca: OrcaWorkerApi): void {
     const environment = await where({ bot, server, number })
     // an unfolded card is where a merge is weighed: its pull requests are read now, not on the clock
     refreshQuality(latestRead?.items.filter((item) => item.number === number && (!bot || item.bot === bot)) ?? [], true)
-    return pictures.show(number, environment)
+    return attachments.show(number, environment)
   })
   orca.panels.handle('item.picture', async ({ number, bot, server, id, part }) =>
-    pictures.part(number, id, part, await where({ bot, server, number }))
+    attachments.picture(number, id, part, await where({ bot, server, number }))
+  )
+  orca.panels.handle('item.file', async ({ number, bot, server, id, part }) =>
+    attachments.file(number, id, part, await where({ bot, server, number }))
   )
   orca.panels.handle('chat.open', async ({ chatId, bot, server }) =>
     openChat(

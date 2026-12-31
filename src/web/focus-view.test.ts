@@ -429,7 +429,7 @@ test('an item in a thread is opened from its line, and nudged and snoozed once i
       history: [],
       brief: null,
       pictures: [],
-      files: { names: [], on: null }
+      files: { attached: [], names: [], on: null }
     }
     drawnThread([{ ...beds, stalled }], true, { ...did, detail: { status: 'ready', detail } }, (root) => {
       button(root, 'Nudge Garden Builder to pick the work back up')!.press()
@@ -451,7 +451,7 @@ test('an item unfolded in a thread takes a reply and merges, as in the list', ()
       history: [],
       brief: null,
       pictures: [],
-      files: { names: [], on: null }
+      files: { attached: [], names: [], on: null }
     }
     const pr = {
       repo: 'example/garden-app',
@@ -497,7 +497,7 @@ test('a key acts on the row it is pressed on; from the parts of a card, J and K 
       history: [],
       brief: null,
       pictures: [],
-      files: { names: [], on: null }
+      files: { attached: [], names: [], on: null }
     }
     drawnThread([beds, bin], true, { detail: { status: 'ready', detail } }, (root) => {
       const [row] = root.all('.item')
