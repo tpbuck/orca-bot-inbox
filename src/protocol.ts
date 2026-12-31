@@ -19,6 +19,15 @@ export type BotItem = {
   question: string | null
   /** How many more questions it asks after that one. */
   moreQuestions: number
+  /** The questions as an answer names them, when it asks several; empty for one alone. */
+  asks: string[]
+  /**
+   * Set while some of its questions were answered from this panel and others not: it still needs the person, and
+   * `question` and `moreQuestions` are those left. The worker sets it.
+   */
+  part: { answered: number; of: number } | null
+  /** How many questions the person had left open when they answered the others, and its bot no longer asks. The worker sets it. */
+  leftOpen: number
   /** How many pictures the bot attached to its question; one it posts in a comment of its own is not in Orca's list. */
   pictures: number
   /** What the item waits on, when it waits. */

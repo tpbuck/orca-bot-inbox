@@ -6,6 +6,48 @@ import type { NotReady } from './merge'
 
 export type Language = 'en' | 'fr' | 'ko'
 
+/** An answer as its message tells it: `before` is the reply it replaces, among several questions. */
+type GivenAnswer = { question: string; reply: string; before?: string }
+
+/** What a message says past its answers: when the one it replaces left, or how things stand among several questions. */
+export type AnswerNotes = {
+  replaces?: string | null
+  /** The questions the person has not decided. */
+  open?: readonly string[]
+  /** How many questions there are, when this message answers the last of them after an earlier one. */
+  all?: number | null
+}
+
+/** The lines of a message that say what was answered, and what was not. */
+function answersTold(
+  answers: readonly GivenAnswer[],
+  { replaces = null, open = [], all = null }: AnswerNotes,
+  words: {
+    question: string
+    answer: string
+    before: string
+    replaces: (time: string) => string
+    open: string
+    askAgain: string
+    all: (count: number) => string
+  }
+): string[] {
+  const alone = answers.length === 1 && !open.length && all === null && answers[0]!.before === undefined
+  return [
+    ...answers.map(({ question, reply, before }) =>
+      alone
+        ? `${words.question}${question}\n${words.answer}${reply}`
+        : [`- ${question}`, `${words.answer}${reply}`, ...(before === undefined ? [] : [words.before + before])].join(
+            '\n  '
+          )
+    ),
+    '',
+    ...(replaces === null ? [] : [words.replaces(replaces), '']),
+    ...(all === null ? [] : [words.all(all), '']),
+    ...(open.length ? [words.open, ...open.map((question) => `- ${question}`), '', words.askAgain, ''] : [])
+  ]
+}
+
 type Host = {
   document?: unknown
   navigator?: { language?: string }
@@ -314,22 +356,20 @@ const en = {
   },
 
   cutAt: (count: number) => `cut off at ${count} items`,
-  answerBody: (
-    number: number,
-    title: string,
-    answers: readonly { question: string; reply: string }[],
-    replaces: string | null = null
-  ) =>
+  answerBody: (number: number, title: string, answers: readonly GivenAnswer[], notes: AnswerNotes = {}) =>
     [
       `Answer from your owner to item ${number} "${title}", sent from the Bot Inbox panel.`,
       '',
-      ...answers.map((answer) =>
-        answers.length > 1
-          ? `- ${answer.question}\n  Answer: ${answer.reply}`
-          : `Question: ${answer.question}\nAnswer: ${answer.reply}`
-      ),
-      '',
-      ...(replaces ? [`This replaces the answer sent at ${replaces}.`, ''] : []),
+      ...answersTold(answers, notes, {
+        question: 'Question: ',
+        answer: 'Answer: ',
+        before: "This replaces your owner's earlier answer: ",
+        replaces: (time) => `This replaces the answer sent at ${time}.`,
+        open: 'Your owner has not decided these questions yet:',
+        askAgain:
+          'Do not act on them, and never take silence as a yes. Do what the answers above allow by themselves. In the same step ask the open questions again, word for word with the same choices, and leave the item in Needs you. Do not ask again what is answered.',
+        all: (count) => `With the answers sent earlier, all ${count} questions are answered.`
+      }),
       `Carry on accordingly, then reply in this chat or update item ${number} with orca bot item comment or set.`
     ].join('\n'),
   answerSubject: (number: number) => `Your answer to item ${number}`,
@@ -937,17 +977,20 @@ const fr: Strings = {
   },
 
   cutAt: (count) => `coupé à ${count} cartes`,
-  answerBody: (number, title, answers, replaces = null) =>
+  answerBody: (number, title, answers, notes = {}) =>
     [
       `Réponse de ton propriétaire à la carte ${number} « ${title} », envoyée depuis le panneau Bot Inbox.`,
       '',
-      ...answers.map((answer) =>
-        answers.length > 1
-          ? `- ${answer.question}\n  Réponse : ${answer.reply}`
-          : `Question : ${answer.question}\nRéponse : ${answer.reply}`
-      ),
-      '',
-      ...(replaces ? [`Elle remplace celle envoyée à ${replaces}.`, ''] : []),
+      ...answersTold(answers, notes, {
+        question: 'Question : ',
+        answer: 'Réponse : ',
+        before: 'Remplace la réponse précédente de ton propriétaire : ',
+        replaces: (time) => `Elle remplace celle envoyée à ${time}.`,
+        open: "Ton propriétaire n'a pas encore tranché ces questions :",
+        askAgain:
+          "N'agis pas dessus, et ne prends jamais un silence pour un oui. Fais ce que les réponses ci-dessus permettent à elles seules. Dans la même étape, repose les questions ouvertes, mot pour mot et avec les mêmes choix, et laisse la carte en attente de réponse. Ne repose pas ce qui a sa réponse.",
+        all: (count) => `Avec les réponses déjà envoyées, les ${count} questions ont leur réponse.`
+      }),
       `Continue en conséquence, puis réponds dans ce chat ou mets la carte ${number} à jour avec orca bot item comment ou set.`
     ].join('\n'),
   answerSubject: (number) => `Ta réponse à la carte ${number}`,
@@ -1536,17 +1579,20 @@ const ko: Strings = {
   },
 
   cutAt: (count) => `${count}개까지만 표시`,
-  answerBody: (number, title, answers, replaces = null) =>
+  answerBody: (number, title, answers, notes = {}) =>
     [
       `항목 ${number} 「${title}」에 대한 소유자의 답변입니다. 봇 받은편지함 패널에서 보냈습니다.`,
       '',
-      ...answers.map((answer) =>
-        answers.length > 1
-          ? `- ${answer.question}\n  답변: ${answer.reply}`
-          : `질문: ${answer.question}\n답변: ${answer.reply}`
-      ),
-      '',
-      ...(replaces ? [`${replaces}에 보낸 답변을 대신합니다.`, ''] : []),
+      ...answersTold(answers, notes, {
+        question: '질문: ',
+        answer: '답변: ',
+        before: '소유자의 이전 답변을 대신합니다: ',
+        replaces: (time) => `${time}에 보낸 답변을 대신합니다.`,
+        open: '소유자가 아직 결정하지 않은 질문입니다:',
+        askAgain:
+          '이 질문에 대해서는 진행하지 말고, 침묵을 동의로 받아들이지 마세요. 위의 답변만으로 할 수 있는 일을 하세요. 같은 단계에서 남은 질문을 같은 문구와 같은 선택지로 다시 묻고, 항목을 답변 필요 상태로 두세요. 이미 답변한 질문은 다시 묻지 마세요.',
+        all: (count) => `앞서 보낸 답변과 함께 질문 ${count}개에 모두 답했습니다.`
+      }),
       `답변에 따라 진행한 뒤 이 채팅에 회신하거나 orca bot item comment 또는 set 명령으로 ${number}번 항목을 업데이트하세요.`
     ].join('\n'),
   answerSubject: (number) => `항목 ${number}에 대한 답변`,

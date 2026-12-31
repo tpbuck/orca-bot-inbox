@@ -103,11 +103,15 @@ function eventText(event: RawEvent): string | null {
 const sameText = (a: string, b: string) => a.replace(/\s+/g, ' ').trim() === b.replace(/\s+/g, ' ').trim()
 
 /** An answer names its question by its words: one asked again in the same words says which it is. */
-const toldApart = (decisions: ItemDetail['decisions']): ItemDetail['decisions'] =>
+const toldApart = <T extends { question: string }>(decisions: T[]): T[] =>
   decisions.map((decision, at) => {
     const same = decisions.slice(0, at).filter((one) => plainText(one.question) === plainText(decision.question)).length
     return same ? { ...decision, question: `${decision.question} (${same + 1})` } : decision
   })
+
+/** The questions as an answer names them, all of them, in the order they are asked. */
+export const questionNames = (questions: readonly string[]): string[] =>
+  toldApart(questions.map((question) => ({ question }))).map(({ question }) => plainText(question))
 
 /**
  * The item with its question, and the comment that asks it, less the lines that say what can be merged: the card

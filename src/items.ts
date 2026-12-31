@@ -5,6 +5,7 @@ import { language, t } from './i18n.ts'
 import { parseBrief } from './brief.ts'
 import { progressOf } from './stage.ts'
 import { checklistSteps, partOfRequest, requestStageOf } from './request-lines.ts'
+import { plainText, questionNames } from './detail.ts'
 import { questionsScope } from './question-parts.ts'
 import { prAt, readyLines, withoutReadyLines } from './ready-lines.ts'
 
@@ -158,6 +159,10 @@ export function toBotItem(bot: string, raw: RawItem, now = Date.now()): BotItem 
     title,
     question: questions[0] ?? null,
     moreQuestions: Math.max(0, questions.length - 1),
+    asks: questions.length > 1 ? questionNames(questions) : [],
+    // the worker sets both once your answers are applied
+    part: null,
+    leftOpen: 0,
     pictures: status === 'needs_you' ? pictureCount(raw.question?.images) : 0,
     questionId: typeof raw.question?.eventId === 'string' ? raw.question.eventId : null,
     // the worker sets it
@@ -240,6 +245,10 @@ export function findItem<T extends { bot: string; number: number }>(
 
 /** What the panel lists and counts as yours to act on: a question for you. */
 export const asksForYou = (item: Pick<BotItem, 'status'>) => item.status === 'needs_you'
+
+/** What the item asks, as an answer names each question. */
+export const asksOf = (item: Pick<BotItem, 'asks' | 'question'>): string[] =>
+  item.asks.length ? item.asks : item.question === null ? [] : [plainText(item.question)]
 
 /** Answered from this panel, and its bot has not read the answer yet: the bot's move, not yours. */
 export const hasYourAnswer = (item: BotItem) => item.answeredAt !== null
