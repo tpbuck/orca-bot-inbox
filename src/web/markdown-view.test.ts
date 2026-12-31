@@ -17,6 +17,27 @@ test('a bot text draws its URLs as links, its closing punctuation left outside',
   assert.equal(textOf(drawn), 'Mockup: https://example.com/mockup.see the plan')
 })
 
+test('no character turns the words after it around: what is drawn reads in the order it was written', () => {
+  // each of these reads backwards, or starts a run that does, in all that follows it on its line
+  const turns = '\u202e\u202d\u202b\u202a\u2066\u2067\u2068\u200e\u200f\u061c'
+  for (const turn of turns) {
+    const address = 'https://other.example/moc.elpmaxe//:sptth'
+    for (const source of [`Read ${turn}${address} first`, `Read ${turn}**${turn}now** ${address}`]) {
+      const drawn = draw(Markdown({ source }))
+      assert.deepEqual(linksIn(drawn), [[address, address]])
+      assert.ok(!/\p{Bidi_Control}/u.test(textOf(drawn)))
+    }
+    for (const nodes of [
+      draw(LinkedText({ text: `${turn}Moved, see ${address}` })),
+      draw(InlineOrTable({ source: `${turn}Which plan? ${address}` })),
+      draw(Markdown({ source: `\`${turn}npm\`\n\n\`\`\`\n${turn}npm test\n\`\`\`` }))
+    ])
+      assert.ok(!/\p{Bidi_Control}/u.test(textOf(nodes)))
+  }
+  // what joins two emoji into one, and letters of a language written from the right, stay
+  assert.equal(textOf(draw(LinkedText({ text: '\u{1f469}\u200d\u{1f4bb} שלום' }))), '\u{1f469}\u200d\u{1f4bb} שלום')
+})
+
 test('a plain line draws its URLs as links and keeps the rest as written', () => {
   const drawn = draw(LinkedText({ text: 'Moved to *review* in https://example.com/pull/3)' }))
   assert.deepEqual(linksIn(drawn), [['https://example.com/pull/3', 'https://example.com/pull/3']])

@@ -12,7 +12,7 @@ export type AttachedPicture = Picture & {
   path: string
 }
 
-/** One part of a picture, or why there is none. */
+/** One part of a picture or of another file, or why there is none. */
 export type PicturePart =
   | { state: 'read'; type: string; data: string; parts: number }
   /** A NAS picture not copied yet, or only in part. */
@@ -26,7 +26,7 @@ export const MAX_PICTURE_BYTES = 10 * 1024 * 1024
 /** Bots often post the pictures in a comment of their own just before the question: this long before it at most. */
 const BEFORE_QUESTION_MS = 2 * 60_000
 
-type RawEvent = {
+export type RawEvent = {
   id?: unknown
   kind?: unknown
   at?: unknown
@@ -49,8 +49,8 @@ const endsQuestion = (event: RawEvent) =>
 
 const lastWhere = (events: RawEvent[], is: (event: RawEvent) => boolean) => events.map(is).lastIndexOf(true)
 
-// control characters, and the invisible ones that reorder the words around them, are left out of a label
-const label = (name: string) => name.replace(/[\p{Cc}\p{Cf}]/gu, '').trim()
+/** A file's name without the characters that would hide it or reorder the words around it. */
+export const label = (name: string) => name.replace(/[\p{Cc}\p{Cf}]/gu, '').trim()
 
 function picturesOf(event: RawEvent): AttachedPicture[] {
   const images = event.data?.images
@@ -65,12 +65,11 @@ function picturesOf(event: RawEvent): AttachedPicture[] {
 }
 
 /**
- * The pictures of the question the item asks now, none once it no longer needs you: those on the comment
- * that asks it, then those the bot posted in comments of their own since, or up to two minutes before it
- * and after the earlier question ended. When Orca records no question, the bot's latest comment stands for
- * it, as on the card.
+ * The comments of the question the item asks now, none once it no longer needs you: the one that asks it, then
+ * those the bot posted since, or up to two minutes before it and after the earlier question ended. When Orca
+ * records no question, the bot's latest comment stands for it, as on the card.
  */
-export function questionPictures(raw: RawPictures): AttachedPicture[] {
+export function questionComments(raw: RawPictures): RawEvent[] {
   if (raw.item?.status !== 'needs_you') return []
   const events = (raw.events ?? [])
     .filter((event) => typeof event.at === 'number')
@@ -83,8 +82,11 @@ export function questionPictures(raw: RawPictures): AttachedPicture[] {
   const before = events
     .slice(earlierEnd + 1, at)
     .filter((event) => (question.at as number) - (event.at as number) <= BEFORE_QUESTION_MS)
-  return [question, ...[...before, ...events.slice(at + 1)].filter(botComment)].flatMap(picturesOf)
+  return [question, ...[...before, ...events.slice(at + 1)].filter(botComment)]
 }
+
+/** The pictures of the question the item asks now. */
+export const questionPictures = (raw: RawPictures): AttachedPicture[] => questionComments(raw).flatMap(picturesOf)
 
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
 
@@ -104,8 +106,11 @@ const TYPES = new Map([
   ['webp', 'image/webp']
 ])
 
-/** The type of a picture the card shows, from its file name; null for any other file. */
-export function pictureType(file: string): string | null {
+/** What `types` holds for the file name's extension, whatever its case; null when it holds nothing. */
+export function typeIn<T>(types: ReadonlyMap<string, T>, file: string): T | null {
   const dot = file.lastIndexOf('.')
-  return dot < 0 ? null : (TYPES.get(file.slice(dot + 1).toLowerCase()) ?? null)
+  return dot < 0 ? null : (types.get(file.slice(dot + 1).toLowerCase()) ?? null)
 }
+
+/** The type of a picture the card shows, from its file name; null for any other file. */
+export const pictureType = (file: string): string | null => typeIn(TYPES, file)

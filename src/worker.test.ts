@@ -1184,7 +1184,7 @@ test("an item of a paired server's bot is shown and answered on that server", as
 })
 
 test("a picture is read only when the item's current question holds it, on the item's own server", async () => {
-  const { itemPictures } = await import('./worker')
+  const { itemAttachments } = await import('./worker')
   const path = '/x/agent-session-attachments/11111111-2222-4333-8444-555555555555/beds.png'
   const calls: string[][] = []
   const runner = async (args: string[]) => {
@@ -1203,21 +1203,61 @@ test("a picture is read only when the item's current question holds it, on the i
     })
   }
   const reads: unknown[] = []
-  const pictures = itemPictures(runner, async (picture, server, part) => {
-    reads.push([picture.path, server, part])
-    return { state: 'waiting' }
+  const pictures = itemAttachments(runner, {
+    picture: async (picture, server, part) => {
+      reads.push([picture.path, server, part])
+      return { state: 'waiting' }
+    },
+    file: async () => {
+      throw new Error('not to be called')
+    }
   })
   const detail = await pictures.show(76, 'NAS')
   // the panel gets no path
   assert.deepEqual(detail.pictures, [{ id: 'e7-0', name: 'beds.png' }])
-  assert.deepEqual(await pictures.part(76, 'e7-0', 0, 'NAS'), { state: 'waiting' })
+  assert.deepEqual(await pictures.picture(76, 'e7-0', 0, 'NAS'), { state: 'waiting' })
   assert.equal(calls.length, 1, 'the item is not read again for its pictures')
-  assert.deepEqual(await pictures.part(76, path, 0, 'NAS'), { state: 'unshown', reason: 'missing' })
+  assert.deepEqual(await pictures.picture(76, path, 0, 'NAS'), { state: 'unshown', reason: 'missing' })
   assert.deepEqual(reads, [[path, 'NAS', 0]])
   // the item of the same number here is another item, not shown yet: read first, on this computer
-  await pictures.part(76, 'e7-0', 1, null)
+  await pictures.picture(76, 'e7-0', 1, null)
   assert.deepEqual(calls[1], ['bot', 'item', 'show', '76', '--environment', 'local', '--json'])
   assert.deepEqual(reads[1], [path, null, 1])
+})
+
+test("a file is read only when the item's current question holds it, by the id its card was given", async () => {
+  const { itemAttachments } = await import('./worker')
+  const path = '/x/agent-session-attachments/11111111-2222-4333-8444-555555555555/plan.md'
+  const runner = async () =>
+    envelope({
+      item: { number: 76, status: 'needs_you', question: { eventId: 'e7' } },
+      events: [
+        {
+          id: 'e7',
+          kind: 'commented',
+          at: 1,
+          actor: { kind: 'bot' },
+          data: { ask: {}, text: `Which plan?\n\n@${path}` }
+        }
+      ]
+    })
+  const reads: unknown[] = []
+  const items = itemAttachments(runner, {
+    picture: async () => {
+      throw new Error('not to be called')
+    },
+    file: async (file, server, part) => {
+      reads.push([file.path, server, part])
+      return { state: 'waiting' }
+    }
+  })
+  const detail = await items.show(76, 'NAS')
+  assert.deepEqual(detail.files.attached, [{ id: 'e7-f0', name: 'plan.md', type: 'text/markdown' }])
+  assert.deepEqual(reads, [], 'nothing is read with the card')
+  assert.deepEqual(await items.file(76, 'e7-f0', 0, 'NAS'), { state: 'waiting' })
+  for (const id of [path, 'e7-0', 'e6-f0'])
+    assert.deepEqual(await items.file(76, id, 0, 'NAS'), { state: 'unshown', reason: 'missing' })
+  assert.deepEqual(reads, [[path, 'NAS', 0]])
 })
 
 test("a paired server's chat is found on that server and opened here, a Git worktree by this Orca's id for it", async () => {

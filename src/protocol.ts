@@ -1,6 +1,7 @@
 // The panel <-> worker contract, declared once: src/panel.tsx and src/worker.ts both read it.
 import type { Brief } from './brief'
 import type { Hue } from './topic'
+import type { QuestionFile } from './files'
 import type { Picture, PicturePart } from './pictures'
 
 export type ItemStatus = 'needs_you' | 'in_progress' | 'waiting' | 'planned'
@@ -193,8 +194,11 @@ export type ItemDetail = {
   brief: Brief | null
   /** The pictures of the question asked now, without their content: each is read once its card is open. */
   pictures: Picture[]
-  /** The other files its text names, by name, and the paired server they are on; null for this computer. */
-  files: { names: string[]; on: string | null }
+  /**
+   * The files that are no pictures: those of the question asked now that open here, each read when it is opened,
+   * the others its text names, by name, and the paired server they are on; null for this computer.
+   */
+  files: { attached: QuestionFile[]; names: string[]; on: string | null }
 }
 
 /** A computer whose factory watchdog writes a status file: this laptop, or the NAS (read over ssh). */
@@ -388,6 +392,8 @@ declare module 'orca' {
     'item.show': { input: Partial<ItemAt> & { number: number }; output: ItemDetail }
     /** One part of a picture `item.show` named, base64, or why it can't be shown. */
     'item.picture': { input: ItemAt & { id: string; part: number }; output: PicturePart }
+    /** One part of a file `item.show` named, base64, or why it can't be shown. */
+    'item.file': { input: ItemAt & { id: string; part: number }; output: PicturePart }
     /** Shows the bot's workspace holding this chat, where the person answers. */
     'chat.open': {
       input: { chatId: string; bot?: string; server?: string | null }

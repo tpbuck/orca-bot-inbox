@@ -4,7 +4,7 @@
 import type { ItemDetail } from './protocol'
 import { t } from './i18n.ts'
 import { parseBrief } from './brief.ts'
-import { filesIn, withFilesNamed } from './files.ts'
+import { filesIn, questionFiles, withFilesNamed } from './files.ts'
 import { questionPictures } from './pictures.ts'
 
 /** Lists in the detail view stop at five, as the owner's reading style asks. */
@@ -139,6 +139,9 @@ export function toItemDetail(given: RawShow, on: string | null = null): ItemDeta
   const shown = explanation === latestComment && comments[0] ? given.events![raw.events!.indexOf(comments[0])] : null
   const briefSource = askedText ? prose : explanation
 
+  const attached = questionFiles(given).map(({ id, name, type }) => ({ id, name, type }))
+  const named = filesIn([given.item?.question?.text, given.item?.description, shown?.data?.text])
+
   const history = events
     .filter((event) => {
       const said = str(event.data?.text)
@@ -185,6 +188,6 @@ export function toItemDetail(given: RawShow, on: string | null = null): ItemDeta
         )
       : null,
     pictures: questionPictures(raw).map(({ id, name }) => ({ id, name })),
-    files: { names: filesIn([given.item?.question?.text, given.item?.description, shown?.data?.text]), on }
+    files: { attached, names: named.filter((name) => !attached.some((file) => file.name === name)), on }
   }
 }

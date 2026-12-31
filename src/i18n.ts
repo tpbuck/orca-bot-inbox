@@ -157,6 +157,20 @@ const en = {
       `${count} ${others ? 'other ' : ''}${plural(count, 'count', 'counts')} unchanged`,
     showAll: (count: number) => `Show all ${count}`
   },
+  file: {
+    open: (name: string) => `Open ${name}`,
+    sealed: 'Links and saving do nothing here, and no button here answers the bot',
+    empty: 'this file is empty.',
+    why: {
+      waiting: () => "this file is not copied from the NAS yet, so it can't be shown.",
+      unreachable: () => "the NAS can't be reached.",
+      failed: () => "this file couldn't be read.",
+      size: (limit: string) => `this file can't be shown, it is over ${limit}.`,
+      type: () => "this file can't be shown, only .md, .txt and .html files are.",
+      missing: () => "this file can't be shown, it can't be read.",
+      server: () => "this file can't be shown, it is on another computer."
+    }
+  },
   picture: {
     section: 'Pictures of the question',
     open: (name: string) => `Enlarge picture ${name}`,
@@ -746,6 +760,20 @@ const fr: Strings = {
       `${count} ${plural(count, 'compte', 'comptes')} ${others ? plural(count, 'autre ', 'autres ') : ''}inchangé${count === 1 ? '' : 's'}`,
     showAll: (count) => `Tout voir (${count})`
   },
+  file: {
+    open: (name) => `Ouvrir ${name}`,
+    sealed: 'Les liens et l’enregistrement ne font rien ici, et aucun bouton ici ne répond au bot',
+    empty: 'ce fichier est vide.',
+    why: {
+      waiting: () => "ce fichier n'est pas encore copié depuis le NAS et ne peut pas être affiché.",
+      unreachable: () => 'le NAS est injoignable.',
+      failed: () => "ce fichier n'a pas pu être lu.",
+      size: (limit) => `ce fichier ne peut pas être affiché, il dépasse ${limit.replace('MB', 'Mo')}.`,
+      type: () => 'ce fichier ne peut pas être affiché, seuls les fichiers .md, .txt et .html le sont.',
+      missing: () => 'ce fichier ne peut pas être affiché, il est illisible.',
+      server: () => 'ce fichier ne peut pas être affiché, il est sur un autre ordinateur.'
+    }
+  },
   picture: {
     section: 'Images de la question',
     open: (name) => `Agrandir l'image ${name}`,
@@ -1309,6 +1337,20 @@ const ko: Strings = {
     project: (name) => `${name} 코드 상태`,
     unchanged: (count, others) => `${others ? '나머지 ' : ''}${count}개 변화 없음`,
     showAll: (count) => `${count}개 모두 보기`
+  },
+  file: {
+    open: (name) => `${name} 열기`,
+    sealed: '여기서는 링크와 저장이 작동하지 않으며, 여기의 버튼은 봇에게 답하지 않습니다',
+    empty: '이 파일은 비어 있습니다.',
+    why: {
+      waiting: () => '이 파일은 아직 NAS에서 복사되지 않아 표시할 수 없습니다.',
+      unreachable: () => 'NAS에 연결할 수 없습니다.',
+      failed: () => '이 파일을 읽지 못했습니다.',
+      size: (limit) => `이 파일은 ${limit}를 넘어 표시할 수 없습니다.`,
+      type: () => '이 파일은 표시할 수 없습니다. .md, .txt, .html 파일만 표시합니다.',
+      missing: () => '이 파일을 읽을 수 없어 표시할 수 없습니다.',
+      server: () => '이 파일은 다른 컴퓨터에 있어 표시할 수 없습니다.'
+    }
   },
   picture: {
     section: '질문의 그림',

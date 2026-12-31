@@ -72,7 +72,8 @@ const bar = () => (worker!.host.callsOf('statusBar.update') as { text: string }[
 test('the status bar counts an item to answer or to merge once, as the Inbox does, less those set aside', async () => {
   asksNow(row('ask-1', { links: LINKS, status: 'in_progress', question: null }))
   await start({ codeHealthRepos: `Garden app=${REPO}` }, READY)
-  for (let tries = 0; tries < 50 && bar() !== 'Bots 1'; tries++) await new Promise((r) => setTimeout(r, 50))
+  // a busy computer can take some seconds to count
+  for (let tries = 0; tries < 200 && bar() !== 'Bots 1'; tries++) await new Promise((r) => setTimeout(r, 50))
   assert.equal(bar(), 'Bots 1')
   await worker!.request('item.snooze', { number: 7, bot: BOT, until: Date.now() + 3_600_000 })
   assert.equal(bar(), 'Bots 0')

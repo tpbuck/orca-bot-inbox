@@ -1,7 +1,7 @@
 // Parsed Markdown drawn as Preact elements, so no bot text ever reaches the page as HTML.
 import { html } from '../vendor/preact.mjs'
 import { t } from '../i18n'
-import { linkUrls, parseInline, parseMarkdown, type Inline } from './markdown'
+import { inWrittenOrder, linkUrls, parseInline, parseMarkdown, type Inline } from './markdown'
 
 /** A web link opens in the browser, as the panel's pull requests do; never inside the panel. */
 function openOutside(event: MouseEvent, href: string): void {
@@ -10,22 +10,23 @@ function openOutside(event: MouseEvent, href: string): void {
 }
 
 export function InlineText({ parts }: { parts: Inline[] }) {
-  return parts.map((part) =>
-    part.kind === 'strong'
-      ? html`<strong>${part.text}</strong>`
+  return parts.map((part) => {
+    const text = inWrittenOrder(part.text)
+    return part.kind === 'strong'
+      ? html`<strong>${text}</strong>`
       : part.kind === 'em'
-        ? html`<em>${part.text}</em>`
+        ? html`<em>${text}</em>`
         : part.kind === 'code'
-          ? html`<code>${part.text}</code>`
+          ? html`<code>${text}</code>`
           : part.kind === 'link'
             ? html`<a
                 href=${part.href}
                 title=${part.href}
                 onClick=${(event: MouseEvent) => openOutside(event, part.href)}
-                >${part.text}</a
+                >${text}</a
               >`
-            : part.text
-  )
+            : text
+  })
 }
 
 /** A line of plain text, its web URLs drawn as links. */
@@ -56,7 +57,7 @@ export function Markdown({ source }: { source: string }) {
         case 'quote':
           return html`<blockquote><${InlineText} parts=${block.inline} /></blockquote>`
         case 'code':
-          return html`<pre><code>${block.text}</code></pre>`
+          return html`<pre><code>${inWrittenOrder(block.text)}</code></pre>`
         case 'table':
           return html`<div class="md-table">
             <table>

@@ -6,6 +6,7 @@ import { briefParts } from '../brief'
 import { language, t } from '../i18n'
 import { descriptionOpensFirst } from './details'
 import { BriefFirst, BriefLater, BriefScope, BriefWhy } from './brief-view'
+import { QuestionFiles } from './files-view'
 import { HistoryEvent } from './history-view'
 import { Icon } from './icon'
 import { Markdown } from './markdown-view'
@@ -92,11 +93,12 @@ function PullRequests({ prs }: { prs: LinkedPr[] }) {
  * What explains the question, in full: the brief's situation, risk, yes and no; without a brief, all its bot
  * wrote. Nothing here folds. `newer`: the bot asks something else than the card still shows.
  */
-export function Why({ detail, newer = false }: { detail: ItemDetail; newer?: boolean }) {
+export function Why({ item, detail, newer = false }: { item: BotItem; detail: ItemDetail; newer?: boolean }) {
   const { brief, explanation, decisions, files } = detail
-  const elsewhere = files.names.map(
+  const attached = html`${files.attached.length ? html`<${QuestionFiles} item=${item} files=${files.attached} />` : null}
+  ${files.names.map(
     (name) => html`<p key=${name} class="muted small file-why">${t().panel.fileElsewhere(name, files.on)}</p>`
-  )
+  )}`
   const about = newer ? html`<p class="muted small">${t().turn.aboutNew}</p>` : null
   if (brief)
     return html`${about}
@@ -104,13 +106,13 @@ export function Why({ detail, newer = false }: { detail: ItemDetail; newer?: boo
         ${newer ? html`<${BriefWhy} brief=${brief} />` : null}
         <${BriefScope} brief=${brief} />
         <${BriefFirst} brief=${brief} />
-        ${elsewhere}
+        ${attached}
       </div>`
   return explanation
     ? html`${about}
         <div class=${`explanation${decisions.length ? '' : ' news'}`}><${Markdown} source=${explanation} /></div>
-        ${elsewhere}`
-    : elsewhere
+        ${attached}`
+    : attached
 }
 
 type LaterProps = {

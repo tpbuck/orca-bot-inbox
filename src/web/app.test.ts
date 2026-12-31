@@ -8,6 +8,7 @@ import { changeThreads, withItems } from '../focus'
 import { itemKey } from '../items'
 import { carryPost, panelSide } from '../orca-bridge'
 import { parseBrief } from '../brief'
+import type { PicturePart } from '../pictures'
 import { App } from './app'
 import { elementAt, MountedNode } from './mounted'
 
@@ -67,6 +68,8 @@ type World = {
   stored?: [string, unknown][]
   /** What `item.show` tells of an item beyond its one question. */
   details?: (number: number, bot: string) => Partial<ItemDetail>
+  /** What a part of a file is answered with. */
+  files?: (id: string) => PicturePart
   /** Until when the reads of an item take. */
   itemsRead?: Promise<void>
   /** Why an answer is refused; null when it is taken. */
@@ -93,6 +96,7 @@ async function panel(
     opened,
     stored: before = [],
     details = () => ({}),
+    files = () => ({ state: 'waiting' }),
     itemsRead,
     refuses = () => null,
     reading = () => [],
@@ -149,6 +153,7 @@ async function panel(
     if (name === 'chat.open') return { opened: true }
     if (name === 'pr.merge') return merged
     if (name === 'item.picture') return picture
+    if (name === 'item.file') return files((input as { id: string }).id)
     if (name === 'item.show') {
       const { number, bot } = input as { number: number; bot: string }
       const one = items.find((each) => each.number === number && each.bot === bot)
@@ -161,7 +166,7 @@ async function panel(
         history: [],
         brief: null,
         pictures: [{ id: 'p1', name: 'Bed map' }],
-        files: { names: [], on: null },
+        files: { attached: [], names: [], on: null },
         ...details(number, bot)
       }
     }
@@ -250,6 +255,12 @@ async function panel(
         const fields = { key, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, repeat: false }
         const event = { ...fields, target: on, defaultPrevented: false, preventDefault: () => {} }
         event.preventDefault = () => void (event.defaultPrevented = true)
+        // what listens on the window hears it first, and can keep it from all others
+        let kept = false
+        heard
+          .get('window keydown')
+          ?.forEach((hear) => hear({ ...event, stopPropagation: () => (kept = true) } as never))
+        if (kept) return settle()
         if (on.send('keydown', fields)) await tell('document keydown', event)
         else await settle()
       },
@@ -2114,13 +2125,181 @@ test(
             if (!panelOn.cards()[0]!.all('li.expanded').length) await pressLine(panelOn, 0)
             assert.match(
               panelOn.root.text.replace(/\s+/g, ' '),
-              new RegExp(`plan\\.md: This file is on ${computer} and can't be opened here`)
+              new RegExp(`plan\\.pdf: This file is on ${computer} and can't be opened here`)
             )
           },
           {},
           {},
-          { width, details: () => ({ files: { names: ['plan.md'], on } }) }
+          { width, details: () => ({ files: { attached: [], names: ['plan.pdf'], on } }) }
         )
+  })
+)
+
+const PLAN = { id: 'e1-f0', name: 'plan.md', type: 'text/markdown' } as const
+const PAGES = { id: 'e1-f1', name: 'pages.html', type: 'text/html' } as const
+const fileRead = (text: string): PicturePart => ({
+  state: 'read',
+  type: 'text/plain',
+  data: Buffer.from(text).toString('base64'),
+  parts: 1
+})
+
+/** What has the keyboard. */
+const focused = () => document.activeElement as unknown as MountedNode
+
+test(
+  'an attached file is read when it is opened, shows over the panel, and Escape, Close or a press beside it closes it',
+  inEnglish(async () => {
+    for (const width of [380, 1390])
+      await panel(
+        [ask(1)],
+        [pin(1)],
+        async (on) => {
+          const { root, asked, press, key, cards, settle } = on
+          if (!cards()[0]!.all('li.expanded').length) await pressLine(on, 0)
+          const reads = () => asked.filter((one) => one.name === 'item.file').map((one) => one.input)
+          assert.deepEqual(reads(), [], 'not with the card')
+          const card = cards()[0]!.text
+          await press('Open plan.md')
+          assert.deepEqual(reads(), [{ number: 1, bot: BOT, server: null, id: 'e1-f0', part: 0 }])
+          const [dialog] = root.all('dialog.large')
+          assert.ok(dialog!.open)
+          assert.equal(dialog!.all('.md strong')[0]!.text, 'north')
+          // the panel's keys do nothing behind it
+          await key('1', dialog!.all('.large-button')[0]!)
+          assert.ok(!asked.some((one) => one.name === 'item.answer'))
+          dialog!.all('.large-text')[0]!.press()
+          await settle()
+          assert.equal(root.all('dialog.large').length, 1, 'a press on the text leaves it open')
+          await key('Escape', dialog!.all('.large-button')[0]!)
+          assert.equal(root.all('dialog.large').length, 0, 'Escape closes it')
+          assert.equal(cards()[0]!.text, card, 'and does nothing to the card')
+          await press('Open plan.md')
+          root.all('dialog.large .large-button')[0]!.press()
+          await settle()
+          assert.equal(root.all('dialog.large').length, 0, 'Close closes it')
+          assert.equal(cards()[0]!.text, card)
+          await press('Open pages.html')
+          const [frame] = root.all('dialog.large iframe')
+          assert.equal(frame!.attributes.sandbox, 'allow-scripts')
+          assert.ok(frame!.attributes.srcdoc!.endsWith('The **north** bed'))
+          frame!.press()
+          await settle()
+          assert.equal(
+            root.all('iframe').length,
+            1,
+            'a press on the border of the page, which is the panel’s, leaves it open'
+          )
+          root.all('dialog.large')[0]!.press()
+          await settle()
+          assert.equal(root.all('iframe').length, 0, 'a press beside it closes it')
+        },
+        {},
+        {},
+        {
+          width,
+          details: () => ({ files: { attached: [PLAN, PAGES], names: [], on: null } }),
+          files: () => fileRead('The **north** bed')
+        }
+      )
+  })
+)
+
+test(
+  'no key typed for an open file, or right after it closed by one, answers, snoozes or moves anything in the panel',
+  inEnglish(async () => {
+    const stays = ['item.show', 'item.file', 'item.picture', 'board.load', 'board.latest']
+    /** Types it where the keyboard is, a space or Enter pressing the button that has it, as in a browser. */
+    const type = async ({ key }: Panel, text: readonly string[]) => {
+      for (const one of text) {
+        const on = focused()
+        await key(one, on)
+        if ((one === ' ' || one === 'Enter') && on.localName === 'button') on.press()
+      }
+    }
+    const TYPED = [...'bed 1', ...'bed row', 'Enter', 'j', 'k', 'c', '2', 'ArrowLeft', 'ArrowDown', '?']
+    for (const { opened, copied, before } of [
+      { opened: 'as it opened', copied: true, before: async () => {} },
+      { opened: 'after Try again', copied: false, before: ({ press }: Panel) => press('Try again') },
+      // a press on an empty place can leave the keyboard to the page around the dialog
+      { opened: 'with the keyboard nowhere', copied: true, before: async ({ root }: Panel) => root.focus() }
+    ]) {
+      let there = copied
+      await panel(
+        [ask(1)],
+        [pin(1)],
+        async (on) => {
+          const { root, asked, cards, settle, key, pass } = on
+          if (!cards()[0]!.all('li.expanded').length) await pressLine(on, 0)
+          await on.press('Open pages.html')
+          there = true
+          await before(on)
+          // what is open over the panel is drawn from inside the card
+          const cardText = () => cards()[0]!.text.replace(root.all('dialog.large')[0]?.text ?? '', '')
+          const card = cardText()
+          const done = () => asked.map((one) => one.name).filter((name) => !stays.includes(name))
+          const already = done()
+          const nothingDone = async (when: string) => {
+            // an answer leaves only once it can no longer be taken back
+            await settle(5_000)
+            assert.deepEqual(done(), already, `${opened}, ${when}`)
+            assert.equal(cardText(), card, `${opened}, ${when}`)
+          }
+          const had = focused()
+          await type(on, TYPED)
+          assert.equal(root.all('dialog.large').length, 1, `${opened}: typing leaves it open`)
+          assert.ok(focused() === had)
+          await nothingDone('while it is open')
+          await key('Escape', root.all('dialog.large')[0]!)
+          assert.equal(root.all('dialog.large').length, 0)
+          const [button] = cards()[0]!.all('.file-open button')
+          button!.focus()
+          await type(on, ['Escape', ...TYPED.filter((one) => one !== ' ' && one !== 'Enter')])
+          await nothingDone('right after it closed')
+          // the panel has its keys back once nothing was typed for a moment
+          await pass(2_000)
+          assert.ok(focused() === button)
+          await key('1', button)
+          await settle(5_000)
+          assert.ok(done().includes('item.answer'), opened)
+        },
+        {},
+        {},
+        {
+          details: () => ({ files: { attached: [PAGES], names: [], on: null } }),
+          files: () => (there ? fileRead('<input autofocus>') : { state: 'waiting' })
+        }
+      )
+    }
+  })
+)
+
+test(
+  'a file not copied from the NAS yet says so over the panel, and is read again on request',
+  inEnglish(() => {
+    let copied = false
+    return panel(
+      [ask(1, { server: 'NAS' })],
+      [pin(1)],
+      async (on) => {
+        if (!on.cards()[0]!.all('li.expanded').length) await pressLine(on, 0)
+        await on.press('Open plan.md')
+        assert.match(on.root.all('dialog.large')[0]!.text, /plan\.md: this file is not copied from the NAS yet/)
+        copied = true
+        const again = on.root.all('dialog.large .file-why button')[0]!
+        again.focus()
+        await on.press('Try again')
+        assert.match(on.root.all('dialog.large .md')[0]!.text, /The north bed/)
+        // the button pressed is gone: the keyboard would fall to the panel behind
+        assert.ok(focused() === on.root.all('dialog.large')[0])
+      },
+      {},
+      {},
+      {
+        details: () => ({ files: { attached: [PLAN], names: [], on: 'NAS' } }),
+        files: () => (copied ? fileRead('The **north** bed') : { state: 'waiting' })
+      }
+    )
   })
 )
 
@@ -3538,7 +3717,7 @@ test(
   )
 )
 
-const focused = () => (document.activeElement as unknown as MountedNode | null)?.attributes['data-key']
+const focusedRow = () => (document.activeElement as unknown as MountedNode | null)?.attributes['data-key']
 const seenIn = ({ stored }: Panel) => (stored.get('seen') as Record<string, string> | undefined)?.[`${BOT}#1`]
 /** Item 1 with a question of its own and a pull request ready to merge. */
 const asksAndMerges = toMerge(1)
@@ -3629,7 +3808,7 @@ for (const width of [380, 1087, 2880]) {
                 : [{ number: 1, bot: BOT, server: null, answers: [{ question: 'Ask 1?', reply: 'Yes' }], asked: 'q1' }]
             )
             if (!undone) return
-            assert.equal(focused(), `${BOT}#2`)
+            assert.equal(focusedRow(), `${BOT}#2`)
             link(root.all('.thread-items')[0]!, /Item 1/)!.press()
             await settle(200)
             assert.ok(button('Send this answer'), 'what was picked is kept')
@@ -3687,13 +3866,13 @@ for (const width of [380, 1087, 2880]) {
           other.press()
           await settle(200)
           assert.deepEqual(openCards(root), [2])
-          assert.equal(focused(), `${BOT}#2`)
+          assert.equal(focusedRow(), `${BOT}#2`)
           const name = root.all('.thread-name')[0]!
           name.focus()
           name.press()
           await settle(200)
           assert.deepEqual(openCards(root), [])
-          assert.equal(focused(), `${BOT}#1`, 'the row the line stands for')
+          assert.equal(focusedRow(), `${BOT}#1`, 'the row the line stands for')
         },
         {},
         {},
