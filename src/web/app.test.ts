@@ -1,388 +1,43 @@
-// The whole panel on made-up boards: `App` with its effects, over the thread rules the worker applies,
-// on the few document calls it makes (mounted.ts). What it asks the worker is kept in `asked`.
-import { assert, mockHost, test } from 'orca/testing'
-import { html, render } from '../vendor/preact.mjs'
+// The whole panel on made-up boards (whole-panel.ts): `App` with its effects, over the thread rules the worker applies.
+import { assert, test } from 'orca/testing'
+import { html } from '../vendor/preact.mjs'
 import type { Board, BotItem, ItemDetail, PrQuality, ThreadChange } from '../protocol'
-import { DAY, inLanguage, item } from '../test-fixtures'
-import { changeThreads, withItems } from '../focus'
+import { DAY, item } from '../test-fixtures'
 import { itemKey } from '../items'
-import { carryPost, panelSide } from '../orca-bridge'
 import { parseBrief } from '../brief'
 import type { PicturePart } from '../pictures'
-import type { QuestionPart } from '../question-parts'
-import { App } from './app'
-import { elementAt, MountedNode } from './mounted'
+import { MountedNode } from './mounted'
+import {
+  NOW,
+  wait,
+  BOT,
+  ask,
+  REPLIES,
+  panel,
+  pin,
+  inEnglish,
+  sent,
+  words,
+  states,
+  shut,
+  openBox,
+  pickIn,
+  TWO,
+  SEEDS,
+  isOff,
+  pressLine,
+  openFirst,
+  repliesSent,
+  three,
+  THREE,
+  choice,
+  partly,
+  part,
+  type Panel,
+  type World
+} from './whole-panel'
 
-const NOW = Date.now()
-/** The panel's timers run this much faster, so no test waits out the seconds an answer can be undone. */
-const FASTER = 10
-const wait = globalThis.setTimeout
-const BOT = 'Garden Builder'
-const ask = (number: number, fields: Partial<BotItem> = {}) =>
-  item({
-    number,
-    bot: BOT,
-    uid: `u${number}`,
-    title: `Item ${number}`,
-    question: `Ask ${number}?`,
-    questionId: `q${number}`,
-    quickReply: { question: `Ask ${number}?`, label: 'Yes' },
-    createdAt: NOW - DAY + number,
-    activityAt: NOW - number * 1000,
-    ...fields
-  })
-
-const REPLIES = [
-  { label: 'Yes', recommended: true },
-  { label: 'No', recommended: false }
-]
-
-type Panel = {
-  root: MountedNode
-  asked: { name: string; input: unknown }[]
-  stored: Map<string, unknown>
-  /** The button with the label, or the words. */
-  button: (label: string) => MountedNode | undefined
-  press: (label: string) => Promise<void>
-  /** A key pressed on the element, as the page hears it once nothing around the element stopped it. */
-  key: (key: string, on?: MountedNode) => Promise<void>
-  cards: () => MountedNode[]
-  /** Lets what was asked, drawn and timed so far happen, and `ms` more pass. */
-  settle: (ms?: number) => Promise<void>
-  /** Puts other items on the board and tells the panel, unless it is to find out by itself. */
-  change: (items: BotItem[], told?: boolean) => Promise<void>
-  fire: (event: string, payload: unknown) => Promise<void>
-  hide: (hidden: boolean) => Promise<void>
-  /** Orca's sidebar dragged to another width: the same page, resized. */
-  widen: (width: number) => Promise<void>
-  /** Orca's sidebar collapsed and opened again: the page is gone without notice, timers too, and a new one starts. */
-  reopen: (width?: number) => Promise<void>
-  type: (words: string, field?: MountedNode) => Promise<void>
-  /** Time goes by with the panel open and the board not read again. */
-  pass: (ms: number) => Promise<void>
-  /** The pointer moved over a row of the list, on its nth button, `off` px from the middle of it. */
-  point: (number: number, nth: number, off?: number) => Promise<void>
-  /** The button pressed where the pointer is, whatever is under it by now; `count` as the browser counts a double press. */
-  click: (count?: number) => Promise<void>
-  /** A press of the pointer there, which moved there first unless what is there slid under it. */
-  pressAt: (element: MountedNode, how?: { slid?: boolean; count?: number }) => Promise<void>
-}
-type World = {
-  width?: number
-  /** The item of `BOT` whose card is pressed open first. */
-  opened?: number
-  /** What the plugin's store holds from before. */
-  stored?: [string, unknown][]
-  /** What `item.show` tells of an item beyond its one question. */
-  details?: (number: number, bot: string) => Partial<ItemDetail>
-  /** What a part of a file is answered with. */
-  files?: (id: string) => PicturePart
-  /** Until when the reads of an item take. */
-  itemsRead?: Promise<void>
-  /** Until when an answer takes to leave. */
-  answersTake?: Promise<void>
-  /** Until when a merge is under way. */
-  mergeTakes?: Promise<void>
-  /** Until when a read of the board takes. */
-  boardRead?: () => Promise<void> | undefined
-  /** Why an answer is refused; null when it is taken. */
-  refuses?: () => string | null
-  /** Why a snooze fails, when it does. */
-  snoozeFails?: string
-  /** The bots still being read. */
-  reading?: () => string[]
-  /** The time it is when the panel opens. */
-  at?: number
-  /** When the board was read, if not just now. */
-  readAt?: number
-  /** What a read of a picture gives. */
-  picture?: unknown
-}
-
-/** Mounts the panel on the items, with the threads those changes make, runs the check, and takes it down. */
-async function panel(
-  start: BotItem[],
-  changes: ThreadChange[],
-  check: (panel: Panel) => Promise<void>,
-  quality: Board['quality'] = {},
-  merged: Record<string, unknown> = { merged: true, told: true, answered: false },
-  {
-    width = 380,
-    opened,
-    stored: before = [],
-    details = () => ({}),
-    files = () => ({ state: 'waiting' }),
-    itemsRead,
-    answersTake,
-    mergeTakes,
-    boardRead,
-    refuses = () => null,
-    snoozeFails,
-    reading = () => [],
-    at,
-    readAt,
-    picture = { state: 'waiting' }
-  }: World = {}
-): Promise<void> {
-  let items = start
-  let threads: Board['threads'] = []
-  const apply = (change: ThreadChange) => {
-    threads = withItems(changeThreads(threads, change, items, NOW, `t${asked.length}-${threads.length}`), items, NOW)
-  }
-  const board = (): Board => ({
-    loadedAt: readAt ?? Date.now(),
-    failures: [],
-    unreached: [],
-    reading: reading(),
-    readAt: Object.fromEntries([BOT, ...items.map((one) => one.bot)].map((bot) => [bot, readAt ?? Date.now()])),
-    items,
-    groups: [],
-    avatars: {},
-    snoozedHere: [],
-    areas: {},
-    colors: {},
-    watchdogs: [],
-    codeHealth: [],
-    quality,
-    threads,
-    closed: []
-  })
-  const asked: Panel['asked'] = []
-  const stored = new Map<string, unknown>(before)
-  const heard = new Map<string, Set<(payload: unknown) => void>>()
-  const listen = (event: string, listener: (payload: never) => void) => {
-    const all = heard.get(event) ?? new Set()
-    heard.set(event, all.add(listener as never))
-    return { dispose: () => void all.delete(listener as never) }
-  }
-  changes.forEach(apply)
-  const realNow = Date.now
-  let ahead = at === undefined ? 0 : at - realNow()
-  const ticks = new Set<() => void>()
-  const root = new MountedNode('root')
-  const timers = new Set<ReturnType<typeof setTimeout>>()
-  const slow = new Set<ReturnType<typeof setTimeout>>()
-  const drawing = new Set<ReturnType<typeof setTimeout>>()
-  const answerTo = (name: string, input: unknown): unknown => {
-    asked.push({ name, input })
-    if (name === 'thread.change') apply(input as ThreadChange)
-    if (name === 'item.answer') {
-      const reason = refuses()
-      return reason === null ? { sent: true } : { sent: false, reason }
-    }
-    if (name === 'item.snooze') {
-      const { number, bot, until } = input as { number: number; bot: string; until: number | null }
-      items = items.map((one) => (one.number === number && one.bot === bot ? { ...one, snoozedUntil: until } : one))
-    }
-    if (name === 'item.nudge') return { sent: true }
-    if (name === 'chat.open') return { opened: true }
-    if (name === 'pr.merge') return merged
-    if (name === 'item.picture') return picture
-    if (name === 'item.file') return files((input as { id: string }).id)
-    if (name === 'item.show') {
-      const { number, bot } = input as { number: number; bot: string }
-      const one = items.find((each) => each.number === number && each.bot === bot)
-      return {
-        questionId: one?.questionId ?? null,
-        decisions: one?.question ? [{ question: one.question, replies: REPLIES }] : [],
-        moreDecisions: 0,
-        explanation: null,
-        description: null,
-        history: [],
-        brief: null,
-        parts: null,
-        pictures: [{ id: 'p1', name: 'Bed map' }],
-        files: { attached: [], names: [], on: null },
-        uncounted: [],
-        ...details(number, bot)
-      }
-    }
-    return board()
-  }
-  const host = mockHost({
-    results: {
-      'plugin.request': async ({ name, input }: { name: string; input: unknown }) => {
-        if (name === 'item.show') await itemsRead
-        if (name === 'board.load') await boardRead?.()
-        if (name === 'item.snooze' && snoozeFails) throw new Error(snoozeFails)
-        const output = answerTo(name, input)
-        if (name === 'item.answer') await answersTake
-        if (name === 'pr.merge') await mergeTakes
-        return { output }
-      },
-      'storage.get': ({ key }: { key: string }) => ({ value: stored.get(key) ?? null }),
-      'storage.set': ({ key, value }: { key: string; value: unknown }) => (stored.set(key, value), { ok: true })
-    }
-  })
-  const orca = panelSide(host)
-  const fakes: Record<string, unknown> = {
-    document: {
-      visibilityState: 'visible',
-      activeElement: null,
-      createElement: (name: string) => new MountedNode(name),
-      createElementNS: (_: string, name: string) => new MountedNode(name),
-      createTextNode: (data: string) => new MountedNode('#text', data),
-      querySelector: (selector: string) => root.querySelector(selector),
-      querySelectorAll: (selector: string) => root.querySelectorAll(selector),
-      getElementById: () => null,
-      elementFromPoint: elementAt,
-      documentElement: { scrollTop: 0, scrollHeight: 100_000, clientHeight: 1_000 },
-      addEventListener: (type: string, listener: (event: never) => void) => listen(`document ${type}`, listener),
-      removeEventListener: (type: string, listener: never) => void heard.get(`document ${type}`)?.delete(listener)
-    },
-    innerWidth: width,
-    getComputedStyle: () => ({ paddingTop: '0px', paddingBottom: '0px' }),
-    addEventListener: (type: string, listener: (event: never) => void) => listen(`window ${type}`, listener),
-    removeEventListener: (type: string, listener: never) => void heard.get(`window ${type}`)?.delete(listener),
-    setTimeout: (run: () => void, ms = 0) => {
-      const timer = wait(() => (drawing.delete(timer), run()), ms / FASTER)
-      timers.add(timer)
-      if (ms >= 1_000) slow.add(timer)
-      if (ms <= 100) drawing.add(timer)
-      return timer
-    },
-    // the panel reads the board again every few minutes, which no test waits for; its clock runs by `pass`
-    setInterval: (run: () => void, ms: number) => (ms <= 60_000 && ticks.add(run), run),
-    clearInterval: (run: () => void) => void ticks.delete(run),
-    CSS: { escape: (text: string) => text },
-    orca: { plugin: { on: listen, request: orca.request }, host: { call: orca.call } }
-  }
-  const own = Object.keys(fakes).map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const)
-  for (const [name, value] of Object.entries(fakes))
-    Object.defineProperty(globalThis, name, { value, configurable: true, writable: true })
-  Date.now = () => realNow() + ahead
-  const settle = (ms = 0) => new Promise<void>((done) => wait(done, 45 + ms / FASTER))
-  const tell = async (event: string, payload: unknown) => {
-    heard.get(event)?.forEach((listener) => listener(payload))
-    await settle()
-  }
-  const button = (label: string) =>
-    root
-      .all('button')
-      .find((one) => [one.attributes['aria-label'], one.text.trim(), one.all('.label')[0]?.text].includes(label))
-  // the rows of the list one under the other, each 30 px high, with a button every 30 px
-  const pointer = { clientX: 0, clientY: 0 }
-  const listRows = () => root.all('.pile-rows li')
-  const under = (x: number, y: number) => {
-    const row = listRows()[Math.floor(y / 30)]
-    return row?.all('.line-acts button, .row-undo')[Math.floor(x / 30)] ?? row ?? null
-  }
-  let page = root
-  const open = async () => {
-    page = root.appendChild(new MountedNode('body'))
-    render(html`<${App} />`, page as unknown as HTMLElement)
-    await settle()
-    // what opens by itself is read, then drawn
-    await settle()
-  }
-  try {
-    await open()
-    if (opened !== undefined) {
-      root.querySelector(`button.item[data-key="${BOT}#${opened}"]`)!.press()
-      await settle()
-      await settle()
-    }
-    await check({
-      root,
-      asked,
-      stored,
-      button,
-      settle,
-      press: async (label) => {
-        const found = button(label)
-        assert.ok(found, `no button "${label}"`)
-        found.press()
-        await settle()
-      },
-      key: async (key, on = document.activeElement as unknown as MountedNode) => {
-        const fields = { key, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, repeat: false }
-        const event = { ...fields, target: on, defaultPrevented: false, preventDefault: () => {} }
-        event.preventDefault = () => void (event.defaultPrevented = true)
-        // what listens on the window hears it first, and can keep it from all others
-        let kept = false
-        heard
-          .get('window keydown')
-          ?.forEach((hear) => hear({ ...event, stopPropagation: () => (kept = true) } as never))
-        if (kept) return settle()
-        if (on.send('keydown', fields)) await tell('document keydown', event)
-        else await settle()
-      },
-      cards: () => root.all('li.thread'),
-      change: async (next, told = true) => {
-        items = next
-        threads = withItems(threads, items, NOW)
-        if (told) await tell('board.changed', null)
-      },
-      fire: (event, payload) => {
-        // what the browser tells the page is not sent through Orca
-        if (!/^(document|window) /.test(event)) carryPost(event, payload)
-        return tell(event, payload)
-      },
-      hide: async (hidden) => {
-        Object.assign(document, { visibilityState: hidden ? 'hidden' : 'visible' })
-        await tell('document visibilitychange', {})
-      },
-      widen: async (to) => {
-        Object.assign(globalThis, { innerWidth: to })
-        await tell('window resize', {})
-      },
-      reopen: async (to = globalThis.innerWidth) => {
-        // the pages of a test share one Preact, which draws no more once the end of a drawing is taken from it
-        while (drawing.size) await settle()
-        timers.forEach((timer) => clearTimeout(timer))
-        ticks.clear()
-        heard.clear()
-        root.removeChild(page)
-        Object.assign(document, { activeElement: null })
-        Object.assign(globalThis, { innerWidth: to })
-        await open()
-      },
-      type: async (words, field = root.all('.own')[0]!) => {
-        field.send('input', { target: { value: words } })
-        await settle()
-      },
-      pass: async (ms) => {
-        ahead += ms
-        ticks.forEach((tick) => tick())
-        await settle()
-      },
-      point: async (number, nth, off = 0) => {
-        Object.assign(document, { elementFromPoint: under })
-        const at = listRows().findIndex((row) => row.attributes.id === `item-${BOT}#${number}`)
-        Object.assign(pointer, { clientX: nth * 30 + 15 + off, clientY: at * 30 + 15 })
-        await tell('document pointermove', { ...pointer, target: under(pointer.clientX, pointer.clientY) })
-      },
-      click: async (count = 1) => {
-        under(pointer.clientX, pointer.clientY)?.send('click', { detail: count })
-        await settle()
-      },
-      pressAt: async (element, { slid = false, count = 1 } = {}) => {
-        Object.assign(document, { elementFromPoint: () => element })
-        if (!slid) pointer.clientX += 50
-        if (!slid) await tell('document pointermove', { ...pointer, target: element })
-        heard.get('document pointerdown')?.forEach((hear) => hear({ ...pointer, target: element } as never))
-        // what listens to the document hears the press before the element, and can keep it from it
-        let kept = false
-        const stop = { preventDefault: () => {}, stopPropagation: () => (kept = true) }
-        heard.get('document click')?.forEach((hear) => hear({ detail: count, target: element, ...stop } as never))
-        if (!kept) element.send('click', { detail: count })
-        await settle()
-      }
-    })
-    assert.deepEqual(host.refusals, [], 'Orca takes all the panel sends')
-  } finally {
-    // an answer still on its way must not reach the next panel; what draws is left to end
-    slow.forEach((timer) => clearTimeout(timer))
-    render(null as never, page as unknown as HTMLElement)
-    Date.now = realNow
-    for (const [name, was] of own)
-      if (was) Object.defineProperty(globalThis, name, was)
-      else delete (globalThis as Record<string, unknown>)[name]
-  }
-}
 const STALLED: BotItem['stalled'] = { kind: 'quiet', at: NOW - DAY, nudgedAt: null, autoNudged: false }
-const pin = (number: number): ThreadChange => ({ do: 'pin', bot: BOT, number })
-const inEnglish = (check: () => Promise<void>) => () => inLanguage('en', check)
 const changesOf = (asked: Panel['asked']) => asked.filter((one) => one.name === 'thread.change').map((one) => one.input)
 
 test(
@@ -458,23 +113,22 @@ test(
   )
 )
 
-const sent = (asked: Panel['asked']) => asked.filter((one) => one.name === 'item.answer').map((one) => one.input)
 const answered = (number: number, fields: Partial<BotItem> = {}) =>
   ask(number, {
     status: 'waiting',
     answeredAt: Date.now(),
-    yourAnswer: { at: Date.now(), answers: [{ question: `Ask ${number}?`, reply: 'Yes' }], noReply: false },
+    yourAnswer: {
+      at: Date.now(),
+      answers: [{ question: `Ask ${number}?`, reply: 'Yes' }],
+      asked: 'q1',
+      noReply: false
+    },
     ...fields
   })
 /** The threads' lines and cards of one side, by its words. */
 const lines = (root: MountedNode, side: '.yours' | '.bots') =>
   root.all(`${side} .thread`).map((one) => one.text.replace(/\s+/g, ' ').trim())
 const link = (root: MountedNode, words: RegExp) => root.all('button').find((one) => words.test(one.text))
-const pressLine = async ({ cards, settle }: Panel, at: number) => {
-  cards()[at]!.all('.item')[0]!.press()
-  await settle()
-  await settle()
-}
 
 test(
   'an answer keeps its Undo while it leaves, once its thread is folded too; then the thread goes to the bots',
@@ -773,7 +427,7 @@ const mergedNow = (number: number) =>
   ask(number, {
     status: 'waiting',
     answeredAt: NOW,
-    yourAnswer: { at: NOW, answers: [YES], noReply: false },
+    yourAnswer: { at: NOW, answers: [YES], asked: 'q1', noReply: false },
     merged: ['example/garden-app#42']
   })
 
@@ -1139,25 +793,6 @@ test(
   })
 )
 
-/** The question boxes of the open card: where each stands, whether it is folded, and presses in the nth. */
-const states = (root: MountedNode) => words(root, '.qb-state')
-const shut = (root: MountedNode) => root.all('.qb').map((box) => box.matches('.shut'))
-async function openBox({ root, settle }: Pick<Panel, 'root' | 'settle'>, at: number): Promise<void> {
-  root.all('.fold-q')[at]!.press()
-  await settle()
-}
-async function pickIn({ root, settle }: Pick<Panel, 'root' | 'settle'>, at: number, label: string): Promise<void> {
-  const found = root
-    .all('.qb')
-    [at]!.all('.reply')
-    .find((one) => one.all('.label')[0]?.text === label)
-  assert.ok(found, `no choice "${label}" in question ${at + 1}`)
-  found.press()
-  await settle()
-}
-
-/** Two questions of one item, as its bot asks them. */
-const TWO = ['Snap to the grid?', 'Wide paths?'].map((question) => ({ question, replies: REPLIES }))
 const two = (fields: Partial<BotItem> = {}) =>
   ask(1, {
     question: TWO[0]!.question,
@@ -1168,7 +803,6 @@ const two = (fields: Partial<BotItem> = {}) =>
   })
 /** What the panel says of what was just done, line by line. */
 const told = (root: MountedNode) => words(root, '.announce')
-const words = (root: MountedNode, match: string) => root.all(match).map((one) => one.text.replace(/\s+/g, ' ').trim())
 
 for (const width of [380, 560, 1390, 2880])
   test(
@@ -1339,7 +973,7 @@ for (const width of [380, 1390, 2880])
           assert.deepEqual(sent(asked), [
             { number: 1, bot: BOT, server: null, answers: answers('No', 'Yes'), asked: 'q1' }
           ])
-          const yourAnswer = { at: Date.now(), answers: answers('No', 'Yes'), noReply: false }
+          const yourAnswer = { at: Date.now(), answers: answers('No', 'Yes'), asked: 'q1', noReply: false }
           await change([two({ status: 'waiting', answeredAt: Date.now(), yourAnswer })])
           await pressLine(on, 0)
           assert.deepEqual(states(root), ['Sent', 'Sent'])
@@ -2203,7 +1837,12 @@ The board is dry.
 
 ## Evidence and links
 - The bed list.`)!
-const said = { at: NOW - 60_000, answers: [{ question: 'Ask 1?', reply: 'Yes, by the gate' }], noReply: false }
+const said = {
+  at: NOW - 60_000,
+  answers: [{ question: 'Ask 1?', reply: 'Yes, by the gate' }],
+  asked: 'q1',
+  noReply: false
+}
 
 test(
   'an opened card shows the question, your answer to it and all its brief says, wherever the item stands',
@@ -3063,14 +2702,6 @@ test(
   )
 )
 
-const SEEDS = {
-  question: 'Which seeds?',
-  replies: ['Beans', 'Peas', 'Kale', 'Leeks', 'Chard', 'Dill'].map((label) => ({
-    label,
-    recommended: label === 'Kale'
-  })),
-  several: true as const
-}
 /** Item 1 asks which seeds, several of them; no reply can be given from its row. */
 const seedsAsk = (fields: Partial<BotItem> = {}) => ask(1, { question: 'Which seeds?', quickReply: null, ...fields })
 /** The boxes of the choices: on a card of one question each is a field, among several questions a button. */
@@ -3081,7 +2712,6 @@ const ticked = (root: MountedNode) =>
     box.attributes.checked || box.attributes['aria-checked'] === 'true' ? [labelOf(box)] : []
   )
 const sendButton = (root: MountedNode) => root.all('.send-picks')[0]!
-const isOff = (one: MountedNode) => one.attributes.disabled === 'true'
 /** Ticks or clears the box of the choice, as a press on it, its label or the space bar does. */
 const tick = async ({ root, settle }: Panel, label: string) => {
   const box = boxes(root).find((one) => labelOf(one) === label)
@@ -3089,9 +2719,6 @@ const tick = async ({ root, settle }: Panel, label: string) => {
   if (box.localName === 'button') box.press()
   else box.send('change')
   await settle()
-}
-const openFirst = async (on: Panel) => {
-  if (!on.root.all('li.expanded').length) await pressLine(on, 0)
 }
 
 for (const width of [380, 1585, 2880])
@@ -3257,6 +2884,7 @@ test(
           yourAnswer: {
             at: Date.now(),
             answers: [{ question: 'Which seeds?', reply: 'Beans, Kale, and radish' }],
+            asked: 'q1',
             noReply: false
           }
         })
@@ -3306,12 +2934,11 @@ const stallsSent = ({ reply = 'Seed swap', ...fields }: Partial<BotItem> & { rep
         { question: 'Which stalls?', reply },
         { question: 'Which day?', reply: 'Saturday' }
       ],
+      asked: 'q1',
       noReply: false
     },
     ...fields
   })
-const repliesSent = (asked: Panel['asked']) =>
-  sent(asked).map((one) => (one as { answers: { reply: string }[] }).answers.map((answer) => answer.reply))
 
 test(
   'only what was changed on a sent card is sent again, and Undo brings it back',
@@ -5746,26 +5373,6 @@ test(
   )
 )
 
-const three = (fields: Partial<BotItem> = {}) =>
-  ask(1, {
-    question: 'Snap to the grid?',
-    moreQuestions: 2,
-    asks: ['Snap to the grid?', 'Wide paths?', 'Which seeds?'],
-    quickReply: null,
-    ...fields
-  })
-const THREE = [...TWO, SEEDS]
-const choice = (root: MountedNode, at: number, label: string) =>
-  root
-    .all('.qb')
-    [at]!.all('.reply')
-    .find((one) => one.all('.label')[0]?.text === label)!
-/** The first two of three questions answered, as the board shows it before the bot goes on. */
-const partly = (replies: [string, string][]) => ({
-  part: { answered: replies.length, of: 3, open: three().asks.filter((ask) => !replies.some(([one]) => one === ask)) },
-  yourAnswer: { at: Date.now(), answers: replies.map(([question, reply]) => ({ question, reply })), noReply: false }
-})
-
 test(
   'every question stands in its own box, open, and a box folds by itself once its question is answered',
   inEnglish(() =>
@@ -5984,24 +5591,6 @@ test(
   )
 )
 
-const part = (fields: Partial<QuestionPart> = {}): QuestionPart => ({
-  intro: '',
-  situation: 'Dark after five.',
-  risk: {
-    rating: 'low',
-    note: '',
-    lines: [
-      { label: 'If you say yes', text: 'It shuts.' },
-      { label: 'If you say no', text: 'It stays.' },
-      { label: 'Undo', text: 'Press Lift.' }
-    ]
-  },
-  evidence: '- The lamp survey',
-  pictures: [],
-  files: [],
-  ...fields
-})
-
 test(
   'each box has its own explanation and says what its bot left out; the details stand under the same numbers',
   inEnglish(async () => {
@@ -6011,6 +5600,7 @@ test(
       parts: {
         scope: 'Garden: open day',
         shared: 'The day is March 20.',
+        brief: null,
         parts: [
           part({ pictures: ['p1'] }),
           part({ risk: { ...part().risk!, rating: 'high' }, situation: 'Four signs.' }),
@@ -6079,13 +5669,19 @@ test(
 )
 
 test(
-  'a row says how many of its questions are answered and what is next, or how many were left open',
+  'a row says how many of its questions are answered and what is next, or which its bot no longer asks',
   inEnglish(() =>
     panel(
       [
         three(),
         ask(2),
-        ask(3, { leftOpen: 2, status: 'in_progress', question: null, questionId: null, quickReply: null })
+        ask(3, {
+          noLongerAsked: ['Wide paths?', 'Which seeds?'],
+          status: 'in_progress',
+          question: null,
+          questionId: null,
+          quickReply: null
+        })
       ],
       [],
       async (on) => {
@@ -6095,7 +5691,7 @@ test(
             root.all('.pile-rows li').find((row) => row.attributes.id === `item-${BOT}#${number}`)!,
             '.under'
           )[0]
-        assert.equal(under(3), '2 questions were left open')
+        assert.equal(under(3), 'No longer asked: Wide paths? · Which seeds?')
         await pressItem(on, 1)
         await pickIn(on, 0, 'Yes')
         await pressItem(on, 1)

@@ -124,6 +124,7 @@ test('a draft goes once its item closed or its answer left, and stays while its 
   const sent = {
     at: NOW + 1,
     answers: [{ question: 'Path?', reply: 'Yes' }],
+    asked: 'q1',
     noReply: false
   }
   assert.deepEqual(
@@ -383,9 +384,34 @@ test('a reply changed while the one before it was leaving is still to send', () 
 
 test('a draft stays while the item is answered in part', () => {
   const drafts = { 'Cofounder#7': several({ held: { 'Path?': 'Yes' } }) }
-  const sent = { at: NOW + 1, answers: [{ question: 'Signs?', reply: 'No' }], noReply: false }
+  const sent = { at: NOW + 1, answers: [{ question: 'Signs?', reply: 'No' }], asked: 'q1', noReply: false }
   assert.equal(
     stillWanted(drafts, board([asking({ part: { answered: 1, of: 3, open: ['B', 'C'] }, yourAnswer: sent })])),
     drafts
   )
+})
+
+test('what was sent goes from the draft, question by question, whatever the bot asks by now', () => {
+  const sent = {
+    at: NOW - 1,
+    asked: 'q1',
+    answers: [
+      { question: 'Path?', reply: 'in May' },
+      { question: 'Signs?', reply: 'No' }
+    ],
+    noReply: false
+  }
+  const draft = several({ typed: { 'Path?': 'in May' }, held: { 'Signs?': 'Yes' }, picked: { 'Seeds?': ['Beans'] } })
+  for (const questionId of ['q1', 'q2']) {
+    const left = stillWanted({ 'Cofounder#7': draft }, board([asking({ questionId, yourAnswer: sent })]))[
+      'Cofounder#7'
+    ]!
+    assert.deepEqual([left.typed, left.held, left.picked], [{}, { 'Signs?': 'Yes' }, { 'Seeds?': ['Beans'] }])
+    assert.equal(left.at, draft.at)
+  }
+  const all = several({ typed: { 'Path?': 'in May' }, held: { 'Signs?': 'No' } })
+  assert.deepEqual(stillWanted({ 'Cofounder#7': all }, board([asking({ questionId: 'q2', yourAnswer: sent })])), {})
+  // the same said again to a later question is a new answer
+  const again = { 'Cofounder#7': { ...all, question: 'q2' } }
+  assert.equal(stillWanted(again, board([asking({ questionId: 'q2', yourAnswer: sent })])), again)
 })

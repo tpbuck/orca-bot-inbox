@@ -86,9 +86,9 @@ export function lineParts(
       ]
   }
   const fresh = view.strays.reduce((sum, one) => sum + one.items.length, 0)
-  const leftOpen = view.entries.reduce((sum, one) => sum + (one.item?.leftOpen ?? 0), 0)
+  const gone = view.entries.reduce((sum, one) => sum + (one.item?.noLongerAsked.length ?? 0), 0)
   const parts = [
-    leftOpen ? need(t().several.leftOpen(leftOpen)) : null,
+    gone ? plain(t().several.countNoLongerAsked(gone)) : null,
     questions ? need(unread ? strings.newQuestions(unread, questions) : strings.questions(questions)) : null,
     view.ready ? { text: strings.ready, tone: 'go' as const } : null,
     fresh ? need(strings.newItems(fresh)) : null,

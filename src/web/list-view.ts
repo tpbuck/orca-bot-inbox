@@ -144,8 +144,11 @@ export function ItemsList({
 function underOf(item: BotItem, group: GroupKind, unsent: string | null, now: number) {
   if (unsent) return { tone: 'need', text: unsent }
   if (item.stalled && group === 'stalled') return { tone: 'need', text: stallLabel(item.stalled, now) }
-  if (item.leftOpen)
-    return { tone: 'need', text: [t().several.leftOpen(item.leftOpen), askOf(item, now)].filter(Boolean).join(' · ') }
+  if (item.noLongerAsked.length)
+    return {
+      tone: '',
+      text: [askOf(item, now), t().several.noLongerAsked(item.noLongerAsked)].filter(Boolean).join(' · ')
+    }
   const standing = item.part && standingOf(item, undefined)
   if (standing) return { tone: 'need', text: standingText(standing) }
   const more = moreAsks(item)

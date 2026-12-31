@@ -25,6 +25,8 @@ const SIGNS = { question: 'Paper signs or boards?', replies: [{ label: 'Paper' }
 /** The comment with the line under the question it is about, or over both. */
 const UNDER = `## Your decision\nScope: Garden\n\n## Question 1: Live?\n\n${READY}\n\n## Question 2: Signs?\n\nFour of them.`
 const OVER = `## Your decision\nScope: Garden\n\n${READY}\n\n## Question 1: Live?\n\nIt is.\n\n## Question 2: Signs?\n\nFour of them.`
+/** The line as the last of the comment, which says nothing of the question it is about. */
+const END = `## Your decision\nScope: Garden\n\n## Question 1: Live?\n\n### The situation\nIt is.\n\n## Question 2: Signs?\n\n### The situation\nFour of them.\n\n${READY}`
 const asks = (text: string, event = 'ask-1', decisions = [LIVE, SIGNS]) => ({
   number: 7,
   uid: 'uid-7',
@@ -125,12 +127,14 @@ test('a merge with nothing answered answers none of the questions, and names the
   assert.deepEqual([item!.status, item!.yourAnswer], ['needs_you', null])
 })
 
-test('a line that stands under no question is not taken for ready after a part of the answers, whichever that is', async () => {
-  for (const [question, reply] of [
-    [LIVE.question, 'No'],
-    [SIGNS.question, 'Paper']
+test('a line that stands under no question, or at the end, is not taken for ready after a part of the answers, whichever that is', async () => {
+  for (const [text, question, reply] of [
+    [OVER, LIVE.question, 'No'],
+    [OVER, SIGNS.question, 'Paper'],
+    [END, LIVE.question, 'No'],
+    [END, SIGNS.question, 'Paper']
   ] as const) {
-    await start(asks(OVER))
+    await start(asks(text))
     await answer(question, reply)
     assert.deepEqual(await card(), [[], ['unclear']])
     assert.deepEqual(await merge(), { merged: false, reason: FIRST })

@@ -119,9 +119,18 @@ export function Questions({
     setFocusOn(null)
   }, [focusOn])
   const byKey = (event: MouseEvent | KeyboardEvent) => !('detail' in event) || event.detail === 0
+  /**
+   * Changes what the question is answered with. An answer on its way is not to leave as it was: all of them stay, as
+   * by Undo. While words are `typing`, they are not done yet even when they say the same.
+   */
+  const edit = (index: number, change: Partial<Draft>, typing = false) => {
+    const goes = leavingTo(names[index]!)
+    if (!sending && goes !== undefined && (typing || replyIn({ ...draft, ...change }, asks[index]!) !== goes)) onUndo()
+    onDraft(change)
+  }
   /** The question is answered: its box folds. */
   const finish = (index: number, withKeys: boolean, change: Partial<Draft> = {}) => {
-    if (Object.keys(change).length) onDraft(change)
+    if (Object.keys(change).length) edit(index, change)
     fold({ [names[index]!]: 'answered' })
     if (withKeys) setFocusOn(`[data-at="${index}"] .fold-q`)
   }
@@ -149,7 +158,7 @@ export function Questions({
     const name = names[index]!
     const before = ticks(index)
     const next = before.includes(label) ? before.filter((one) => one !== label) : [...before, label]
-    onDraft({
+    edit(index, {
       picked: { ...draft.picked, [name]: next },
       typed: { ...draft.typed, [name]: wordsAt(index) },
       held: without(draft.held, name)
@@ -157,13 +166,17 @@ export function Questions({
   }
   const type = (index: number, value: string) => {
     const name = names[index]!
-    onDraft({
-      typed: { ...draft.typed, [name]: value },
-      ...(isSeveral(asks[index]) ? { picked: { ...draft.picked, [name]: ticks(index) } } : {}),
-      // words are the answer in the place of a choice, but not while they are those of another question
-      held: draft.moved === name ? draft.held : without(draft.held, name),
-      ...(draft.moved === name && !value.trim() ? { moved: null } : {})
-    })
+    edit(
+      index,
+      {
+        typed: { ...draft.typed, [name]: value },
+        ...(isSeveral(asks[index]) ? { picked: { ...draft.picked, [name]: ticks(index) } } : {}),
+        // words are the answer in the place of a choice, but not while they are those of another question
+        held: draft.moved === name ? draft.held : without(draft.held, name),
+        ...(draft.moved === name && !value.trim() ? { moved: null } : {})
+      },
+      true
+    )
   }
   /** Takes the words that came from another question as the answer to this one, then folds it. */
   const done = (index: number, withKeys: boolean) => {
@@ -175,7 +188,7 @@ export function Questions({
   const clear = (index: number) => {
     const name = names[index]!
     const back = sentTo(name) !== undefined && { typed: without(draft.typed, name) }
-    onDraft({ ...back, held: without(draft.held, name), picked: without(draft.picked ?? {}, name) })
+    edit(index, { ...back, held: without(draft.held, name), picked: without(draft.picked ?? {}, name) })
   }
 
   const latest = useRef({ asks, isFolded, replyAt, pick, tick })
@@ -266,9 +279,9 @@ export function Questions({
     const files = detail.files.attached.filter(({ id }) => part.files.includes(id))
     return html`<${BriefWhy} brief=${brief} />
       <div class="why-first">
-        ${part.situation ? null : html`<p class="muted missing">${strings.noSituation(item.bot)}</p>`}
+        ${part.situation || detail.parts?.brief ? null : html`<p class="muted missing">${strings.noSituation(item.bot)}</p>`}
         <${BriefFirst} brief=${brief} draw=${draw} />
-        ${part.risk ? null : html`<p class="muted missing">${strings.noRisk(item.bot)}</p>`}
+        ${part.risk || detail.parts?.brief ? null : html`<p class="muted missing">${strings.noRisk(item.bot)}</p>`}
       </div>
       <${QuestionFiles} item=${item} files=${files} onOpen=${onFile} />
       ${

@@ -72,6 +72,12 @@ function sectionStart(line: string, names: Names): { section: Section; rest: str
   return named(line, true, names)
 }
 
+/** The section a line opens and how high that stands: bare words, or bold with text after it, as a line in bold. */
+export function sectionAt(line: string, names: Names): { section: Section; level: number } | null {
+  const start = sectionStart(line, names)
+  return start && { section: start.section, level: Math.min(headingLevel(line), 7) }
+}
+
 /** How high a heading stands, a line all in bold under every other; no heading stands lowest. */
 export const headingLevel = (line: string) =>
   /^\s{0,3}(#{1,6})\s/.exec(line)?.[1]!.length ?? (/^\s*(\*\*|__)[^*_]+\1\s*:?\s*$/.test(line) ? 7 : 8)

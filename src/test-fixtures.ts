@@ -28,7 +28,7 @@ export function item(fields: Partial<BotItem> & Pick<BotItem, 'number'>): BotIte
     moreQuestions: 0,
     asks: [],
     part: null,
-    leftOpen: 0,
+    noLongerAsked: [],
     waitsOn: null,
     createdAt: NOW - DAY,
     activityAt: fields.createdAt ?? NOW - DAY,

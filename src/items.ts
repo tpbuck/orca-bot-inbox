@@ -98,11 +98,11 @@ const text = (value: unknown): string | null => (typeof value === 'string' && va
 
 /** The pull requests the question says can be merged now, by its own lines. */
 const saidReadyIn = (question: RawItem['question']) => readyLines(text(question?.text))
-/** Which of the questions asked each of those is about: the one whose heading its line alone stands under. */
+/** Which of the questions asked each of those is about: the one whose heading its line alone surely stands under. */
 function readyForIn(question: RawItem['question'], asks: readonly string[]): Record<string, string> {
   const found = questionTexts(text(question?.text) ?? '', asks.length)
   if (!found) return {}
-  const places = [found.before, ...found.under].map((part) => readyLines(part).map(prKey))
+  const places = [found.rest, ...found.under].map((part) => readyLines(part).map(prKey))
   const alone = (key: string) => places.filter((keys) => keys.includes(key)).length === 1
   return Object.fromEntries(
     asks.flatMap((ask, at) => places[at + 1]!.filter(alone).map((key): [string, string] => [key, ask]))
@@ -173,7 +173,7 @@ export function toBotItem(bot: string, raw: RawItem, now = Date.now()): BotItem 
     asks,
     // the worker sets both once your answers are applied
     part: null,
-    leftOpen: 0,
+    noLongerAsked: [],
     pictures: status === 'needs_you' ? pictureCount(raw.question?.images) : 0,
     questionId: typeof raw.question?.eventId === 'string' ? raw.question.eventId : null,
     // the worker sets it

@@ -178,7 +178,7 @@ const look = (items: BotItem[], held: string[] = []) => {
   const threads = threadOf(items)
   return threadView(threads[0]!, board(items, threads), held)
 }
-const answered = { at: NOW - 60_000, answers: [{ question: 'Q?', reply: 'Yes' }], noReply: false }
+const answered = { at: NOW - 60_000, answers: [{ question: 'Q?', reply: 'Yes' }], asked: 'q1', noReply: false }
 
 test('a card shows the oldest question for you first and counts the others, whatever else goes on', () => {
   const view = look([

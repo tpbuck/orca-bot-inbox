@@ -245,7 +245,7 @@ pre.large-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px
 .shared { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .shared:empty { display: none; }
 .one-note, .missing { margin: 0; }
-.left-open { margin: 0; color: var(--waiting-ink); font-size: 12px; font-weight: 600; }
+.no-longer { margin: 0; color: var(--muted-fg); font-size: 12px; }
 .qb { display: flex; flex-direction: column; gap: 11px; min-width: 0; padding: 12px 12px 10px 13px; border: 1px solid var(--input); border-left: 4px solid var(--needs); border-radius: 10px; background: color-mix(in srgb, var(--muted) 30%, transparent); }
 .qb.picked { border-left-color: var(--fg); }
 .qb.has-sent { border-left-color: var(--input); }

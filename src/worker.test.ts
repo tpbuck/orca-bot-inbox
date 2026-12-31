@@ -514,7 +514,7 @@ test('an answer from this panel stays on its card, with when it left and what it
     { 'Seed Keeper#7': record() },
     NOW
   )
-  assert.deepEqual(shown.items[0]!.yourAnswer, { at: sentAt, answers: given, noReply: true })
+  assert.deepEqual(shown.items[0]!.yourAnswer, { at: sentAt, answers: given, asked: 'e1', noReply: true })
 })
 
 test('no reply yet once 30 minutes pass with nothing newer from the bot on the item', async () => {

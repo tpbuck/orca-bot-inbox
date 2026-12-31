@@ -149,11 +149,12 @@ export const briefOf = (part: QuestionPart): Brief => ({
 /** The item's explanation, less what belongs to one of its questions: what is said to all, and the pictures and files no question names. */
 export function wholeOf(detail: ItemDetail): ItemDetail {
   if (!detail.parts) return detail
-  const { shared, parts } = detail.parts
-  const named = new Set(parts.flatMap((part) => [...part.pictures, ...part.files]))
+  const { shared, brief, parts } = detail.parts
+  const named = new Set(parts.flatMap((part) => (part ? [...part.pictures, ...part.files] : [])))
   return {
     ...detail,
     explanation: shared || null,
+    brief,
     pictures: detail.pictures.filter((picture) => !named.has(picture.id)),
     files: { ...detail.files, attached: detail.files.attached.filter((file) => !named.has(file.id)) }
   }
@@ -326,11 +327,12 @@ export function DetailsBeside({
       : parts
         ? html`${detail.decisions.map(
             (ask, at) =>
+              parts[at] &&
               html`<${QuestionDetails}
                 key=${`${detail.questionId} ${ask.question}`}
                 at=${at}
                 ask=${plainText(ask.question)}
-                part=${parts[at]!}
+                part=${parts[at]}
                 item=${item}
                 detail=${detail}
                 onFile=${props.onFile}

@@ -58,7 +58,7 @@ const PARTS: Record<keyof BotItem, Check> = {
   moreQuestions: isNumber,
   asks: listOf(isText),
   part: orNull(isObject),
-  leftOpen: isNumber,
+  noLongerAsked: listOf(isText),
   pictures: isNumber,
   waitsOn: orNull(isText),
   questionId: orNull(isText),

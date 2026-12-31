@@ -186,7 +186,7 @@ test('a line of the bots says what would wait on a look first: a new item, a sta
 test('a line says when an answer left, and what was merged when that was the answer', () =>
   inLanguage('en', () => {
     const at = NOW - 60_000
-    const yourAnswer = { at, answers: [{ question: 'Snap?', reply: 'Snap to the grid' }], noReply: false }
+    const yourAnswer = { at, answers: [{ question: 'Snap?', reply: 'Snap to the grid' }], asked: 'q1', noReply: false }
     const sent = { ...beds, status: 'waiting' as const, answeredAt: at, yourAnswer }
     assert.match(lineOf([sent])[0]!, /^Answered at .+, not read yet$/)
     assert.deepEqual(lineOf([{ ...sent, merged: ['example/garden-app#7'] }]), ['go: Merged example/garden-app#7'])

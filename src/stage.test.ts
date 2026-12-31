@@ -171,7 +171,7 @@ test('an answer with no reply yet sets no badge of its own: the Stalled group sa
     number: 1,
     status: 'waiting',
     progress: { ...NOTHING, prs: [pr({ checks: 'failure' })] },
-    yourAnswer: { at: 0, answers: [], noReply: true }
+    yourAnswer: { at: 0, answers: [], asked: 'q1', noReply: true }
   })
   assert.equal(stageOf(answered, false).kind, 'fix_needed')
 })

@@ -15,6 +15,7 @@ import {
   asksOn,
   begun,
   carried,
+  detailFor,
   draftsFrom,
   lastWins,
   leftAfter,
@@ -457,6 +458,13 @@ export function App() {
       const draft = change(before)
       return draft ? { ...others, [itemKey(item)]: draft } : others
     })
+  /** The item as its details may tell it: beside questions the bot no longer asks, nothing of the new ones. */
+  const besideOf = (key: ItemKey): DetailState | undefined => {
+    const state = details[key]
+    if (state?.status !== 'ready') return state
+    const { asks, replaced } = asksOn(drafts[key], state.detail)
+    return { ...state, detail: detailFor(state.detail, asks, replaced) }
+  }
   const setDraft = (item: BotItem, draft: Draft | null) => changeDraft(item, () => draft)
 
   const pinned = (board?.threads.length ?? 0) > 0
@@ -1688,7 +1696,7 @@ export function App() {
                             opened=${`${openKey} ${foldsOpen?.key === openKey ? foldsOpen.seq : 0}`}
                             item=${openItem}
                             room=${roomNameOf(openItem, board)}
-                            state=${details[openKey!]}
+                            state=${besideOf(openKey!)}
                             quality=${board.quality[openKey!] ?? []}
                             folds=${foldsOpen?.key === openKey ? foldsOpen.open : []}
                             file=${fileNow}

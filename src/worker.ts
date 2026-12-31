@@ -463,7 +463,7 @@ export function recordOpen<T extends { bot: string }>(
  * one asked, the item waits on its bot, not on you, and the answer is pending until the bot writes
  * on the item. An answer the bot has written nothing after on the item (no comment, move or new ask)
  * for `NO_REPLY_AFTER` is flagged as having no reply yet. An item with questions left open still waits on
- * you, for those; once its bot goes on without asking them, it carries how many there were.
+ * you, for those; once its bot goes on without asking them, it carries which those were.
  */
 export function withAnswers(board: Board, answered: Answered, now: number): Board {
   // on items kept from an earlier read, a reply may have come since: only what was so by then is said
@@ -473,12 +473,13 @@ export function withAnswers(board: Board, answered: Answered, now: number): Boar
     if (!sent) return item
     const yourAnswer = {
       at: sent.at,
+      asked: sent.question,
       answers: sent.answers,
       noReply: item.activityAt <= sent.at && until(item.bot) - sent.at >= NO_REPLY_AFTER
     }
     const asks = item.status === 'needs_you' ? asksOf(item).map(clean) : []
     if (item.status !== 'needs_you' || item.questionId === null || sent.question !== item.questionId)
-      return { ...item, yourAnswer, leftOpen: (sent.open ?? []).filter((ask) => !asks.includes(ask)).length }
+      return { ...item, yourAnswer, noLongerAsked: (sent.open ?? []).filter((ask) => !asks.includes(ask)) }
     const open = item.asks.length ? asks.filter((ask) => !sent.answers.some((answer) => answer.question === ask)) : []
     if (open.length)
       return {

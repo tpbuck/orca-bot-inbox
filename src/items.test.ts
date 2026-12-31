@@ -26,7 +26,7 @@ test('a CLI row keeps what the item shows and drops closed items', () => {
     moreQuestions: 0,
     asks: [],
     part: null,
-    leftOpen: 0,
+    noLongerAsked: [],
     waitsOn: null,
     createdAt: NOW - 3 * DAY,
     activityAt: NOW - 3 * DAY,
@@ -393,11 +393,22 @@ test('a "Ready to merge" line is about the question whose heading it alone stand
     })?.readyFor
   const under = (first: string, second = '', before = '') =>
     `## Your decision\n${before}\n\n## Question 1: Live?\n\n${first}\n\n## Question 2: Signs?\n\n${second}`
-  assert.deepEqual(readyFor(under(line(42), line(43))), {
+  assert.deepEqual(readyFor(under(line(42), `${line(43)}\n\n### The situation\nWet.`)), {
     'example/garden-app#42': 'Live?',
     'example/garden-app#43': 'Signs?'
   })
   assert.deepEqual(readyFor(under('It is.', '', line(42))), {}, 'over all questions')
+  assert.deepEqual(readyFor(under('It is.', line(42))), {}, 'at the end of the comment')
+  assert.deepEqual(
+    readyFor(under('It is.', `### The situation\nWet.\n\n### Evidence\nA log.\n\n${line(42)}\n\nLive?\n- Yes`)),
+    {},
+    'at the end, before the choices Orca adds'
+  )
+  assert.deepEqual(
+    readyFor(under('It is.', `### The situation\nWet.\n\n## Risk\nLow.\n\n${line(42)}`)),
+    {},
+    'under a part for all'
+  )
   assert.deepEqual(readyFor(under(line(42), line(42))), {}, 'under two')
   assert.deepEqual(readyFor(under(line(42)).replace('Question 2', 'Question 3')), {}, 'headings that do not fit')
   assert.deepEqual(readyFor(under(`\`\`\`\n${line(42)}\n\`\`\``)), {}, 'in code')

@@ -139,13 +139,14 @@ const HALF = answeredFrom({
 })
 const after = (item: BotItem) => withAnswers(board(item), HALF, START).items[0]!
 
-test('a bot that goes on without the open questions leaves them open on the row, until it asks them', () => {
-  assert.equal(after(raw('ask-1', [PATH, SIGNS, SEEDS])).leftOpen, 0, 'still asked')
-  assert.equal(after(raw(null, [], { status: 'in_progress' })).leftOpen, 2)
-  assert.equal(after(raw('ask-1', [PATH, SIGNS, SEEDS], { status: 'in_progress' })).leftOpen, 2)
-  assert.equal(after(raw('ask-2', [SIGNS, SEEDS])).leftOpen, 0)
-  assert.equal(after(raw('ask-2', [SEEDS])).leftOpen, 1)
-  assert.equal(after(raw('ask-2', [PATH])).leftOpen, 2)
+const BOTH = ['Paper signs or boards?', 'Which seeds?']
+test('the questions left open that a bot no longer asks are named, until it asks them', () => {
+  assert.deepEqual(after(raw('ask-1', [PATH, SIGNS, SEEDS])).noLongerAsked, [], 'still asked')
+  assert.deepEqual(after(raw(null, [], { status: 'in_progress' })).noLongerAsked, BOTH)
+  assert.deepEqual(after(raw('ask-1', [PATH, SIGNS, SEEDS], { status: 'in_progress' })).noLongerAsked, BOTH)
+  assert.deepEqual(after(raw('ask-2', [SIGNS, SEEDS])).noLongerAsked, [])
+  assert.deepEqual(after(raw('ask-2', [SEEDS])).noLongerAsked, ['Paper signs or boards?'])
+  assert.deepEqual(after(raw('ask-2', [PATH])).noLongerAsked, BOTH)
 })
 
 test('asked again, the open questions start over, and the item is in no way half answered', () => {

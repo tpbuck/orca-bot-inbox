@@ -15,6 +15,7 @@ const progress = (fields: Partial<Progress> = {}): Progress => ({
 const answer = (at: number, noReply: boolean): BotItem['yourAnswer'] => ({
   at,
   answers: [{ question: 'Q', reply: 'Oui' }],
+  asked: 'q1',
   noReply
 })
 

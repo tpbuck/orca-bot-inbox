@@ -14,6 +14,7 @@ import {
   asked,
   begun,
   carried,
+  detailFor,
   draftOn,
   isSeveral,
   looseWords,
@@ -425,6 +426,8 @@ export function Detail({
       ${given ? actions : null}
     </div>`
 
+  // what explains the questions on the card, which the bot may have replaced since
+  const shown = detailFor(detail, asks, replaced)
   const asksNow = asks.length > 0
   const several = asks.length > 1
   // with a merge to make that a reply only reports, the button is the press to make: the replies stay plain
@@ -466,7 +469,7 @@ export function Detail({
   const begunOn = inBoxes ? repliesIn(draft, asks) : held
   const goesOn = replaced ? carried(draft, detail.questionId, detail.decisions, now) : null
   const fits = goesOn ? (inBoxes ? repliesIn(goesOn, detail.decisions) : answersOf(goesOn)).length : 0
-  const label = asksNow || evidence.beside ? evidenceLabel(item, inBoxes ? wholeOf(detail) : detail) : null
+  const label = asksNow || evidence.beside ? evidenceLabel(item, inBoxes ? wholeOf(shown) : shown) : null
   const later = !evidence.beside && (evidence.open || !asksNow)
   const onFile = evidence.beside ? evidence.onFile : null
   // in the card, the evidence opens under the replies: the picture pressed comes into view
@@ -477,11 +480,11 @@ export function Detail({
   }
   // always here, whatever stands beside: the card keeps its height. What the brief says of questions not on the card
   // yet is said with the rest of it, marked as about those
-  const reasons = html`<${Why} item=${item} detail=${detail} newer=${replaced} onFile=${onFile} /> ${
-      label && detail.pictures.length
+  const reasons = html`<${Why} item=${item} detail=${shown} newer=${replaced} onFile=${onFile} /> ${
+      label && shown.pictures.length
         ? html`<${SmallPictures}
             item=${item}
-            pictures=${detail.pictures}
+            pictures=${shown.pictures}
             shown=${evidence.beside || evidence.open}
             onShow=${showPicture}
           />`
@@ -551,7 +554,7 @@ export function Detail({
       </div>`
   }
   /** The question less the names of its files, whose buttons stand under it, unless it is only those. */
-  const shownAsk = (question: string) => withoutFileLines(question, detail.files.attached) || question
+  const shownAsk = (question: string) => withoutFileLines(question, shown.files.attached) || question
   const openBlock = (index: number) => {
     const ask = asks[index]!
     const changing = reopened >= 0
@@ -638,7 +641,7 @@ export function Detail({
   const questions = inBoxes
     ? html`<${Questions}
         item=${item}
-        detail=${detail}
+        detail=${shown}
         asks=${asks}
         draft=${draft}
         sent=${sentInBoxes}
@@ -702,7 +705,7 @@ export function Detail({
       ${quick === 'pending' ? leaves : quick === 'sent' ? strings.sentTo(item.bot) : ''}
     </p>
     ${saidBefore.length ? html`<${YouSaid} answer=${{ at: item.yourAnswer!.at, answers: saidBefore }} now=${now} />` : null}
-    ${item.leftOpen ? html`<p class="left-open">${t().several.leftOpen(item.leftOpen)}</p>` : null}
+    ${item.noLongerAsked.length ? html`<p class="no-longer">${t().several.noLongerAsked(item.noLongerAsked)}</p>` : null}
     <section class="decision" aria-label=${asksNow ? strings.botAsks : strings.itemStands}>
       ${mergeButtons}
       ${
@@ -717,7 +720,7 @@ export function Detail({
       }
       ${asksNow ? questions : item.waitsOn ? html`<p class="q waits"><${LinkedText} text=${item.waitsOn} /></p>` : null}
       ${sentHere && asks.some((ask) => !isSeveral(ask)) ? html`<p class="muted small">${strings.changeAnswer}</p>` : null}
-      ${detail.moreDecisions && !inBoxes ? html`<p class="muted small">${strings.moreQuestions(detail.moreDecisions)}</p>` : null}
+      ${shown.moreDecisions && !inBoxes ? html`<p class="muted small">${strings.moreQuestions(shown.moreDecisions)}</p>` : null}
       ${actions}
       ${
         quick === 'sent'
@@ -764,7 +767,7 @@ export function Detail({
       }
       ${foot}
     </div>
-    ${later ? html`<${Later} item=${item} detail=${inBoxes ? wholeOf(detail) : detail} quality=${quality} folds=${folds} onFile=${onFile} />` : null}
+    ${later ? html`<${Later} item=${item} detail=${inBoxes ? wholeOf(shown) : shown} quality=${quality} folds=${folds} onFile=${onFile} />` : null}
     ${
       later && label
         ? html`<div class="to-replies">

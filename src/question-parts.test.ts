@@ -47,7 +47,7 @@ const read = (text: string, count = 2, pictures = PICTURES) => questionParts(tex
 const split = (text: string, pictures = PICTURES) => {
   const found = read(text, 2, pictures)
   assert.ok(found && found !== 'misnumbered')
-  return found
+  return { ...found, parts: found.parts.map((part) => part!) }
 }
 
 test('a comment that explains each question is read question by question, each with its own risk', () => {
@@ -157,7 +157,7 @@ test('the card gets a part for each question, or the whole comment as written wh
   const detail = shown(COMMENT)
   assert.equal(detail.brief, null)
   assert.deepEqual(
-    detail.parts?.parts.map((part) => part.pictures),
+    detail.parts?.parts.map((part) => part?.pictures),
     [['e1-0'], []]
   )
   const wrong = shown(COMMENT.replaceAll('### Evidence', '### Evidence and links').replace('Question 2', 'Question 4'))
@@ -177,4 +177,55 @@ test('the topic is read off the scope line of such a comment too', () => {
     })?.scope
   assert.equal(row(COMMENT), 'Garden: open day')
   assert.equal(row(COMMENT.replace('Question 2', 'Question 4')), 'Garden: open day')
+})
+
+const FOR_ALL = `## Risk
+High. The open day is near.
+- If you say yes: all of it starts today.
+- If you say no or wait: nothing starts.
+- Undo: stop the crew.
+
+## The situation
+The crew waits for both answers.
+
+## Evidence and links
+- [Plan](https://example.com/plan)`
+
+test('one risk, situation and evidence after the questions hold for all of them, and are read once', () => {
+  for (const heading of [
+    (text: string) => `**${text}**`,
+    (text: string) => `### ${text}`,
+    (text: string) => `## ${text}`
+  ]) {
+    const { scope, shared, brief, parts } = split(
+      `## Your decision\nScope: Garden\n\nBy Friday.\n\n${heading('Question 1: Path?')}\nWhy the path.\n\n` +
+        `${heading('Question 2: Signs?')}\nWhy the signs.\n\n${FOR_ALL}`
+    )
+    assert.deepEqual([scope, shared, brief?.scope, brief?.decision], ['Garden', '', null, 'By Friday.'])
+    assert.deepEqual([brief?.risk.rating, brief?.situation], ['high', 'The crew waits for both answers.'])
+    assert.deepEqual(
+      parts.map((part) => [part.intro, part.situation, part.risk, part.evidence]),
+      [
+        ['Why the path.', '', null, ''],
+        ['Why the signs.', '', null, '']
+      ]
+    )
+  }
+})
+
+test('a part for all after questions explained one by one is no part of the last one', () => {
+  const both = split(`${COMMENT}\n\n${FOR_ALL}`)
+  assert.deepEqual([both.parts[1]!.risk?.rating, both.brief?.risk.rating], ['medium', 'high'])
+  assert.ok(!/crew waits|example\.com\/plan/.test(JSON.stringify(both.parts[1])))
+  const some = split(`${COMMENT}\n\n## Risk\nHigh. For all.\n\n## What I did\nPainted.`)
+  assert.equal(some.brief, null)
+  assert.match(some.shared, /^The open day is on March 20\.\n\n## Risk\nHigh\. For all\.\n\n## What I did\nPainted\.$/)
+  assert.equal(some.parts[1]!.risk?.rating, 'medium')
+})
+
+test('sections as high as the headings of the questions stay with each, up to one the last question has already', () => {
+  const flat = COMMENT.replaceAll('### ', '## ')
+  assert.deepEqual(split(flat), split(COMMENT))
+  const more = split(`${flat}\n\n${FOR_ALL}`)
+  assert.deepEqual([more.parts[1]!.risk?.rating, more.brief?.risk.rating], ['medium', 'high'])
 })

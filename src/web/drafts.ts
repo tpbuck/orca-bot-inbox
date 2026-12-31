@@ -4,6 +4,7 @@
 import type { Board, BotItem, ItemDetail } from '../protocol'
 import { plainText } from '../detail'
 import { hasYourAnswer, isItemKey, itemKey, wasRead, type ItemKey } from '../items'
+import type { QuestionPart } from '../question-parts'
 
 type Asks = ItemDetail['decisions']
 export type Answer = { question: string; reply: string }
@@ -172,6 +173,35 @@ export function draftOn(
   }
 }
 
+/** What explains one of the questions begun on, when the bot asks that very one again among others; else null. */
+function partOf(detail: ItemDetail, asks: Asks, ask: Asks[number]): QuestionPart | null {
+  // two questions in the same words are told apart by their place, which says nothing among others
+  const twice = `${asked(ask).replace(/ \(\d+\)$/, '')} (2)`
+  if ([...asks, ...detail.decisions].some((one) => asked(one) === twice)) return null
+  return detail.parts?.parts[detail.decisions.findIndex((one) => isSame(one, ask))] ?? null
+}
+
+/**
+ * The item as it may be told beside the questions on its card. Once the bot asks others, those begun on keep what is
+ * said of themselves alone: what explains the new ones would be read as theirs.
+ */
+export function detailFor(detail: ItemDetail, asks: Asks, replaced: boolean): ItemDetail {
+  if (!replaced || (asks.length < 2 && detail.decisions.length < 2)) return detail
+  const parts = asks.map((ask) => (asks.length > 1 ? partOf(detail, asks, ask) : null))
+  const isTheirs = ({ id }: { id: string }) =>
+    parts.some((part) => part && (part.pictures.includes(id) || part.files.includes(id)))
+  return {
+    ...detail,
+    decisions: asks,
+    moreDecisions: 0,
+    explanation: null,
+    brief: null,
+    parts: asks.length > 1 ? { scope: null, shared: '', brief: null, parts } : null,
+    pictures: detail.pictures.filter(isTheirs),
+    files: { ...detail.files, attached: detail.files.attached.filter(isTheirs), names: [] }
+  }
+}
+
 const offers = (asks: Asks, question: string, reply: string) =>
   !!asks.find((ask) => asked(ask) === question)?.replies.some((one) => plainText(one.label) === reply)
 
@@ -268,17 +298,33 @@ export function standingOf(item: BotItem, draft: Draft | undefined): Standing | 
   return has.size ? { answered: has.size, of: item.asks.length, unsent: picked.length > 0, next } : null
 }
 
-/** The drafts less those of items answered since, or closed as far as their bot was read; the same object when none goes. */
+/** The draft less what was sent to the very questions it answers: the panel may have closed before it heard so. */
+function unsentOf(draft: Draft, given: BotItem['yourAnswer']): Draft | null {
+  if (!given || given.asked !== draft.question) return draft
+  const isGone = draft.asks.some((ask) =>
+    given.answers.some((one) => one.question === asked(ask) && one.reply === replyIn(draft, ask))
+  )
+  return isGone ? leftAfter(draft, given.answers, draft.at) : draft
+}
+
+/**
+ * The drafts less those of items answered since, or closed as far as their bot was read, and less what was sent; the
+ * same object when nothing goes.
+ */
 export function stillWanted(drafts: Drafts, board: Pick<Board, 'items' | 'failures' | 'reading' | 'readAt'>): Drafts {
   const items = new Map(board.items.map((item): [ItemKey, BotItem] => [itemKey(item), item]))
   const all = Object.entries(drafts)
-  const next = all.filter(([key, draft]) => {
+  const next = all.flatMap(([key, draft]): [ItemKey, Draft][] => {
     const item = items.get(key)
-    return item
-      ? !hasYourAnswer(item) || (item.yourAnswer?.at ?? 0) < draft.at
-      : !wasRead(board, key.slice(0, key.lastIndexOf('#')))
+    if (!item) return wasRead(board, key.slice(0, key.lastIndexOf('#'))) ? [] : [[key, draft]]
+    // begun since, it is to change the answer that stands
+    if (hasYourAnswer(item)) return (item.yourAnswer?.at ?? 0) < draft.at ? [[key, draft]] : []
+    const left = unsentOf(draft, item.yourAnswer)
+    return left ? [[key, left]] : []
   })
-  return next.length === all.length ? drafts : Object.fromEntries(next)
+  return next.length === all.length && next.every(([key, draft]) => drafts[key] === draft)
+    ? drafts
+    : Object.fromEntries(next)
 }
 
 const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length

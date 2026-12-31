@@ -26,8 +26,8 @@ export type BotItem = {
    * `question` and `moreQuestions` are those left. The worker sets it.
    */
   part: { answered: number; of: number; open: string[] } | null
-  /** How many questions the person had left open when they answered the others, and its bot no longer asks. The worker sets it. */
-  leftOpen: number
+  /** The questions the person had left open when they answered the others, and its bot no longer asks. The worker sets it. */
+  noLongerAsked: string[]
   /** How many pictures the bot attached to its question; one it posts in a comment of its own is not in Orca's list. */
   pictures: number
   /** What the item waits on, when it waits. */
@@ -64,7 +64,7 @@ export type BotItem = {
   saidReady: string[]
   /**
    * Of an item that asks several questions, the one each of `saidReady` is about, by `prKey`: that under whose heading
-   * its line stands. One whose line stands elsewhere, or in several places, is left out.
+   * its line stands. One whose line stands elsewhere, at the end of the comment or in several places, is left out.
    */
   readyFor: Record<string, string>
   /** Set aside until then, in Orca or in this panel; null when it is not. */
@@ -151,6 +151,8 @@ export type Stalled = Stall & {
  */
 export type YourAnswer = {
   at: number
+  /** The event of the question it was given to. */
+  asked: string
   answers: { question: string; reply: string }[]
   /** Answered long enough ago, and the bot has written nothing on the item since. */
   noReply: boolean
