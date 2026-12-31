@@ -53,6 +53,19 @@ test('plain text is drawn as it is, its signs and lines kept', () => {
   assert.equal(textOf([pre!]), '# not a title\n  <b>two</b>')
 })
 
+test('plain text reads in the order it was written', () => {
+  assert.equal(textOf(content(NOTES, { text: 'beds\u202egnp.exe' }).nodes), 'bedsgnp.exe')
+})
+
+test('an empty file says that it is empty, whatever its type', () =>
+  inLanguage('en', () => {
+    for (const one of [PLAN, NOTES, PAGES]) {
+      const { nodes, text } = content(one, { text: '' })
+      assert.equal(text, `${one.name}: this file is empty.`)
+      assert.equal(findAll(nodes, (node) => ['iframe', 'button', 'pre'].includes(node.type)).length, 0)
+    }
+  }))
+
 test('a web page is only ever drawn sealed, in a frame of its own', () => {
   const { nodes } = content(PAGES, { text: '<h1>Beds</h1>' })
   const [frame, ...more] = findAll(nodes, (node: Drawn) => node.type === 'iframe')

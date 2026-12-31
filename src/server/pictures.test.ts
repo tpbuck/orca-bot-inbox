@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { mkdir, mkdtemp, readdir, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, rename, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { assert, test } from 'orca/testing'
@@ -208,6 +208,52 @@ test("a file on this computer is read from Orca's own folder of attachments, whe
     for (const file of ['link.txt', 'folder.txt'])
       assert.deepEqual(await read(nasFile(file), null, 0), { state: 'unshown', reason: 'missing' }, file)
     assert.deepEqual((await readdir(join(dir, ID))).sort(), ['folder.txt', 'link.txt', 'the plan.md'])
+  }))
+
+test('a pipe is refused at once, as nobody may ever write to it, and holds up no other file', () =>
+  inFolder(async (dir) => {
+    await mkdir(join(dir, ID))
+    // Node reads files on four threads: as many held up would leave none
+    const pipes = [1, 2, 3, 4].map((at) => `pipe ${at}.txt`)
+    const paths = pipes.map((name) => join(dir, ID, name))
+    await new Promise<void>((done, failed) => execFile('mkfifo', paths, (error) => (error ? failed(error) : done())))
+    await writeFile(join(dir, ID, 'plan.md'), '# Beds')
+    const read = fileReader({ ssh: unused, folder: dir })
+    const answers = Promise.all([...pipes, 'plan.md'].map((name) => read(nasFile(name), null, 0)))
+    const late = new Promise<null>((done) => setTimeout(done, 2_000, null).unref())
+    const in2s = await Promise.race([answers, late])
+    // a reader held up waits for a writer: one lets it go, so a failure ends
+    if (!in2s) for (const path of paths) execFile('/bin/sh', ['-c', ': > "$0"', path])
+    assert.deepEqual(
+      in2s?.map((answer) => answer.state),
+      ['unshown', 'unshown', 'unshown', 'unshown', 'read']
+    )
+  }))
+
+test('a folder of attachments that is a link to another one is not read', () =>
+  inFolder(async (dir) => {
+    await mkdir(join(dir, 'elsewhere'))
+    await writeFile(join(dir, 'elsewhere', 'plan.md'), 'secret')
+    const read = fileReader({ ssh: unused, folder: dir })
+    await symlink(join(dir, 'elsewhere'), join(dir, ID))
+    assert.deepEqual(await read(nasFile('plan.md'), null, 0), { state: 'unshown', reason: 'missing' })
+    await rm(join(dir, ID))
+    await rename(join(dir, 'elsewhere'), join(dir, ID))
+    assert.equal((await read(nasFile('plan.md'), null, 0)).state, 'read')
+  }))
+
+test('an empty file is read as one empty part, here and on the NAS', () =>
+  inFolder(async (dir) => {
+    await mkdir(join(dir, ID))
+    await writeFile(join(dir, ID, 'plan.md'), '')
+    const read = fileReader({ ssh: async () => Buffer.alloc(0), folder: dir })
+    for (const server of [null, 'NAS'])
+      assert.deepEqual(await read(nasFile('plan.md'), server, 0), {
+        state: 'read',
+        type: 'text/markdown',
+        data: '',
+        parts: 1
+      })
   }))
 
 test('a file over its limit is not sent, a page having a higher one than a text', () =>

@@ -167,7 +167,8 @@ const en = {
   },
   file: {
     open: (name: string) => `Open ${name}`,
-    sealed: 'Links and saving do nothing here',
+    sealed: 'Links and saving do nothing here, and no button here answers the bot',
+    empty: 'this file is empty.',
     why: {
       waiting: () => "this file is not copied from the NAS yet, so it can't be shown.",
       unreachable: () => "the NAS can't be reached.",
@@ -805,7 +806,8 @@ const fr: Strings = {
   },
   file: {
     open: (name) => `Ouvrir ${name}`,
-    sealed: 'Les liens et l’enregistrement ne font rien ici',
+    sealed: 'Les liens et l’enregistrement ne font rien ici, et aucun bouton ici ne répond au bot',
+    empty: 'ce fichier est vide.',
     why: {
       waiting: () => "ce fichier n'est pas encore copié depuis le NAS et ne peut pas être affiché.",
       unreachable: () => 'le NAS est injoignable.',
@@ -1416,7 +1418,8 @@ const ko: Strings = {
   },
   file: {
     open: (name) => `${name} 열기`,
-    sealed: '여기서는 링크와 저장이 작동하지 않습니다',
+    sealed: '여기서는 링크와 저장이 작동하지 않으며, 여기의 버튼은 봇에게 답하지 않습니다',
+    empty: '이 파일은 비어 있습니다.',
     why: {
       waiting: () => '이 파일은 아직 NAS에서 복사되지 않아 표시할 수 없습니다.',
       unreachable: () => 'NAS에 연결할 수 없습니다.',

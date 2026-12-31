@@ -11,9 +11,10 @@ export class MountedNode {
   parentNode: MountedNode | null = null
   attributes: Record<string, string> = {}
   style: Record<string, string> = {}
-  /** Preact asks an element for these to learn that a click is heard as `click`, a key, typing and a dialog's close likewise. */
+  /** Preact asks an element for these to learn that a click is heard as `click`, a key, typing and a dialog's close and a frame's load likewise. */
   onclick = null
   onclose = null
+  onload = null
   onkeydown = null
   oninput = null
   onchange = null
@@ -70,18 +71,20 @@ export class MountedNode {
     for (let node: MountedNode | null = this; node; node = node.parentNode)
       node.listeners.click?.call(node, { type: 'click', target: this })
   }
-  /** Sends the element an event of the type, which goes up through the elements around it until one stops it; whether none did. */
+  /** Sends the element an event of the type, which goes up through the elements around it until one stops it; whether none did. Escape then closes the dialog it is in, as a browser does. */
   send(type: string, fields: Record<string, unknown> = {}): boolean {
     let stopped = false
+    let prevented = false
     const event = {
       type,
       target: this,
-      preventDefault: () => undefined,
+      preventDefault: () => (prevented = true),
       stopPropagation: () => (stopped = true),
       ...fields
     }
     for (let node: MountedNode | null = this; node && !stopped; node = node.parentNode)
       node.listeners[type]?.call(node, event)
+    if (type === 'keydown' && fields.key === 'Escape' && !prevented) this.closest('dialog')?.close()
     return !stopped
   }
   /** Whether a selector picks it: tags, classes, `[name="value"]`, one inside another, and lists of these. */
@@ -130,10 +133,11 @@ export class MountedNode {
   private line: number | undefined
   select() {}
   scrollIntoView() {}
-  /** A `dialog`, open over the page until `close`, which tells it closed. */
+  /** A `dialog`, open over the page with the keyboard on its first button until `close`, which tells it closed. */
   open = false
   showModal() {
     this.open = true
+    this.all('button')[0]?.focus()
   }
   close() {
     this.open = false

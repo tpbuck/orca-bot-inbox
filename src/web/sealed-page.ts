@@ -1,7 +1,7 @@
 // A web page a bot attached, shut in a frame of the panel. Nobody has read it, so it is untrusted: the sandbox gives it
 // an origin of its own, which reaches neither the panel nor its store nor Orca's bridge, and the policy leaves it
-// only what it holds itself. Its links to outside addresses are Orca's to refuse as well: it lets no frame of a panel
-// load one, go to one, or reach one over WebRTC, which no policy of a page can forbid.
+// only what it holds itself. No policy of a page keeps its frame from going to another address, with what the page puts
+// in it, or from WebRTC: there the panel relies on Orca, which lets no frame of a panel do either.
 
 /** Scripts run, since the pages compare pictures with them. With `allow-same-origin` the page would be the panel. */
 export const PAGE_SANDBOX = 'allow-scripts'

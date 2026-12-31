@@ -24,6 +24,12 @@ function keepMarksAttached(text: string): string {
 
 const WEB = /^https?:\/\//i
 
+/**
+ * A bot's text without the characters that set the direction of what follows them, which could make a link, or a
+ * file's name, read as another one. Letters of a language written from the right need none of them to read so.
+ */
+export const inWrittenOrder = (text: string) => text.replace(/\p{Bidi_Control}/gu, '')
+
 /** Characters that are not drawn, or that turn the ones after them around. */
 const UNSEEN = /[\p{Cc}\p{Cf}]/gu
 /** The same in a link's words, which may hold a tab, a line's end and what joins two emoji into one. */

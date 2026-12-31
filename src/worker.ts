@@ -142,7 +142,8 @@ export async function showItem(runner: Runner, number: number, environment: Envi
 
 /**
  * Shows items and reads the pictures and files of their questions. The panel names one by the id `show` gave
- * it, never by a path: only what the item itself attached to its question is ever read.
+ * it, never by a path. Orca records which pictures a comment has, but its other files only as paths in its text: a
+ * bot that writes the path of another item's attachment there gets that one named and read, for the panel alone.
  */
 export function itemAttachments(
   runner: Runner,

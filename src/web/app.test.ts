@@ -2022,8 +2022,11 @@ const fileRead = (text: string): PicturePart => ({
   parts: 1
 })
 
+/** What has the keyboard. */
+const focused = () => document.activeElement as unknown as MountedNode
+
 test(
-  'an attached file is read when it is opened, shows over the panel, and closes back to the card as it was',
+  'an attached file is read when it is opened, shows over the panel, and Escape, Close or a press beside it closes it',
   inEnglish(async () => {
     for (const width of [380, 1390])
       await panel(
@@ -2041,14 +2044,18 @@ test(
           assert.ok(dialog!.open)
           assert.equal(dialog!.all('.md strong')[0]!.text, 'north')
           // the panel's keys do nothing behind it
-          for (const pressed of ['1', 'Escape']) await key(pressed, dialog!.all('.large-button')[0]!)
+          await key('1', dialog!.all('.large-button')[0]!)
           assert.ok(!asked.some((one) => one.name === 'item.answer'))
           dialog!.all('.large-text')[0]!.press()
           await settle()
           assert.equal(root.all('dialog.large').length, 1, 'a press on the text leaves it open')
-          dialog!.all('.large-button')[0]!.press()
+          await key('Escape', dialog!.all('.large-button')[0]!)
+          assert.equal(root.all('dialog.large').length, 0, 'Escape closes it')
+          assert.equal(cards()[0]!.text, card, 'and does nothing to the card')
+          await press('Open plan.md')
+          root.all('dialog.large .large-button')[0]!.press()
           await settle()
-          assert.equal(root.all('dialog.large').length, 0)
+          assert.equal(root.all('dialog.large').length, 0, 'Close closes it')
           assert.equal(cards()[0]!.text, card)
           await press('Open pages.html')
           const [frame] = root.all('dialog.large iframe')
@@ -2056,7 +2063,11 @@ test(
           assert.ok(frame!.attributes.srcdoc!.endsWith('The **north** bed'))
           frame!.press()
           await settle()
-          assert.equal(root.all('iframe').length, 1, 'a press on the page leaves it open')
+          assert.equal(
+            root.all('iframe').length,
+            1,
+            'a press on the border of the page, which is the panel’s, leaves it open'
+          )
           root.all('dialog.large')[0]!.press()
           await settle()
           assert.equal(root.all('iframe').length, 0, 'a press beside it closes it')
@@ -2073,6 +2084,41 @@ test(
 )
 
 test(
+  'a page that takes the keyboard as it opens gives it back, so Escape closes it; later it is the page’s',
+  inEnglish(() =>
+    panel(
+      [ask(1)],
+      [pin(1)],
+      async (on) => {
+        const { root, press, key, fire, settle } = on
+        if (!on.cards()[0]!.all('li.expanded').length) await pressLine(on, 0)
+        await press('Open pages.html')
+        const [frame] = root.all('dialog.large iframe')
+        const [close] = root.all('dialog.large .large-button')
+        const takes = async () => {
+          frame!.focus()
+          await fire('window blur', null)
+        }
+        await takes()
+        assert.ok(focused() === close, 'while it loads')
+        frame!.send('load')
+        await takes()
+        assert.ok(focused() === close, 'and as its own scripts start')
+        await settle(1_000)
+        await takes()
+        assert.ok(focused() === frame, 'a press in the page then leaves the keyboard there')
+        close!.focus()
+        await key('Escape')
+        assert.equal(root.all('dialog.large').length, 0)
+      },
+      {},
+      {},
+      { details: () => ({ files: { attached: [PAGES], names: [], on: null } }), files: () => fileRead('<h1>Beds</h1>') }
+    )
+  )
+)
+
+test(
   'a file not copied from the NAS yet says so over the panel, and is read again on request',
   inEnglish(() => {
     let copied = false
@@ -2084,8 +2130,12 @@ test(
         await on.press('Open plan.md')
         assert.match(on.root.all('dialog.large')[0]!.text, /plan\.md: this file is not copied from the NAS yet/)
         copied = true
+        const again = on.root.all('dialog.large .file-why button')[0]!
+        again.focus()
         await on.press('Try again')
         assert.match(on.root.all('dialog.large .md')[0]!.text, /The north bed/)
+        // the button pressed is gone: the keyboard would fall to the panel behind
+        assert.ok(focused() === on.root.all('dialog.large .large-button')[0])
       },
       {},
       {},

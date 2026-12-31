@@ -2,8 +2,8 @@
 // for an item of this computer, and for one of the NAS from the folder a job there copies attachments to, over the
 // person's own `nas` ssh alias. Both only read.
 import { constants } from 'node:fs'
-import { open, readFile, stat } from 'node:fs/promises'
-import { join, sep } from 'node:path'
+import { lstat, open, readFile, stat } from 'node:fs/promises'
+import { dirname, join, sep } from 'node:path'
 import { fileType, maxFileBytes, type AttachedFile } from '../files.ts'
 import { MAX_PICTURE_BYTES, attachmentOf, pictureType, type AttachedPicture, type PicturePart } from '../pictures.ts'
 import { CommandError } from './exec.ts'
@@ -28,6 +28,7 @@ const NO_COPY = 44
 
 /** The remote command that reads at most `limit` bytes of a copied file. */
 export function nasReadCommand({ id, file }: { id: string; file: string }, limit: number, folder = NAS_PICTURES) {
+  // a link would be followed, but none is there: the job that copies takes plain files only and makes no link
   const path = quoted(`${folder}/${id}/${file}`)
   return `[ -e ${path} ] || exit ${NO_COPY}; head -c ${limit} ${path}`
 }
@@ -61,7 +62,8 @@ function inParts<A extends { path: string }>(
     const key = `${server ?? ''} ${attachment.path}`
     const read = (part > 0 && held.get(key)) || (await whole(attachment, server))
     if (!('data' in read)) return read
-    const parts = Math.ceil(read.data.length / PART_BYTES)
+    // an empty file is one empty part
+    const parts = Math.max(1, Math.ceil(read.data.length / PART_BYTES))
     if (!Number.isInteger(part) || part < 0 || part >= parts) return missing
     held.delete(key)
     if (part < parts - 1) held.set(key, read)
@@ -103,9 +105,13 @@ export function pictureReader({
   })
 }
 
-/** Reads the file up to `limit` bytes; null when it is no plain file, and a link to another file is none. */
+/**
+ * Reads the file up to `limit` bytes; null when it is no plain file in a plain folder: a link to another file or
+ * folder is none. A pipe is opened without waiting for someone to write to it, which nobody may ever do.
+ */
 async function readUpTo(path: string, limit: number): Promise<Buffer | null> {
-  const file = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
+  if (!(await lstat(dirname(path))).isDirectory()) return null
+  const file = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0))
   try {
     if (!(await file.stat()).isFile()) return null
     const chunks: Buffer[] = []
