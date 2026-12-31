@@ -78,8 +78,12 @@ type World = {
   itemsRead?: Promise<void>
   /** Until when an answer takes to leave. */
   answersTake?: Promise<void>
+  /** Until when a read of the board takes. */
+  boardRead?: () => Promise<void> | undefined
   /** Why an answer is refused; null when it is taken. */
   refuses?: () => string | null
+  /** Why a snooze fails, when it does. */
+  snoozeFails?: string
   /** The bots still being read. */
   reading?: () => string[]
   /** The time it is when the panel opens. */
@@ -105,7 +109,9 @@ async function panel(
     files = () => ({ state: 'waiting' }),
     itemsRead,
     answersTake,
+    boardRead,
     refuses = () => null,
+    snoozeFails,
     reading = () => [],
     at,
     readAt,
@@ -189,6 +195,8 @@ async function panel(
     results: {
       'plugin.request': async ({ name, input }: { name: string; input: unknown }) => {
         if (name === 'item.show') await itemsRead
+        if (name === 'board.load') await boardRead?.()
+        if (name === 'item.snooze' && snoozeFails) throw new Error(snoozeFails)
         const output = answerTo(name, input)
         if (name === 'item.answer') await answersTake
         return { output }
@@ -209,10 +217,12 @@ async function panel(
       querySelectorAll: (selector: string) => root.querySelectorAll(selector),
       getElementById: () => null,
       elementFromPoint: elementAt,
+      documentElement: { scrollTop: 0, scrollHeight: 100_000, clientHeight: 1_000 },
       addEventListener: (type: string, listener: (event: never) => void) => listen(`document ${type}`, listener),
       removeEventListener: (type: string, listener: never) => void heard.get(`document ${type}`)?.delete(listener)
     },
     innerWidth: width,
+    getComputedStyle: () => ({ paddingTop: '0px', paddingBottom: '0px' }),
     addEventListener: (type: string, listener: (event: never) => void) => listen(`window ${type}`, listener),
     removeEventListener: (type: string, listener: never) => void heard.get(`window ${type}`)?.delete(listener),
     setTimeout: (run: () => void, ms = 0) => {
@@ -294,7 +304,8 @@ async function panel(
         if (told) await tell('board.changed', null)
       },
       fire: (event, payload) => {
-        carryPost(event, payload)
+        // what the browser tells the page is not sent through Orca
+        if (!/^(document|window) /.test(event)) carryPost(event, payload)
         return tell(event, payload)
       },
       hide: async (hidden) => {
@@ -2622,6 +2633,9 @@ test(
         await change(items)
         assert.deepEqual(rowsIn(root), [4])
         assert.match(words(root, '.filter-bar')[0]!, /^0 of 10/, 'what is open stays, and is not ready')
+        // counted or not, its row is there: a press on the card's words leaves the keys to the card
+        const around = root.all('li.expanded .q')[0]!.closest('[tabindex]') ?? root.all('body')[0]
+        assert.ok(!around?.matches('.items-list'), 'the list does not take the keyboard')
       },
       quality,
       {},
@@ -4990,5 +5004,348 @@ test(
       assert.match(told(root)[0]!, /^4, Item 4: no longer snoozed$/)
       assert.match(told(root)[1]!, /^6, Item 6: snoozed until .* ?Undo$/)
     })
+  )
+)
+
+/** Types the text where the keyboard is, as a browser does: a field that is gone leaves the keys to the page. */
+const typeOn = async ({ root, key, type }: Panel, text: string) => {
+  for (const letter of text) {
+    const on = focused()?.isConnected ? focused() : root.all('body')[0]!
+    await key(letter, on)
+    if (on.localName === 'textarea') await type((on.attributes.value ?? '') + letter, on)
+  }
+}
+const ownField = (root: MountedNode) => root.all('li.expanded .own')[0]!
+/** What the keys of the panel did to an item. */
+const acted = (asked: Panel['asked']) =>
+  asked.filter(({ name }) => ['item.snooze', 'item.nudge', 'chat.open', 'thread.change'].includes(name))
+
+for (const pins of [[], [pin(1)]])
+  test(
+    `a slow read after an answer never takes the keyboard from a field typed in since, ${pins.length ? 'in a thread' : 'in the list'}`,
+    inEnglish(async () => {
+      let read: Promise<void> | undefined
+      let ends = () => {}
+      await panel(
+        six(),
+        pins,
+        async (on) => {
+          const { root, asked, press, settle } = on
+          read = new Promise((done) => (ends = done))
+          await press('Yes')
+          await settle(5_000)
+          assert.equal(sent(asked).length, 1, 'the answer left')
+          await pressItem(on, 4)
+          ownField(root).focus()
+          await typeOn(on, 'Please ')
+          ends()
+          await settle(200)
+          await typeOn(on, 'read rjk')
+          assert.deepEqual([allOpen(root), wrote(root)], [[4], 'Please read rjk'])
+          assert.deepEqual(acted(asked), [], 'no letter was a shortcut')
+        },
+        {},
+        {},
+        { width: 1585, opened: 1, details: none, boardRead: () => read }
+      )
+    })
+  )
+
+test(
+  'a press since the answer left keeps the keyboard where that press put it',
+  inEnglish(async () => {
+    let read: Promise<void> | undefined
+    let ends = () => {}
+    await panel(
+      six(),
+      [pin(1), pin(2)],
+      async (on) => {
+        const { root, press, settle, fire } = on
+        read = new Promise((done) => (ends = done))
+        await press('Yes')
+        root.all('.pending button')[0]!.focus()
+        await settle(5_000)
+        await fire('window pointerdown', { target: root })
+        root.all('body')[0]!.focus()
+        ends()
+        await settle(200)
+        assert.equal(focused().localName, 'body')
+      },
+      {},
+      {},
+      { width: 1585, opened: 1, details: none, boardRead: () => read }
+    )
+  })
+)
+
+const FILE_ONE = PLAN_DETAIL().files.attached[0]!
+for (const { what, attached, stays } of [
+  { what: 'the same file', attached: [FILE_ONE], stays: true },
+  { what: 'the file attached anew', attached: [{ ...FILE_ONE, id: 'f2' }], stays: true },
+  { what: 'no file', attached: [], stays: false },
+  { what: 'another file', attached: [{ ...FILE_ONE, id: 'f3', name: 'other.md' }], stays: false }
+])
+  test(
+    `a new question with ${what} ${stays ? 'keeps the open one' : 'closes the open one'} and leaves the keyboard in the field`,
+    inEnglish(async () => {
+      for (const begun of ['', 'My own ans']) {
+        let files = [FILE_ONE]
+        await panel(
+          [ask(1), ask(2)],
+          [],
+          async (on) => {
+            const { root, change, settle, asked } = on
+            root.all('li.expanded .file-open button')[0]!.press()
+            await settle()
+            const opened = root.all('.side .open-file')[0]!
+            assert.ok(focused() === opened, 'only the press gives it the keyboard')
+            ownField(root).focus()
+            await typeOn(on, begun)
+            files = attached
+            await change([asksNew(1), ask(2)])
+            await settle(200)
+            await typeOn(on, 'wer')
+            assert.equal(wrote(root), `${begun}wer`)
+            const now = root.all('.side .open-file')
+            assert.equal(now.length, stays ? 1 : 0)
+            if (stays) assert.ok(now[0] === opened, 'the same one, where it was read')
+            assert.deepEqual(acted(asked), [])
+          },
+          {},
+          {},
+          {
+            width: 1585,
+            opened: 1,
+            details: () => ({ files: { attached: files, names: [], on: null } }),
+            files: () => PLAN_PART
+          }
+        )
+      }
+    })
+  )
+
+test(
+  'a bot that asks nothing any more leaves the rest of a sentence without effect',
+  inEnglish(() =>
+    panel(
+      six(),
+      [],
+      async (on) => {
+        const { root, change, asked, fire } = on
+        ownField(root).focus()
+        await typeOn(on, 'My own ans')
+        await change(six().map((one) => (one.number === 1 ? ask(1, working) : one)))
+        assert.equal(root.all('li.expanded .own').length, 0)
+        await typeOn(on, 'wer jjr')
+        assert.deepEqual([allOpen(root), acted(asked)], [[1], []])
+        // the panel has its keys back with the next press
+        await fire('window pointerdown', { target: root })
+        await pressItem(on, 2)
+        root.all('li.expanded .item')[0]!.focus()
+        await typeOn(on, 'r')
+        assert.deepEqual(
+          acted(asked).map(({ name }) => name),
+          ['item.snooze']
+        )
+      },
+      {},
+      {},
+      { width: 1585, opened: 1, details: none }
+    )
+  )
+)
+
+test(
+  'the room that kept a pressed row in its place stays after the row is folded, until it is scrolled out of sight',
+  inEnglish(() =>
+    panel(
+      [ask(1), ask(2)],
+      [pin(1), pin(2)],
+      async (on) => {
+        const { root, fire, change, pass, settle } = on
+        const left = root.all('.left')[0]!
+        const page = document.documentElement
+        const room = () => parseFloat(left.style.paddingTop || '0')
+        const at = (top: () => number) => () => ({ ...root.getBoundingClientRect(), top: top() - page.scrollTop })
+        const pressed = root.all('button.item').find((row) => rowNumber(row) === 2)!
+        // the card of the first item is 200 px high and stands over the second
+        const second = at(() => room() + (allOpen(root).includes(1) ? 300 : 100))
+        for (let node = pressed; node !== left; node = node.parentNode!)
+          Object.assign(node, { getBoundingClientRect: second })
+        const pressSecond = async () => {
+          await fire('document click', { target: pressed })
+          await pressItem(on, 2)
+        }
+        await pressSecond()
+        assert.deepEqual([allOpen(root), room(), page.scrollTop], [[2], 200, 0])
+        await pressSecond()
+        await settle(1_000)
+        await pass(DAY / 24)
+        await change([ask(1), ask(2, { title: 'Another title' })])
+        assert.deepEqual([allOpen(root), room()], [[], 200], 'nothing moves by itself')
+        Object.assign(left, { getBoundingClientRect: at(() => 0) })
+        page.scrollTop = 120
+        await fire('document scrollend', {})
+        assert.deepEqual([room(), page.scrollTop], [80, 0], 'what was out of sight went, and nothing in view moved')
+        page.scrollTop = 90
+        await fire('document scrollend', {})
+        assert.deepEqual([room(), page.scrollTop], [0, 10])
+      },
+      {},
+      {},
+      { width: 1585, opened: 1, details: none }
+    )
+  )
+)
+
+test(
+  'an open card that joins a thread by itself keeps its place on the screen, its words and the keyboard',
+  inEnglish(() =>
+    panel(
+      six(),
+      [pin(1)],
+      async (on) => {
+        const { root, change } = on
+        const card = () => root.all('li.expanded')[0]!
+        const top = () => card().getBoundingClientRect().top - document.documentElement.scrollTop
+        ownField(root).focus()
+        await typeOn(on, 'half ')
+        const before = top()
+        const linked = { uid: 'u1', title: 'Item 1' } as BotItem['partOf']
+        await change(six().map((one) => (one.number === 4 ? { ...one, partOf: linked } : one)))
+        assert.ok(card().closest('.thread'), 'it is in the thread')
+        await typeOn(on, 'done')
+        assert.deepEqual([allOpen(root), wrote(root)], [[4], 'half done'])
+        assert.equal(top(), before)
+      },
+      {},
+      {},
+      { width: 1585, opened: 4, details: none }
+    )
+  )
+)
+
+test(
+  'a small picture pressed while a file is open shows the pictures, also with the details scrolled down before',
+  inEnglish(() =>
+    panel(
+      [ask(1)],
+      [],
+      async ({ root, settle }) => {
+        const details = root.all('.ev-body')[0]!
+        let scrolled = 84
+        // hidden, an element can't be scrolled
+        Object.defineProperty(details, 'scrollTop', {
+          get: () => scrolled,
+          set: (to: number) => void ('hidden' in details.attributes || (scrolled = to))
+        })
+        root.all('li.expanded .file-open button')[0]!.press()
+        await settle()
+        assert.ok('hidden' in details.attributes)
+        root.all('li.expanded .small-pictures button')[0]!.press()
+        await settle()
+        assert.deepEqual([root.all('.open-file').length, scrolled], [0, 0])
+      },
+      {},
+      {},
+      { width: 1585, opened: 1, details: PLAN_DETAIL, files: () => PLAN_PART }
+    )
+  )
+)
+
+for (const pins of [[], [pin(1)]])
+  test(
+    `a digit answers after a press on the text of the card, ${pins.length ? 'in a thread' : 'in the list'}`,
+    inEnglish(() =>
+      panel(
+        [ask(1), ask(2)],
+        pins,
+        async (on) => {
+          const { root, key, settle, asked } = on
+          // a press on text gives the keyboard to the nearest element around it that takes it, else to the page
+          const around = root.all('li.expanded .q')[0]!.closest('[tabindex]') ?? root.all('body')[0]!
+          around.focus()
+          await key('2')
+          await settle(5_000)
+          assert.match(JSON.stringify(sent(asked)), /"reply":"No"/)
+        },
+        {},
+        {},
+        { width: 1585, opened: 1, details: none }
+      )
+    )
+  )
+
+test(
+  'Enter sends the words typed right after a file was closed with Escape',
+  inEnglish(() =>
+    panel(
+      [ask(1)],
+      [],
+      async (on) => {
+        const { root, key, settle, asked } = on
+        root.all('li.expanded .file-open button')[0]!.press()
+        await settle()
+        await key('Escape', root.all('.side .open-file')[0]!)
+        ownField(root).focus()
+        await typeOn(on, 'By May')
+        await key('Enter')
+        await settle(5_000)
+        assert.match(JSON.stringify(sent(asked)), /"reply":"By May"/)
+      },
+      {},
+      {},
+      { width: 1585, opened: 1, details: PLAN_DETAIL, files: () => PLAN_PART }
+    )
+  )
+)
+
+for (const [from, to] of [
+  [1585, 800],
+  [800, 1585]
+] as const)
+  test(
+    `a file open at ${from} px closes for good as the panel gets ${to} px wide`,
+    inEnglish(() =>
+      panel(
+        [ask(1)],
+        [],
+        async ({ root, widen, settle }) => {
+          const shown = () => root.all('.open-file, dialog.large').length
+          root.all('li.expanded .file-open button')[0]!.press()
+          await settle()
+          assert.equal(shown(), 1)
+          for (const width of [to, from, to]) {
+            await widen(width)
+            assert.equal(shown(), 0, `at ${width} px`)
+          }
+        },
+        {},
+        {},
+        { width: from, opened: 1, details: PLAN_DETAIL, files: () => PLAN_PART }
+      )
+    )
+  )
+
+test(
+  'a snooze that fails says so in the bar for a folded row, and on the card for an open one',
+  inEnglish(() =>
+    panel(
+      six(),
+      [],
+      async (on) => {
+        const { root, point, click, key } = on
+        await point(4, 1)
+        await click()
+        assert.deepEqual(told(root), ['4, Item 4: not snoozed: The bot is locked'])
+        root.all('li.expanded .item')[0]!.focus()
+        await key('r')
+        assert.match(root.all('li.expanded')[0]!.text, /The bot is locked/)
+        assert.equal(told(root).length, 1)
+      },
+      {},
+      {},
+      { width: 1585, opened: 1, details: none, snoozeFails: 'The bot is locked' }
+    )
   )
 )

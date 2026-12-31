@@ -1,22 +1,7 @@
 // What opens over the whole panel: a picture made large, or a file. Escape, Close or a press beside it closes it.
 // The panel's own keys answer, snooze and fold the card behind it: none acts while it is open or right after.
 import { html, useEffect, useRef } from '../vendor/preact.mjs'
-
-/** How long nothing was typed once it closed until the panel has its keys back. */
-const QUIET_MS = 1_000
-
-/** Keeps the keys from the panel until none was pressed for a moment: what is typed on, or a key held down, was for what closed. */
-export function keepKeysQuiet() {
-  let last = Date.now()
-  const hush = (event: KeyboardEvent) => {
-    if (Date.now() - last >= QUIET_MS) return globalThis.removeEventListener('keydown', hush, true)
-    // a file opened meanwhile beside its card takes its own, and lets none through to the panel
-    if ((event.target as HTMLElement).closest('.open-file')) return
-    last = Date.now()
-    event.stopPropagation()
-  }
-  globalThis.addEventListener('keydown', hush, true)
-}
+import { keepKeysQuiet } from './keyboard'
 
 export function LargeDialog({
   label,

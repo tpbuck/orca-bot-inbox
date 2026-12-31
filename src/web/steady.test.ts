@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { takeUp } from './steady'
+import { takeUp, unseen } from './steady'
 
 test('a card pushed down is scrolled back to where it was, with room under the page where it ends', () => {
   assert.deepEqual(takeUp(22, { scrolled: 100, most: 400, gap: 0 }), { scrolled: 122, gap: 0, below: 0 })
@@ -15,4 +15,12 @@ test('a card pulled up is scrolled back, and at the start of the page a gap over
 test('a gap over a card closes before anything is scrolled', () => {
   assert.deepEqual(takeUp(10, { scrolled: 0, most: 400, gap: 25 }), { scrolled: 0, gap: 15, below: 0 })
   assert.deepEqual(takeUp(40, { scrolled: 0, most: 400, gap: 25 }), { scrolled: 15, gap: 0, below: 0 })
+})
+
+test('an added room gives up only what of it is out of sight', () => {
+  assert.equal(unseen(200, 120), 120)
+  assert.equal(unseen(200, 120.6), 120, 'by whole px, as a page scrolls')
+  assert.equal(unseen(200, 900), 200)
+  assert.equal(unseen(200, 0), 0)
+  assert.equal(unseen(200, -40), 0)
 })

@@ -40,7 +40,9 @@ import { Icon } from './icon'
 import { followBoard } from './live-updates'
 import { readNotice } from './read-notice'
 import { isFresh as isFreshAsk, markSeen as markRead, seenFrom, type Seen } from './seen'
+import { useKeyboard } from './keyboard'
 import { isTypedIn, keyRows } from './keys'
+import { stillIn } from './files-view'
 import { useAtHand } from './at-hand'
 import { useSteadyCards } from './steady'
 import { cut, named, ToldBar, type Undo } from './told-view'
@@ -371,6 +373,7 @@ const listStart = () =>
 export function App() {
   const holdCards = useSteadyCards()
   const atHand = useAtHand()
+  const keyboard = useKeyboard()
   const [board, setBoard] = useState<Board | null>(null)
   // time goes by between two reads, and a saved board may be days old: what counts by age or snooze goes by the clock
   const now = Date.now()
@@ -682,6 +685,7 @@ export function App() {
     setState(key, 'sending')
     // the card is about to leave its group: the keyboard goes on with the next one
     const rows = drawnRows()
+    const mayMove = keyboard.byItself()
     const at = rows.findIndex((row) => row.dataset.key === itemKey(item))
     const hadFocus = at >= 0 && rows[at]!.closest('li')?.contains(document.activeElement)
     const refused = (error: string) => {
@@ -708,14 +712,15 @@ export function App() {
       if (rows[at]?.closest('.thread')) {
         // the keyboard goes on with the first thread of yours, once the board says whose turn each is
         await wasOpen
-        if (hadFocus) focusSoon(nextOfYours)
+        if (hadFocus) focusSoon(nextOfYours, mayMove)
         return
       }
       // the list keeps its place: once the card has folded, the row after it is in view, with the keyboard if it had it
       const next = rows[at + 1] ?? rows[at - 1]
-      if (hadFocus) next?.focus({ preventScroll: true })
+      const goesOn = mayMove()
+      if (hadFocus && goesOn) next?.focus({ preventScroll: true })
       const open = latest.current.openKey
-      if ((hadFocus || wasOpen) && (open === null || open === key))
+      if (goesOn && (hadFocus || wasOpen) && (open === null || open === key))
         setTimeout(() => next?.scrollIntoView({ block: 'nearest' }))
     } catch (failure) {
       refused(failure instanceof Error ? failure.message : String(failure))
@@ -903,16 +908,22 @@ export function App() {
       if (isLeaving(item)) return
       tell(key, t().told.snoozed(named(item), t().dayLabel(until)), false, {
         label: t().told.undoSnooze(named(item)),
-        act: () => void snooze(item, before).then(() => focusSoon(() => rowButton(item)))
+        act: () => {
+          const mayMove = keyboard.afterPress()
+          void snooze(item, before).then(() => focusSoon(() => rowButton(item), mayMove))
+        }
       })
     } catch (failure) {
-      setOpenNote({ key: itemKey(item), text: failure instanceof Error ? failure.message : String(failure) })
+      const why = failure instanceof Error ? failure.message : String(failure)
+      if (latest.current.openKey === key) setOpenNote({ key, text: why })
+      // folded, nothing else would say it
+      else tell(key, (until === null ? t().told.notAwake : t().told.notSnoozed)(named(item), why))
     }
   }
 
-  /** The element once the change it follows is drawn, with the keyboard, the panel staying where it is. */
-  const focusSoon = (find: () => HTMLElement | null | undefined) =>
-    setTimeout(() => find()?.focus({ preventScroll: true }), 100)
+  /** The element once the change it follows is drawn, with the keyboard if it may still move, the panel staying where it is. */
+  const focusSoon = (find: () => HTMLElement | null | undefined, mayMove = keyboard.afterPress(), after = 100) =>
+    setTimeout(() => mayMove() && find()?.focus({ preventScroll: true }), after)
   const inCard = (thread: string, part: string) =>
     document.querySelector<HTMLElement>(`[data-thread="${CSS.escape(thread)}"] ${part}`)
   /** Changes the pinned threads, as the worker keeps them; the board with them, or null when it failed. */
@@ -934,6 +945,7 @@ export function App() {
   /** Folds whichever item of the thread is open: once it is not pinned any more, none opens in the list. */
   const foldAll = (thread: ThreadView) => thread.entries.forEach((one) => fold(itemKey(one)))
   async function pinItem(item: BotItem, replace?: string): Promise<void> {
+    const mayMove = keyboard.afterPress()
     const { bot, number } = item
     const replaced = threads.find((one) => one.id === replace)
     // Orca refuses a request holding an undefined value, so `replace` is left out when there is none
@@ -943,44 +955,50 @@ export function App() {
     fold(itemKey(item))
     if (replaced) foldAll(replaced)
     setTimeout(() => {
+      if (!mayMove()) return
       rowButton(item)?.focus()
       rowButton(item)?.closest('.thread')?.scrollIntoView({ block: 'nearest' })
     }, 100)
   }
   async function addItem(item: BotItem, thread: { id: string; name: string }, fromCard = false): Promise<void> {
+    const mayMove = keyboard.afterPress()
     const rows = drawnRows()
     const at = rows.findIndex((row) => row.dataset.key === itemKey(item))
     const { bot, number } = item
     if (!isPinned(await changeThread({ do: 'add', thread: thread.id, bot, number }), item)) return
     say(t().focus.added(named(item), thread.name))
     fold(itemKey(item))
-    focusSoon(() => (fromCard ? inCard(thread.id, '.item') : (rows[at + 1] ?? listStart())))
+    focusSoon(() => (fromCard ? inCard(thread.id, '.item') : (rows[at + 1] ?? listStart())), mayMove)
   }
   async function unpin(thread: ThreadView): Promise<void> {
+    const mayMove = keyboard.afterPress()
     if (!(await changeThread({ do: 'unpin', thread: thread.id }))) return
     foldAll(thread)
     const [first] = thread.entries
     // a thread of one item that has no name of its own is that item
     const alone = thread.entries.length === 1 && first?.title === thread.name
     if (!thread.done) say(t().focus.backInList(alone ? named(first) : thread.name))
-    focusSoon(() => document.querySelector<HTMLElement>('.thread .item') ?? listStart())
+    focusSoon(() => document.querySelector<HTMLElement>('.thread .item') ?? listStart(), mayMove)
   }
   async function takeOut(thread: ThreadView, { bot, number, title, item }: ThreadEntry): Promise<void> {
+    const mayMove = keyboard.afterPress()
     if (!(await changeThread({ do: 'take_out', thread: thread.id, bot, number }))) return
     if (item) say(t().focus.backInList(named({ number, title })))
     fold(itemKey({ bot, number }))
-    focusSoon(() => inCard(thread.id, '.edit') ?? listStart())
+    focusSoon(() => inCard(thread.id, '.edit') ?? listStart(), mayMove)
   }
   async function leaveOut(thread: ThreadView, { bot, number }: BotItem): Promise<void> {
+    const mayMove = keyboard.afterPress()
     if (await changeThread({ do: 'leave_out', thread: thread.id, bot, number }))
-      focusSoon(() => inCard(thread.id, '.item'))
+      focusSoon(() => inCard(thread.id, '.item'), mayMove)
   }
   /** Ends the name's form: a name is kept, null takes the bot's title back, none leaves it as it was. */
   async function endRename(thread: ThreadView, name?: string | null): Promise<void> {
+    const mayMove = keyboard.afterPress()
     // refused, the form stays with what was typed
     if (name !== undefined && !(await changeThread({ do: 'rename', thread: thread.id, name }))) return
     moveTo({ editing: null })
-    focusSoon(() => inCard(thread.id, '.edit'))
+    focusSoon(() => inCard(thread.id, '.edit'), mayMove)
   }
 
   // the worker reads the bots on its own and says when what they show changed
@@ -1006,17 +1024,24 @@ export function App() {
   const wide = room === 'wide'
   // a file open beside its card, and what had the keyboard as it was opened; it goes with the card
   const [file, setFile] = useState<{ of: ItemKey; file: QuestionFile; from: HTMLElement | null } | null>(null)
-  const openFile = file && file.of === openKey ? file : null
-  useEffect(() => setFile(null), [openKey])
-  const openBeside = (item: BotItem, one: QuestionFile) =>
+  // and with the question that had it: it stays through one that still has it, where it was
+  const openState = openKey === null ? undefined : details[openKey]
+  const filesNow = openState?.status === 'ready' ? openState.detail.files.attached : null
+  const fileNow = file && file.of === openKey ? (filesNow ? stillIn(filesNow, file.file) : file.file) : null
+  useEffect(() => setFile(null), [openKey, room])
+  useEffect(() => {
+    if (file && !fileNow) setFile(null)
+  }, [file, fileNow])
+  function openBeside(item: BotItem, one: QuestionFile): void {
     setFile({ of: itemKey(item), file: one, from: document.activeElement as HTMLElement | null })
+    // what is typed next is not for the card: only a press opens a file, and gives it the keyboard
+    focusSoon(() => document.querySelector<HTMLElement>('.open-file'), keyboard.afterPress(), 0)
+  }
   function closeFile(): void {
+    const from = file?.from
     setFile(null)
     // drawn again first: the details, where its button may be, are hidden behind it
-    setTimeout(() => {
-      if (openFile?.from?.isConnected) openFile.from.focus({ preventScroll: true })
-      else if (openItem) rowButton(openItem)?.focus({ preventScroll: true })
-    })
+    focusSoon(() => (from?.isConnected ? from : openItem && rowButton(openItem)), keyboard.afterPress(), 0)
   }
   const detailsBody = () => document.querySelector<HTMLElement>('.ev-body')
   /** Its own card is on screen, which says what becomes of an answer. */
@@ -1044,18 +1069,18 @@ export function App() {
     const drawn = thread
       ? !card || itemKey(card) === itemKey(item)
       : listed!.groups.some(({ items }) => items.includes(item))
+    const mayMove = keyboard.byItself()
     if (focus.unfold === false && drawn) {
-      setTimeout(() => rowButton(item)?.focus(), 100)
+      setTimeout(() => mayMove() && rowButton(item)?.focus(), 100)
       return
     }
     if (isOpen(item)) sawCard(item)
     else void toggleItem(item)
     // what it is asked to unfold is among the details
     if (focus.open?.length) moveTo({ details: true })
-    // with the head of its thread, which stands over it, and the keyboard, unless it is in a field
+    // with the head of its thread, which stands over it
+    focusSoon(() => rowButton(item), mayMove)
     setTimeout(() => {
-      if (!document.activeElement || !isTypedIn(document.activeElement as HTMLElement))
-        rowButton(item)?.focus({ preventScroll: true })
       const row = document.getElementById(`item-${itemKey(item)}`)
       ;(row?.closest('.thread') ?? row)?.scrollIntoView({ block: 'start' })
     }, 100)
@@ -1152,7 +1177,10 @@ export function App() {
           onFile: (one) => openBeside(item, one),
           onPictures: () => {
             setFile(null)
-            if (detailsBody()) detailsBody()!.scrollTop = 0
+            // hidden behind the file, they can't be scrolled
+            setTimeout(() => {
+              if (detailsBody()) detailsBody()!.scrollTop = 0
+            })
           },
           onGo: () => (document.querySelector<HTMLElement>('.open-file') ?? detailsBody())?.focus()
         }
@@ -1170,7 +1198,7 @@ export function App() {
           onClose=${() => void endRename(view)}
           onOpenItem=${setFocus}
           onTakeOut=${(one: ThreadEntry) => void takeOut(view, one)}
-          onAddItem=${() => void setTimeout(() => listStart()?.focus(), 100)}
+          onAddItem=${() => void focusSoon(listStart)}
           onUnpin=${() => void unpin(view)}
         />`
       : null
@@ -1580,13 +1608,13 @@ export function App() {
                     ${
                       openItem
                         ? html`<${DetailsBeside}
-                            key=${`${openKey}:${openItem.questionId ?? ''} ${foldsOpen?.key === openKey ? foldsOpen.seq : 0}`}
+                            opened=${`${openKey} ${foldsOpen?.key === openKey ? foldsOpen.seq : 0}`}
                             item=${openItem}
                             room=${roomNameOf(openItem, board)}
                             state=${details[openKey!]}
                             quality=${board.quality[openKey!] ?? []}
                             folds=${foldsOpen?.key === openKey ? foldsOpen.open : []}
-                            file=${openFile?.file ?? null}
+                            file=${fileNow}
                             onFile=${(one: QuestionFile) => openBeside(openItem, one)}
                             onFileClosed=${closeFile}
                             onLeave=${() => rowButton(openItem)?.focus()}
