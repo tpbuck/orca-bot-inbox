@@ -7,13 +7,13 @@ import { itemKey } from '../items'
 import { draw, findAll, textOf, withClass, type Drawn } from './drawn'
 import { mounted, MountedNode } from './mounted'
 import {
-  BotsLine,
   EditThread,
   ItemList,
   RowActs,
   Strays,
   ThreadCard,
   ThreadChooser,
+  ThreadHead,
   ThreadNote,
   lineParts
 } from './focus-view'
@@ -101,7 +101,7 @@ const lineOf = (
 ) =>
   lineParts(
     threadView(thread, board(items, [thread], fields)),
-    { leaving: false, draft: undefined, ready: () => false, fresh: () => false, ...held },
+    { leaving: false, draft: undefined, fresh: () => false, ...held },
     NOW
   ).map(({ text, tone }) => (tone ? `${tone}: ${text}` : text))
 const working = { ...beds, status: 'in_progress' as const, question: null, questionId: null }
@@ -130,33 +130,41 @@ test('a line says how many questions wait, and how far an answer begun on them i
     assert.deepEqual(lineOf([beds], { draft: all, leaving: true }), ['Leaves in a few seconds'])
   }))
 
-test('a line says Ready to merge in green, and counts what is asked beside the merge', () =>
+test('a line says Ready to merge in green beside what is asked, and never in its place', () =>
   inLanguage('en', () => {
     const pr = { repo: 'example/garden-app', number: 7 }
     const linked = { ...pr, url: '', title: null, state: 'open' as const, checks: null }
     const merging = { ...beds, prs: [linked], saidReady: ['example/garden-app#7'] }
     const merge = { base: 'main', head: 'abc', mergeable: 'MERGEABLE' as const, changesRequested: false }
     const quality = { [itemKey(beds)]: [{ ...pr, state: 'none' as const, checks: [], merge }] }
-    const line = (items: BotItem[]) =>
-      lineOf(items, { ready: (one) => one.prs.length > 0 }, threadOf(...items), { quality })
-    assert.deepEqual(line([merging]), ['go: Ready to merge'])
-    assert.deepEqual(line([merging, bin]), ['need: 1 question', 'go: Ready to merge'])
+    const line = (items: BotItem[], fresh: (one: BotItem) => boolean = () => false) =>
+      lineOf(items, { fresh }, threadOf(...items), { quality })
+    assert.deepEqual(line([{ ...merging, status: 'in_progress', question: null, questionId: null }]), ['Working'])
+    assert.deepEqual(
+      line([merging], () => true),
+      ['need: New question', 'go: Ready to merge']
+    )
+    assert.deepEqual(line([merging, bin]), ['need: 2 questions', 'go: Ready to merge'])
   }))
 
-test('in the list of its items one says Ready to merge, unless it is snoozed', () =>
+test('in the list of its items one says Ready to merge, read or not, unless it is snoozed', () =>
   inLanguage('en', () => {
     const pr = { repo: 'example/garden-app', number: 7 }
     const merge = { base: 'main', head: 'abc', mergeable: 'MERGEABLE' as const, changesRequested: false }
     const quality = { [itemKey(beds)]: [{ ...pr, state: 'none' as const, checks: [], merge }] }
-    const state = (fields: Partial<BotItem>) => {
+    const state = (fields: Partial<BotItem>, fresh = () => false) => {
       const one = { ...beds, prs: [{ ...pr, url: '', title: null, state: 'open' as const, checks: null }], ...fields }
       const thread = threadOf(one)
       const view = threadView(thread, board([one], [thread], { quality }))
-      const drawn = findAll(draw(ItemList({ view, now: NOW, onOpenItem: no })), withClass('thread-item-state'))
+      const drawn = findAll(draw(ItemList({ view, now: NOW, fresh, onOpenItem: no })), withClass('turn'))
       return { text: textOf(drawn).trim(), green: findAll(drawn, withClass('is-merge')).length > 0 }
     }
     const saidReady = ['example/garden-app#7']
     assert.deepEqual(state({ saidReady }), { text: 'Ready to merge', green: true })
+    assert.deepEqual(
+      state({ saidReady }, () => true),
+      { text: 'Ready to merge', green: true }
+    )
     assert.deepEqual(state({}), { text: 'Needs your answer', green: false })
     const snoozed = state({ saidReady, snoozedUntil: NOW + DAY })
     assert.ok(!snoozed.green && !snoozed.text.includes('Ready'), JSON.stringify(snoozed))
@@ -184,29 +192,36 @@ test('a line says when an answer left, and what was merged when that was the ans
     assert.deepEqual(lineOf([{ ...sent, merged: ['example/garden-app#7'] }]), ['go: Merged example/garden-app#7'])
   }))
 
-test('the bots in one line: how many threads, what is stalled and what is new', () =>
+test('a thread of one item says under its name how far its request is', () =>
   inLanguage('en', () => {
-    let shown = 0
-    const stalled = {
-      ...working,
-      stalled: { kind: 'quiet' as const, at: NOW - DAY, nudgedAt: null, autoNudged: false }
-    }
-    const views = [stalled, bin].map((one) => threadView(threadOf(one), board([one])))
-    const drawn = draw(BotsLine({ views, onShow: () => shown++ }))
-    assert.match(textOf(drawn), /Bots' turn: 2 threads\s*1 stalled/)
-    press(findAll(drawn, withClass('link'))[0]!)
-    assert.equal(shown, 1)
+    const note = (one: BotItem) => draw(ThreadNote({ view: threadView(threadOf(one), board([one])) }))
+    assert.equal(textOf(note(bin)), '')
+    assert.match(textOf(note(working)), /12 of 17 steps done/)
   }))
 
-test('an open thread says the item it is on when it is called otherwise, and how far its request is', () =>
+test('the head of a thread says its name, its bots, how far it is and what waits on you, and no item number', () =>
   inLanguage('en', () => {
-    const note = (one: BotItem, fields: Partial<Thread> = {}) => {
-      const thread = { ...threadOf(one), ...fields }
-      return draw(ThreadNote({ view: threadView(thread, board([one], [thread])), item: one }))
+    const closed = (one: BotItem, status: 'done' | 'canceled' = 'done') => ({ one, closed: { status, at: NOW } })
+    const head = (items: BotItem[], gone: ReturnType<typeof closed>[] = [], name: string | null = null) => {
+      const whole = threadOf(...items, ...gone.map(({ one }) => one))
+      const ends = new Map(gone.map(({ one, closed: end }) => [itemKey(one), end]))
+      const thread = {
+        ...whole,
+        name,
+        items: whole.items.map((one) => ({ ...one, closed: ends.get(itemKey(one)) ?? null }))
+      }
+      const view = threadView(thread, board(items, [thread]))
+      const parts = [{ text: '2 questions, 1 new', tone: 'need' as const }]
+      return draw(ThreadHead({ view, parts, colors: {}, acts: null, onFold: no }))
     }
-    assert.equal(textOf(note(bin)), '')
-    assert.match(textOf(note(bin, { name: 'Bins' })), /Item: 60 Pick a bin icon/)
-    assert.match(textOf(note(working)), /12 of 17 steps done/)
+    const [swap, count, date] = [71, 65, 58].map((number) => item({ number, bot: 'Seed Keeper' }))
+    const drawn = head([bin, swap!], [closed(count!), closed(date!, 'canceled')], 'Spring open day')
+    const text = textOf(drawn).replace(/\s+/g, ' ')
+    assert.match(text, /Spring open day.*Garden Builder.*Seed Keeper.*1 of 3 items done.*2 questions, 1 new/)
+    assert.equal(findAll(drawn, withClass('number')).length, 0)
+    assert.match(textOf(head([beds, bin])), /12 of 17 steps done/, 'the steps of the request it comes from')
+    assert.equal(findAll(head([beds, bin]), withClass('name')).length, 0, 'one bot is named on the item')
+    assert.equal(textOf(head([bin], [], 'Bins')).trim(), 'Bins', 'one item in a thread with a name: only that')
   }))
 
 test('all that changes a thread is in one form: the name typed, the bot title, its items, the pin', () =>
@@ -286,7 +301,7 @@ test('the item list opens an item, takes one out, and names the bots when there 
         onTakeOut: (one) => pressed.push(`out ${itemKey(one)}`)
       })
     )
-    assert.match(textOf(drawn), /42.*Arrange beds.*Garden Builder.*60.*Pick a bin icon.*Seed Keeper/s)
+    assert.match(textOf(drawn), /42.*Garden Builder.*Arrange beds.*60.*Seed Keeper.*Pick a bin icon/s)
     press(findAll(drawn, withClass('link')).find((one) => textOf([one]) === 'Pick a bin icon')!)
     press(findAll(drawn, labelled('Take Arrange beds out of this thread'))[0]!)
     assert.deepEqual(pressed, ['open Seed Keeper#60', 'out Garden Builder#42'])
@@ -299,6 +314,41 @@ test('the item list opens an item, takes one out, and names the bots when there 
       })
     )
     assert.ok(!/Garden Builder/.test(textOf(alone)))
+  }))
+
+test('the list marks the item open above it, says which question is new, and folds the older closed ones', () =>
+  inLanguage('en', () => {
+    const gone = [1, 2, 3, 4, 5].map((number) => item({ number, bot: GARDEN, title: `Old ${number}` }))
+    const whole = threadOf(beds, bin, ...gone)
+    const thread = {
+      ...whole,
+      items: whole.items.map((one) => ({
+        ...one,
+        closed: one.number <= 5 ? { status: 'done' as const, at: NOW - one.number * DAY } : null
+      }))
+    }
+    const view = threadView(thread, board([beds, bin], [thread]))
+    let pressed = 0
+    const list = (older: boolean) =>
+      draw(
+        ItemList({
+          view,
+          now: NOW,
+          onOpenItem: no,
+          here: itemKey(beds),
+          fresh: (one: BotItem) => one.number === 60,
+          older,
+          onOlder: () => pressed++
+        })
+      )
+    const text = (older: boolean) => textOf(list(older)).replace(/\s+/g, ' ')
+    assert.match(text(false), /In this thread 7.*Arrange beds.*Open above.*Pick a bin icon.*New question.*Done 5/)
+    assert.match(text(false), /Old 1.*Old 2.*Old 3.*2 older/)
+    assert.ok(!/Old 4/.test(text(false)))
+    assert.match(text(true), /Old 4.*Old 5/)
+    assert.equal(findAll(list(false), withClass('item-link')).length, 1, 'the open one has no press')
+    press(findAll(list(false), withClass('older'))[0]!)
+    assert.equal(pressed, 1)
   }))
 
 test('what a bot of the thread opened since is offered: Add, Leave out, one line per bot', () =>
@@ -332,15 +382,14 @@ test('what a bot of the thread opened since is offered: Add, Leave out, one line
     assert.deepEqual(show([]), [])
   }))
 
-test('every row offers the pin, and the plus once there is a thread to add to', () =>
+test('the card of an item in no thread offers the pin, and the plus once there is a thread to add to', () =>
   inLanguage('en', () => {
     const acts = (threads: number) =>
-      findAll(
-        draw(RowActs({ title: 'Beds', threads, choosing: null, onAdd: no, onPin: no })),
-        (node) => node.type === 'button'
-      ).map((node) => node.props['aria-label'])
-    assert.deepEqual(acts(0), ['Pin Beds as a new thread'])
-    assert.deepEqual(acts(2), ['Add Beds to a thread', 'Pin Beds as a new thread'])
+      findAll(draw(RowActs({ threads, choosing: null, onAdd: no, onPin: no })), (node) => node.type === 'button').map(
+        (node) => textOf([node])
+      )
+    assert.deepEqual(acts(0), ['Pin as a new thread'])
+    assert.deepEqual(acts(2), ['Add to a thread', 'Pin as a new thread'])
   }))
 
 test('the thread is chosen by a press or its digit, and the keys stay inside the chooser', () =>
@@ -414,6 +463,7 @@ function drawnThread(
     now: NOW,
     colors: {},
     open: expanded,
+    list: items.length > 1 ? html`<${ItemList} view=${view} now=${NOW} onOpenItem=${no} />` : null,
     edit: null,
     onEdit: no,
     onOpenItem: no,
@@ -521,14 +571,10 @@ test('a key acts on the row it is pressed on; from the parts of a card, J and K 
     drawnThread([beds, bin], true, { detail: { status: 'ready', detail } }, (root) => {
       const [row] = root.all('.item')
       const rows = (node: MountedNode) => keyRows(node as unknown as HTMLElement) as unknown as Record<string, unknown>
-      assert.deepEqual(rows(row!), { own: row, from: row, onRow: true })
+      assert.deepEqual(rows(row!), { own: row, from: row })
       const other = root.all('.item-link')[0]!
-      assert.deepEqual(rows(other), { own: null, from: row, onRow: false }, 'the keys never act on another item')
+      assert.deepEqual(rows(other), { own: null, from: row }, 'the keys never act on another item')
       const snooze = root.all('.act')[0]!
-      assert.deepEqual(
-        rows(snooze),
-        { own: row, from: row, onRow: false },
-        'Enter on a button beside the row presses it'
-      )
+      assert.deepEqual(rows(snooze), { own: row, from: row }, 'Enter on a button beside the row presses it')
     })
   }))

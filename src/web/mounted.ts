@@ -55,6 +55,9 @@ export class MountedNode {
   setAttribute(name: string, value: unknown) {
     this.attributes[name] = String(value)
   }
+  getAttribute(name: string) {
+    return this.attributes[name] ?? null
+  }
   removeAttribute(name: string) {
     delete this.attributes[name]
   }
@@ -115,6 +118,9 @@ export class MountedNode {
   }
   contains(node: MountedNode | null): boolean {
     return !!node && (node === this || this.contains(node.parentNode))
+  }
+  get isConnected(): boolean {
+    return this.parentNode ? this.parentNode.isConnected : this.childNodes.some((one) => one.localName === 'body')
   }
   focus() {
     ;(globalThis.document as unknown as { activeElement: MountedNode }).activeElement = this

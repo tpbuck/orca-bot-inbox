@@ -8,7 +8,6 @@ import type { BotItem, FocusRequest, ItemDetail, PrQuality } from '../protocol'
 import { MAX_REPLY, plainText } from '../detail'
 import { readyPrs, saysMerged, type MergeablePr } from '../merge'
 import type { Hue } from '../topic'
-import { BriefWhy } from './brief-view'
 import type { DetailState } from './details'
 import {
   answersOf,
@@ -25,7 +24,10 @@ import {
   type Answer,
   type Draft
 } from './drafts'
+import type { QuestionFile } from '../files'
 import { evidenceLabel, Later, Why } from './evidence-view'
+import { withoutFileLines } from './files-view'
+import { SmallPictures } from './pictures-view'
 import { Icon } from './icon'
 import { isTypedIn } from './keys'
 import { InlineOrTable, LinkedText } from './markdown-view'
@@ -54,14 +56,17 @@ export type QuickState = 'pending' | 'sending' | 'sent' | { error: string }
 /** The merges a card asked about, and the steps of one: a press asks, the confirm merges. */
 export type MergeActions = { entries: MergeEntry[]; onStep: (pr: MergeablePr, step: MergeStep) => void }
 
-/** What a card shows of its evidence, by the room the panel has. */
-export type EvidenceHere = {
-  /** Its link opens the part beside the question rather than under it. */
-  beside: boolean
-  /** That part is open now. */
-  open: boolean
-  onToggle: () => void
-}
+/** Where the details of a card are, by the room the panel has: in a column of their own, or in the card by a press. */
+export type EvidenceHere =
+  | {
+      beside: true
+      onFile: (file: QuestionFile) => void
+      /** Brings the pictures into view there. */
+      onPictures: () => void
+      /** The keyboard goes there. */
+      onGo: () => void
+    }
+  | { beside: false; open: boolean; onToggle: () => void }
 
 const dayLabel = (at: number) => t().dayLabel(at)
 
@@ -152,15 +157,6 @@ function Snooze({
   </span>`
 }
 
-/** The detail's first line after the bot's name: what the bot does with the card now. */
-function waitLine(item: BotItem): string {
-  const line = t().panel.waitLine
-  if (item.status === 'needs_you') return line.needsYou
-  if (item.status === 'waiting') return item.answeredAt ? line.answered : line.waiting
-  if (item.status === 'in_progress') return line.working
-  return line.planned
-}
-
 /** Whether the middle of the element can be seen: on screen, and with nothing over it. */
 function inView(element: Element | null | undefined): boolean {
   if (!element) return false
@@ -170,24 +166,18 @@ function inView(element: Element | null | undefined): boolean {
 
 /**
  * Whether a key pressed on `target` is for that open question, never one out of sight: the keyboard is in its
- * card or, when it is on nothing, this is the only one in view, or the only one that is yours beside one of
- * the bots'.
+ * card or on nothing.
  */
 function hasKeys(block: HTMLElement, target: HTMLElement): boolean {
-  const seen = (one: HTMLElement) => inView(one.querySelector('.q'))
-  if (!seen(block)) return false
+  if (!inView(block.querySelector('.q'))) return false
   const card = target.closest('li.expanded')
   if (card) return card.contains(block)
-  if (target.closest('button, a, summary, [tabindex]')) return false
-  const all = [...document.querySelectorAll<HTMLElement>('.ask-block.open')].filter(seen)
-  const yours = all.filter((one) => !one.closest('.bots'))
-  return all.length === 1 || (yours.length === 1 && yours[0] === block)
+  return !target.closest('button, a, summary, [tabindex]')
 }
 
 export function Detail({
   item,
   room,
-  inThread = false,
   state,
   openNote,
   quick,
@@ -201,7 +191,6 @@ export function Detail({
   onSnooze,
   onOpenChat,
   folds = [],
-  colors,
   quality,
   merge,
   foot = null
@@ -209,8 +198,6 @@ export function Detail({
   item: BotItem
   /** The group whose room the item was raised in, by name. */
   room: string | null
-  /** In the card of a pinned thread or under a row whose head names the bot. */
-  inThread?: boolean
   state: DetailState | undefined
   openNote: string | null
   /** The answer given from this panel, while it waits out its undo delay, leaves, or is refused. */
@@ -228,8 +215,6 @@ export function Detail({
   onSnooze: (until: number | null) => void
   onOpenChat: () => void
   folds?: FocusRequest['open']
-  /** The colours the Bot colors setting chooses, by name in lower case. */
-  colors: Readonly<Record<string, Hue>>
   /** The checks of the item's pull requests and what they do to the code health counts: shown beside them. */
   quality: PrQuality[]
   merge: MergeActions
@@ -448,7 +433,6 @@ export function Detail({
     </div>`
 
   const asksNow = asks.length > 0
-  const { brief } = detail
   const several = asks.length > 1
   // with a merge to make that a reply only reports, the button is the press to make: the replies stay plain
   const readyFirst =
@@ -480,13 +464,28 @@ export function Detail({
           ${t().merge.iMerged}
         </button>`
       : null
+  const fits = replaced ? answersOf(carried(draft, detail.questionId, detail.decisions, now)).length : 0
+  const label = asksNow || evidence.beside ? evidenceLabel(item, detail) : null
+  const later = !evidence.beside && (evidence.open || !asksNow)
+  const onFile = evidence.beside ? evidence.onFile : null
+  // in the card, the evidence opens under the replies: the picture pressed comes into view
+  const showPicture = () => {
+    if (evidence.beside) return evidence.onPictures()
+    if (!evidence.open) evidence.onToggle()
+    setTimeout(() => rootRef.current?.querySelector('.ev-pictures')?.scrollIntoView({ block: 'nearest' }), 100)
+  }
   // always here, whatever stands beside: the card keeps its height. What the brief says of questions not on the card
   // yet is said with the rest of it, marked as about those
-  const reasons = html`${brief && !replaced ? html`<${BriefWhy} brief=${brief} />` : null}
-    <${Why} item=${item} detail=${detail} newer=${replaced} />`
-  const fits = replaced ? answersOf(carried(draft, detail.questionId, detail.decisions, now)).length : 0
-  const link = asksNow || evidence.beside ? evidenceLabel(item, detail) : null
-  const later = !evidence.beside && (evidence.open || !asksNow)
+  const reasons = html`<${Why} item=${item} detail=${detail} newer=${replaced} onFile=${onFile} /> ${
+      label && detail.pictures.length
+        ? html`<${SmallPictures}
+            item=${item}
+            pictures=${detail.pictures}
+            shown=${evidence.beside || evidence.open}
+            onShow=${showPicture}
+          />`
+        : null
+    }`
   const sendNow =
     canAnswer && !picking && !failed && !replaced && several && held.length > 0 && openIndex !== null && reopened < 0
       ? html`<button class="act" onClick=${() => leave(draft)}>
@@ -567,6 +566,8 @@ export function Detail({
         ${goesAlong ? html`<span class="muted small" role="status">${goesAlong}</span>` : null}
       </div>`
   }
+  /** The question less the names of its files, whose buttons stand under it, unless it is only those. */
+  const shownAsk = (question: string) => withoutFileLines(question, detail.files.attached) || question
   const openBlock = (index: number) => {
     const ask = asks[index]!
     const changing = reopened >= 0
@@ -576,7 +577,7 @@ export function Detail({
       <p class="q-at">
         ${changing ? turn.changing(index + 1, asks.length) : several ? turn.questionOf(index + 1, asks.length) : null}
       </p>
-      <div class="q"><${InlineOrTable} source=${ask.question} /></div>
+      <div class="q"><${InlineOrTable} source=${shownAsk(ask.question)} /></div>
       ${reasons}
       ${
         isSeveral(ask)
@@ -701,19 +702,6 @@ export function Detail({
     </p>
     ${saidBefore.length ? html`<${YouSaid} answer=${{ at: item.yourAnswer!.at, answers: saidBefore }} now=${now} />` : null}
     <section class="decision" aria-label=${asksNow ? strings.botAsks : strings.itemStands}>
-      ${
-        inThread
-          ? null
-          : html`<p class="who">
-              <span class=${`dot ${item.status}`}></span
-              ><${NamePill}
-                name=${item.bot}
-                label=${room ? strings.inGroup(item.bot, room) : item.bot}
-                colors=${colors}
-              />
-              ${waitLine(item)}
-            </p>`
-      }
       ${mergeButtons}
       ${
         replaced
@@ -761,25 +749,23 @@ export function Detail({
           : null
       }
       ${
-        link
-          ? html`<button
-              class=${`act evidence-link${evidence.open ? ' on' : ''}`}
-              aria-expanded=${evidence.open}
-              onClick=${evidence.onToggle}
-            >
-              ${
-                evidence.beside
-                  ? html`<${Icon} name="beside" size=${13} />`
-                  : html`<span class="chevron"><${Icon} name="chevron" size=${12} /></span>`
-              }${link}
-            </button>`
-          : null
+        evidence.beside
+          ? html`<button class="act to-details" onClick=${evidence.onGo}>${turn.toDetails}</button>`
+          : label
+            ? html`<button
+                class=${`act evidence-link${evidence.open ? ' on' : ''}`}
+                aria-expanded=${evidence.open}
+                onClick=${evidence.onToggle}
+              >
+                <span class="chevron"><${Icon} name="chevron" size=${12} /></span>${label}
+              </button>`
+            : null
       }
       ${foot}
     </div>
-    ${later ? html`<${Later} item=${item} detail=${detail} quality=${quality} folds=${folds} />` : null}
+    ${later ? html`<${Later} item=${item} detail=${detail} quality=${quality} folds=${folds} onFile=${onFile} />` : null}
     ${
-      later && link
+      later && label
         ? html`<div class="to-replies">
             <button
               class="small-button"

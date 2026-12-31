@@ -1,17 +1,20 @@
 // The evidence of a question: what is read before deciding, always in full and in the card itself, and what can wait
-// (pictures, pull requests, how to undo it, history), which on a wide panel stands beside the question.
+// (pictures, pull requests, how to undo it, history): its details, in a column of their own on a wide panel, and in the
+// card by a press on a narrow one.
 import { html, useState } from '../vendor/preact.mjs'
 import type { BotItem, FocusRequest, ItemDetail, LinkedPr, PrQuality } from '../protocol'
 import { briefParts } from '../brief'
 import { language, t } from '../i18n'
-import { descriptionOpensFirst } from './details'
+import { descriptionOpensFirst, type DetailState } from './details'
 import { BriefFirst, BriefLater, BriefScope, BriefWhy } from './brief-view'
-import { QuestionFiles } from './files-view'
+import type { QuestionFile } from '../files'
+import type { Hue } from '../topic'
+import { FileBeside, QuestionFiles, TextWithFiles, withoutFileLines, type OpenBeside } from './files-view'
 import { HistoryEvent } from './history-view'
 import { Icon } from './icon'
 import { Markdown } from './markdown-view'
-import { FactoryChecks } from './meta-view'
-import { QuestionPictures, type PictureLayout } from './pictures-view'
+import { FactoryChecks, ItemNumber, NamePill } from './meta-view'
+import { QuestionPictures } from './pictures-view'
 import { prSummary } from './view'
 
 /** The events of the history shown before the older ones. */
@@ -90,51 +93,67 @@ function PullRequests({ prs }: { prs: LinkedPr[] }) {
 }
 
 /**
- * What explains the question, in full: the brief's risk, yes and no, and situation; without a brief, all its bot
- * wrote. Nothing here folds. `newer`: the bot asks something else than the card still shows.
+ * What explains the question, in full: the brief's situation, risk, yes and no; without a brief, all its bot
+ * wrote. Its files come first, to stand right under the question. Nothing here folds. `newer`: the bot asks
+ * something else than the card still shows.
  */
-export function Why({ item, detail, newer = false }: { item: BotItem; detail: ItemDetail; newer?: boolean }) {
+export function Why({
+  item,
+  detail,
+  newer = false,
+  onFile
+}: {
+  item: BotItem
+  detail: ItemDetail
+  newer?: boolean
+  onFile: OpenBeside
+}) {
   const { brief, explanation, decisions, files } = detail
-  const attached = html`${files.attached.length ? html`<${QuestionFiles} item=${item} files=${files.attached} />` : null}
-  ${files.names.map(
+  const attached = files.attached.length
+    ? html`<${QuestionFiles} item=${item} files=${files.attached} onOpen=${onFile} />`
+    : null
+  const elsewhere = files.names.map(
     (name) => html`<p key=${name} class="muted small file-why">${t().panel.fileElsewhere(name, files.on)}</p>`
-  )}`
+  )
   const about = newer ? html`<p class="muted small">${t().turn.aboutNew}</p>` : null
   if (brief)
-    return html`${about}
+    return html`${about}${attached} ${newer ? null : html`<${BriefWhy} brief=${brief} />`}
       <div class="why-first">
         ${newer ? html`<${BriefWhy} brief=${brief} />` : null}
         <${BriefScope} brief=${brief} />
-        <${BriefFirst} brief=${brief} />
-        ${attached}
+        <${BriefFirst} brief=${brief} draw=${withFiles(item, files.attached, onFile)} />
+        ${elsewhere}
       </div>`
-  return explanation
-    ? html`${about}
-        <div class=${`explanation${decisions.length ? '' : ' news'}`}><${Markdown} source=${explanation} /></div>
-        ${attached}`
-    : attached
+  const said = explanation && withoutFileLines(explanation, files.attached)
+  return html`${said ? about : null}${attached}
+  ${said ? html`<div class=${`explanation${decisions.length ? '' : ' news'}`}><${Markdown} source=${said} /></div>` : null}
+  ${elsewhere}`
 }
+
+/** Draws a text of the brief with a button where a line only names a file the panel can open. */
+const withFiles = (item: BotItem, files: ItemDetail['files']['attached'], onOpen: OpenBeside) => (source: string) =>
+  html`<${TextWithFiles} source=${source} item=${item} files=${files} onOpen=${onOpen} />`
 
 type LaterProps = {
   item: BotItem
   detail: ItemDetail
   quality: PrQuality[]
   folds?: FocusRequest['open']
-  layout?: PictureLayout
+  onFile: OpenBeside
 }
 
-const Pictures = ({ item, detail, layout = 'one' }: Pick<LaterProps, 'item' | 'detail' | 'layout'>) =>
+const Pictures = ({ item, detail }: Pick<LaterProps, 'item' | 'detail'>) =>
   detail.pictures.length
     ? html`<section class="ev-pictures">
         <h3 class="brief-h">
           ${t().turn.pictures(detail.pictures.length)}<span class="muted ev-hint">${t().turn.enlarge}</span>
         </h3>
-        <${QuestionPictures} item=${item} pictures=${detail.pictures} layout=${layout} />
+        <${QuestionPictures} item=${item} pictures=${detail.pictures} />
       </section>`
     : null
 
 /** The pull requests and their checks, how we'd notice and undo it, the links, the description and the history. */
-function Rest({ item, detail, quality, folds = [] }: LaterProps) {
+function Rest({ item, detail, quality, folds = [], onFile }: LaterProps) {
   const strings = t().panel
   const [descriptionOpen, setDescriptionOpen] = useState<boolean | null>(folds.includes('detail') ? true : null)
   const [historyOpen, setHistoryOpen] = useState<boolean | null>(folds.includes('history') ? true : null)
@@ -146,7 +165,7 @@ function Rest({ item, detail, quality, folds = [] }: LaterProps) {
   const now = Date.now()
   return html`<${PullRequests} prs=${item.prs} />
     <${FactoryChecks} prs=${item.prs} qualities=${quality} />
-    ${detail.brief ? html`<${BriefLater} brief=${detail.brief} />` : null}
+    ${detail.brief ? html`<${BriefLater} brief=${detail.brief} draw=${withFiles(item, detail.files.attached, onFile)} />` : null}
     ${
       detail.description
         ? html`<${Fold}
@@ -185,7 +204,7 @@ function Rest({ item, detail, quality, folds = [] }: LaterProps) {
 export const Later = (props: LaterProps) =>
   html`<div class="later"><${Pictures} ...${props} /><${Rest} ...${props} /></div>`
 
-/** What the evidence holds, by name: "4 pictures, 1 pull request and history"; null when there is none. */
+/** What the details hold, by name: "4 pictures, 1 pull request and history"; null when there is none. */
 export function evidenceLabel(item: Pick<BotItem, 'prs'>, detail: ItemDetail): string | null {
   const strings = t().turn
   const later = detail.brief && briefParts(detail.brief).later
@@ -200,34 +219,55 @@ export function evidenceLabel(item: Pick<BotItem, 'prs'>, detail: ItemDetail): s
   return list[0]!.toUpperCase() + list.slice(1)
 }
 
-/** Whether a wide panel opens the evidence by itself: its question is explained or has pictures, and there is some. */
-export const opensByItself = (item: Pick<BotItem, 'prs'>, detail: ItemDetail) =>
-  (detail.brief !== null || detail.explanation !== null || detail.pictures.length > 0) &&
-  evidenceLabel(item, detail) !== null
-
-/** The evidence beside its question, with its own scroll: text and pictures next to each other where there is room. */
-export function EvidencePane({
-  onClose,
-  split,
-  detail,
+/** The details of the open item in their own column, with a scroll of its own; a file of it opens in their place. */
+export function DetailsBeside({
+  item,
+  room,
+  state,
+  file,
+  onFileClosed,
+  onLeave,
+  colors,
   ...props
-}: LaterProps & {
-  /** Room for the pictures beside the text, all of them at once. */
-  split: boolean
-  onClose: () => void
+}: Omit<LaterProps, 'detail'> & {
+  /** The group whose room it was raised in, by name. */
+  room: string | null
+  state: DetailState | undefined
+  file: QuestionFile | null
+  onFileClosed: () => void
+  /** Escape: the keyboard goes back to the card. */
+  onLeave: () => void
+  colors: Readonly<Record<string, Hue>>
 }) {
-  const strings = t().turn
-  const { item } = props
-  const beside = split && detail.pictures.length > 0
-  const pictures = html`<${Pictures} item=${item} detail=${detail} layout=${beside ? 'all' : 'one'} />`
-  return html`<section class="evidence" aria-label=${strings.evidence}>
+  const detail = state?.status === 'ready' ? state.detail : null
+  const body = !detail
+    ? state?.status === 'failed'
+      ? null
+      : html`<div class="skeleton small" role="status" aria-label=${t().panel.loadingItem}></div>`
+    : evidenceLabel(item, detail) === null
+      ? html`<p class="muted">${t().turn.noDetails}</p>`
+      : html`<${Pictures} item=${item} detail=${detail} /><${Rest} item=${item} detail=${detail} ...${props} />`
+  return html`<section class="evidence" aria-label=${t().turn.details}>
     <div class="ev-head">
-      <b>${strings.evidence}</b><span class="muted">${strings.evidenceFor(item.bot)}</span
-      ><button class="link" onClick=${onClose}>${strings.close}</button>
+      <${ItemNumber} number=${item.number} /><${NamePill}
+        name=${item.bot}
+        label=${room ? t().panel.inGroup(item.bot, room) : item.bot}
+        colors=${colors}
+      />
+      <b class="clamp2">${item.title}</b>
     </div>
-    <div class=${`ev-body${beside ? ' split' : ''}`}>
-      <div class="ev-text">${beside ? null : pictures}<${Rest} ...${props} detail=${detail} /></div>
-      ${beside ? pictures : null}
+    ${file ? html`<${FileBeside} key=${file.id} item=${item} file=${file} onClosed=${onFileClosed} />` : null}
+    <div
+      class="ev-body"
+      tabindex="-1"
+      hidden=${file !== null}
+      onKeyDown=${(event: KeyboardEvent) => {
+        if (event.key !== 'Escape') return
+        event.stopPropagation()
+        onLeave()
+      }}
+    >
+      ${body}
     </div>
   </section>`
 }

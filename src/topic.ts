@@ -44,9 +44,6 @@ export function topicOf(item: { scope: string | null; bot: string }, areas: Read
 export const areasOf = (setting: unknown): Record<string, string> =>
   parsePairs(typeof setting === 'string' ? setting : DEFAULT_AREAS)
 
-/** A bot named like the topic, whatever the case: the row names it once. */
-export const sameName = (topic: string, bot: string) => botKey(topic) === botKey(bot)
-
 /** The colours bot and topic names can take, by the word the Bot colors setting names them with. */
 export const HUES = ['blue', 'green', 'pink', 'purple', 'orange', 'teal', 'yellow', 'red', 'grey'] as const
 export type Hue = (typeof HUES)[number]

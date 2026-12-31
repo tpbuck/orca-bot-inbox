@@ -144,11 +144,3 @@ export function buildRequests(board: Board, now: number): RequestsView {
     )
   return { open, released }
 }
-
-/** The request an item belongs to, by the request's own title; its own line's title when Bot Inbox cannot see it. */
-export function partOfLine(entry: BotItem, board: Board): { title: string; found: boolean } | null {
-  if (!entry.partOf) return null
-  const uid = entry.partOf.uid
-  const request = [...board.items, ...board.closed].find((other) => other.request && other.uid === uid)
-  return request ? { title: request.title, found: true } : { title: entry.partOf.title, found: false }
-}

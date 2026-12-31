@@ -5,6 +5,8 @@ import {
   attachmentOf,
   label,
   pictureType,
+  lastQuestionComments,
+  latestComment,
   questionComments,
   typeIn,
   type RawEvent,
@@ -96,5 +98,11 @@ function filesOf(event: RawEvent): AttachedFile[] {
   })
 }
 
-/** The files the panel can open of the question the item asks now, from what Orca gives, its paths untouched. */
-export const questionFiles = (raw: RawPictures): AttachedFile[] => questionComments(raw).flatMap(filesOf)
+/**
+ * The files the panel can open, from what Orca gives, its paths untouched: those of the question the item asks now, or
+ * once it asks nothing, of its last question and of the bot's latest comment, which its card shows.
+ */
+export function questionFiles(raw: RawPictures): AttachedFile[] {
+  if (raw.item?.status === 'needs_you') return questionComments(raw).flatMap(filesOf)
+  return [...new Set([...lastQuestionComments(raw), ...latestComment(raw)])].flatMap(filesOf)
+}

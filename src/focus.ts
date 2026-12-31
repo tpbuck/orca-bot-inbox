@@ -281,6 +281,16 @@ export function threadView(thread: Thread, board: Board, answering: readonly Ite
   }
 }
 
+/** Items by what they need, as a card lists them: the question open the longest first, else what moved or closed last. */
+export const inOrder = (entries: readonly ThreadEntry[]): ThreadEntry[] => {
+  const last = (one: ThreadEntry) => one.item?.activityAt ?? one.closed?.at ?? 0
+  return [...entries].sort(
+    (a, b) =>
+      STATES.indexOf(a.state) - STATES.indexOf(b.state) ||
+      (a.state === 'you' ? a.item!.createdAt - b.item!.createdAt : last(b) - last(a))
+  )
+}
+
 /** A question to answer, a pull request to merge among them: the thread waits on the person. */
 export const isYourTurn = ({ state }: Pick<ThreadView, 'state'>) => state === 'you'
 
@@ -290,17 +300,9 @@ export const turnsOf = (views: readonly ThreadView[]) => ({
   bots: views.filter((view) => !isYourTurn(view))
 })
 
-/** The item whose card is open while it waits on the person, so that nothing is swapped under them; else null. */
-export const stillYours = (yours: readonly ThreadView[], key: ItemKey | null): ItemKey | null =>
-  yours.some((view) => view.entries.some((one) => isYourTurn(one) && itemKey(one) === key)) ? key : null
-
-/** The item open by itself where there is room for one: that of the first thread of yours. */
-export const openByItself = ([first]: readonly ThreadView[]): ItemKey | null =>
-  first?.shown ? itemKey(first.shown) : null
-
 /**
- * The item a card shows: one whose answer can still be taken back, for its Undo, else the one unfolded
- * in it, else the one that matters most.
+ * The item a card shows: the one unfolded in it, else one whose answer can still be taken back, for its Undo, else
+ * the one that matters most.
  */
 export function itemOnCard(
   view: ThreadView,
@@ -308,7 +310,7 @@ export function itemOnCard(
   expanded: ItemKey | null
 ): BotItem | null {
   const items = view.entries.flatMap((one) => one.item ?? [])
-  return items.find(leaving) ?? items.find((one) => itemKey(one) === expanded) ?? view.shown
+  return items.find((one) => itemKey(one) === expanded) ?? items.find(leaving) ?? view.shown
 }
 
 function straysOf(thread: Thread, board: Board): ThreadView['strays'] {
@@ -348,41 +350,34 @@ export function restOf(board: Board): Board {
 export const needsYouNow = (item: BotItem, board: Pick<Board, 'loadedAt'>): boolean =>
   !isSnoozed(item, board.loadedAt) && asksForYou(item)
 
-/** Where an item not pinned that waits on the person is counted: the first that fits, by the times recorded alone. */
-export type PileKind = 'ready' | 'recent' | 'quiet' | 'questions'
-export const PILES: readonly PileKind[] = ['ready', 'recent', 'quiet', 'questions']
-
-/** Each in one pile only; the recent ones are those of the last hour and those earlier today. */
-export type Piles = Record<PileKind, BotItem[]> & { lastHour: number; earlier: number }
-
-/** How many items the piles hold together. */
-export const countOf = (piles: Piles) => PILES.reduce((sum, kind) => sum + piles[kind].length, 0)
+/** The groups of the list, in its order: what waits on the person, which the filters name, then the rest. */
+export const FILTERS = ['ready', 'lastHour', 'earlier', 'quiet', 'questions'] as const
+export const GROUPS = [...FILTERS, 'stalled', 'working', 'waiting', 'planned', 'snoozed'] as const
+export type FilterKind = (typeof FILTERS)[number]
+export type GroupKind = (typeof GROUPS)[number]
 
 const HOUR = 3_600_000
 const QUIET_AFTER = 5 * 24 * HOUR
 
-/** The part of what is recent that time falls in: the last hour first, even from before midnight. */
-export function recentPart(at: number, now: number): 'lastHour' | 'earlier' | null {
+/** The group of a question by its age, from the times recorded alone: the last hour reaches into yesterday. */
+function byAge(at: number, now: number): FilterKind {
   if (now - at <= HOUR) return 'lastHour'
-  return at >= new Date(new Date(now).toDateString()).getTime() ? 'earlier' : null
+  if (at >= new Date(new Date(now).toDateString()).getTime()) return 'earlier'
+  return now - at >= QUIET_AFTER ? 'quiet' : 'questions'
 }
 
-/** The order of a pile's list: the latest first, but what is quiet the longest first. */
-export const pileOrder = (kind: PileKind, a: number, b: number) => (kind === 'quiet' ? a - b : b - a)
-
-/** The piles at that time, whenever the board was read. */
-export function pilesOf(board: Board, now: number): Piles {
+/** The one group an item is in at that time, whenever the board was read. */
+export function groupOf(item: BotItem, board: Board, now: number): GroupKind {
   const live = { ...board, loadedAt: now }
-  const piles: Piles = { ready: [], recent: [], quiet: [], questions: [], lastHour: 0, earlier: 0 }
-  for (const item of restOf(live).items) {
-    if (!needsYouNow(item, live)) continue
-    const part = recentPart(item.activityAt, now)
-    if (readyOn(item, live).length) piles.ready.push(item)
-    else if (part) {
-      piles.recent.push(item)
-      piles[part]++
-    } else piles[now - item.activityAt >= QUIET_AFTER ? 'quiet' : 'questions'].push(item)
-  }
-  for (const kind of PILES) piles[kind].sort((a, b) => pileOrder(kind, a.activityAt, b.activityAt))
-  return piles
+  if (readyOn(item, live).length) return 'ready'
+  const turn = turnOf(item, live)
+  if (turn === 'you') return byAge(item.activityAt, now)
+  return turn === 'stalled' || turn === 'working' || turn === 'planned' || turn === 'snoozed' ? turn : 'waiting'
+}
+
+/** The order inside a group: the latest first, but the quiet the longest and the snoozed the soonest back. */
+export function byGroup(kind: GroupKind, a: BotItem, b: BotItem): number {
+  const latest = b.activityAt - a.activityAt || b.number - a.number
+  if (kind === 'snoozed') return (a.snoozedUntil ?? 0) - (b.snoozedUntil ?? 0) || latest
+  return kind === 'quiet' ? a.activityAt - b.activityAt || latest : latest
 }

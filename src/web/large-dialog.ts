@@ -6,10 +6,12 @@ import { html, useEffect, useRef } from '../vendor/preact.mjs'
 const QUIET_MS = 1_000
 
 /** Keeps the keys from the panel until none was pressed for a moment: what is typed on, or a key held down, was for what closed. */
-function keepKeysQuiet() {
+export function keepKeysQuiet() {
   let last = Date.now()
   const hush = (event: KeyboardEvent) => {
     if (Date.now() - last >= QUIET_MS) return globalThis.removeEventListener('keydown', hush, true)
+    // a file opened meanwhile beside its card takes its own, and lets none through to the panel
+    if ((event.target as HTMLElement).closest('.open-file')) return
     last = Date.now()
     event.stopPropagation()
   }

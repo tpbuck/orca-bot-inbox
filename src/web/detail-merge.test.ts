@@ -110,7 +110,7 @@ const inBox = (root: MountedNode) =>
 test('Merge comes first in the card, before the question that waits for it, and nowhere else', () => {
   card({ detail: { brief: BRIEF } }, (root) => {
     assert.equal(root.all('.merge').length, 1)
-    assert.deepEqual(inBox(root), ['who', 'merge', 'ask-block'])
+    assert.deepEqual(inBox(root), ['merge', 'ask-block'])
   })
 })
 

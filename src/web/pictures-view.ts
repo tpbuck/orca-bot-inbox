@@ -1,10 +1,12 @@
-// The pictures of the question a card asks: thumbnails beside it, read once the card is open, and the
-// large view a press opens over the panel. A picture that can't be read is one line saying why. Names come
+// The pictures of the question a card asks: small above its replies, read once the card is open, one of them large
+// among its evidence, and the large view a press opens over the panel. A picture that can't be read is one line saying why. Names come
 // from bots and are only ever drawn as text; a picture is only ever an <img>, which runs no script.
 import { html, useEffect, useState } from '../vendor/preact.mjs'
+import { itemKey, type ItemKey } from '../items'
 import type { BotItem, ItemAt } from '../protocol'
 import type { Picture, PicturePart } from '../pictures'
 import { t } from '../i18n'
+import { Icon } from './icon'
 import { LargeDialog } from './large-dialog'
 
 /** Why a file does not show: as the worker says it, or a request that failed. */
@@ -79,16 +81,10 @@ export function stepPicture(pictures: readonly Picture[], states: States, id: st
   return seen[(at + by + seen.length) % seen.length]?.id ?? id
 }
 
-/**
- * The pictures beside their question: `all` at once, large, where there is room; else `one` large with the
- * others in a strip under it, a press on which makes it the large one.
- */
-export type PictureLayout = 'all' | 'one'
-
+/** One picture large, with the others in a strip under it, a press on which makes it the large one. */
 export function PictureThumbs({
   pictures,
   states,
-  layout = 'one',
   current = null,
   onPick = () => undefined,
   onOpen,
@@ -97,7 +93,6 @@ export function PictureThumbs({
 }: {
   pictures: readonly Picture[]
   states: States
-  layout?: PictureLayout
   /** The large one; the first that can be seen until another is picked. */
   current?: string | null
   onPick?: (id: string) => void
@@ -138,35 +133,29 @@ export function PictureThumbs({
         ]
       : []
   })
-  return html`<div
-    class=${`pictures ${layout}${drawn.length > 2 ? ' many' : ''}`}
-    role="group"
-    aria-label=${strings.section}
-  >
+  return html`<div class="pictures" role="group" aria-label=${strings.section}>
     ${
-      layout === 'all'
-        ? drawn.map((one) => picture(one))
-        : large &&
-          html`${picture(large, drawn.length > 1 ? strings.count(drawn.indexOf(large) + 1, drawn.length) : null)}
-          ${
-            drawn.length > 1
-              ? html`<div class="picture-strip">
-                  ${drawn.map(({ id, name }) =>
-                    states[id] === undefined
-                      ? html`<div key=${id}>${reading(name)}</div>`
-                      : html`<button
-                          key=${id}
-                          title=${name}
-                          aria-label=${name}
-                          aria-pressed=${id === large.id}
-                          onClick=${() => onPick(id)}
-                        >
-                          ${image(id)}
-                        </button>`
-                  )}
-                </div>`
-              : null
-          }`
+      large &&
+      html`${picture(large, drawn.length > 1 ? strings.count(drawn.indexOf(large) + 1, drawn.length) : null)}
+      ${
+        drawn.length > 1
+          ? html`<div class="picture-strip">
+              ${drawn.map(({ id, name }) =>
+                states[id] === undefined
+                  ? html`<div key=${id}>${reading(name)}</div>`
+                  : html`<button
+                      key=${id}
+                      title=${name}
+                      aria-label=${name}
+                      aria-pressed=${id === large.id}
+                      onClick=${() => onPick(id)}
+                    >
+                      ${image(id)}
+                    </button>`
+              )}
+            </div>`
+          : null
+      }`
     }
     ${refused}
   </div>`
@@ -212,38 +201,108 @@ export function LargePicture({
     }`
 }
 
-/** The question's pictures on an open card: reads them, and opens one large over the panel. */
-export function QuestionPictures({
-  item,
-  pictures,
-  layout = 'one'
-}: {
-  item: Pick<BotItem, 'number' | 'bot' | 'server'>
-  pictures: readonly Picture[]
-  layout?: PictureLayout
-}) {
-  const [current, setCurrent] = useState<string | null>(null)
-  const [states, setStates] = useState<States>({})
-  const [tries, setTries] = useState(0)
-  const [openId, setOpenId] = useState<string | null>(null)
-  const [actual, setActual] = useState(false)
-  const setState = (id: string, state: PictureState) => setStates((all) => ({ ...all, [id]: state }))
-  // the card's detail is read again every few minutes: the same pictures are not
-  useEffect(() => {
-    let open = true
-    const wanted = pictures.map((picture) => picture.id).filter((id) => !states[id] || mayRetry(states[id]!))
-    setStates((all) => Object.fromEntries(Object.entries(all).filter(([id]) => !wanted.includes(id))))
+type Shelf = {
+  states: States
+  /** Those asked for: read, or on their way. */
+  asked: Set<string>
+  /** The large one among the evidence, which a small one picks. */
+  current: string | null
+  /** What redraws each part of the panel that shows them. */
+  shown: Set<() => void>
+}
+/** The pictures of each open card, read once for the small ones and the evidence, and let go with the card. */
+const shelves = new Map<ItemKey, Shelf>()
+
+type PicturesOf = Pick<BotItem, 'number' | 'bot' | 'server'>
+
+function usePictures(item: PicturesOf, pictures: readonly Picture[]) {
+  const key = itemKey(item)
+  const [, count] = useState(0)
+  const shelf: Shelf = shelves.get(key) ?? { states: {}, asked: new Set(), current: null, shown: new Set() }
+  shelves.set(key, shelf)
+  const draw = () => shelf.shown.forEach((redraw) => redraw())
+  const setState = (id: string, state: PictureState) => {
+    shelf.states = { ...shelf.states, [id]: state }
+    draw()
+  }
+  /** Reads those not asked for yet, and again those a later try may bring. */
+  const read = () => {
+    const wanted = pictures
+      .map(({ id }) => id)
+      .filter((id) => !shelf.asked.has(id) || (shelf.states[id] && mayRetry(shelf.states[id])))
+    if (!wanted.length) return
+    wanted.forEach((id) => shelf.asked.add(id))
+    shelf.states = Object.fromEntries(Object.entries(shelf.states).filter(([id]) => !wanted.includes(id)))
+    draw()
     void loadPictures(
       wanted,
       (id) => loadPicture((input) => orca.plugin.request('item.picture', input), item, id),
       setState,
-      () => open
+      () => shelf.shown.size > 0
     )
+  }
+  useEffect(() => {
+    const redraw = () => count((now) => now + 1)
+    shelf.shown.add(redraw)
+    // a card drawn anew takes the shelf over from the one it replaces
+    shelves.set(key, shelf)
     return () => {
-      open = false
+      shelf.shown.delete(redraw)
+      if (!shelf.shown.size) shelves.delete(key)
     }
-  }, [pictures.map((picture) => picture.id).join(' '), tries])
+  }, [shelf])
+  // the card's detail is read again every few minutes: the same pictures are not
+  useEffect(read, [shelf, pictures.map((picture) => picture.id).join(' ')])
+  const pick = (id: string) => {
+    shelf.current = id
+    draw()
+  }
+  return { states: shelf.states, current: shelf.current, pick, read, setState }
+}
 
+/**
+ * The question's pictures above its replies, small, all of one size that is kept from the start: the card does not
+ * grow as they are read, nor when one can't be. A press shows it large among the evidence.
+ */
+export function SmallPictures({
+  item,
+  pictures,
+  shown,
+  onShow
+}: {
+  item: PicturesOf
+  pictures: readonly Picture[]
+  /** The evidence is open, with one of them large. */
+  shown: boolean
+  onShow: () => void
+}) {
+  const { states, current, pick } = usePictures(item, pictures)
+  const large = pictures.find(({ id }) => id === current) ?? pictures[0]
+  return html`<div class="small-pictures" role="group" aria-label=${t().picture.section}>
+    ${pictures.map(({ id, name }) => {
+      const src = srcOf(states[id])
+      return html`<button
+        key=${id}
+        title=${name}
+        aria-label=${t().picture.show(name)}
+        aria-pressed=${shown && id === large?.id}
+        aria-busy=${states[id] === undefined}
+        onClick=${() => {
+          pick(id)
+          onShow()
+        }}
+      >
+        ${src ? html`<img src=${src} alt="" />` : html`<${Icon} name="picture" size=${16} />`}
+      </button>`
+    })}
+  </div>`
+}
+
+/** The question's pictures among its evidence, and the one opened large over the panel. */
+export function QuestionPictures({ item, pictures }: { item: PicturesOf; pictures: readonly Picture[] }) {
+  const { states, current, pick, read, setState } = usePictures(item, pictures)
+  const [openId, setOpenId] = useState<string | null>(null)
+  const [actual, setActual] = useState(false)
   const seen = pictures.filter((picture) => srcOf(states[picture.id]))
   const index = seen.findIndex((picture) => picture.id === openId)
   const src = index < 0 ? null : srcOf(states[seen[index]!.id])
@@ -254,14 +313,13 @@ export function QuestionPictures({
   return html`<${PictureThumbs}
       pictures=${pictures}
       states=${states}
-      layout=${layout}
       current=${current}
-      onPick=${setCurrent}
+      onPick=${pick}
       onOpen=${(id: string) => {
         setActual(false)
         setOpenId(id)
       }}
-      onRetry=${() => setTries(tries + 1)}
+      onRetry=${read}
       onBroken=${(id: string) => setState(id, 'broken')}
     />
     ${

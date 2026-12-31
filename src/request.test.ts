@@ -1,15 +1,7 @@
 import { assert, test } from 'orca/testing'
 import type { Board, ClosedItem } from './protocol'
 import { DAY, NOW, inLanguage, item } from './test-fixtures'
-import {
-  buildRequests,
-  checklistSteps,
-  partOfLine,
-  partOfRequest,
-  requestStageOf,
-  stageStep,
-  taskLine
-} from './request'
+import { buildRequests, checklistSteps, partOfRequest, requestStageOf, stageStep, taskLine } from './request'
 
 const PLANNER = '00000000-0000-4000-8000-00000000000a'
 const SWAP = '00000000-0000-4000-8000-00000000000b'
@@ -239,28 +231,6 @@ test('a request released in the last seven days sits in Released, newest first; 
       [1, []]
     ]
   )
-})
-
-test('an item names the request it belongs to by that request’s own title, open or released', () => {
-  const requests = board(
-    [
-      item({ number: 1, uid: PLANNER, title: 'Garden planner', request: requestAt('built') }),
-      item({ number: 2, partOf: { uid: PLANNER, title: 'Planner' } }),
-      item({ number: 3, partOf: { uid: SWAP, title: 'Swap' } }),
-      item({ number: 4 })
-    ],
-    [closed({ number: 5, uid: SWAP, title: 'Seed swap', request: requestAt('released') })]
-  )
-  const [, two, three, four] = requests.items
-  assert.deepEqual(partOfLine(two!, requests), { title: 'Garden planner', found: true })
-  assert.deepEqual(partOfLine(three!, requests), { title: 'Seed swap', found: true })
-  assert.equal(partOfLine(four!, requests), null)
-})
-
-test('an item whose request Bot Inbox cannot see keeps the title it gives, marked not found', () => {
-  const requests = board([item({ number: 2, partOf: { uid: 'gone', title: 'Compost rota' } })])
-  assert.deepEqual(partOfLine(requests.items[0]!, requests), { title: 'Compost rota', found: false })
-  assert.deepEqual(buildRequests(requests, NOW), { open: [], released: [] })
 })
 
 test('a request rolls up what its items’ pull requests failed or made worse, by item and pull request', async () => {

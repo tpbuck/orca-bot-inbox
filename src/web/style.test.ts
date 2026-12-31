@@ -138,7 +138,6 @@ test('what says an answer was sent reads at 4.5:1 or more, on the darkest tint i
     for (const [selector, under] of [
       ['.sent-at', reply],
       ['.sent', item],
-      ['.quick-note.sent', item],
       ['.announce', channels(surface)]
     ] as const) {
       const ink = resolve(/[;{ ]color: ([^;]+);/.exec(block(selector))?.[1] ?? '', css)
@@ -148,34 +147,38 @@ test('what says an answer was sent reads at 4.5:1 or more, on the darkest tint i
   }
 })
 
-test('the part a card stands in is as wide whatever is beside it, so nothing on it wraps anew when a list opens', () => {
+/** The rules of the wide panel, from 1,000 px. */
+const wide = STYLES.slice(STYLES.indexOf('@media (min-width: 1000px)'))
+
+test('the column a card stands in is as wide whatever is open, so nothing on it wraps anew when an item opens', () => {
   const columns = STYLES.split('\n').filter((line) => /\.turns\b.*grid-template-columns/.test(line))
-  // one rule for two parts, one for three: none for a panel that has something open beside
+  // one rule from 1,000 px and one for the widest panels: none for a panel with an item open
   assert.deepEqual(
     columns.map((line) => /^\s*([^{]+?) \{/.exec(line)![1]),
-    ['.turns', '.wide .turns']
+    ['.wide .turns', '.wide .turns']
   )
-})
-
-test('a row keeps room at the end of its title for the buttons it shows on hover, the picture mark too', () => {
-  const room = (row: string) =>
-    Number(new RegExp(`^${row.replace(/[.()]/g, '\\$&')} \\{ min-width: (\\d+)px`, 'm').exec(STYLES)?.[1])
-  const gap = 8
-  // two buttons and what is between them; the mark is 14 px wide with a gap of 2
-  assert.ok(room('li.triage .age') + gap >= 26 * 2 + 2)
-  assert.ok(room('li.triage:has(.quickbar > .has-pictures) .age') + gap >= 26 * 2 + 14 + 2 * 2)
-})
-
-test('opening or closing a list beside the card changes neither the width nor the length of the page', () => {
   assert.match(block('html'), /scrollbar-gutter: stable;/, 'the scrollbar has its room, shown or not')
-  const wide = STYLES.slice(STYLES.indexOf('@media (min-width: 1000px)'))
-  const turns = wide
-    .slice(0, wide.indexOf('.yours'))
-    .split('\n')
-    .filter((line) => line.startsWith('  .turns {'))
-    .join()
-  assert.match(turns, /--beside: calc\(100vh - \d+px\);/)
-  // the 30px are the line above what stands beside
-  assert.match(turns, /min-height: calc\(var\(--beside\) \+ 30px\);/)
-  for (const part of ['.np-list.beside', '.evidence']) assert.match(block(part), /max-height: var\(--beside\);/, part)
+})
+
+test('the details stay in view and scroll by themselves, and the list goes with the page', () => {
+  assert.match(wide, /\.wide \.side \{[^}]*position: sticky; top: 12px;/)
+  assert.match(wide, /\.wide \.evidence \{[^}]*max-height: calc\(100vh - \d+px\);/)
+  assert.match(wide, /\.wide \.ev-body \{[^}]*overflow-y: auto;/)
+  assert.ok(!/overflow|height/.test(block('.list-body')))
+  assert.match(block('.filter-on'), /position: sticky; top: 0;/, 'that a filter is on stays in sight')
+})
+
+test('a small picture has one size, read or not', () => {
+  assert.match(block('.small-pictures button'), /width: 72px; height: 42px;/)
+})
+
+test('the bar of a filter is in the opposite colour of the panel', () => {
+  assert.match(block('.filter-bar'), /background: var\(--fg\); color: var\(--surface\);/)
+})
+
+test('what comes and goes as an answer leaves takes no room, so nothing on screen moves for it', () => {
+  assert.match(block('.told'), /position: sticky;[^}]* height: 0; margin-bottom: -12px;/, 'less the gap of the page')
+  assert.match(block('.announce'), / height: 28px;/, 'one line, however long what it says')
+  assert.match(block('.line-acts'), /opacity: 0; pointer-events: none;/)
+  assert.match(STYLES, /\.line-acts, [^{]*\.row-undo \{ position: absolute;/)
 })

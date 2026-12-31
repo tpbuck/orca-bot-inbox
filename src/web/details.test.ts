@@ -22,27 +22,22 @@ const shown: Details = {
 }
 
 test('a board read keeps the unfolded card’s detail, so it never turns into an empty box', () => {
-  assert.deepEqual(detailsAfterBoardRead(shown, [item({ number: 7 }), item({ number: 8 })], [seven]), {
+  assert.deepEqual(detailsAfterBoardRead(shown, [item({ number: 7 }), item({ number: 8 })], seven), {
     [seven]: { status: 'ready', detail }
-  })
-  // two cards may be open side by side
-  assert.deepEqual(detailsAfterBoardRead(shown, [item({ number: 7 }), item({ number: 8 })], [seven, eight]), {
-    [seven]: { status: 'ready', detail },
-    [eight]: { status: 'ready', detail }
   })
 })
 
 test('a board read keeps a detail still being read for the unfolded card', () => {
-  assert.deepEqual(detailsAfterBoardRead({ [seven]: { status: 'loading' } }, [item({ number: 7 })], [seven]), {
+  assert.deepEqual(detailsAfterBoardRead({ [seven]: { status: 'loading' } }, [item({ number: 7 })], seven), {
     [seven]: { status: 'loading' }
   })
 })
 
 test('a board read drops every detail when no card is unfolded, or the unfolded one left the board', () => {
-  assert.deepEqual(detailsAfterBoardRead(shown, [item({ number: 7 })], []), {})
-  assert.deepEqual(detailsAfterBoardRead(shown, [item({ number: 8 })], [seven]), {})
+  assert.deepEqual(detailsAfterBoardRead(shown, [item({ number: 7 })], null), {})
+  assert.deepEqual(detailsAfterBoardRead(shown, [item({ number: 8 })], seven), {})
   // the same number on the other computer is another item
-  assert.deepEqual(detailsAfterBoardRead(shown, [item({ number: 7, bot: 'Greenhouse' })], [seven]), {})
+  assert.deepEqual(detailsAfterBoardRead(shown, [item({ number: 7, bot: 'Greenhouse' })], seven), {})
 })
 
 test('a card being read shows loading, unless it already shows its content', () => {

@@ -233,13 +233,6 @@ export function findItem<T extends { bot: string; number: number }>(
   return numbered.find((item) => !servers[item.bot]) ?? (numbered.length === 1 ? numbered[0] : undefined)
 }
 
-/** The bots whose items to show: one bot, a group's members, or every bot with null. */
-export type Filters = { bots: readonly string[] | null }
-
-export function applyFilters(items: readonly BotItem[], filters: Filters): BotItem[] {
-  return items.filter((item) => filters.bots === null || filters.bots.includes(item.bot))
-}
-
 /** What the panel lists and counts as yours to act on: a question for you. */
 export const asksForYou = (item: Pick<BotItem, 'status'>) => item.status === 'needs_you'
 
@@ -248,16 +241,6 @@ export const hasYourAnswer = (item: BotItem) => item.answeredAt !== null
 
 /** The pictures to see before answering its question: none once it is answered. */
 export const picturesToSee = (item: BotItem) => (hasYourAnswer(item) ? 0 : item.pictures)
-
-/** How many ask for you, and the one opened longest ago. */
-export function needsYou(items: readonly BotItem[]): { count: number; oldest: BotItem | null } {
-  const waiting = items.filter(asksForYou)
-  const oldest = waiting.reduce<BotItem | null>(
-    (first, item) => (first === null || item.createdAt < first.createdAt ? item : first),
-    null
-  )
-  return { count: waiting.length, oldest }
-}
 
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE
@@ -269,15 +252,6 @@ export function ageLabel(since: number, now: number): string {
   if (elapsed < HOUR) return t().age(Math.max(1, Math.floor(elapsed / MINUTE)), 'minute')
   if (elapsed < DAY) return t().age(Math.floor(elapsed / HOUR), 'hour')
   return t().age(Math.floor(elapsed / DAY), 'day')
-}
-
-/** Cuts at a word before `max` characters, so a long question stays a glance, not a paragraph. */
-export function shorten(text: string, max: number): string {
-  const flat = text.replace(/\s+/g, ' ').trim()
-  if (flat.length <= max) return flat
-  const cut = flat.slice(0, max - 1)
-  const space = cut.lastIndexOf(' ')
-  return `${(space > max / 2 ? cut.slice(0, space) : cut).replace(/[\s,;:·-]+$/, '')}…`
 }
 
 /** A row's age: short while recent, then the day it was raised, since "45 j" reads worse than a date. */

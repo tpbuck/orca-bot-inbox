@@ -66,7 +66,7 @@ test('the files of a question are those Orca wrote into its comment, quoted or n
   ])
 })
 
-test("only the current question's files count, as with its pictures, and only while it is asked", () => {
+test("only the current question's files count, and those of the last one once it is answered", () => {
   const events = [
     said('e1', 0, `Which beds? @${nas('old.md')}`, { ask: {} }),
     said('e2', 200, `@${nas('just-before.md')}`),
@@ -78,7 +78,11 @@ test("only the current question's files count, as with its pictures, and only wh
     asked(events).map((file) => file.name),
     ['just-before.md', 'since.md']
   )
-  assert.deepEqual(asked(events, 'in_progress'), [])
+  const names = (all: unknown[]) => asked(all, 'in_progress').map((file) => file.name)
+  assert.deepEqual(names(events), ['just-before.md', 'since.md'], 'and of the last comment, which the card shows')
+  const later = said('e8', 500, 'Planted.')
+  assert.deepEqual(names([...events, later]), ['just-before.md'], 'not of one posted after it was over')
+  assert.deepEqual(names([said('e1', 0, `@${nas('news.md')}`), later]), [], 'nor of an earlier one that asked nothing')
 })
 
 test('a path that is no attachment is no file to open, whatever its text says', () => {

@@ -200,8 +200,8 @@ export type ItemDetail = {
   /** The pictures of the question asked now, without their content: each is read once its card is open. */
   pictures: Picture[]
   /**
-   * The files that are no pictures: those of the question asked now that open here, each read when it is opened,
-   * the others its text names, by name, and the paired server they are on; null for this computer.
+   * The files that are no pictures: those of the question asked now, or of the last one, that open here, each read when
+   * it is opened, the others its text names, by name, and the paired server they are on; null for this computer.
    */
   files: { attached: QuestionFile[]; names: string[]; on: string | null }
 }

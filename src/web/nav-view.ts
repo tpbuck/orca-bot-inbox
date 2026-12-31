@@ -1,8 +1,7 @@
-// The panel's two rows of navigation: Inbox and Requests as one two-part switch with their counts in
-// the header, then the topic chips with the bot menu as the last chip. Stateless: the panel keeps the choices.
+// The panel's navigation: Inbox and Requests as one two-part switch with their counts in the header, and the menus
+// among the filters of the list. Stateless: the panel keeps the choices.
 import { html } from '../vendor/preact.mjs'
 import { t } from '../i18n'
-import type { BotChip, Choices, GroupChip, TopicChip } from './view'
 
 export type Tab = 'inbox' | 'requests'
 
@@ -40,87 +39,45 @@ export function ViewSwitch({
   </div>`
 }
 
-/** The list's narrowing: one bot, one group, or neither for every bot. */
-export type Scope = Pick<Choices, 'bot' | 'group'>
-export const EVERY_BOT: Scope = { bot: null, group: null }
+type Option = { value: string; label: string; count: number }
 
-/** The main filter: All, then each topic the list holds, each with how many rows it has, then `last`. They wrap. */
-export function TopicChips({
-  topics,
-  total,
-  current,
-  onPick,
-  last = null
-}: {
-  topics: TopicChip[]
-  total: number
-  current: string | null
-  onPick: (topic: string | null) => void
-  last?: unknown
-}) {
-  const strings = t().panel
-  return html`<div class="topics" role="group" aria-label=${strings.filterByTopic}>
-    <button class="topic" aria-pressed=${current === null} onClick=${() => onPick(null)}>
-      ${strings.all}<span class="n tabular">${total}</span>
-    </button>
-    ${topics.map(
-      (chip) =>
-        html`<button
-          class="topic"
-          aria-pressed=${current === chip.name}
-          onClick=${() => onPick(current === chip.name ? null : chip.name)}
-        >
-          ${chip.name}<span class="n tabular">${chip.count}</span>
-        </button>`
-    )}
-    ${last}
-  </div>`
-}
-
-/** The last chip: any bot, one group, or one bot, by its full name; a native menu under a chip's face. */
-export function BotMenu({
-  bots,
-  teams,
-  current,
+/** A filter with many choices: a native menu under a chip's face, each choice with what it would show. */
+export function ChipMenu({
+  label,
+  any,
+  value,
+  shown,
+  options,
   onPick
 }: {
-  bots: BotChip[]
-  teams: GroupChip[]
-  current: Scope
-  onPick: (scope: Scope) => void
+  label: string
+  /** Its face and first choice while it filters nothing. */
+  any: string
+  /** The choice made, or '' for none. */
+  value: string
+  /** That choice in words. */
+  shown: string | null
+  /** The choices, under a heading when they have one. */
+  options: { label: string | null; options: Option[] }[]
+  onPick: (value: string) => void
 }) {
-  const strings = t().panel
-  const value = current.group !== null ? `group:${current.group}` : current.bot !== null ? `bot:${current.bot}` : ''
-  const label =
-    current.group !== null
-      ? (teams.find((team) => team.id === current.group)?.name ?? strings.anyBotChip)
-      : (current.bot ?? strings.anyBotChip)
-  const pick = (chosen: string) =>
-    onPick(
-      chosen.startsWith('group:')
-        ? { bot: null, group: chosen.slice('group:'.length) }
-        : chosen.startsWith('bot:')
-          ? { bot: chosen.slice('bot:'.length), group: null }
-          : EVERY_BOT
-    )
-  return html`<label class=${value ? 'topic bot-chip on' : 'topic bot-chip'}>
-    <span class="chip-label">${label}</span><span class="caret" aria-hidden="true">▾</span>
+  const choice = ({ value: each, label: name, count }: Option) =>
+    html`<option key=${each} value=${each}>${`${name} (${count})`}</option>`
+  return html`<label class=${value ? 'chip menu-chip on' : 'chip menu-chip'}>
+    <span class="chip-label">${shown ?? any}</span><span class="caret" aria-hidden="true">▾</span>
     <select
       value=${value}
-      aria-label=${strings.filterByBot}
-      onChange=${(event: Event) => pick((event.currentTarget as HTMLSelectElement).value)}
+      aria-label=${label}
+      onChange=${(event: Event) => onPick((event.currentTarget as HTMLSelectElement).value)}
     >
-      <option value="">${strings.anyBotChip}</option>
-      ${
-        teams.length
-          ? html`<optgroup label=${strings.groups}>
-              ${teams.map((team) => html`<option value=${`group:${team.id}`}>${team.name}</option>`)}
-            </optgroup>`
-          : null
-      }
-      <optgroup label=${strings.bots}>
-        ${bots.map((bot) => html`<option value=${`bot:${bot.name}`}>${bot.name}</option>`)}
-      </optgroup>
+      <option value="">${any}</option>
+      ${options
+        .filter((one) => one.options.length)
+        .map((one) =>
+          one.label === null
+            ? one.options.map(choice)
+            : html`<optgroup key=${one.label} label=${one.label}>${one.options.map(choice)}</optgroup>`
+        )}
     </select>
   </label>`
 }

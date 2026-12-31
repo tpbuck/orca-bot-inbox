@@ -43,7 +43,7 @@ test('the risk shows a coloured rating and its four lines as a labelled list', a
     )
     assert.deepEqual(
       findAll(drawn, (node) => node.type === 'h3' || node.type === 'h4').map((node) => textOf([node])),
-      ['RiskHigh', 'The situation', 'Evidence and links']
+      ['The situation', 'RiskHigh', 'Evidence and links']
     )
   })
 })
@@ -82,10 +82,10 @@ test('what waits is how we would notice, undo and the evidence; all else is read
     const heads = (nodes: ReturnType<typeof draw>) =>
       findAll(nodes, (node) => node.type === 'dt' || node.type === 'h3').map((node) => textOf([node]))
     assert.deepEqual(heads(draw(BriefFirst({ brief }))), [
+      'The situation',
       'RiskHigh',
       'If you say yes',
-      'If you say no or wait',
-      'The situation'
+      'If you say no or wait'
     ])
     assert.deepEqual(heads(draw(BriefLater({ brief }))), ["How we'd notice", 'Undo', 'Evidence and links'])
   })

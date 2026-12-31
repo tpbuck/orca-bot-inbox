@@ -11,7 +11,6 @@ const ready: PictureState = { src: SRC }
 function thumbs(
   pictures: { id: string; name: string }[],
   states: Record<string, PictureState>,
-  layout: 'all' | 'one' = 'all',
   current: string | null = null
 ) {
   const pressed: string[] = []
@@ -19,7 +18,6 @@ function thumbs(
     PictureThumbs({
       pictures,
       states,
-      layout,
       current,
       onPick: (id: string) => pressed.push(`pick ${id}`),
       onOpen: (id: string) => pressed.push(`open ${id}`),
@@ -34,35 +32,35 @@ test('a question with no picture draws nothing', () => {
   assert.deepEqual(thumbs([], {}).nodes, [])
 })
 
-test('each picture is a button named after its file, which opens it', () => {
-  const { nodes, buttons, pressed } = thumbs([BEDS, PATHS], { 'e1-0': ready, 'e1-1': ready })
+test('the large picture is a button named after its file, which opens it', () => {
+  const { nodes, buttons, pressed } = thumbs([BEDS], { 'e1-0': ready })
   assert.deepEqual(
     buttons.map((one) => one.props['aria-label']),
-    ["Agrandir l'image garden beds.png", "Agrandir l'image paths.png"]
+    ["Agrandir l'image garden beds.png"]
   )
   assert.deepEqual(
     findAll(nodes, (node) => node.type === 'img').map((img) => img.props.src),
-    [SRC, SRC]
+    [SRC]
   )
   assert.match(textOf(nodes), /garden beds\.png/)
-  ;(buttons[1]!.props.onClick as () => void)()
-  assert.deepEqual(pressed, ['open e1-1'])
+  ;(buttons[0]!.props.onClick as () => void)()
+  assert.deepEqual(pressed, ['open e1-0'])
 })
 
 test('one picture is large, the others in a strip under it, whose press makes them the large one', () =>
   inLanguage('en', () => {
     const read = { 'e1-0': ready, 'e1-1': ready }
     const labels = (current: string | null) =>
-      thumbs([BEDS, PATHS], read, 'one', current).buttons.map((one) => one.props['aria-label'])
+      thumbs([BEDS, PATHS], read, current).buttons.map((one) => one.props['aria-label'])
     assert.deepEqual(labels(null), ['Enlarge picture garden beds.png', 'garden beds.png', 'paths.png'])
     assert.deepEqual(labels('e1-1'), ['Enlarge picture paths.png', 'garden beds.png', 'paths.png'])
-    const { nodes, buttons, pressed } = thumbs([BEDS, PATHS], read, 'one')
+    const { nodes, buttons, pressed } = thumbs([BEDS, PATHS], read)
     assert.match(textOf(nodes), /1 of 2/)
     ;(buttons[2]!.props.onClick as () => void)()
     ;(buttons[0]!.props.onClick as () => void)()
     assert.deepEqual(pressed, ['pick e1-1', 'open e1-0'])
-    assert.equal(thumbs([BEDS], read, 'one').buttons.length, 1, 'alone, no strip')
-    const lost = thumbs([BEDS, PATHS], { 'e1-0': 'failed', 'e1-1': ready }, 'one')
+    assert.equal(thumbs([BEDS], read).buttons.length, 1, 'alone, no strip')
+    const lost = thumbs([BEDS, PATHS], { 'e1-0': 'failed', 'e1-1': ready })
     assert.match(textOf(lost.nodes), /garden beds\.png: this picture couldn't be read/)
   }))
 
