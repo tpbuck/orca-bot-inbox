@@ -41,9 +41,15 @@ export async function cli<T>(runner: Runner, args: string[], timeoutMs?: number)
  */
 export type Environment = string | null
 
-/** `--environment <server>` for a bot on a paired server; nothing for one on this computer. */
-export const onServer = (args: string[], environment: Environment): string[] =>
-  environment ? [...args, '--environment', environment] : args
+/**
+ * `--environment <server>` for a bot on a paired server, `--environment local` for one on this computer: a command
+ * that names none goes wherever ORCA_ENVIRONMENT or a pairing code in Orca's own environment points.
+ */
+export const onServer = (args: string[], environment: Environment): string[] => [
+  ...args,
+  '--environment',
+  environment ?? 'local'
+]
 
 /** A bot, the server it lives on, and that server's name as people know it. */
 export type BotRef = { id: string; name: string; environment: Environment; server: string | null }
@@ -81,7 +87,10 @@ export async function listBots(
   }
 }
 
-/** The names and ids of the servers this computer is paired with; null when it can't say. */
+/**
+ * The names and ids of the servers this computer is paired with; null when it can't say. The one command that names
+ * no computer: Orca refuses `--environment local` on it, as it only ever reads this computer's own pairings.
+ */
 async function pairedServers(runner: Runner): Promise<string[] | null> {
   const { environments } = await cli<{ environments?: { id?: unknown; name?: unknown }[] }>(runner, [
     'environment',

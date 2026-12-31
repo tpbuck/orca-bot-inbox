@@ -1,5 +1,6 @@
 // The Markdown bots write (headings, lists, checklists, tables, bold, code, rules), parsed into blocks and drawn
 // as Preact elements: no HTML string ever reaches the page, so a bot's text cannot inject markup.
+import { LINK, plainText } from '../detail'
 import { taskLine, type StepState } from '../request-lines'
 
 export type Inline =
@@ -14,7 +15,7 @@ export type Block =
   | { kind: 'quote'; inline: Inline[] }
   | { kind: 'rule' }
 
-const INLINE = /(`[^`]+`)|(\*\*[^*]+\*\*)|(__[^_]+__)|(\*[^*\s][^*]*\*)|(\[[^\]]+\]\([^)]+\))/g
+const INLINE = new RegExp(`${/(`[^`]+`)|(\*\*[^*]+\*\*)|(__[^_]+__)|(\*[^*\s][^*]*\*)/.source}|(${LINK.source})`, 'g')
 
 /** French puts a space before ? ! : ; and », which must not let the mark wrap alone onto the next line. */
 function keepMarksAttached(text: string): string {
@@ -22,43 +23,112 @@ function keepMarksAttached(text: string): string {
 }
 
 const WEB = /^https?:\/\//i
-/** A bare URL ends before a space, a bracket or a quote; the punctuation closing its sentence is trimmed after. */
-const BARE_URL = /https?:\/\/[^\s<>()[\]"'`]+/gi
+
+/** Characters that are not drawn, or that turn the ones after them around. */
+const UNSEEN = /[\p{Cc}\p{Cf}]/gu
+/** The same in a link's words, which may hold a tab, a line's end and what joins two emoji into one. */
+const UNSEEN_IN_WORDS = /(?![\t\r\n]|\u200d\p{Extended_Pictographic})[\p{Cc}\p{Cf}]/gu
+
+/**
+ * The site an http or https address opens, or null for one the panel must not open: of another scheme, or whose site
+ * does not read as the one it opens. A user name in front passes for the site (`https://github.com@other.site`), as
+ * do a letter of another alphabet and a number for an IP address: each differs from what the browser makes of it.
+ */
+function siteOf(address: string): string | null {
+  const written = /^https?:\/\/([^/?#]*)/i.exec(address)?.[1]
+  if (!written || address.search(UNSEEN) >= 0 || !URL.canParse(address)) return null
+  const { hostname } = new URL(address)
+  return written.replace(/:\d*$/, '').toLowerCase() === hostname ? hostname : null
+}
+
+/** Text that is an address without its scheme. Few endings, as a file's name can end as a site's does (`README.md`). */
+const BARE_SITE = /^(?:www\.[^\s/?#]+|[a-z\d.-]+\.(?:com|org|net|io|dev|gov|edu))(?=[/?#:]|$)/i
+
+/**
+ * Whether a link's text holds a character that is not drawn, or names a site other than the one it opens; a part of
+ * the site it names is the same site.
+ */
+function misleads(label: string, site: string): boolean {
+  if (label.search(UNSEEN_IN_WORDS) >= 0) return true
+  const bare = BARE_SITE.exec(label.trim())?.[0]
+  const named = [...(label.match(BARE_URL) ?? []).map(siteOf), ...(bare && !/\s/.test(label.trim()) ? [bare] : [])]
+  return named.some((name) => {
+    const shown = name?.toLowerCase().replace(/^www\./, '')
+    return !shown || (site !== shown && !site.endsWith(`.${shown}`))
+  })
+}
+
+/** A web link the panel does not open: its words, then its address to read or copy, with nothing hidden in either. */
+function refused(label: string, address: string): string {
+  const words = label.replace(UNSEEN_IN_WORDS, '')
+  const target = address.replace(UNSEEN, encodeURIComponent)
+  return words === target ? target : `${keepMarksAttached(words)} (${target})`
+}
+
+/** A bare URL ends before a space or a quote; `endOf` leaves out what belongs to the sentence around it. */
+const BARE_URL = /https?:\/\/[^\s<>"'`]+/gi
 const CLOSING = '.,;:!?'
+
+/** A footnote's mark, as `[1]`. */
+const FOOTNOTE = /\[\d{1,3}\]$/
+
+/**
+ * Where a bare URL ends: before a bracket it does not both open and close, then before the marks closing its sentence
+ * and the footnotes after it. In a query, `[1]` is the address's own.
+ */
+function endOf(url: string): number {
+  const open: number[] = []
+  let end = 0
+  for (; end < url.length; end++) {
+    if ('(['.includes(url[end]!)) open.push(end)
+    else if (')]'.includes(url[end]!)) {
+      if (url[open.at(-1) ?? -1] !== (url[end] === ')' ? '(' : '[')) break
+      open.pop()
+    }
+  }
+  end = open[0] ?? end
+  const query = url.indexOf('?')
+  for (;;) {
+    while (CLOSING.includes(url[end - 1]!)) end--
+    const note = query >= 0 && query < end ? null : FOOTNOTE.exec(url.slice(Math.max(0, end - 5), end))
+    if (!note) return end
+    end -= note[0].length
+  }
+}
 
 /** Plain text, its bare http and https URLs made links and nothing else read as Markdown. */
 export function linkUrls(text: string): Inline[] {
   const parts: Inline[] = []
   let at = 0
   for (const match of text.matchAll(BARE_URL)) {
-    let end = match[0].length
-    while (CLOSING.includes(match[0][end - 1]!)) end--
-    const url = match[0].slice(0, end)
+    const url = match[0].slice(0, endOf(match[0]))
+    if (!siteOf(url)) continue
     if (match.index! > at) parts.push({ kind: 'text', text: keepMarksAttached(text.slice(at, match.index)) })
     parts.push({ kind: 'link', text: url, href: url })
-    at = match.index! + end
+    at = match.index! + url.length
   }
   if (at < text.length) parts.push({ kind: 'text', text: keepMarksAttached(text.slice(at)) })
   return parts
 }
 
-/** Bold, italics, code and links; only a web link opens, any other keeps its text. */
+/** Bold, italics, code and links; only a web link opens, any other keeps its text. A link in bold is a link. */
 export function parseInline(text: string): Inline[] {
   const parts: Inline[] = []
+  const marked = (kind: 'strong' | 'em', inner: string) =>
+    parts.push(...parseInline(inner).map((part) => (part.kind === 'text' ? { ...part, kind } : part)))
   let at = 0
   for (const match of text.matchAll(INLINE)) {
     if (match.index! > at) parts.push(...linkUrls(text.slice(at, match.index)))
     const token = match[0]
     if (match[1]) parts.push({ kind: 'code', text: token.slice(1, -1) })
-    else if (match[2] || match[3]) parts.push({ kind: 'strong', text: keepMarksAttached(token.slice(2, -2)) })
-    else if (match[4]) parts.push({ kind: 'em', text: keepMarksAttached(token.slice(1, -1)) })
+    else if (match[2] || match[3]) marked('strong', token.slice(2, -2))
+    else if (match[4]) marked('em', token.slice(1, -1))
     else {
-      const [, label, href] = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(token)!
-      parts.push(
-        WEB.test(href!.trim())
-          ? { kind: 'link', text: keepMarksAttached(label!), href: href!.trim() }
-          : { kind: 'text', text: keepMarksAttached(label!) }
-      )
+      const label = plainText(match[6]!)
+      const href = match[7]!.trim()
+      const site = siteOf(href)
+      if (site && !misleads(label, site)) parts.push({ kind: 'link', text: keepMarksAttached(label), href })
+      else parts.push({ kind: 'text', text: WEB.test(href) ? refused(label, href) : keepMarksAttached(label) })
     }
     at = match.index! + token.length
   }
@@ -166,7 +236,7 @@ export function parseMarkdown(source: string): Block[] {
     const last = blocks[blocks.length - 1]
     if (!paragraph.length && /^\s{2,}\S/.test(line) && (last?.kind === 'list' || last?.kind === 'tasks')) {
       const parts = last.kind === 'list' ? last.items[last.items.length - 1] : last.items[last.items.length - 1].inline
-      parts.push({ kind: 'text', text: ` ${line.trim()}` })
+      parts.push(...parseInline(` ${line.trim()}`))
       continue
     }
     paragraph.push(line.trim())
