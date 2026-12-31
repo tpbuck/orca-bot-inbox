@@ -344,6 +344,7 @@ export function Detail({
     html`<textarea
       class=${className}
       data-own=${index}
+      data-field=${`answer ${index} of ${itemKey(item)}`}
       rows="1"
       maxlength=${MAX_REPLY}
       aria-label=${label}

@@ -4897,7 +4897,7 @@ const typeOn = async ({ root, key, type }: Panel, text: string) => {
   for (const letter of text) {
     const on = focused()?.isConnected ? focused() : root.all('body')[0]!
     await key(letter, on)
-    if (on.localName === 'textarea') await type((on.attributes.value ?? '') + letter, on)
+    if (['input', 'textarea'].includes(on.localName)) await type((on.attributes.value ?? '') + letter, on)
   }
 }
 const ownField = (root: MountedNode) => root.all('li.expanded .own')[0]!
@@ -5231,6 +5231,227 @@ test(
       {},
       {},
       { width: 1585, opened: 1, details: none, snoozeFails: 'The bot is locked' }
+    )
+  )
+)
+
+/** The text fields and menus the panel shows now, whatever they are for: a box to tick takes no text. */
+const FIELDS = 'input, textarea, select'
+const fieldsIn = (root: MountedNode) => root.all(FIELDS).filter((one) => one.attributes.type !== 'checkbox')
+const askSeveral = [
+  { question: 'Ask 1?', replies: REPLIES, multi: true },
+  { question: 'Which bed?', replies: REPLIES }
+]
+/** Three threads and a list with its menus: the first thread has its answer field and its name's field open. */
+const everyField = async (check: (on: Panel, at: number, name: string) => Promise<void>) => {
+  const seen = new Set<string>()
+  for (let [at, count] = [0, 1]; at < count; at++)
+    await panel(
+      [ask(1), ask(2), ...[3, 4, 5, 6].map((n) => ask(n, { bot: n > 4 ? 'Seed Keeper' : BOT }))],
+      [pin(1), pin(2)],
+      async (on) => {
+        await on.press('Edit thread Item 1')
+        await on.settle(200)
+        const fields = fieldsIn(on.root)
+        count = fields.length
+        const { localName, attributes } = fields[at]!
+        const name = attributes['data-field'] ?? `${localName} ${attributes['aria-label']}`
+        seen.add(localName)
+        fields[at]!.focus()
+        await check(on, at, name)
+      },
+      {},
+      {},
+      { width: 1585, opened: 1, details: (number) => (number === 1 ? { pictures: [], decisions: askSeveral } : none()) }
+    )
+  assert.deepEqual([...seen].sort(), ['input', 'select', 'textarea'], 'every kind of field was tried')
+}
+/** Asks again on item 1, which was with its bot, so that its thread changes sides and is drawn anew. */
+const drawnAnew = (items: BotItem[]) => items.map((one) => (one.number === 1 ? asksNew(1) : one))
+
+test(
+  'a field that goes while it has the keyboard gives it to no row, and the letters typed on do nothing, for every field',
+  inEnglish(() =>
+    everyField(async (on, _, name) => {
+      const { root, asked, change, fire, settle, pass } = on
+      await change([ask(7), ask(8)])
+      // a menu of the list stays, and so does the name of a thread whose item closed: taken away by hand
+      if (focused().isConnected) focused().parentNode!.removeChild(focused())
+      await settle(200)
+      assert.ok(!focused().isConnected, `${name}: the keyboard is on nothing`)
+      const before = acted(asked).length
+      await typeOn(on, 'wait jr')
+      await pass(5_000)
+      await typeOn(on, 'and just rjc read')
+      assert.deepEqual([allOpen(root), acted(asked).slice(before)], [[], []], name)
+      // a field taken away by hand comes back as the panel is drawn again, with the keyboard
+      assert.notEqual(focused().localName, 'button', `${name}: no letter moved the keyboard`)
+      await fire('window pointerdown', {})
+      root.all('body')[0]!.focus()
+      await typeOn(on, 'j')
+      assert.equal(focused().localName, 'button', `${name}: a press gives the panel its keys back`)
+    })
+  )
+)
+
+test(
+  'a bot that asks never moves the keyboard from any field to a row',
+  inEnglish(() =>
+    everyField(async (on, _, name) => {
+      const { asked, change } = on
+      const before = acted(asked).length
+      await typeOn(on, 'ab')
+      await change([ask(1, working), ask(2)])
+      await typeOn(on, 'r')
+      await change(drawnAnew([ask(1), ask(2)]))
+      await typeOn(on, 'rjr')
+      assert.notEqual(focused().localName, 'button', name)
+      assert.deepEqual(acted(asked).slice(before), [], name)
+    })
+  )
+)
+
+test(
+  'a field the panel does not know yet follows the same rule',
+  inEnglish(() =>
+    panel(
+      six(),
+      [pin(1)],
+      async (on) => {
+        const { root, change, asked } = on
+        const field = new MountedNode('input')
+        root.all('li.expanded')[0]!.appendChild(field)
+        field.focus()
+        await change(drawnAnew(six()))
+        field.parentNode?.removeChild(field)
+        await typeOn(on, 'rjr')
+        assert.ok(!focused().isConnected)
+        assert.deepEqual(acted(asked), [])
+      },
+      {},
+      {},
+      { width: 1585, opened: 1, details: none }
+    )
+  )
+)
+
+for (const width of [380, 800, 1585])
+  test(
+    `the name of a thread is typed on while its bot asks and the thread changes sides, at ${width} px`,
+    inEnglish(() =>
+      panel(
+        [ask(1, working), ask(2)],
+        [pin(1), pin(2)],
+        async (on) => {
+          const { root, press, change, asked, settle } = on
+          const name = () => root.all('.edit-name input')[0]!
+          await press('Edit thread Item 1')
+          await settle(200)
+          assert.ok(focused() === name())
+          const before = acted(asked).length
+          await typeOn(on, ' new')
+          const was = name()
+          await change(drawnAnew([ask(1), ask(2)]))
+          assert.ok(name() !== was, 'the field is drawn anew')
+          assert.ok(focused() === name(), 'and has the keyboard')
+          await typeOn(on, ' for roses')
+          assert.equal(name().attributes.value, 'Item 1 new for roses')
+          assert.deepEqual([allOpen(root), acted(asked).slice(before)], [[1], []])
+        },
+        {},
+        {},
+        { width, opened: 1, details: none }
+      )
+    )
+  )
+
+for (const freed of ['Tab', 'Escape', 'ArrowDown'])
+  test(
+    `once a field is gone, letters do nothing after any pause until ${freed} is pressed`,
+    inEnglish(() =>
+      panel(
+        six(),
+        [pin(1), pin(2)],
+        async (on) => {
+          const { root, change, key, asked, pass } = on
+          ownField(root).focus()
+          await typeOn(on, 'Please ')
+          await change(six().map((one) => (one.number === 1 ? ask(1, working) : one)))
+          await typeOn(on, 'wait ')
+          await pass(1_300)
+          await typeOn(on, 'and just read it')
+          assert.deepEqual([allOpen(root), acted(asked)], [[1], []])
+          assert.ok(!focused().isConnected)
+          await key(freed, root.all('body')[0]!)
+          await typeOn(on, 'j')
+          assert.equal(focused().localName, 'button')
+        },
+        {},
+        {},
+        { width: 1585, opened: 1, details: none }
+      )
+    )
+  )
+
+for (const width of [380, 800, 1585])
+  test(
+    `unpinning the open thread leaves the page where it is and gives the keyboard to the next thread, at ${width} px`,
+    inEnglish(() =>
+      panel(
+        six(),
+        [pin(1), pin(2)],
+        async (on) => {
+          const { root, press, settle } = on
+          const page = document.documentElement
+          page.scrollTop = 40
+          await press('Edit thread Item 1')
+          await settle(200)
+          const unpin = root.all('.edit-actions .small-button').at(-1)!
+          assert.match(unpin.text, /Unpin/)
+          unpin.focus()
+          unpin.press()
+          await settle(400)
+          assert.equal(page.scrollTop, 40)
+          assert.deepEqual([allOpen(root), rowNumber(focused())], [[], 2])
+          assert.ok(focused().closest('.thread'))
+        },
+        {},
+        {},
+        { width, opened: 1, details: none }
+      )
+    )
+  )
+
+test(
+  'after a name is saved with Enter the keyboard goes on to the button of its thread, also when the field was drawn anew by then',
+  inEnglish(() =>
+    panel(
+      [ask(1, working), ask(2)],
+      [pin(1), pin(2)],
+      async (on) => {
+        const { root, press, key, settle } = on
+        await press('Edit thread Item 1')
+        await settle(200)
+        const was = root.all('.edit-name input')[0]!
+        let anew = false
+        const { focus } = MountedNode.prototype
+        MountedNode.prototype.focus = function () {
+          anew ||= this !== was && this.localName === 'input'
+          focus.call(this)
+        }
+        try {
+          await typeOn(on, ' x')
+          await key('Enter')
+          await settle(400)
+        } finally {
+          MountedNode.prototype.focus = focus
+        }
+        assert.ok(anew, 'the field was drawn anew, as the name gives the card a head')
+        assert.equal(focused().attributes['aria-label'], 'Edit thread Item 1 x')
+      },
+      {},
+      {},
+      { width: 1585, opened: 1, details: none }
     )
   )
 )

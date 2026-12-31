@@ -372,9 +372,11 @@ const listStart = () =>
   document.querySelector<HTMLElement>('.items-list .item') ?? document.querySelector<HTMLElement>('.items-list')
 
 export function App() {
-  const holdCards = useSteadyCards()
+  /** The changes of a thread that a press asked for and that are not drawn yet. */
+  const asked = useRef(0)
+  const holdCards = useSteadyCards(asked)
   const atHand = useAtHand()
-  const keyboard = useKeyboard()
+  const keyboard = useKeyboard(asked)
   const [board, setBoard] = useState<Board | null>(null)
   // time goes by between two reads, and a saved board may be days old: what counts by age or snooze goes by the clock
   const now = Date.now()
@@ -923,6 +925,7 @@ export function App() {
   /** Changes the pinned threads, as the worker keeps them; the board with them, or null when it failed. */
   async function changeThread(change: ThreadChange): Promise<Board | null> {
     setChoosing(null)
+    asked.current++
     try {
       const next = await orca.plugin.request('thread.change', change)
       setBoard(next)
@@ -931,6 +934,8 @@ export function App() {
     } catch (failure) {
       setThreadError(failure instanceof Error ? failure.message : String(failure))
       return null
+    } finally {
+      setTimeout(() => asked.current--, 100)
     }
   }
   /** Whether a thread holds the item: one that closed in the meantime can't be pinned or added. */
