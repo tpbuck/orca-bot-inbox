@@ -330,7 +330,7 @@ test('the list marks the item open above it, says which question is new, and fol
         })
       )
     const text = (older: boolean) => textOf(list(older)).replace(/\s+/g, ' ')
-    assert.match(text(false), /All items 7.*Arrange beds.*Open above.*Pick a bin icon.*New question.*Done 5/)
+    assert.match(text(false), /In this thread 7.*Arrange beds.*Open above.*Pick a bin icon.*New question.*Done 5/)
     assert.match(text(false), /Old 1.*Old 2.*Old 3.*2 older/)
     assert.ok(!/Old 4/.test(text(false)))
     assert.match(text(true), /Old 4.*Old 5/)

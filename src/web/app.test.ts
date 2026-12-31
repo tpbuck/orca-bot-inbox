@@ -1035,7 +1035,9 @@ for (const width of [380, 1390, 2880])
   )
 
 const BRIEF = parseBrief(`## Your decision
-Snap the beds?
+Scope: Garden app
+
+Snap the beds? The beta starts soon.
 
 ## Risk
 **Medium**
@@ -1069,6 +1071,21 @@ for (const width of [380, 560, 1390, 2880])
             assert.equal(root.all('.evidence .brief-situation').length, 0, 'said in the card, never beside it')
             const card = root.all('.ask-block')[0]!.childNodes.map((one) => one.attributes.class?.split(' ')[0])
             assert.ok(card.indexOf('why-first') < card.indexOf('replies') && card.includes('why-first'))
+            const read = words(root, '.ask-block')[0]!
+            const order = [
+              'The beta starts soon.',
+              'Garden app',
+              'Two testers dragged beds',
+              'Medium',
+              'the beds line up.',
+              'they stay as drawn.'
+            ].map((part) => read.indexOf(part))
+            assert.ok(!order.includes(-1), read)
+            assert.deepEqual(
+              order,
+              [...order].sort((a, b) => a - b),
+              'explained, how far it reaches, the situation, the risk'
+            )
             assert.equal(root.text.includes('The test log.'), width >= 1000, 'the rest waits on a narrow panel')
           },
           {},
@@ -3371,7 +3388,7 @@ for (const width of [380, 1585, 2880])
             ]
           }
           const before = card()
-          assert.match(String(before[0]), /Medium.*Two testers dragged beds over each other/s)
+          assert.match(String(before[0]), /Two testers dragged beds over each other.*Medium/s)
           const steps: [string, () => Promise<void>][] = [
             ['a list opened', () => openList(on, '.np-all')],
             ['a row of it opened', () => pressItem(on, 4)],
@@ -3495,7 +3512,7 @@ for (const width of [380, 1087, 2880])
           await change([ask(1, working), ask(2)])
           assert.deepEqual(openCards(root), [1])
           assert.match(words(root, '.thread-head')[0]!, /New question/)
-          assert.match(words(root, '.thread-items')[0]!, /^All items ?2 ?item 2 ?Item 2 ?New question/)
+          assert.match(words(root, '.thread-items')[0]!, /^In this thread ?2 ?item 2 ?Item 2 ?New question/)
           assert.match(words(root, '.thread-items .here')[0]!, /Item 1 ?Open above/)
           link(root.all('.thread-items')[0]!, /Item 2/)!.press()
           await on.settle(200)

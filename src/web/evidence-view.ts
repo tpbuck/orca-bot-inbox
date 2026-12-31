@@ -89,7 +89,7 @@ function PullRequests({ prs }: { prs: LinkedPr[] }) {
 }
 
 /**
- * What explains the question, in full: the brief's risk, yes and no, and situation; without a brief, all its bot
+ * What explains the question, in full: the brief's situation, risk, yes and no; without a brief, all its bot
  * wrote. Nothing here folds. `newer`: the bot asks something else than the card still shows.
  */
 export function Why({ detail, newer = false }: { detail: ItemDetail; newer?: boolean }) {

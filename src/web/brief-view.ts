@@ -40,12 +40,13 @@ const Section = ({ name, label, source }: { name: string; label: string; source:
       </section>`
     : null
 
-/** What is read before deciding, in full: the risk with its rating, what yes and no lead to, then the situation. */
+/** What is read before deciding, in full: the situation, then the risk with its rating and what yes and no lead to. */
 export function BriefFirst({ brief }: { brief: Brief }) {
   const strings = t().panel.brief
   const { first } = briefParts(brief)
   const risk = first.rating || first.note || first.lines.length
-  return html`${
+  return html`<${Section} name="situation" label=${strings.situation} source=${first.situation} />
+    ${
       risk
         ? html`<section class="brief-section brief-risk" aria-label=${strings.risk}>
             <h3 class="brief-h">
@@ -56,7 +57,6 @@ export function BriefFirst({ brief }: { brief: Brief }) {
           </section>`
         : null
     }
-    <${Section} name="situation" label=${strings.situation} source=${first.situation} />
     <${Section} name="evidence" label=${strings.evidence} source=${first.evidence} />`
 }
 
