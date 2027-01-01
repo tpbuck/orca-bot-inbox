@@ -3,8 +3,9 @@
 import { assert, test } from 'orca/testing'
 import type { ItemDetail } from '../protocol'
 import type { DraftNote, StoredNotes } from './draft-notes'
-import type { MountedNode } from './mounted'
-import { ask, BOT, inEnglish, panel, pin, type Panel, type World } from './whole-panel'
+import { MountedNode } from './mounted'
+import { STYLES } from './style'
+import { ask, BOT, inEnglish, mouse, panel, pin, type Panel, type World } from './whole-panel'
 
 const KEY = `notes ${BOT}#1`
 const READ = { state: 'read', type: 'image/png', data: 'AAAA', parts: 1 }
@@ -33,17 +34,25 @@ const styleOf = (node: MountedNode) => node.style.cssText!
 /** The left and top an element is drawn at, in px of what it stands in. */
 const drawnAt = (node: MountedNode) =>
   ['left', 'top'].map((side) => Number(new RegExp(`(?:^|;)${side}:(-?[\\d.]+)px`).exec(styleOf(node))![1]))
+const focused = () => document.activeElement as unknown as MountedNode
+const dialog = ({ root }: Panel) => root.all('dialog.large')[0]!
+const pins = ({ root }: Panel) => root.all('.note-pin')
 const key = async (on: Panel, name: string, fields: Record<string, unknown> = {}, at?: MountedNode) => {
   const where = at ?? on.root.all('dialog.large')[0]!
   where.send('keydown', { key: name, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...fields })
   await on.settle()
 }
+/** The button over the picture, not the one of the card behind it. */
+const find = ({ root }: Panel, label: string) =>
+  root.all('dialog.large button').find((one) => [one.attributes['aria-label'], one.text.trim()].includes(label))!
 const over = async (on: Panel, label: string) => {
-  on.root
-    .all('dialog.large button')
-    .find((one) => [one.attributes['aria-label'], one.text.trim()].includes(label))!
-    .press()
+  find(on, label).press()
   await on.settle()
+}
+const byMouse = (on: Panel, label: string) => mouse(on, find(on, label))
+const byKey = (on: Panel, label: string) => {
+  find(on, label).focus()
+  return over(on, label)
 }
 
 /** Gives the picture the size a browser draws it at in a stage of 400 by 300, as the button has it now. */
@@ -307,5 +316,196 @@ test(
     await draw(on)
     assert.equal(field(on)!.attributes.value, 'Wider')
     assert.equal(on.root.all('.note-pin').length, 1)
+  })
+)
+
+for (const [how, scroll] of [
+  ['Page Down', (on: Panel) => key(on, 'PageDown', {}, layer(on))],
+  [
+    'the wheel, of which the picture hears a moment later',
+    async (on: Panel) => void Object.assign(stage(on), { scrollTop: 1_100 })
+  ]
+] as [string, (on: Panel) => Promise<void>][])
+  test(
+    `Enter on a cross scrolled away by ${how} brings it into sight and writes no note; the next one does`,
+    opened(async (on) => {
+      await over(on, 'Mark up')
+      await key(on, 'ArrowRight', {}, layer(on))
+      await key(on, 'ArrowRight', { shiftKey: true }, layer(on))
+      await scroll(on)
+      const top = stage(on).scrollTop
+      assert.ok(top > 200)
+      await key(on, 'Enter', {}, layer(on))
+      assert.ok(!field(on), 'no note for a place nobody sees')
+      assert.deepEqual(drawnAt(on.root.all('.mark-cross')[0]!), [200, top + 150])
+      assert.equal(pins(on).length, 0, 'nor is a box drawn to there')
+      await key(on, 'Enter', {}, layer(on))
+      await on.type('Wider', field(on))
+      await on.press('Done')
+      await on.settle(1_000)
+      assert.deepEqual(
+        stored(on).map(({ place }) => place),
+        [{ x: 200, y: top + 150 }]
+      )
+    })
+  )
+
+test(
+  'the cross is brought into sight as it is drawn, not a moment later, when it would take back a scroll',
+  opened(async (on) => {
+    await over(on, 'Mark up')
+    const { scrollIntoView } = MountedNode.prototype
+    let brought = 0
+    MountedNode.prototype.scrollIntoView = function () {
+      if (this.matches('.mark-cross')) brought++
+    }
+    try {
+      const drawn = key(on, 'ArrowRight', {}, layer(on))
+      for (let turn = 0; turn < 5; turn++) await Promise.resolve()
+      assert.equal(brought, 1)
+      await drawn
+    } finally {
+      MountedNode.prototype.scrollIntoView = scrollIntoView
+    }
+  })
+)
+
+test(
+  'an arrow goes by what is seen now, also before the picture heard that it was scrolled',
+  opened(async (on) => {
+    await over(on, 'Mark up')
+    await key(on, 'ArrowRight', {}, layer(on))
+    stage(on).scrollTop = 800
+    await key(on, 'ArrowRight', {}, layer(on))
+    assert.deepEqual(drawnAt(on.root.all('.mark-cross')[0]!), [200, 950])
+  })
+)
+
+test(
+  'a press of the mouse on a step or on the size leaves the keyboard on the picture, where Space scrolls',
+  opened(async (on) => {
+    for (const label of ['Next picture', 'Previous picture', 'Fit', 'Actual size']) {
+      find(on, label).focus()
+      await byMouse(on, label)
+      assert.ok(focused() === dialog(on), label)
+    }
+    await over(on, 'Mark up')
+    for (const label of ['Fit', 'Actual size', 'Next picture', 'Previous picture']) {
+      find(on, label).focus()
+      await byMouse(on, label)
+      await draw(on)
+      assert.ok(focused() === layer(on), `${label} while it is marked`)
+    }
+  })
+)
+
+test(
+  'a key on a step or on the size leaves the keyboard on that button',
+  opened(async (on) => {
+    for (const label of ['Next picture', 'Previous picture']) {
+      await byKey(on, label)
+      assert.ok(focused() === find(on, label), label)
+    }
+    await byKey(on, 'Fit')
+    assert.ok(focused() === find(on, 'Actual size'))
+  })
+)
+
+test(
+  'the size changed with the mouse leaves the keyboard in the note that is open',
+  opened(async (on) => {
+    await over(on, 'Mark up')
+    await drag(on, [30, 40])
+    const own = field(on)!
+    for (const label of ['Fit', 'Actual size']) {
+      await byMouse(on, label)
+      await draw(on)
+      assert.ok(field(on) === own && focused() === own, label)
+    }
+  })
+)
+
+for (const press of [byMouse, byKey])
+  test(
+    `the keyboard is on the picture once the newer one is shown ${press === byKey ? 'by key' : 'with the mouse'}`,
+    inEnglish(async () => {
+      let now: Partial<ItemDetail> = { pictures: [MAP] }
+      await opened(
+        async (on) => {
+          now = { pictures: [{ id: 'p9', name: 'Bed map', at: 2_000 }] }
+          await on.change([ask(1, { questionId: 'q2', question: 'And now?' })])
+          await on.settle()
+          await press(on, 'Show the newer one')
+          assert.ok(focused() === dialog(on))
+        },
+        { details: () => now }
+      )()
+    })
+  )
+
+test(
+  'the steps say how to reach another picture while the arrows scroll',
+  opened(async (on) => {
+    assert.match(find(on, 'Next picture').attributes.title!, /^Next picture \(→\)\..* Fit and then →\.$/)
+    assert.match(find(on, 'Previous picture').attributes.title!, /^Previous picture \(←\)\..* Fit and then ←\.$/)
+  })
+)
+
+for (const press of [byMouse, byKey])
+  test(
+    `a note removed ${press === byKey ? 'by key brings the next one into sight' : 'with the mouse leaves the picture as it stands'}`,
+    opened(
+      async (on) => {
+        pins(on)[0]!.press()
+        await on.settle()
+        await press(on, 'Remove')
+        await on.settle()
+        assert.ok(focused() === pins(on)[0] && focused().attributes['aria-label'] === 'Note 2: Words b')
+        assert.equal(focused().broughtInSight, press === byKey)
+      },
+      holding(note('a', 1, { x: 30, y: 40 }), note('b', 2, { x: 1_500, y: 1_100 }))
+    )
+  )
+
+test(
+  'the field of a note does not scroll the picture as it takes the keyboard, and a mark keeps its distance from the edge',
+  opened(async (on) => {
+    await over(on, 'Mark up')
+    await drag(on, [30, 40])
+    assert.ok(focused() === field(on))
+    assert.ok(!focused().broughtInSight)
+    for (const mark of ['.note-pin', '.mark-cross'])
+      assert.match(STYLES, new RegExp(`\\n\\${mark} \\{[^}]*scroll-margin: 16px;`), mark)
+  })
+)
+
+/** The stage becomes as large as that, as a browser tells it. */
+async function resize(on: Panel, clientWidth: number, clientHeight = 300): Promise<void> {
+  Object.assign(stage(on), { clientWidth, clientHeight })
+  await draw(on)
+}
+test(
+  'the mark of an open note comes back into sight as the panel gets narrower or lower, and not while one is drawn',
+  opened(async (on) => {
+    await over(on, 'Mark up')
+    await drag(on, [380, 280])
+    await on.type('Wider', field(on))
+    const isSeen = () => {
+      const [x, y] = drawnAt(pins(on)[0]!)
+      const [left, top] = [x! - stage(on).scrollLeft, y! - stage(on).scrollTop]
+      return left >= 0 && left <= stage(on).clientWidth && top >= 0 && top <= stage(on).clientHeight
+    }
+    await resize(on, 250)
+    assert.ok(isSeen(), 'narrower')
+    stage(on).scrollTo(0, 0)
+    await on.settle()
+    await resize(on, 250, 200)
+    assert.ok(isSeen(), 'lower')
+    assert.equal(field(on)!.attributes.value, 'Wider')
+    stage(on).scrollTo(900, 900)
+    await on.settle()
+    layer(on).send('pointerdown', { button: 0, pointerId: 1, clientX: 20, clientY: 20 })
+    await resize(on, 240, 200)
+    assert.deepEqual(scrolled(on), [900, 900], 'nothing moves under a press')
   })
 )

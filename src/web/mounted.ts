@@ -151,9 +151,12 @@ export class MountedNode {
   get isConnected(): boolean {
     return this.parentNode ? this.parentNode.isConnected : this.childNodes.some((one) => one.localName === 'body')
   }
-  focus() {
+  focus(options?: { preventScroll?: boolean }) {
     ;(globalThis.document as unknown as { activeElement: MountedNode }).activeElement = this
+    this.broughtInSight = !options?.preventScroll
   }
+  /** Whether the last time it was given the keyboard it was scrolled into sight for that, as a browser does unless told not to. */
+  broughtInSight = false
   /** Scrolled out of sight, with all it holds. */
   away = false
   private get outOfSight(): boolean {

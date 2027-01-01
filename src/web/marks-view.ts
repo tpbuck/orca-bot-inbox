@@ -14,7 +14,7 @@ import { onlyOnce, removes } from './notes-keyboard'
 import { groupsOf, isSameQuestion, nextNumber, standOf, type NoteGroup } from './notes-state'
 import { GroupActs, isPast, noteField, notesOf, placeText, RestoreAll, standText, type NotesHere } from './notes-view'
 import type { PageLine, PageView } from './page-line'
-import { LargePicture, srcOf, stepPicture, usePictures } from './pictures-view'
+import { keyboardOnPicture, LargePicture, srcOf, stepPicture, usePictures } from './pictures-view'
 import { cut } from './told-view'
 
 type Point = { x: number; y: number }
@@ -207,13 +207,23 @@ export function MarkLayer({
   const [drag, setDrag] = useState<Place | null>(null)
   const scroll: Point = page?.view ?? STILL
   const { seen } = drawn.stage
+  /** What is in sight at this moment: the panel hears of a scroll a moment after it. */
+  const sight = (): Point & Size => {
+    if (page) return seen
+    const { scrollLeft: x, scrollTop: y, clientWidth: w, clientHeight: h } = layer.current!.parentElement!
+    return { x, y, w, h }
+  }
   /** The middle of what is seen of the picture, or of the page. */
-  const middle: Point = {
-    x: drawn.width <= seen.w ? own.w / 2 : within((seen.x + seen.w / 2 - drawn.left) / scale.x, own.w),
-    y: drawn.height <= seen.h ? own.h / 2 : within((seen.y + seen.h / 2 - drawn.top) / scale.y, own.h)
+  const middle = (): Point => {
+    const seen = sight()
+    return {
+      x: drawn.width <= seen.w ? own.w / 2 : within((seen.x + seen.w / 2 - drawn.left) / scale.x, own.w),
+      y: drawn.height <= seen.h ? own.h / 2 : within((seen.y + seen.h / 2 - drawn.top) / scale.y, own.h)
+    }
   }
   /** Whether that point is where it can be seen, to a px. */
   const isSeen = (at: Point) => {
+    const seen = sight()
     const [x, y] = [drawn.left + at.x * scale.x - seen.x, drawn.top + at.y * scale.y - seen.y]
     return x >= -1 && y >= -1 && x <= seen.w + 1 && y <= seen.h + 1
   }
@@ -304,7 +314,7 @@ export function MarkLayer({
     arrow: (event) => {
       const arrow = ARROWS[event.key]!
       const isShown = cross !== null && isSeen(cross)
-      const now = isShown ? cross : { ...middle, from: cross?.from ?? null }
+      const now = isShown ? cross : { ...middle(), from: cross?.from ?? null }
       // the first key only shows where it is, and so does the first after it was scrolled away
       const by = isShown ? { x: (arrow.x * STEP_PX) / scale.x, y: (arrow.y * STEP_PX) / scale.y } : STILL
       const moved = { x: within(now.x + by.x, own.w), y: within(now.y + by.y, own.h) }
@@ -333,16 +343,20 @@ export function MarkLayer({
     if (!cross || event.key !== 'Enter' || event.repeat) return
     event.preventDefault()
     event.stopPropagation()
+    // it was scrolled away: a note is for a place that is seen, so this press only shows where the cross is now
+    if (!isSeen(cross)) return setCross({ ...middle(), from: null })
     begin(cross.from ? placeFrom(cross.from, placeOf(cross), scale) : placeOf(cross))
   }
-  // the picture is drawn at its other size: the place of the note that is open stays in sight
+  // the picture is drawn at its other size, or less of it is seen: the place of the note that is open stays in sight.
+  // Nothing moves under a press
   useLayoutEffect(() => {
-    if (page || !shown || isSeen(shown.place)) return
+    if (page || !shown || from.current || isSeen(shown.place)) return
     const { x, y } = shown.place
     layer.current!.parentElement!.scrollTo(drawn.left + x * scale.x - seen.w / 2, drawn.top + y * scale.y - seen.h / 3)
-  }, [scale.x])
+  }, [scale.x, seen.w, seen.h])
   const crossed = useRef<HTMLSpanElement | null>(null)
-  useEffect(() => crossed.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' }), [cross])
+  // at once: a moment later it would take back a scroll that came meanwhile
+  useLayoutEffect(() => crossed.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' }), [cross])
   return html`<div
     class=${`mark-layer${on ? ' on' : ''}`}
     ref=${layer}
@@ -678,7 +692,12 @@ function NotesBar({ here, question, full }: { here: NotesHere; question: Note['q
       ${[line, here.said].map((words) => (words ? html`<p class="error" role="alert">${words}</p>` : null))}
       ${
         removed.length
-          ? html`<div class="notes-bar-part" data-notes-of=${notesOf(here, question)}>
+          ? html`<div
+              class="notes-bar-part"
+              tabindex="-1"
+              data-notes-of=${notesOf(here, question)}
+              data-notes-do="part"
+            >
               <${RestoreAll} here=${here} notes=${removed} />
             </div>`
           : null
@@ -730,7 +749,7 @@ export function useMarking({
   file: Note['file']
   marking: boolean
   onMarking: (on: boolean) => void
-  onNewer: (() => void) | null
+  onNewer: ((event: MouseEvent) => void) | null
 }) {
   const strings = t().marks
   const { bot } = here.item
@@ -743,9 +762,9 @@ export function useMarking({
   // why nothing can be marked is said where it was going to be
   const why = question === null || isReady ? null : here.state === 'reading' ? strings.reading : strings.unreadable
   const hint = why
-    ? html`<p class="mark-hint error" role="status">${why}</p>`
+    ? html`<p class="mark-hint error" role="status" title=${why}><span>${why}</span></p>`
     : here.closed
-      ? html`<p class="mark-hint" role="status">${strings.closed}</p>`
+      ? html`<p class="mark-hint" role="status" title=${strings.closed}><span>${strings.closed}</span></p>`
       : onNewer
         ? html`<p class="mark-hint" role="status" title=${strings.newer(bot)}>
             <span>${strings.newer(bot)}</span
@@ -756,7 +775,7 @@ export function useMarking({
               <span>${strings.askedSince(bot)} ${strings.about(cut(plainText(question.text)))}</span>
             </p>`
           : isMarked
-            ? html`<p class="mark-hint muted">
+            ? html`<p class="mark-hint muted" title=${`${strings.hint} ${strings.keysHint}`}>
                 <span>${strings.hint} <span class="mark-keys">${strings.keysHint}</span></span>
               </p>`
             : null
@@ -829,7 +848,13 @@ export function LargePictures({
     file: { id, name, ...(at === undefined ? {} : { at }) },
     marking,
     onMarking: setMarking,
-    onNewer: newer && (() => change(newer))
+    onNewer:
+      newer &&
+      ((event) => {
+        change(newer)
+        // the button pressed goes
+        keyboardOnPicture(event)
+      })
   })
   return html`<${LargeDialog}
     label=${name}
@@ -852,7 +877,7 @@ export function LargePictures({
         onActual=${() => setActual(!actual)}
         onClose=${close}
         tool=${src && marks.tool}
-        hint=${question ? html`<div class="large-says">${marks.hint}</div>` : null}
+        hint=${marks.hint && html`<div class="large-says">${marks.hint}</div>`}
         drawn=${
           src === null
             ? html`<p class="large-why muted" role="status">

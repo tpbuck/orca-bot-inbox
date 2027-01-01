@@ -278,9 +278,20 @@ html:has(dialog.large[open]) { overflow: hidden; }
 .mark-toggle:disabled { opacity: .55; cursor: default; }
 .mark-hint { display: flex; align-items: center; gap: 8px; width: 100%; margin: 0; font-size: 11.5px; line-height: 16px; overflow-wrap: anywhere; }
 .mark-hint > span { min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-/* what is said over and under a picture keeps its room, or lies over the edge: the picture never moves under a press */
+/* what is said over and under a picture or page that is marked keeps its room, or lies over the edge: it never moves under a press */
 .large-says { flex: none; display: flex; align-items: center; height: 32px; }
 @media (max-width: 999px) { .mark-keys { display: none; } .large-says { height: 48px; } .mark-hint > span { -webkit-line-clamp: 3; } }
+/* a picture has all the height: what is said over it stands in its head, under that on a narrow panel, and the notes beside its steps */
+@media (max-width: 999px) { .large-head:has(.large-says) { flex-wrap: wrap; } .large-head .large-says { order: 1; flex: 0 0 100%; height: 32px; } .large-head .mark-hint > span { -webkit-line-clamp: 2; } }
+@media (min-width: 1000px) {
+  .large-head:has(.large-says) .large-name { flex: 0 1 auto; max-width: 30%; }
+  .large-head .large-says { flex: 1; min-width: 0; height: 24px; }
+  .large-head .mark-hint > span { -webkit-line-clamp: 1; }
+}
+.large-foot { flex: none; display: flex; align-items: center; gap: 8px; }
+.large-foot > .notes-bar, .large-foot > .large-step { flex: 1; min-width: 0; }
+.large-foot > .notes-bar + .large-step { flex: none; }
+.large:not(:has(.mark-layer.on)) .large-foot:not(:has(.large-step)):has(.notes-bar-in:empty) { display: none; }
 .notes-bar { flex: none; position: relative; z-index: 2; height: 28px; font-size: 12px; }
 .notes-bar-in { position: absolute; left: 0; right: 0; bottom: 0; max-height: 40vh; overflow: auto; padding: 2px; background: var(--surface); }
 .notes-bar p { margin: 0 0 4px; }

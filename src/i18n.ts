@@ -324,6 +324,8 @@ const en = {
     close: 'Close',
     previous: 'Previous picture',
     next: 'Next picture',
+    previousTip: 'Previous picture (←). While the arrows scroll this picture, press this button, or Fit and then ←.',
+    nextTip: 'Next picture (→). While the arrows scroll this picture, press this button, or Fit and then →.',
     count: (at: number, total: number) => `${at} of ${total}`,
     actual: 'Actual size',
     fit: 'Fit',
@@ -1221,6 +1223,10 @@ const fr: Strings = {
     close: 'Fermer',
     previous: 'Image précédente',
     next: 'Image suivante',
+    previousTip:
+      'Image précédente (←). Tant que les flèches font défiler cette image, appuie sur ce bouton, ou sur Ajuster puis ←.',
+    nextTip:
+      'Image suivante (→). Tant que les flèches font défiler cette image, appuie sur ce bouton, ou sur Ajuster puis →.',
     count: (at, total) => `${at} sur ${total}`,
     actual: 'Taille réelle',
     fit: 'Ajuster',
@@ -2080,6 +2086,10 @@ const ko: Strings = {
     close: '닫기',
     previous: '이전 그림',
     next: '다음 그림',
+    previousTip:
+      '이전 그림 (←). 화살표 키가 이 그림을 스크롤하는 동안에는 이 버튼을 누르거나, 맞추기를 누른 다음 ←를 누르세요.',
+    nextTip:
+      '다음 그림 (→). 화살표 키가 이 그림을 스크롤하는 동안에는 이 버튼을 누르거나, 맞추기를 누른 다음 →를 누르세요.',
     count: (at, total) => `${total}개 중 ${at}번째`,
     actual: '실제 크기',
     fit: '맞추기',

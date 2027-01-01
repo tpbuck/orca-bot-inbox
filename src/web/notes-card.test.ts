@@ -597,6 +597,39 @@ test(
   })
 )
 
+test(
+  'after Send, Undo and Remove by mouse the keyboard is on the notes, where Space presses nothing',
+  withNotes(async (on) => {
+    const isOnNotes = () => focused().isConnected && focused().matches('.notes')
+    for (const label of ['Send 2 notes now', 'Undo sending 2 notes', 'Remove note 1', 'Undo removing note 1']) {
+      await mouse(on, on.button(label)!)
+      assert.ok(isOnNotes(), label)
+    }
+    await mouse(on, on.button('Send 2 notes now')!)
+    await on.notesBecome('sent')
+    assert.ok(isOnNotes(), 'once they are sent')
+  })
+)
+test(
+  'the second press of a double click on Send is refused by the Undo there, and leaves the keyboard beside it',
+  withNotes(async (on) => {
+    await mouse(on, on.button('Send 2 notes now')!)
+    await mouse(on, on.button('Undo sending 2 notes')!, 2)
+    assert.ok(on.button('Undo sending 2 notes') && focused().matches('.notes'), nameOf(focused()))
+  })
+)
+test(
+  'a key after a press of the mouse goes on as keys do: from Send to Undo',
+  withNotes(async (on) => {
+    await mouse(on, on.button('Send 2 notes now')!)
+    await mouse(on, on.button('Undo sending 2 notes')!)
+    on.button('Send 2 notes now')!.focus()
+    await on.key('Enter', focused())
+    await on.press('Send 2 notes now')
+    assert.equal(nameOf(focused()), 'Undo sending 2 notes')
+  })
+)
+
 const changing = ({ root }: Panel) => root.all('.notes textarea')[0]
 test(
   'a double click on Change opens the field and leaves the keyboard in it, also where Done is narrower',
