@@ -68,12 +68,18 @@ const SHORT_LABEL = 13
  */
 export function Whose({ label, pictures = 0 }: { label: TurnLabel; pictures?: number }) {
   // a bot's own note is one part, however it is written
-  const [first, ...rest] = label.who === 'else' ? [label.text] : label.text.split(', ')
+  const [whole = '', ...others] = label.who === 'else' ? [label.text] : label.text.split(', ')
+  const { brief } = label
+  const isLong = brief !== undefined && whole !== brief && whole.startsWith(brief)
+  const first = isLong ? brief : whole
+  const rest = [
+    ...(isLong ? [{ part: whole, words: whole.slice(brief.length) }] : []),
+    ...others.map((part) => ({ part, words: `, ${part}` }))
+  ]
   const said = html`<span class="whose-said"
-    ><span class="whose-part">${first}</span
-    >${rest.map((part) => html`<span class=${`whose-part${part === label.stays ? ' stays' : ''}`}>, ${part}</span>`)}${
-      rest.length ? html`<span class="whose-more"></span>` : null
-    }</span
+    ><span class="whose-part">${first}</span>${rest.map(
+      ({ part, words }) => html`<span class=${`whose-part${part === label.stays ? ' stays' : ''}`}>${words}</span>`
+    )}${rest.length ? html`<span class="whose-more"></span>` : null}</span
   >`
   // shorter than the width a label may give way to: kept whole
   const short = !label.room && label.text.length <= SHORT_LABEL

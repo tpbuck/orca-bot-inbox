@@ -1,6 +1,7 @@
 // What a label of who has to act leaves out where room is short, on the whole panel with labels of a given width.
 import { assert, test } from 'orca/testing'
 import type { BotItem } from '../protocol'
+import { inLanguage } from '../test-fixtures'
 import { givingWay } from './cut-labels'
 import type { MountedNode } from './mounted'
 import { ask, BOT, inEnglish, NOW, panel, pin, words } from './whole-panel'
@@ -112,3 +113,37 @@ test(
     )
   )
 )
+
+for (const [language, all, brief] of [
+  ['en', 'You: 2 notes not sent', 'You: 2 notes…'],
+  ['fr', 'À toi : 2 notes pas envoyées', 'À toi : 2 notes…'],
+  ['ko', '내 차례: 메모 2개 보내지 않음', '내 차례: 메모 2개…']
+] as const)
+  test(`a label of notes alone is cut between its words where all has no room (${language})`, () =>
+    inLanguage(language, () => {
+      const note = (id: string, number: number) => ({
+        id,
+        number,
+        question: { id: 'q0', text: 'Ask 1?' },
+        file: { id: 'p1', name: 'Bed map' },
+        place: { x: 10, y: 20 },
+        size: { w: 800, h: 600 },
+        text: id
+      })
+      return panel(
+        [ask(1, { status: 'in_progress', question: null, questionId: null, quickReply: null, waitsOn: null })],
+        [pin(1)],
+        async ({ root, fire }) => {
+          let room = 1_000
+          laidOut(root, () => room)
+          await fire('window resize', {})
+          assert.equal(shown(root), all)
+          room = all.length * LETTER - 1
+          await fire('window resize', {})
+          assert.equal(shown(root), brief)
+        },
+        {},
+        {},
+        { stored: [[`notes ${BOT}#1`, { notes: [note('a', 1), note('b', 2)], removed: {} }]] }
+      )
+    }))

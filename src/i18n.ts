@@ -2020,8 +2020,8 @@ const ko: Strings = {
     waitForYou: (words) => `내 메모가 기다립니다: ${words}`,
     cross: (place) => `십자 위치: ${place}`,
     empty: '새 메모, 아직 내용 없음',
-    onRow: (count) => `보내지 않은 메모 ${count}개`,
-    doubtOnRow: (count) => `도착하지 않았을 수 있는 메모 ${count}개`,
+    onRow: (count) => `메모 ${count}개 보내지 않음`,
+    doubtOnRow: (count) => `메모 ${count}개 도착하지 않았을 수 있음`,
     stayHere: (count) => `메모 ${count}개는 보내지 않고 여기에 남습니다`
   },
   picture: {
