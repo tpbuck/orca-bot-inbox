@@ -293,6 +293,92 @@ test(
   })
 )
 
+/** A draft as another open panel would save it, on item `number`. */
+const fromOther = (typed: string, at = Date.now(), number = 1): Draft => ({
+  question: 'q1',
+  asks: [{ question: `Ask ${number}?`, replies: REPLIES }],
+  held: {},
+  typed: { [`Ask ${number}?`]: typed },
+  reopened: null,
+  changed: [],
+  at
+})
+const MEANWHILE: Record<string, { saved: (mine: Draft) => Record<string, Draft>; then: Record<number, string[]> }> = {
+  'words on another item': {
+    saved: (mine) => ({ [`${BOT}#1`]: mine, [`${BOT}#2`]: fromOther('By the gate', Date.now(), 2) }),
+    then: { 1: [WORDS], 2: ['By the gate'], 3: ['Third'] }
+  },
+  'that words were removed': { saved: (mine) => ({ [`${BOT}#1`]: mine }), then: { 1: [WORDS], 3: [] } },
+  'later words on the same item': {
+    saved: () => ({ [`${BOT}#1`]: fromOther('Nowhere', Date.now() + 60_000) }),
+    then: { 1: ['Nowhere'] }
+  }
+}
+for (const [what, { saved, then }] of Object.entries(MEANWHILE))
+  test(
+    `a save made again leaves what another panel saved meanwhile: ${what}`,
+    inEnglish(() => {
+      let fails = false
+      return panel(
+        [ask(1), ask(2), ask(3)],
+        [pin(1)],
+        async (on) => {
+          await openFirst(on)
+          await on.type('Only')
+          const before = stored(on)!
+          const third = stored(on, 3)!
+          fails = true
+          await on.type(WORDS)
+          on.stored.set('drafts', { ...(what.includes('removed') ? {} : { [`${BOT}#3`]: third }), ...saved(before) })
+          fails = false
+          await on.settle(3_000)
+          for (const [number, expected] of Object.entries(then))
+            assert.deepEqual(Object.values(stored(on, Number(number))?.typed ?? {}), expected, `item ${number}`)
+        },
+        {},
+        {},
+        {
+          unwritable: (key) => fails && key === 'drafts',
+          stored: [['drafts', { [`${BOT}#3`]: fromOther('Third', Date.now(), 3) }]]
+        }
+      )
+    })
+  )
+
+test(
+  'a save made again waits while the store says it holds nothing though it does',
+  inEnglish(() => {
+    let fails = false
+    let isBlank = false
+    return panel(
+      [ask(1), ask(3)],
+      [pin(1)],
+      async (on) => {
+        await openFirst(on)
+        await on.type('Only')
+        fails = true
+        await on.type(WORDS)
+        fails = false
+        isBlank = true
+        await on.settle(4_000)
+        assert.ok(stored(on, 3), 'not written over')
+        assert.match(on.root.text, UNSAVED)
+        isBlank = false
+        await on.settle(8_000)
+        assert.deepEqual([typedIn(on), !!stored(on, 3)], [[WORDS], true])
+        assert.ok(!UNSAVED.test(on.root.text))
+      },
+      {},
+      {},
+      {
+        unwritable: (key) => fails && key === 'drafts',
+        blank: (key) => isBlank && key === 'drafts',
+        stored: [['drafts', { [`${BOT}#3`]: fromOther('Third', Date.now(), 3) }]]
+      }
+    )
+  })
+)
+
 test(
   'words that can’t be saved say so on their card until they are, and only there',
   inEnglish(() => {

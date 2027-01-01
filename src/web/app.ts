@@ -20,6 +20,7 @@ import {
   draftsFrom,
   lastWins,
   leftAfter,
+  ontoStored,
   progressOf,
   sentOn,
   standingOf,
@@ -361,12 +362,24 @@ function useStored<Value>(
   const [value, setValue] = useState<Value>(none)
   const [state, setState] = useState<'loading' | 'ready' | 'unavailable'>('loading')
   const [isFailing, setFailing] = useState(false)
-  const save = useRef(
-    lastWins((next: string) => orca.host.call('storage.set', { key, value: JSON.parse(next) }), setFailing)
-  )
+  /** What the store held when it was last read or written here. */
+  const known = useRef<Record<string, unknown>>({})
+  async function put(next: string, isAgain: boolean): Promise<void> {
+    let now = JSON.parse(next)
+    if (isAgain) {
+      const { value: stored } = await orca.host.call('storage.get', { key })
+      // Orca also says that there is nothing when it can't read its store for a moment
+      if (stored === null && (await orca.host.call('storage.keys', {})).keys.includes(key)) throw new Error('not read')
+      now = write(read(ontoStored((stored ?? {}) as Record<string, unknown>, known.current, now)))
+    }
+    await orca.host.call('storage.set', { key, value: now })
+    known.current = now
+  }
+  const save = useRef(lastWins(put, setFailing))
   useEffect(() => {
     orca.host.call('storage.get', { key }).then(
       (stored) => {
+        known.current = (stored.value ?? {}) as Record<string, unknown>
         setValue((now) => merge(read(stored.value), now))
         setState('ready')
       },

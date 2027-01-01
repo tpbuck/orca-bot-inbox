@@ -496,15 +496,37 @@ export function draftsFrom(stored: unknown): Drafts {
   return Object.fromEntries(Object.entries(stored).filter(([key, value]) => isItemKey(key) && isDraft(value)))
 }
 
+type Parts = Record<string, unknown>
+const lastedAt = (part: unknown) => (part as { at?: number } | null | undefined)?.at ?? 0
+
+/**
+ * What to store once a save failed: what is `stored` by now, with the parts changed here since it was last `known`.
+ * Another panel may have saved since: of a part both changed the later stays, and what only one still has.
+ */
+export function ontoStored(stored: Parts, known: Parts, now: Parts): Parts {
+  const isSame = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+  const isTheirs = (key: string) =>
+    isSame(now[key], known[key]) ||
+    (key in stored && !isSame(stored[key], known[key]) && (!(key in now) || lastedAt(stored[key]) > lastedAt(now[key])))
+  const keys = [...new Set([...Object.keys(stored), ...Object.keys(now)])]
+  return Object.fromEntries(
+    keys.flatMap((key) => {
+      const from = isTheirs(key) ? stored : now
+      return key in from ? [[key, from[key]]] : []
+    })
+  )
+}
+
 /** After how long a write that failed is made again, each time it fails: none after the last. */
 const AGAIN_AFTER_MS = [1, 2, 4, 8, 15, 30, 60, 120].map((seconds) => seconds * 1_000)
 
 /**
  * Writes one value at a time; of those that come in meanwhile only the last is written, once the first landed. One that
- * failed is written again after a pause, unless a newer one came. `tell` hears when it fails again, and when it is over.
+ * failed is written again after a pause, unless a newer one came: `write` is told so. `tell` hears when it fails again,
+ * and when it is over.
  */
 export function lastWins<T>(
-  write: (value: T) => Promise<unknown>,
+  write: (value: T, isAgain: boolean) => Promise<unknown>,
   tell: (isFailing: boolean) => void = () => {},
   later: (run: () => void, ms: number) => void = (run, ms) => void setTimeout(run, ms)
 ): (value: T) => void {
@@ -515,12 +537,12 @@ export function lastWins<T>(
   const say = (isFailing: boolean) => {
     if (isTold !== isFailing) tell((isTold = isFailing))
   }
-  const next = (): void => {
+  const next = (isAgain = false): void => {
     if (writing || !waiting) return
     const one = waiting
     waiting = null
     writing = true
-    write(one.value).then(
+    write(one.value, isAgain).then(
       () => {
         writing = false
         say(false)
@@ -532,7 +554,7 @@ export function lastWins<T>(
         waiting = one
         const pause = AGAIN_AFTER_MS[failures++]
         if (failures > 1) say(true)
-        if (pause !== undefined) later(() => waiting === one && next(), pause)
+        if (pause !== undefined) later(() => waiting === one && next(true), pause)
       }
     )
   }
