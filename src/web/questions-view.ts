@@ -14,6 +14,7 @@ import { asked, isSeveral, picksOf, repliesIn, replyIn, ticksOf, unsentIn, type 
 import { briefOf, PartLater, QuestionNumber, wholeOf, Why, withFiles } from './evidence-view'
 import { QuestionFiles, withoutFileLines, type OpenBeside } from './files-view'
 import { Icon } from './icon'
+import { answerField } from './keyboard'
 import { hasKeys, inView, isTypedIn } from './keys'
 import { InlineOrTable } from './markdown-view'
 import { SmallPictures } from './pictures-view'
@@ -330,8 +331,7 @@ export function Questions({
     const label = isSeveral(ask) ? t().turn.addWords : ask.replies.length ? t().turn.ownWords : t().panel.write
     return html`<textarea
       class=${ask.replies.length ? 'own inline' : 'own'}
-      data-field=${`answer to ${names[index]} of ${itemKey(item)}`}
-      data-question=${`${names[index]} of ${itemKey(item)}`}
+      data-field=${answerField(names[index]!, item)}
       rows="1"
       maxlength=${MAX_REPLY}
       aria-label=${label}

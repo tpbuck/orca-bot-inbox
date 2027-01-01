@@ -271,6 +271,8 @@ const en = {
     notSaidReady: (bot: string) => `Nothing was merged: ${bot} no longer says that it is ready to merge`,
     askedSince: (bot: string) => `Nothing was merged: ${bot} has asked something else since`,
     answeredFirst: (bot: string) => `Nothing was merged: your answer to ${bot} was sent, or is on its way`,
+    stillMerging: 'Nothing was sent: the merge you confirmed here is still under way',
+    hasAnswered: (bot: string) => `Nothing was sent: your merge has answered this question, and ${bot} was told`,
     /** Why a merge pressed for one commit and base is not made: the pull request is another one by now. */
     changed: {
       since: (pr: string) => `${pr} changed since you looked.`,
@@ -1024,6 +1026,8 @@ const fr: Strings = {
     notSaidReady: (bot) => `Rien n'a été fusionné : ${bot} ne dit plus qu'elle est prête à fusionner`,
     askedSince: (bot) => `Rien n'a été fusionné : ${bot} a demandé autre chose depuis`,
     answeredFirst: (bot) => `Rien n'a été fusionné : ta réponse à ${bot} est envoyée ou en route`,
+    stillMerging: "Rien n'a été envoyé : la fusion que tu as confirmée ici est encore en cours",
+    hasAnswered: (bot) => `Rien n'a été envoyé : ta fusion a répondu à cette question, et ${bot} en est averti`,
     changed: {
       since: (pr) => `${pr} a changé depuis que tu l'as regardée.`,
       commits: 'Elle a de nouveaux commits.',
@@ -1750,6 +1754,8 @@ const ko: Strings = {
     notSaidReady: (bot) => `아무것도 병합되지 않았습니다: ${bot}에서 더 이상 병합할 준비가 되었다고 하지 않습니다`,
     askedSince: (bot) => `아무것도 병합되지 않았습니다: 그 뒤에 ${bot}에서 다른 질문을 했습니다`,
     answeredFirst: (bot) => `아무것도 병합되지 않았습니다: ${bot}에게 보낸 답변이 전송되었거나 전송 중입니다`,
+    stillMerging: '아무것도 보내지 않았습니다: 여기서 확인한 병합이 아직 진행 중입니다',
+    hasAnswered: (bot) => `아무것도 보내지 않았습니다: 병합이 이미 이 질문의 답이 되었고 ${bot}에게도 전달되었습니다`,
     changed: {
       since: (pr) => `확인한 뒤에 ${pr}이(가) 바뀌었습니다.`,
       commits: '새 커밋이 있습니다.',

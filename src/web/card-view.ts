@@ -32,6 +32,7 @@ import { evidenceLabel, Later, wholeOf, Why } from './evidence-view'
 import { withoutFileLines } from './files-view'
 import { SmallPictures } from './pictures-view'
 import { Icon } from './icon'
+import { answerField } from './keyboard'
 import { hasKeys, inView, isTypedIn } from './keys'
 import { MAX_REPLIES, Questions, shownReplies } from './questions-view'
 import { InlineOrTable, LinkedText } from './markdown-view'
@@ -132,6 +133,7 @@ function Snooze({
             ${snoozeChoices(now).map(
               (choice) =>
                 html`<button
+                  data-aimed=${`snooze ${choice.until}`}
                   aria-label=${choice.name}
                   onClick=${() => {
                     setOpen(false)
@@ -228,7 +230,8 @@ export function Detail({
   const replyAt = (index: number) =>
     given && answers ? answers.find((answer) => answer.question === textAt(index))?.reply : heldAt(index)
   const save = (change: Partial<Draft>) => {
-    const next = { ...draft, ...change, at: Date.now() }
+    // what is cleared in the field of a question no longer asked brings no other one under the cursor
+    const next = { ...draft, ...change, ...(replaced ? { stays: true as const } : {}), at: Date.now() }
     onDraft(next)
     return next
   }
@@ -337,8 +340,7 @@ export function Detail({
     html`<textarea
       class=${className}
       data-own=${index}
-      data-field=${`answer ${index} of ${itemKey(item)}`}
-      data-question=${`${textAt(index)} of ${itemKey(item)}`}
+      data-field=${answerField(textAt(index), item)}
       rows="1"
       maxlength=${MAX_REPLY}
       aria-label=${label}

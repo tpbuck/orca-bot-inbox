@@ -27,6 +27,8 @@ export type Draft = {
   moved?: string | null
   /** The questions whose words are no answer: a choice picked over them was sent. They stay until they are used or cleared. */
   unused?: string[]
+  /** Its questions stay on the card even with nothing said to them: the person was in their field as the bot asked others. */
+  stays?: true
   at: number
 }
 export type Drafts = Record<ItemKey, Draft>
@@ -159,11 +161,11 @@ export function asksOn(
 ): { asks: Asks; question: string | null; replaced: boolean } {
   const replaced =
     now.decisions.length > 0 &&
-    said(draft) &&
+    !!draft &&
     draft.question !== null &&
     draft.question !== now.questionId &&
     draft.asks.length > 0 &&
-    !isAllAskedAgain(draft, now.decisions)
+    (!!draft.stays || (said(draft) && !isAllAskedAgain(draft, now.decisions)))
   return replaced
     ? { asks: draft.asks, question: draft.question, replaced }
     : { asks: now.decisions, question: now.questionId, replaced }
@@ -183,6 +185,24 @@ export function draftOn(
     asks,
     replaced
   }
+}
+
+/**
+ * The draft of a card whose bot is found to ask something else, while the person is in the field of one of its questions
+ * (`isIn`): what they write next is for that one, so it stays until they say when to go on. Null when it is asked again
+ * as it was, or nothing is.
+ */
+export function stayingOn(
+  draft: Draft | undefined,
+  was: Pick<ItemDetail, 'questionId' | 'decisions'>,
+  now: Pick<ItemDetail, 'questionId' | 'decisions'>,
+  isIn: (question: string) => boolean,
+  at: number
+): Draft | null {
+  const { draft: shown, asks } = draftOn(draft, was, at)
+  const ask = asks.find((one) => isIn(asked(one)))
+  if (!ask || !now.decisions.length || now.questionId === shown.question) return null
+  return now.decisions.some((one) => isSame(one, ask)) ? null : { ...shown, stays: true }
 }
 
 /** What explains one of the questions begun on, when the bot asks that very one again among others; else null. */
@@ -410,6 +430,7 @@ const isDraft = (value: unknown): value is Draft => {
     one.changed.every(isText) &&
     (one.moved === undefined || one.moved === null || isText(one.moved)) &&
     (one.unused === undefined || (Array.isArray(one.unused) && one.unused.every(isText))) &&
+    (one.stays === undefined || one.stays === true) &&
     typeof one.at === 'number'
   )
 }
