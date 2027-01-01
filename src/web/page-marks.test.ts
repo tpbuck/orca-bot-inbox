@@ -1222,11 +1222,18 @@ test(
   inEnglish(async () => {
     let answer: PicturePart = { state: 'waiting' }
     const reads = (on: Panel) => on.asked.filter(({ name }) => name === 'item.file').length
+    /** Opens it, and waits until it is asked for: on a busy computer that comes a while after it is drawn. */
+    const open = async (on: Panel) => {
+      const before = reads(on)
+      await on.press('Open plan.html')
+      for (let tries = 0; reads(on) === before && tries < 100; tries++) await on.settle()
+      assert.equal(reads(on), before + 1)
+    }
     await panel(
       [ask(1)],
       [pin(1)],
       async (on) => {
-        await on.press('Open plan.html')
+        await open(on)
         await on.settle(16_000)
         assert.equal(reads(on), 2)
         assert.ok(!inOpen(on, '[aria-busy="true"]').length)
@@ -1237,14 +1244,14 @@ test(
         assert.equal(reads(on), 3)
         await press(on, 'Close')
         answer = { state: 'waiting' }
-        await on.press('Open plan.html')
+        await open(on)
         await press(on, 'Close')
         await on.settle(16_000)
         assert.equal(reads(on), 4)
         // closed while it is asked for
         let says = (_: PicturePart) => {}
         answer = new Promise<PicturePart>((done) => (says = done)) as unknown as PicturePart
-        await on.press('Open plan.html')
+        await open(on)
         await press(on, 'Close')
         says({ state: 'waiting' })
         await on.settle(16_000)
