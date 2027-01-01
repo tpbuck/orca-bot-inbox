@@ -308,10 +308,16 @@ const MEANWHILE: Record<string, { saved: (mine: Draft) => Record<string, Draft>;
     saved: (mine) => ({ [`${BOT}#1`]: mine, [`${BOT}#2`]: fromOther('By the gate', Date.now(), 2) }),
     then: { 1: [WORDS], 2: ['By the gate'], 3: ['Third'] }
   },
-  'that words were removed': { saved: (mine) => ({ [`${BOT}#1`]: mine }), then: { 1: [WORDS], 3: [] } },
+  'that words were removed': {
+    saved: (mine) => ({
+      [`${BOT}#1`]: mine,
+      removed: { [`${BOT}#3`]: { upTo: Date.now() + 1_000, at: Date.now() } } as never
+    }),
+    then: { 1: [WORDS], 3: [] }
+  },
   'later words on the same item': {
     saved: () => ({ [`${BOT}#1`]: fromOther('Nowhere', Date.now() + 60_000) }),
-    then: { 1: ['Nowhere'] }
+    then: { 1: [`${WORDS}\nNowhere`] }
   }
 }
 for (const [what, { saved, then }] of Object.entries(MEANWHILE))

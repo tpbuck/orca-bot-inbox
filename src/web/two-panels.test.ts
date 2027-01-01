@@ -1,0 +1,366 @@
+// The panel open twice, such as in two windows, on one store: what is typed, sent or removed in one holds in the other.
+import { assert, test } from 'orca/testing'
+import type { Draft } from './drafts'
+import { MountedNode } from './mounted'
+import {
+  ask,
+  BOT,
+  inEnglish,
+  panel,
+  pin,
+  REPLIES,
+  repliesSent,
+  sent,
+  words,
+  type Panel,
+  type World
+} from './whole-panel'
+
+const LEAVES = 5_000
+const field = (root: MountedNode) => root.all('.own')[0]!
+const inField = (root: MountedNode) => field(root)?.attributes.value ?? ''
+const stored = (on: Panel, number = 1) =>
+  (on.stored.get('drafts') as Record<string, Draft> | undefined)?.[`${BOT}#${number}`]
+const wordsOf = (draft: Draft | undefined) => Object.values(draft?.typed ?? {}).filter((one) => one.trim())
+const typedIn = (on: Panel, number = 1) => wordsOf(stored(on, number))
+const press = async (on: Panel, root: MountedNode, label: string) => {
+  const found = root
+    .all('button')
+    .find((one) => [one.attributes['aria-label'], one.text.trim(), one.all('.label')[0]?.text].includes(label))
+  assert.ok(found, `no button "${label}"`)
+  found.press()
+  await on.settle()
+}
+const openIn = async (on: Panel, root: MountedNode, number = 1) => {
+  const row = root.querySelector(`button.item[data-key="${BOT}#${number}"]`)!
+  if (row.attributes['aria-expanded'] !== 'true') row.press()
+  await on.settle()
+  await on.settle()
+}
+const askedAnew = (reply: string) =>
+  ask(1, {
+    question: 'And the gate?',
+    questionId: 'q2',
+    activityAt: Date.now(),
+    yourAnswer: { at: Date.now(), asked: 'q1', answers: [{ question: 'Ask 1?', reply }], noReply: false }
+  })
+/** Two panels on one item and another, each with a card open. */
+const both = (
+  check: (on: Panel, b: MountedNode, asleep: (is: boolean) => void) => Promise<void>,
+  world: World = {},
+  first?: (on: Panel) => Promise<void>
+) =>
+  inEnglish(() =>
+    panel(
+      [ask(1), ask(2)],
+      [],
+      async (on) => {
+        await first?.(on)
+        const { root, asleep } = await on.beside()
+        await check(on, root, asleep)
+      },
+      {},
+      {},
+      { opened: 1, ...world }
+    )
+  )
+
+const ENDS: Record<string, { act: (on: Panel) => Promise<void>; sends: string[][] }> = {
+  'finished and sent': {
+    act: async (on) => {
+      await on.type('half a sentence')
+      await on.press('Use this answer')
+      await on.settle(LEAVES)
+    },
+    sends: [['half a sentence']]
+  },
+  'cleared, and a choice sent': {
+    act: async (on) => {
+      await on.type('')
+      await on.press('Yes')
+      await on.settle(LEAVES)
+    },
+    sends: [['Yes']]
+  },
+  cleared: { act: (on) => on.type(''), sends: [] }
+}
+for (const [what, { act, sends }] of Object.entries(ENDS))
+  for (const sleeps of [false, true])
+    test(
+      `words ${what} in one panel do not come back from the other${sleeps ? ', which slept' : ''}`,
+      both(
+        async (on, b, asleep) => {
+          asleep(sleeps)
+          await act(on)
+          assert.deepEqual(repliesSent(on.asked), sends)
+          await on.change([ask(2)])
+          asleep(false)
+          await on.pass(3 * 3_600_000)
+          await on.change([askedAnew(sends[0]?.[0] ?? 'Yes'), ask(2)])
+          await openIn(on, b, 2)
+          await on.type('of B', field(b))
+          await openIn(on, b)
+          assert.deepEqual([typedIn(on), inField(b)], [[], ''])
+          assert.ok(!JSON.stringify(on.stored.get('drafts')).includes('half'))
+          assert.deepEqual(typedIn(on, 2), ['of B'])
+        },
+        {},
+        (on) => on.type('half a sen')
+      )
+    )
+
+test(
+  'an older half of a sentence that was sent does not come back with the panel, when no save got through since',
+  inEnglish(() => {
+    let fails = false
+    return panel(
+      [ask(1)],
+      [],
+      async (on) => {
+        await on.type('half a sen')
+        fails = true
+        await on.type('half a sentence')
+        await on.press('Use this answer')
+        await on.settle(LEAVES)
+        await on.change([askedAnew('half a sentence')])
+        await on.reopen()
+        fails = false
+        await on.settle(3_000)
+        await openIn(on, on.root)
+        assert.deepEqual([typedIn(on), inField(on.root)], [[], ''])
+      },
+      {},
+      {},
+      { opened: 1, unwritable: (key) => fails && key === 'drafts' }
+    )
+  })
+)
+
+test(
+  'words on an item of its own in each panel are all kept, and each shows those of the other',
+  both(async (on, b) => {
+    await on.type('by A')
+    await openIn(on, b, 2)
+    await on.type('by B', field(b))
+    assert.deepEqual([typedIn(on), typedIn(on, 2)], [['by A'], ['by B']])
+    await openIn(on, b)
+    assert.equal(inField(b), 'by A')
+  })
+)
+
+test(
+  'words typed in both on the same item while neither could save are all there, in both fields',
+  inEnglish(() => {
+    let fails = false
+    return panel(
+      [ask(1)],
+      [],
+      async (on) => {
+        const { root: b } = await on.beside()
+        await openIn(on, b)
+        fails = true
+        await on.type('By the pond')
+        await on.type('By the gate', field(b))
+        assert.deepEqual([inField(on.root), inField(b)], ['By the pond', 'By the gate'])
+        fails = false
+        await on.settle(4_000)
+        const all = 'By the pond\nBy the gate'
+        assert.deepEqual([inField(on.root), inField(b), typedIn(on)], [all, all, [all]])
+        assert.deepEqual(sent(on.asked), [])
+      },
+      {},
+      {},
+      { opened: 1, unwritable: (key) => fails && key === 'drafts' }
+    )
+  })
+)
+
+test(
+  'an answer on its way from one panel can’t be sent again from the other, and is back there once it is taken back',
+  both(async (on, b) => {
+    await openIn(on, b)
+    await on.type('half a sentence')
+    await on.press('Use this answer')
+    assert.match(b.text, /Sending…/)
+    assert.ok(!/not been sent|not sent/i.test(b.text), b.text)
+    await on.press('Undo sending half a sentence')
+    assert.deepEqual([inField(on.root), inField(b)], ['half a sentence', 'half a sentence'])
+    assert.ok(!/Sending…/.test(b.text))
+    await press(on, b, 'Use this answer')
+    await on.settle(LEAVES)
+    assert.deepEqual(repliesSent(on.asked), [['half a sentence']])
+    assert.deepEqual(typedIn(on), [])
+  })
+)
+
+test(
+  'an answer whose panel closed before it left is offered to the other after a while',
+  both(async (on, b) => {
+    await openIn(on, b)
+    await on.type('half a sentence')
+    on.stored.set('drafts', {
+      [`${BOT}#1`]: {
+        ...stored(on)!,
+        held: { 'Ask 1?': 'half a sentence' },
+        rev: Date.now() + 1,
+        leaving: Date.now() + 400
+      }
+    })
+    await on.fire('storage', { key: 'drafts' })
+    assert.match(b.text, /Sending…/)
+    await on.pass(10_000)
+    assert.match(b.text, /Your answer has not been sent/)
+  })
+)
+
+test(
+  'a choice taken back gives each panel exactly what was there',
+  both(async (on, b) => {
+    await on.type('Only by the pond')
+    const { rev: _, ...before } = stored(on)!
+    on.root.querySelector(`button.item[data-key="${BOT}#1"]`)!.press()
+    await on.settle()
+    await on.press('Reply Yes to Garden Builder')
+    await on.press('Undo sending Yes')
+    const { rev: __, ...after } = stored(on)!
+    assert.deepEqual(after, before)
+    for (const root of [on.root, b]) await openIn(on, root)
+    assert.deepEqual([inField(on.root), inField(b)], ['Only by the pond', 'Only by the pond'])
+  })
+)
+
+/** A draft as an earlier panel saved it. */
+const earlier = (number: number, typed: string): [string, Draft] => [
+  `${BOT}#${number}`,
+  {
+    question: `q${number}`,
+    asks: [{ question: `Ask ${number}?`, replies: REPLIES }],
+    held: {},
+    typed: { [`Ask ${number}?`]: typed },
+    reopened: null,
+    changed: [],
+    at: Date.now() - 60_000
+  }
+]
+const KEPT: World = {
+  opened: 1,
+  stored: [['drafts', Object.fromEntries([earlier(1, 'Kept'), earlier(2, 'Kept too')])]]
+}
+
+test(
+  'a first read that fails is made again, and words typed meanwhile are saved beside those kept',
+  inEnglish(() => {
+    let fails = true
+    return panel(
+      [ask(1), ask(2)],
+      [],
+      async (on) => {
+        await on.type('Early')
+        assert.match(on.root.text, /not saved yet/)
+        fails = false
+        await on.settle(6_000)
+        assert.ok(!/not saved yet/.test(on.root.text))
+        assert.deepEqual([typedIn(on), typedIn(on, 2)], [['Kept\nEarly'], ['Kept too']])
+        assert.equal(inField(on.root), 'Kept\nEarly')
+      },
+      {},
+      {},
+      { ...KEPT, unreadable: (key) => fails && key === 'drafts' }
+    )
+  })
+)
+
+test(
+  'a store that says at first that it holds nothing costs no word, whether or not it can name its keys',
+  inEnglish(async () => {
+    for (const names of [true, false]) {
+      let isBlank = true
+      await panel(
+        [ask(1), ask(2)],
+        [],
+        async (on) => {
+          isBlank = false
+          await on.type('Early')
+          await on.settle(3_000)
+          assert.deepEqual([typedIn(on), typedIn(on, 2)], [['Kept\nEarly'], ['Kept too']], String(names))
+        },
+        {},
+        {},
+        { ...KEPT, blank: (key) => isBlank && (key === 'drafts' || (key === '*' && !names)) }
+      )
+    }
+  })
+)
+
+test(
+  'words typed before a slow store has answered are saved once it has, and until then the card says they are not',
+  inEnglish(() => {
+    let answer = () => {}
+    const answered = new Promise<void>((done) => (answer = done))
+    return panel(
+      [ask(1), ask(2)],
+      [],
+      async (on) => {
+        await on.type('Early')
+        assert.match(on.root.text, /not saved yet/)
+        answer()
+        await on.settle()
+        assert.deepEqual([typedIn(on), typedIn(on, 2)], [['Kept\nEarly'], ['Kept too']])
+        assert.equal(inField(on.root), 'Kept\nEarly')
+        assert.ok(!/not saved yet/.test(on.root.text))
+      },
+      {},
+      {},
+      { ...KEPT, storeTakes: (what, key) => (what === 'get' && key === 'drafts' ? answered : undefined) }
+    )
+  })
+)
+
+test(
+  'a row says that an answer is begun only when there is more than words of an earlier question',
+  inEnglish(async () => {
+    const [key, draft] = earlier(1, 'Kept')
+    for (const [one, says] of [
+      [{ ...draft, moved: 'Ask 1?' }, false],
+      [{ ...draft, unused: ['Ask 1?'] }, false],
+      [draft, true]
+    ] as const)
+      await panel(
+        [ask(1)],
+        [pin(1)],
+        async (on) => assert.equal(/answer begun/.test(on.root.text), says),
+        {},
+        {},
+        { stored: [['drafts', { [key]: one }]] }
+      )
+  })
+)
+
+test(
+  'a choice pressed over words of one’s own says at once that these stay, on the card and over the panel',
+  inEnglish(() =>
+    panel(
+      [ask(1)],
+      [],
+      async (on) => {
+        const STAY = 'What you wrote is not sent: your choice is.'
+        await on.type('Only by the pond')
+        on.root.querySelector(`button.item[data-key="${BOT}#1"]`)!.press()
+        await on.settle()
+        await on.press('Reply Yes to Garden Builder')
+        assert.ok(on.root.text.includes(STAY), 'also from its row')
+        await on.press('Undo sending Yes')
+        await openIn(on, on.root)
+        await on.press('Yes')
+        assert.deepEqual(words(on.root, '.own-stays'), [STAY])
+        await on.press('Undo sending Yes')
+        assert.deepEqual(words(on.root, '.own-stays'), [])
+        await on.press('Use this answer')
+        assert.deepEqual(words(on.root, '.own-stays'), [], 'sent, they don’t stay')
+      },
+      {},
+      {},
+      { opened: 1 }
+    )
+  )
+)

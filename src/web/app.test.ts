@@ -1994,7 +1994,9 @@ test(
       [pin(1)],
       async ({ stored, settle }) => {
         await settle(1_500)
-        assert.deepEqual(stored.get('drafts'), { 'Far Keeper#9': away, [`${BOT}#8`]: gone })
+        const { removed, ...drafts } = stored.get('drafts') as Record<string, unknown>
+        assert.deepEqual(drafts, { 'Far Keeper#9': away, [`${BOT}#8`]: gone })
+        assert.deepEqual(Object.keys(removed as object), [`${BOT}#7`], 'that it is gone is told to other panels')
       },
       {},
       {},

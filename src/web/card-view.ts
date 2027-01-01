@@ -462,7 +462,13 @@ export function Detail({
                 ${sentHere ? html`<button class="small-button" data-aimed="keep" onClick=${() => onDraft(unsentWords(draft, held, now))}>${turn.keepAnswer}</button>` : null}
               </p>`
             : null
-  const actions = submit && !inBoxes ? html`<div class="actions">${submit}</div>` : null
+  // said as the choice is pressed, as the boxes of several questions do
+  const ownStays = given && !inBoxes && !!answers && !!unsentWords(draft, answers, now)
+  const actions =
+    submit && !inBoxes
+      ? html`<div class="actions">${submit}</div>
+          ${ownStays ? html`<p class="muted small own-stays">${t().several.wordsStay}</p>` : null}`
+      : null
   if (!detail)
     return html`<div class="detail">
       ${

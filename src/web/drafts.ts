@@ -34,12 +34,17 @@ export type Draft = {
   notes?: DraftNote[]
   /** When its item was first missed in the list of its bot; unset while it is there. */
   gone?: number
+  /** Until when an answer in it is taken to be on its way from the panel that gave it, for the others. */
+  leaving?: number
   at: number
+  /** Which change of this item's drafts it is, by the clock but always later than the one before: of two the newer counts. */
+  rev?: number
 }
 export type Drafts = Record<ItemKey, Draft>
+export const revOf = (draft: Draft): number => draft.rev ?? draft.at
 
 /** What a panel's message to the store may weigh, less some room for the rest of the message. */
-const STORED_BYTES = 56 * 1024
+export const STORED_BYTES = 56 * 1024
 /** How long a draft waits for an item that is gone: a bot may open it again, and one read of it can miss an item. */
 const GONE_FOR_MS = 7 * 86_400_000
 
@@ -63,12 +68,12 @@ export const begun = (draft: Draft | undefined): draft is Draft => !!draft && (h
 export const isSetAside = (draft: Draft, question: string) =>
   draft.moved === question || !!draft.unused?.includes(question)
 
-/** Something in it may still be sent: more than words left over beside a choice that was. */
+/** Something in it may still be sent: more than words of an earlier question, or left over beside a choice that was sent. */
 export const isAnswering = (draft: Draft | undefined): draft is Draft =>
   begun(draft) &&
   (hasTicks(draft) ||
     Object.keys(draft.held).length > 0 ||
-    Object.entries(draft.typed).some(([question, words]) => words.trim() && !draft.unused?.includes(question)))
+    Object.entries(draft.typed).some(([question, words]) => words.trim() && !isSetAside(draft, question)))
 
 const hasTicks = (draft: Draft) => Object.values(draft.picked ?? {}).some((labels) => labels.length > 0)
 
@@ -387,6 +392,22 @@ export function standingOf(item: BotItem, draft: Draft | undefined): Standing | 
   return has.size ? { answered: has.size, of: item.asks.length, unsent: picked.length > 0, next } : null
 }
 
+/**
+ * The draft with the words sent in place of their first letters: what was typed on was not stored, as no save got
+ * through before the panel closed.
+ */
+function caughtUp(draft: Draft, sent: readonly Answer[]): Draft {
+  const typed = { ...draft.typed }
+  for (const { question, reply } of sent) {
+    const ask = draft.asks.find((one) => asked(one) === question)
+    const begunOn = typed[question]?.trim()
+    if (!ask || !begunOn || offers([ask], question, reply)) continue
+    const words = isSeveral(ask) ? picksOf(ask, reply).words : reply
+    if (words.startsWith(begunOn)) typed[question] = words
+  }
+  return { ...draft, typed }
+}
+
 /** The draft less what was sent to the very questions it answers: the panel may have closed before it heard so. */
 function unsentOf(draft: Draft, given: BotItem['yourAnswer']): Draft | null {
   if (!given || given.asked !== draft.question) return draft
@@ -434,29 +455,32 @@ export function stillWanted(
     const { at = 0, answers = [] } = item.yourAnswer ?? {}
     if (hasYourAnswer(item) && at < draft.at) return [[key, draft]]
     // what is left is kept as if begun after the answer, so that it stays
-    const left = hasYourAnswer(item) ? unsentWords(draft, answers, at + 1) : unsentOf(draft, item.yourAnswer)
-    return left ? [[key, left]] : []
+    const whole = at < draft.at ? draft : caughtUp(draft, answers)
+    const left = hasYourAnswer(item) ? unsentWords(whole, answers, at + 1) : unsentOf(whole, item.yourAnswer)
+    return left ? [[key, left === whole ? draft : left]] : []
   })
   return next.length === all.length && next.every(([key, draft]) => drafts[key] === draft)
     ? drafts
     : Object.fromEntries(next)
 }
 
-const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length
+export const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length
+
+/** The draft as it is stored: less what was asked, where that is too long. */
+export const fitted = (draft: Draft): Draft => (bytes(draft) > STORED_BYTES / 2 ? { ...draft, asks: [] } : draft)
 
 /**
  * The drafts as they are stored: the latest ones that fit, a question too long to store left out of its own. Those of
  * items that are gone take only the room the others leave, but for the very latest draft.
  */
-export function within(drafts: Drafts): Drafts {
-  let room = STORED_BYTES
+export function within(drafts: Drafts, room = STORED_BYTES): Drafts {
   const [latest, ...others] = Object.entries(drafts)
     .filter(([, draft]) => begun(draft))
     .sort(([, a], [, b]) => b.at - a.at)
   const isGone = ([, { gone }]: [string, Draft]) => gone !== undefined
   return Object.fromEntries(
     [...(latest ? [latest] : []), ...others.filter((one) => !isGone(one)), ...others.filter(isGone)]
-      .map(([key, draft]) => [key, bytes(draft) > STORED_BYTES / 2 ? { ...draft, asks: [] } : draft] as const)
+      .map(([key, draft]) => [key, fitted(draft)] as const)
       .filter(([key, draft]) => (room -= bytes([key, draft])) > 0)
   )
 }
@@ -485,7 +509,7 @@ const isDraft = (value: unknown): value is Draft => {
     (one.moved === undefined || one.moved === null || isText(one.moved)) &&
     (one.unused === undefined || (Array.isArray(one.unused) && one.unused.every(isText))) &&
     (one.stays === undefined || one.stays === true) &&
-    (one.gone === undefined || typeof one.gone === 'number') &&
+    [one.gone, one.leaving, one.rev].every((at) => at === undefined || typeof at === 'number') &&
     typeof one.at === 'number'
   )
 }
@@ -494,27 +518,6 @@ const isDraft = (value: unknown): value is Draft => {
 export function draftsFrom(stored: unknown): Drafts {
   if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return {}
   return Object.fromEntries(Object.entries(stored).filter(([key, value]) => isItemKey(key) && isDraft(value)))
-}
-
-type Parts = Record<string, unknown>
-const lastedAt = (part: unknown) => (part as { at?: number } | null | undefined)?.at ?? 0
-
-/**
- * What to store once a save failed: what is `stored` by now, with the parts changed here since it was last `known`.
- * Another panel may have saved since: of a part both changed the later stays, and what only one still has.
- */
-export function ontoStored(stored: Parts, known: Parts, now: Parts): Parts {
-  const isSame = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
-  const isTheirs = (key: string) =>
-    isSame(now[key], known[key]) ||
-    (key in stored && !isSame(stored[key], known[key]) && (!(key in now) || lastedAt(stored[key]) > lastedAt(now[key])))
-  const keys = [...new Set([...Object.keys(stored), ...Object.keys(now)])]
-  return Object.fromEntries(
-    keys.flatMap((key) => {
-      const from = isTheirs(key) ? stored : now
-      return key in from ? [[key, from[key]]] : []
-    })
-  )
 }
 
 /** After how long a write that failed is made again, each time it fails: none after the last. */
