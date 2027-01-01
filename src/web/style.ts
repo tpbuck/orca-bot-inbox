@@ -121,12 +121,19 @@ html { --head: 50px; scroll-padding-top: var(--head); }
 /* how far the work is, in a quiet outline: only what waits on the person is filled */
 .work { flex: none; padding: 0 6px; border: 1px solid var(--input); border-radius: 4px; font-size: 10.5px; line-height: 16px; color: var(--muted-fg); white-space: nowrap; }
 /* who has to act, at the end of a row: a filled label waits on the person, plain words do not */
-.whose { flex: 0 1 auto; display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; font-size: 12px; line-height: 20px; color: var(--muted-fg); }
+/* it gives way down to a width that still says who in every language, and what it stands in counts on no more than that */
+.whose { flex: 0 1 auto; display: inline-grid; grid-template-columns: minmax(0, max-content); align-items: center; gap: 6px; min-width: 78px; max-width: 100%; font-size: 12px; line-height: 20px; color: var(--muted-fg); }
+.whose.unknown { min-width: 110px; }
+.whose.short { min-width: max-content; }
+.whose:has(> .has-pictures) { grid-template-columns: auto minmax(0, max-content); min-width: 98px; }
 /* one line of whole parts: one without room wraps to a line that is not shown */
 .whose-said { display: flex; flex-wrap: wrap; min-width: 0; max-width: 100%; height: 20px; overflow: hidden; }
 .whose-part { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
 .whose-part[data-left-out] { display: none; }
 .whose-more[data-more]::after { content: '…'; padding-left: 4px; }
+.whose-said[data-tight] { flex-wrap: nowrap; }
+.whose-said[data-tight] > .whose-part { text-overflow: clip; }
+.whose-said[data-tight] > .whose-more { flex: none; }
 .whose.you .whose-said { padding: 0 9px; border-radius: 999px; background: var(--needs); color: #18181b; font-weight: 600; }
 .whose .room { min-width: 0; grid-template-columns: minmax(0, max-content); justify-items: end; }
 .whose .room::after { padding: 0 9px; font-weight: 600; }
@@ -527,8 +534,10 @@ kbd { font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px;
 .thread .rows > li > :not(.item, .act, .small-button, .nudge) { flex: 1 0 100%; min-width: 0; }
 .thread li.expanded { background: none; border-radius: 0; }
 .thread.open .item { padding: 0; }
+/* as wide as its title at least: where that leaves the buttons no room beside it, they take the next line */
+.thread.open .rows > li > .item { min-width: 160px; }
 .thread.open .rows > li > .act { margin: 0; }
-/* beside a long label a bot's long name gives way, never the thread's */
+/* beside a long label a bot's name gives way last, and the thread's never */
 .thread .name { flex: 0 1 auto; max-width: 45%; font-size: 12px; line-height: 19px; }
 .line-main { flex: 1 1 150px; display: flex; align-items: baseline; gap: 10px; min-width: 0; }
 .thread .line-main, .thread .item > .line-name { min-width: 160px; }
@@ -536,9 +545,8 @@ kbd { font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px;
 .line-name { flex: 1 1 150px; min-width: 0; font-size: 14px; line-height: 1.4; overflow-wrap: anywhere; }
 .thread.open .line-name { font-weight: 600; }
 .thread.closed .line-name { color: var(--muted-fg); }
-.thread .item > .whose, .thread > .line > .whose { max-width: 52%; }
-/* the name beside it wraps before its words are cut; only a bot's own note gives way */
-.thread .item > .whose:not(.else), .thread > .line > .whose:not(.else) { flex-shrink: 0; }
+/* the title beside it wraps first, then the label gives way, long before the name of the bot */
+.thread .item > .whose, .thread > .line > .whose { flex-shrink: 10000; max-width: 52%; }
 .thread .detail { max-width: none; margin-top: 12px; padding: 0; }
 .thread .stallbar { margin: 8px 0 0; padding: 0; font-size: 12px; }
 .from { margin: 0; font-size: 12px; color: var(--muted-fg); overflow-wrap: anywhere; }
@@ -567,9 +575,9 @@ kbd { font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px;
 .thread-items h4, .thread-items .part { margin: 0; font-size: 12px; font-weight: 600; }
 .thread-items h4 span, .thread-items .part span { margin-left: 3px; font-weight: 400; color: var(--muted-fg); }
 .thread-items ul { list-style: none; margin: 6px -8px 0; padding: 0; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 9px; }
-.thread-items ul.bots-named { grid-template-columns: auto fit-content(150px) minmax(260px, 1fr) auto; }
+.thread-items ul.bots-named { grid-template-columns: auto fit-content(150px) minmax(316px, 1fr) auto; column-gap: 8px; }
 .thread-items li { position: relative; display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: baseline; padding: 6px 8px; border-radius: 7px; line-height: 1.4; }
-.entry { display: flex; align-items: baseline; gap: 9px; min-width: 0; }
+.entry { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
 .entry > :is(.item-link, .item-name) { flex: 1 1 0; min-width: 160px; }
 .entry > :is(.turn, .row-end) { flex: 0 1 auto; max-width: 60%; }
 .thread-items li:has(.item-link):hover { background: var(--hover); }
@@ -583,7 +591,7 @@ kbd { font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px;
 .thread-items .number, .thread-items li > .link:not(.item-link) { position: relative; z-index: 1; }
 .thread-items li > .link:not(.item-link) { padding: 0; font-size: 12px; }
 .thread-items :is(.turn, .row-end) { justify-self: end; text-align: right; }
-.row-end { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.row-end { display: inline-flex; align-items: center; gap: 8px; }
 .row-end .nudge { position: relative; z-index: 1; flex: none; }
 .thread-items .row-arrow { align-self: center; min-width: 12px; color: var(--muted-fg); }
 .thread-items .here { background: color-mix(in srgb, var(--fg) 8%, transparent); }
@@ -667,7 +675,7 @@ kbd { font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px;
 .pile-rows .unread { align-self: start; margin-top: 6px; }
 .pile-rows .name { grid-column: 3; justify-self: start; max-width: 150px; font-size: 11px; line-height: 18px; }
 .pile-rows .top { display: contents; }
-.pile-rows .when { grid-area: 1 / 4; justify-self: end; display: inline-flex; align-items: baseline; gap: 9px; min-width: 0; max-width: 100%; font-size: 12px; color: var(--muted-fg); white-space: nowrap; }
+.pile-rows .when { grid-area: 1 / 4; justify-self: end; display: inline-flex; align-items: baseline; gap: 9px; max-width: 100%; font-size: 12px; color: var(--muted-fg); white-space: nowrap; }
 .pile-rows .age { flex: none; min-width: 24px; text-align: right; }
 .pile-rows .row-arrow { grid-area: 1 / 5; align-self: start; display: inline-flex; align-items: center; justify-content: center; height: 18px; color: var(--muted-fg); transition: transform .12s; }
 .pile-rows .under.need { color: var(--waiting-ink); }
@@ -731,10 +739,11 @@ li:hover:not([data-at-hand]) > .line-acts > .icon-button:not(:focus-visible)::af
   .wide .evidence:has(> .open-file) { height: calc(100vh - 72px); }
   .wide .ev-head { flex: none; }
   .wide .ev-body { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
-  .pile-rows { display: grid; grid-template-columns: 12px auto auto minmax(0, 1fr) auto 12px; column-gap: 9px; }
+  .pile-rows { display: grid; grid-template-columns: 12px auto fit-content(150px) minmax(288px, 1fr) auto 12px; column-gap: 8px; }
   .pile-rows > .part { grid-column: 1 / -1; }
   .pile-rows > li:not(.part), .pile-rows .item { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; }
   .pile-rows > li > .machine-stall { grid-column: 1 / -1; }
+  ul.pile-rows .name { max-width: 100%; }
   ul.pile-rows .top { grid-column: 4 / 6; display: flex; align-items: baseline; gap: 9px; min-width: 0; }
   .pile-rows .item .title { flex: 1 1 0; min-width: 160px; }
   .pile-rows .under { grid-column: 4 / -1; }
@@ -742,6 +751,15 @@ li:hover:not([data-at-hand]) > .line-acts > .icon-button:not(:focus-visible)::af
   .pile-rows .row-arrow { grid-column: 6; }
   .pile-rows :is(.detail, .stallbar) { grid-column: 2 / -1; margin: 0; padding: 4px 8px 12px 0; }
   .pile-rows > li > .chooser { grid-column: 2 / -1; }
+}
+@media (min-width: 1000px) and (max-width: 1333px) {
+  /* a usual name is whole, and one much longer leaves the label its words */
+  .thread .item > .name, .thread > .line > .name { max-width: 130px; }
+}
+/* nor has the head of an open item room for its bot, its badge and its label beside the title */
+@media (min-width: 1000px) and (max-width: 1159px) {
+  .thread.open .item { flex-wrap: wrap; }
+  .thread.open .item > :is(.line-main, .line-name) { order: 1; flex: 1 0 100%; }
 }
 /* too narrow for a name and a label side by side: each has a line */
 @media (max-width: 1333px) {
@@ -762,7 +780,7 @@ li:hover:not([data-at-hand]) > .line-acts > .icon-button:not(:focus-visible)::af
   .parts > .rows:last-child > li { border-bottom: 0; border-radius: 0 0 9px 9px; }
   .parts .item { flex-wrap: wrap; }
   .parts .item .line-name { order: 1; flex: 1 0 100%; white-space: normal; }
-  .thread-items ul.bots-named li { grid-template-columns: auto minmax(60px, 1fr) fit-content(60%) auto; column-gap: 8px; }
+  .thread-items ul.bots-named li { grid-template-columns: auto minmax(44px, 1fr) fit-content(60%) auto; column-gap: 8px; }
   .bots-named .name { max-width: min(150px, 100%); }
   .thread-items ul.bots-named { display: block; }
   .bots-named .entry { display: contents; }

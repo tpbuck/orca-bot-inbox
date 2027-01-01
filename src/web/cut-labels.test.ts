@@ -73,7 +73,13 @@ test(
         assert.match(all, /^You: 2 questions, .+, 1 to nudge$/)
         assert.equal(await at(all.length * LETTER - 1), 'You: 2 questions, 1 to nudge…')
         assert.equal(await at(20 * LETTER), 'You: 2 questions…')
+        const tight = () => 'data-tight' in root.all('.threads .whose-said')[0]!.attributes
+        assert.ok(!tight())
+        // no room for the first part with the sign behind it: both stay on the line, and the part is cut
+        await at('You: 2 questions'.length * LETTER)
+        assert.ok(tight(), 'the sign is never lost')
         assert.equal(await at(1_000), all, 'with room again all of it is back')
+        assert.ok(!tight())
         assert.ok(words(root, '.threads .whose')[0]!.includes('1 to nudge'))
       }
     )

@@ -57,6 +57,9 @@ export function WorkBadge({ item, quality }: { item: BotItem; quality: readonly 
   return SAID.has(kind) ? null : html`<span class="work">${t().stage[kind]}</span>`
 }
 
+/** Up to how many letters a label is about as wide as the least one may come to. */
+const SHORT_LABEL = 13
+
 /**
  * Who has to act and what for, at the end of a row: a filled label when it is the person, plain words when it is not.
  * Where room is short, whole parts go, so that what is left is not misread, and `…` says so (cut-labels.ts); the
@@ -72,7 +75,9 @@ export function Whose({ label, pictures = 0 }: { label: TurnLabel; pictures?: nu
       rest.length ? html`<span class="whose-more"></span>` : null
     }</span
   >`
-  return html`<span class=${`whose ${label.who}`} title=${label.tip}
+  // shorter than the width a label may give way to: kept whole
+  const short = !label.room && label.text.length <= SHORT_LABEL
+  return html`<span class=${`whose ${label.who}${short ? ' short' : ''}`} title=${label.tip}
     ><${PictureMark} count=${pictures} />${
       label.room ? html`<span class="room" data-room=${label.room}>${said}</span>` : said
     }</span
