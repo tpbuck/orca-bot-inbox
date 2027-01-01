@@ -77,7 +77,7 @@ export function Whose({ label, pictures = 0 }: { label: TurnLabel; pictures?: nu
   >`
   // shorter than the width a label may give way to: kept whole
   const short = !label.room && label.text.length <= SHORT_LABEL
-  return html`<span class=${`whose ${label.who}${short ? ' short' : ''}`} title=${label.tip}
+  return html`<span class=${`whose ${label.who}`} data-short=${short ? '' : undefined} title=${label.tip}
     ><${PictureMark} count=${pictures} />${
       label.room ? html`<span class="room" data-room=${label.room}>${said}</span>` : said
     }</span

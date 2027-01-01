@@ -124,7 +124,7 @@ html { --head: 50px; scroll-padding-top: var(--head); }
 /* it gives way down to a width that still says who in every language, and what it stands in counts on no more than that */
 .whose { flex: 0 1 auto; display: inline-grid; grid-template-columns: minmax(0, max-content); align-items: center; gap: 6px; min-width: 78px; max-width: 100%; font-size: 12px; line-height: 20px; color: var(--muted-fg); }
 .whose.unknown { min-width: 110px; }
-.whose.short { min-width: max-content; }
+.whose[data-short] { min-width: max-content; }
 .whose:has(> .has-pictures) { grid-template-columns: auto minmax(0, max-content); min-width: 98px; }
 /* one line of whole parts: one without room wraps to a line that is not shown */
 .whose-said { display: flex; flex-wrap: wrap; min-width: 0; max-width: 100%; height: 20px; overflow: hidden; }

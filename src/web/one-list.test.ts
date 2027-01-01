@@ -654,8 +654,11 @@ test(
   'a label of a few letters is marked as such: it is shown whole, and a longer one may give way',
   inEnglish(() =>
     panel([ask(1, working), silent(2)], [pin(1), pin(2)], async ({ root }) => {
-      const classes = root.all('.threads .whose').map((one) => one.attributes.class)
-      assert.deepEqual(classes, ['whose you', 'whose bot short'])
+      const labels = root.all('.threads .whose').map((one) => [one.attributes.class, 'data-short' in one.attributes])
+      assert.deepEqual(labels, [
+        ['whose you', false],
+        ['whose bot', true]
+      ])
     })
   )
 )

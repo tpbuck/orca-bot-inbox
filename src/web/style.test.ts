@@ -224,7 +224,7 @@ test('a label gives way before the name of the bot, down to where it still says 
   // `À toi : …` and `내 차례: …` in their filled label, and the longest of the quiet ones, take that much
   assert.match(block('.whose'), /min-width: 78px/)
   assert.match(block('.whose.unknown'), /min-width: 110px/)
-  assert.match(block('.whose.short'), /min-width: max-content/)
+  assert.match(block('.whose[data-short]'), /min-width: max-content/)
   assert.match(
     STYLES,
     /\(max-width: 1159px\) \{\n  \.thread\.open \.item \{ flex-wrap: wrap; \}\n[^\n]*order: 1; flex: 1 0 100%;/,
