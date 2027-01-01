@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process'
 import { statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { posix, win32 } from 'node:path'
+import { COMMAND_MS } from '../time-limits.ts'
 
 export type ResolveOptions = {
   platform?: NodeJS.Platform
@@ -166,7 +167,7 @@ export class CommandError extends Error {
  * Runs a CLI and rejects with why it failed, in one short line, so the panel can say it: its first
  * stderr line, else the error its `--json` envelope gives on stdout, else its exit code.
  */
-export async function run(command: string, args: string[], input?: string, timeoutMs = 20_000): Promise<string> {
+export async function run(command: string, args: string[], input?: string, timeoutMs = COMMAND_MS): Promise<string> {
   return (await runForBytes(command, args, input, timeoutMs)).toString('utf8')
 }
 
@@ -174,7 +175,7 @@ export async function run(command: string, args: string[], input?: string, timeo
 const MAX_OUTPUT_BYTES = 32 * 1024 * 1024
 
 /** `run` for a command whose output is a file's bytes, kept as they are. */
-export function runForBytes(command: string, args: string[], input?: string, timeoutMs = 20_000): Promise<Buffer> {
+export function runForBytes(command: string, args: string[], input?: string, timeoutMs = COMMAND_MS): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const executable = which(command)
     if (!executable) return reject(new CommandError(`${command} is not installed or not on the PATH`))

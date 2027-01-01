@@ -1,7 +1,8 @@
 // Where the keyboard goes as what it was on among the notes of a card or a picture is gone: a note that is removed, a
 // Send that made room for its Undo, an Undo that is over. It stays among the notes, or goes to the head of their card;
-// never on to a reply, which the next key would send.
-import { useLayoutEffect } from '../vendor/preact.mjs'
+// never on to a reply, which the next key would send. After a press of the mouse it is beside the buttons, on the head of
+// their notes: the next Space is for the scroll, and must not send, or take back, what the mouse just did.
+import { useEffect, useLayoutEffect, useRef } from '../vendor/preact.mjs'
 
 /** What a button there does, and around them the question of their notes. */
 const DOES = 'data-notes-do'
@@ -30,6 +31,24 @@ const NEXT: Record<string, string[]> = {
 
 /** Called as the panel is drawn: what the keyboard is on is looked up before, and where it goes after. */
 export function useNotesKeyboard(): void {
+  /** The last press was one of the mouse, not of a key. */
+  const byMouse = useRef(false)
+  useEffect(() => {
+    const pressed = ({ detail, target }: MouseEvent) => {
+      byMouse.current = detail > 0
+      const button = byMouse.current ? (target as Element).closest(`button[${DOES}]`) : null
+      // Change opens a field, and is there again once that is done
+      if (!button || nameOf(button)!.startsWith(changes(''))) return
+      button.closest<HTMLElement>(`[${OF}]`)?.focus({ preventScroll: true })
+    }
+    const typed = () => void (byMouse.current = false)
+    document.addEventListener('click', pressed, true)
+    document.addEventListener('keydown', typed, true)
+    return () => {
+      document.removeEventListener('click', pressed, true)
+      document.removeEventListener('keydown', typed, true)
+    }
+  }, [])
   const on = document.activeElement?.closest<HTMLElement>(`[${DOES}]`) ?? null
   const around = on?.closest<HTMLElement>(`[${OF}]`) ?? null
   const had = on &&
@@ -71,9 +90,11 @@ export function useNotesKeyboard(): void {
         : what === 'restore'
           ? [removes(id!), ...had.notes, 'send']
           : [...had.notes, 'send'])
+    const isBeside = byMouse.current && what !== 'change'
     const next =
-      wanted.map(find).find(Boolean) ??
+      (isBeside ? null : wanted.map(find).find(Boolean)) ??
       own[0] ??
+      (isBeside ? had.over : null) ??
       document.querySelector<HTMLElement>(
         had.over
           ? 'dialog .mark-toggle, .open-file .mark-toggle'

@@ -83,7 +83,7 @@ export function noteMail(
   answer: { question: string; open?: string[] } | null,
   now: number
 ): { subject: string; body: string } | { refused: string } {
-  const item = raw.item as (RawShow['item'] & { title?: unknown; owner?: { name?: unknown } | null }) | undefined
+  const { item } = raw
   const words = t().notes
   if (!item || item.owner?.name !== bot || item.status === 'done' || item.status === 'canceled')
     return { refused: words.gone(bot) }
