@@ -9,7 +9,7 @@ import type { Picture } from '../pictures'
 import { hasRoom, type DraftNote } from './draft-notes'
 import { LargeDialog } from './large-dialog'
 import { onlyOnce } from './notes-keyboard'
-import { groupsOf, isSameQuestion, nextNumber, standOf } from './notes-state'
+import { groupsOf, isSameQuestion, nextNumber, standOf, type NoteGroup } from './notes-state'
 import { GroupActs, isPast, noteField, notesOf, placeText, RestoreAll, standText, type NotesHere } from './notes-view'
 import { LargePicture, srcOf, stepPicture, usePictures } from './pictures-view'
 import { cut } from './told-view'
@@ -383,6 +383,20 @@ export type Large = {
   question: Note['question'] | null
 }
 
+/** All that was sent as one group, however many sendings it took: a line for each would cover the picture. */
+function inOneLine(groups: readonly NoteGroup[]): NoteGroup[] {
+  const sent = groups.filter(({ stand }) => stand.is === 'sent')
+  const [latest] = sent
+  if (!latest) return [...groups]
+  const isSameWay = new Set(sent.map(({ stand }) => stand.is === 'sent' && !!stand.sending?.answer)).size === 1
+  const all: NoteGroup = {
+    key: 'sent',
+    stand: isSameWay ? latest.stand : { is: 'sent', sending: null },
+    notes: sent.flatMap(({ notes }) => notes)
+  }
+  return [...groups.filter((group) => !sent.includes(group)), all]
+}
+
 /** Under the picture: what becomes of the notes on its question, without going back to the card. */
 function NotesBar({ here, question, full }: { here: NotesHere; question: Note['question']; full: boolean }) {
   const strings = t().marks
@@ -401,7 +415,7 @@ function NotesBar({ here, question, full }: { here: NotesHere; question: Note['q
             </div>`
           : null
       }
-      ${groupsOf(notes, here.sendings).map((group) => {
+      ${inOneLine(groupsOf(notes, here.sendings)).map((group) => {
         const { stand } = group
         return html`<div
           key=${group.key}
