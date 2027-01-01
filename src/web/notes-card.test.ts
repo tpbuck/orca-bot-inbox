@@ -591,7 +591,7 @@ test(
 )
 
 test(
-  'a removed note is not sent, and one not gone yet stays when the panel is closed',
+  'a removed note is not sent, and does not come back when the panel is closed right after',
   withNotes(async (on) => {
     await on.press('Remove note 1')
     await on.press('Send note now')
@@ -599,9 +599,49 @@ test(
       presses(on).map(({ notes }) => notes.map(({ id }) => id)),
       [['b']]
     )
+    await on.press('Undo sending 1 note')
     await on.reopen()
+    if (!on.root.all('.notes').length) await pressLine(on, 0)
+    assert.deepEqual(parts(on), ['1 note not sent yet'], 'it counts for nothing')
+    assert.ok(on.button('Undo removing note 1'), 'the rest of its time it can still be taken back')
+    await on.press('Yes')
     await on.settle(LEAVES)
-    assert.ok(storedIds(on).includes('a'))
+    await on.settle(1_000)
+    assert.deepEqual(
+      (sent(on.asked)[0] as { notes: { id: string }[] }).notes.map(({ id }) => id),
+      ['b']
+    )
+    assert.ok(!storedIds(on).includes('a'))
+  })
+)
+test(
+  'a note whose removal was taken back stays, also once the panel was closed, in its place and with its number',
+  withNotes(async (on) => {
+    await on.press('Remove note 1')
+    await on.press('Undo removing note 1')
+    await on.settle(LEAVES)
+    await on.reopen()
+    assert.deepEqual(storedIds(on), ['a', 'b'])
+    if (!on.root.all('.notes').length) await pressLine(on, 0)
+    assert.deepEqual(words(on.root, '.notes .mark-n'), ['1', '2'])
+  })
+)
+test(
+  'a note written on in another panel after it was removed here stays, with these words',
+  withNotes(async (on) => {
+    await on.press('Remove note 1')
+    const key = `notes ${keyOf(1)}`
+    const { notes, removed } = on.stored.get(key) as StoredNotes
+    const { removing: _, ...before } = notes[0]!
+    on.stored.set(key, {
+      notes: [{ ...before, text: 'Words a, and lower', changed: before.changed! + 1 }, notes[1]!],
+      removed
+    })
+    await on.fire('storage', { key })
+    await on.settle(LEAVES)
+    await on.settle(1_000)
+    assert.deepEqual(storedIds(on), ['a', 'b'])
+    assert.deepEqual(words(on.root, '.notes .note-text'), ['Words a, and lower', 'Words b'])
   })
 )
 

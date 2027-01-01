@@ -7,9 +7,10 @@ import { begun, startDraft, stillWanted, type Draft, type Drafts } from './draft
 
 /**
  * A note as a draft keeps it, with when it was last written: of two panels the later words count. Once sent it stays
- * beside its question until the bot asks something else.
+ * beside its question until the bot asks something else. `removing` is when it was removed, while that can be taken back:
+ * it is stored with the note, so that a panel that closes meanwhile brings none back.
  */
-export type DraftNote = Note & { changed?: number; sent?: number }
+export type DraftNote = Note & { changed?: number; sent?: number; removing?: number }
 
 /** The notes of a draft still to send, in the order they were put. */
 export const unsentNotes = (draft: Draft | undefined): DraftNote[] =>
@@ -73,6 +74,24 @@ export function putNote(drafts: Drafts, key: ItemKey, note: Note, now: number, i
   const written: DraftNote = { ...note, changed: Math.max(now, changedAt(before) + 1) }
   const next = before ? notes.map((one) => (one === before ? written : one)) : [...notes, written]
   return fits(toSend(next)) ? withDraft(drafts, key, holding(drafts[key] ?? null, next, now)) : drafts
+}
+
+/** The drafts with those notes being removed from now on, or no more; each where it was. */
+export function notesRemoving(
+  drafts: Drafts,
+  key: ItemKey,
+  ids: readonly string[],
+  isOn: boolean,
+  now: number,
+  isLocked: Locks = NO_LOCKS
+): Drafts {
+  const notes = drafts[key]?.notes ?? []
+  const next = notes.map((note) => {
+    const { removing, ...rest } = note
+    if (!ids.includes(note.id) || isLocked(note) || (removing !== undefined) === isOn) return note
+    return { ...rest, changed: Math.max(now, changedAt(note) + 1), ...(isOn ? { removing: now } : {}) }
+  })
+  return next.some((note, at) => note !== notes[at]) ? withDraft(drafts, key, holding(drafts[key]!, next, now)) : drafts
 }
 
 export const removeNote = (drafts: Drafts, key: ItemKey, id: string, isLocked: Locks = NO_LOCKS): Drafts => {
@@ -227,4 +246,6 @@ export function storedFrom(stored: unknown, now: number): StoredNotes | null {
 }
 const isStored = (one: unknown): one is DraftNote =>
   isNote(one) &&
-  [(one as DraftNote).sent, (one as DraftNote).changed].every((at) => at === undefined || typeof at === 'number')
+  [(one as DraftNote).sent, (one as DraftNote).changed, (one as DraftNote).removing].every(
+    (at) => at === undefined || typeof at === 'number'
+  )

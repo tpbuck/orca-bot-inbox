@@ -8,7 +8,7 @@ import type { Board, NoteSending, NotesPressed, NotesWithAnswer } from '../proto
 import type { DraftNote } from './draft-notes'
 import type { Answer, Drafts } from './drafts'
 import type { Large } from './marks-view'
-import { asSent, goingWith, notesLeft, standOf, withPressed, type NotesLeft } from './notes-state'
+import { asSent, goingWith, isRemoving, notesLeft, standOf, withPressed, type NotesLeft } from './notes-state'
 import type { NotesHere } from './notes-view'
 import type { PicturesOf } from './pictures-view'
 import { useStoredNotes } from './stored-notes'
@@ -82,40 +82,45 @@ export function useNotes({
       ...Object.fromEntries(stayed.map(({ id, reason }) => [id, reason]))
     }))
 
-  /** Those removed here while that can be taken back, each with its press: they are kept till then, and count for nothing. */
-  const [removed, setRemoved] = useState<ReadonlyMap<string, object>>(new Map())
-  const removedNow = useRef(removed)
-  const nowRemoved = (next: Iterable<readonly [string, object]>) => setRemoved((removedNow.current = new Map(next)))
   const allOf = (key: ItemKey): DraftNote[] => drafts[key]?.notes ?? []
-  const of = (key: ItemKey): DraftNote[] => allOf(key).filter(({ id }) => !removed.has(id))
-  const latest = useRef(stored)
-  latest.current = stored
-  const restore = (ids: readonly string[]) => nowRemoved([...removedNow.current].filter(([id]) => !ids.includes(id)))
+  const of = (key: ItemKey): DraftNote[] => allOf(key).filter((note) => !isRemoving(note, sendings))
+  // once it is too late to take it back a note is gone: also one removed right before the panel closed
+  useEffect(() => {
+    const timers = (Object.keys(drafts) as ItemKey[]).flatMap((key) =>
+      allOf(key).flatMap(({ id, removing }) =>
+        removing === undefined
+          ? []
+          : [
+              setTimeout(
+                () => stored.remove(key, id),
+                // the clock may have been set back since
+                Math.min(Math.max(0, removing + UNDO_MS - Date.now()), UNDO_MS)
+              )
+            ]
+      )
+    )
+    return () => timers.forEach(clearTimeout)
+  }, [drafts, board?.sendings])
   function remove(key: ItemKey, number: number, ids: readonly string[]): void {
     const now = sendingsNow()
     const own = allOf(key).filter(
-      (note) => ids.includes(note.id) && !removedNow.current.has(note.id) && standOf(note, now).is === 'unsent'
+      (note) => ids.includes(note.id) && note.removing === undefined && standOf(note, now).is === 'unsent'
     )
     setStayed(own.map(({ id }) => id))
     // one without words has nothing to take back
     own.filter(({ text }) => !text.trim()).forEach(({ id }) => stored.remove(key, id))
     const written = own.filter(({ text }) => text.trim())
     if (!written.length) return
-    const press = {}
-    nowRemoved([...removedNow.current, ...written.map(({ id }) => [id, press] as const)])
+    const gone = written.map(({ id }) => id)
+    stored.removing(key, gone, true)
     const { marks } = t()
     tell(key, sayOf(key, number, marks.removed(written.length)), {
       label: written.length === 1 ? marks.undoRemove(written[0]!.number) : marks.undoRemoveAll(written.length),
       act: () => {
         untell(key)
-        restore(written.map(({ id }) => id))
+        stored.removing(key, gone, false)
       }
     })
-    setTimeout(() => {
-      const gone = written.map(({ id }) => id).filter((id) => removedNow.current.get(id) === press)
-      gone.forEach((id) => latest.current.remove(key, id))
-      restore(gone)
-    }, UNDO_MS)
   }
   const left = (key: ItemKey): NotesLeft => notesLeft(of(key), sendingsNow())
   const isClosed = (item: Pick<PicturesOf, 'bot' | 'number'>) =>
@@ -210,7 +215,7 @@ export function useNotes({
   /** The notes of the item for the views, or `all` that count of them. */
   function here(item: PicturesOf, all: readonly DraftNote[] = allOf(itemKey(item))): NotesHere {
     const key = itemKey(item)
-    const notes = all.filter(({ id }) => !removed.has(id))
+    const notes = all.filter((note) => !isRemoving(note, sendings))
     const { number, bot, server } = item
     const now = board?.items.find((one) => itemKey(one) === key)
     return {
@@ -232,7 +237,7 @@ export function useNotes({
         stored.put(key, note)
       },
       onRemove: (ids) => remove(key, number, ids),
-      onRestore: restore,
+      onRestore: (ids) => stored.removing(key, ids, false),
       onSend: (some, again) => void send(item, some, again),
       onUndo: (id) => void undo(key, id),
       onArrived: (id) => void arrived(key, id),
