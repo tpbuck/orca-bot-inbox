@@ -7,10 +7,10 @@ import { useEffect, useLayoutEffect, useRef } from '../vendor/preact.mjs'
 const TREMBLE_PX = 4
 const MARK = 'data-at-hand'
 
-/** What a press on the row is about: its item, or the part of a card it is, and the question its check answers, while it has one. */
+/** What a press on the row is about: its item, or the part of a card it is, and the question its check answers, or the silence its nudge ends, while it has one. */
 const aboutOf = (row: Element) => ({
   item: row.getAttribute('id'),
-  asks: row.querySelector('.line-acts')?.getAttribute('data-asks') ?? null
+  asks: row.querySelector('.line-acts, .nudge')?.getAttribute('data-asks') ?? null
 })
 
 /**

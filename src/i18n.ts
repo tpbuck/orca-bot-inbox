@@ -362,7 +362,6 @@ const en = {
     waiting: 'Waiting',
     not_started: 'Not started'
   } as Record<StageKind, string>,
-  waitingOn: (note: string) => `Waiting: ${note}`,
   pr: {
     failing: 'checks failing',
     running: 'checks running',
@@ -433,6 +432,7 @@ const en = {
     ].join('\n'),
   nudgeSubject: (number: number) => `Nudge on item ${number}`,
   noLongerStalled: 'This item is no longer stalled',
+  alreadyNudged: (time: string) => `its bot was already nudged at ${time}`,
   pickAnAnswer: 'Pick or write an answer',
   answerTooLong: (limit: number) =>
     `Your answer is longer than ${limit.toLocaleString('en')} characters: shorten it. Nothing was sent`,
@@ -457,6 +457,7 @@ const en = {
   tooltipWaiting: (cards: string, bots: string, missing: string) => `Bot Inbox: ${cards}${bots}${missing}`,
   tooltipFailed: (reason: string) => `Bot Inbox: could not read the bots (${reason})`,
   notifyOne: (bot: string) => `${bot} needs you`,
+  notifySilent: (bot: string) => `${bot} is silent: nudge it`,
   notifyMany: (count: number) => `${count} new items need you`,
 
   fields: { title: 'title', description: 'description', doneMeans: 'done criteria', status: 'status' } as Record<
@@ -489,15 +490,7 @@ const en = {
     ended: 'Closed',
     older: (count: number) => `${count} older`,
     takeOutItem: (title: string) => `Take ${title} out of this thread`,
-    needsAnswer: 'Needs your answer',
-    sent: 'Answer sent',
-    working: 'Bot is working',
-    unread: "Can't be read now",
     moreUnread: (count: number) => `${count} can't be read`,
-    allDone: (count: number, time: string) =>
-      count === 1 ? `Item done at ${time}` : `All ${count} items done, the last at ${time}`,
-    allClosed: (count: number, time: string) =>
-      count === 1 ? `Item canceled at ${time}` : `All ${count} items closed, the last at ${time}`,
     closedAt: (status: string, time: string) => `${status} at ${time}`,
     newFrom: (count: number, bot: string) => `${count} new from ${bot}, not in this thread`,
     addStray: 'Add',
@@ -526,7 +519,59 @@ const en = {
     awake: (item: string) => `${item}: no longer snoozed`,
     undoSnooze: (item: string) => `Undo snoozing ${item}`,
     notSnoozed: (item: string, why: string) => `${item}: not snoozed: ${why}`,
-    notAwake: (item: string, why: string) => `${item}: still snoozed: ${why}`
+    notAwake: (item: string, why: string) => `${item}: still snoozed: ${why}`,
+    nudged: (item: string, bot: string) => `${item}: ${bot} was nudged`,
+    notNudged: (item: string, why: string) => `${item}: not nudged: ${why}`
+  },
+  /** Who has to act on an item or a thread, and what for: the label at the end of its row. */
+  whose: {
+    leads: { you: 'You: ', bot: 'Bot: ', else: 'Waits for: ', nobody: 'Nobody: ', unknown: 'Not known: ' },
+    tips: {
+      you: 'You have to act',
+      bot: 'The bot has to act, not you',
+      else: 'It waits for something other than you, in the words of its bot',
+      nobody: 'Nobody has to act now',
+      unknown: 'The panel can not tell who has to act'
+    },
+    /** `fresh` of the `count` asked were not read yet. */
+    questions: (count: number, fresh: number) =>
+      count === 1
+        ? fresh
+          ? 'new question'
+          : 'question'
+        : fresh && fresh < count
+          ? `${count} questions, ${fresh} new`
+          : `${count} ${fresh ? 'new ' : ''}questions`,
+    more: (count: number) => `${count} more ${plural(count, 'question', 'questions')}`,
+    ready: 'ready to merge',
+    /** `mark` is how many, with a sign while more are not known. */
+    toMerge: (mark: string) => `${mark} to merge`,
+    /** The bot says that it can be merged: GitHub is asked, could not be, or does not agree. */
+    merge: { checking: 'checking merge', unread: 'merge not checked', no: 'merge not ready' },
+    toNudge: (count: number) => `${count} to nudge`,
+    begun: 'answer begun, not sent',
+    notSent: 'answer not sent',
+    leaving: 'gets your answer in a few seconds',
+    toRead: (time: string) => `to read your ${time} answer`,
+    goesOn: (prs: string) => `goes on, you merged ${prs}`,
+    noReply: (time: string) => `no reply yet to your ${time} answer`,
+    nudged: (time: string) => `nudged at ${time}`,
+    silent: (time: string) => `bot silent since ${time}`,
+    missedWake: (time: string) => `nudge it, missed ${time}`,
+    notNudged: 'the nudge was not sent',
+    quiet: ({ count, unit }: { count: number; unit: 'hour' | 'day' }) =>
+      `quiet for ${count} ${plural(count, unit, `${unit}s`)}`,
+    working: 'working',
+    planned: 'not started',
+    snoozed: (day: string) => `snoozed to ${day}`,
+    noReason: 'no reason given',
+    unread: "can't be read",
+    notReadSince: (time: string) => `not read since ${time}`,
+    asRead: (time: string) => `as read at ${time}`,
+    done: (count: number, time: string) =>
+      count === 1 ? `item done at ${time}` : `all ${count} items done, the last at ${time}`,
+    closed: (count: number, time: string) =>
+      count === 1 ? `item canceled at ${time}` : `all ${count} items closed, the last at ${time}`
   },
   several: {
     questions: (count: number) => `${count} questions`,
@@ -576,28 +621,11 @@ const en = {
     sendNone: 'Send answers'
   },
   turn: {
-    yours: 'Your turn',
-    next: 'Next, also needs you',
-    none: 'Nothing pinned needs you.',
-    bots: "Bots' turn",
+    pinned: 'Pinned threads',
     newItems: (count: number) => `${count} new ${plural(count, 'item', 'items')}`,
     close: 'Close',
     fold: 'Fold',
-    questions: (count: number) => `${count} ${plural(count, 'question', 'questions')}`,
-    /** `fresh` of the `of` asked were not read yet. */
-    newQuestions: (fresh: number, of: number) =>
-      fresh < of ? `${of} questions, ${fresh} new` : plural(of, 'New question', `${of} new questions`),
-    answered: (count: number, of: number) => `${count} of ${of} answered`,
-    begun: 'Answer begun',
     notSent: 'Answered, not sent',
-    notRead: (time: string) => `Answered at ${time}, not read yet`,
-    /** Of a thread that asks for merges with none to make now: they are read, could not be, or GitHub does not agree. */
-    mergeChecking: 'Checking merge',
-    mergeUnread: "Couldn't check merge",
-    mergeNo: 'Not ready yet',
-    ready: 'Ready to merge',
-    leaving: 'Leaves in a few seconds',
-    working: 'Working',
     edit: 'Edit thread',
     editThread: (name: string) => `Edit thread ${name}`,
     name: 'Name of this thread, only here in Focus',
@@ -655,13 +683,14 @@ const en = {
     pinnedAbove: (count: number) => `${count} more pinned, above`,
     kinds: {
       ready: 'Ready to merge',
+      silent: 'Silent bots',
       lastHour: 'Last hour',
       earlier: 'Earlier today',
       quiet: 'Quiet 5+ days',
       questions: 'Other questions',
       stalled: 'Stalled',
-      working: 'Working',
-      waiting: 'Waiting',
+      working: 'Bot working',
+      waiting: 'Waits for something else',
       planned: 'Not started',
       snoozed: 'Snoozed'
     },
@@ -678,7 +707,11 @@ const en = {
     notChecked: 'Could not check what can be merged',
     notAllRead: 'Not all bots could be read',
     /** What is not known yet of the number ready to merge. */
-    toMerge: (words: string) => `To merge: ${words}`,
+    /** Of what is ready to merge, what is not known yet; what matters stands first. */
+    toMerge: {
+      checking: (count: number) => `checking ${count} ${plural(count, 'merge', 'merges')}`,
+      unread: (count: number) => `${count} ${plural(count, 'merge', 'merges')} not checked`
+    },
     triedAgain: 'It is tried again every few minutes.',
     /** `count`: how many of them are ready to merge, or may be, in words. */
     pinnedMaybe: (count: string) => `In your pinned threads: ${count}.`,
@@ -1074,7 +1107,6 @@ const fr: Strings = {
     waiting: 'En attente',
     not_started: 'Pas commencée'
   },
-  waitingOn: (note) => `En attente : ${note}`,
   pr: {
     failing: 'checks en échec',
     running: 'checks en cours',
@@ -1142,6 +1174,7 @@ const fr: Strings = {
     ].join('\n'),
   nudgeSubject: (number) => `Relance de la carte ${number}`,
   noLongerStalled: "Cette carte n'est plus au point mort",
+  alreadyNudged: (time) => `son bot a déjà été relancé à ${time}`,
   pickAnAnswer: 'Choisis ou écris une réponse',
   answerTooLong: (limit) =>
     `Ta réponse dépasse ${limit.toLocaleString('fr')} caractères : raccourcis-la. Rien n'a été envoyé`,
@@ -1163,6 +1196,7 @@ const fr: Strings = {
   tooltipWaiting: (cards, bots, missing) => `Bot Inbox : ${cards}${bots}${missing}`,
   tooltipFailed: (reason) => `Bot Inbox : lecture impossible (${reason})`,
   notifyOne: (bot) => `${bot} a besoin de toi`,
+  notifySilent: (bot) => `${bot} ne répond plus : relance-le`,
   notifyMany: (count) => `${count} nouvelles cartes t'attendent`,
 
   fields: { title: 'titre', description: 'description', doneMeans: 'critère de fin', status: 'statut' },
@@ -1192,15 +1226,7 @@ const fr: Strings = {
     ended: 'Fermées',
     older: (count) => `${count} ${plural(count, 'plus ancienne', 'plus anciennes')}`,
     takeOutItem: (title) => `Sortir ${title} de ce fil`,
-    needsAnswer: 'Attend ta réponse',
-    sent: 'Réponse envoyée',
-    working: 'Le bot travaille',
-    unread: 'Illisible pour le moment',
     moreUnread: (count) => plural(count, '1 illisible', `${count} illisibles`),
-    allDone: (count, time) =>
-      count === 1 ? `Carte terminée à ${time}` : `Les ${count} cartes sont terminées, la dernière à ${time}`,
-    allClosed: (count, time) =>
-      count === 1 ? `Carte annulée à ${time}` : `Les ${count} cartes sont fermées, la dernière à ${time}`,
     closedAt: (status, time) => `${status} à ${time}`,
     newFrom: (count, bot) => `${count} ${plural(count, 'nouvelle', 'nouvelles')} de ${bot}, hors de ce fil`,
     addStray: 'Ajouter',
@@ -1228,7 +1254,60 @@ const fr: Strings = {
     awake: (item) => `${item} : n'est plus reportée`,
     undoSnooze: (item) => `Annuler le report de ${item}`,
     notSnoozed: (item, why) => `${item} : pas reportée : ${why}`,
-    notAwake: (item, why) => `${item} : toujours reportée : ${why}`
+    notAwake: (item, why) => `${item} : toujours reportée : ${why}`,
+    nudged: (item, bot) => `${item} : ${bot} a été relancé`,
+    notNudged: (item, why) => `${item} : pas de relance : ${why}`
+  },
+  whose: {
+    leads: {
+      you: 'À toi : ',
+      bot: 'Bot : ',
+      else: 'Attend : ',
+      nobody: 'Personne : ',
+      unknown: 'On ne sait pas : '
+    },
+    tips: {
+      you: "C'est à toi d'agir",
+      bot: "C'est au bot d'agir, pas à toi",
+      else: 'Attend autre chose que toi, selon les mots de son bot',
+      nobody: "Personne n'a à agir pour le moment",
+      unknown: 'Le panneau ne peut pas dire qui doit agir'
+    },
+    questions: (count, fresh) =>
+      count === 1
+        ? fresh
+          ? 'nouvelle question'
+          : 'question'
+        : fresh && fresh < count
+          ? `${count} questions, dont ${fresh} ${plural(fresh, 'nouvelle', 'nouvelles')}`
+          : `${count} ${fresh ? 'nouvelles ' : ''}questions`,
+    more: (count) => `${count} ${plural(count, 'autre question', 'autres questions')}`,
+    ready: 'prête à fusionner',
+    toMerge: (mark) => `${mark} à fusionner`,
+    merge: { checking: 'fusion en vérif.', unread: 'fusion non vérifiée', no: 'fusion pas prête' },
+    toNudge: (count) => `${count} à relancer`,
+    begun: 'réponse en brouillon',
+    notSent: 'réponse pas envoyée',
+    leaving: 'reçoit ta réponse dans quelques secondes',
+    toRead: (time) => `doit lire ta réponse de ${time}`,
+    goesOn: (prs) => `continue, tu as fusionné ${prs}`,
+    noReply: (time) => `pas encore réagi à ta réponse de ${time}`,
+    nudged: (time) => `relancé à ${time}`,
+    silent: (time) => `bot muet depuis ${time}`,
+    missedWake: (time) => `relance-le, raté à ${time}`,
+    notNudged: "la relance n'est pas partie",
+    quiet: ({ count, unit }) => `sans activité depuis ${count} ${unit === 'hour' ? 'h' : 'j'}`,
+    working: 'travaille',
+    planned: 'pas commencée',
+    snoozed: (day) => `reportée au ${day}`,
+    noReason: 'aucune raison donnée',
+    unread: 'illisible pour le moment',
+    notReadSince: (time) => `pas lue depuis ${time}`,
+    asRead: (time) => `lue à ${time}`,
+    done: (count, time) =>
+      count === 1 ? `carte terminée à ${time}` : `les ${count} cartes sont terminées, la dernière à ${time}`,
+    closed: (count, time) =>
+      count === 1 ? `carte annulée à ${time}` : `les ${count} cartes sont fermées, la dernière à ${time}`
   },
   several: {
     questions: (count) => `${count} questions`,
@@ -1280,28 +1359,11 @@ const fr: Strings = {
     sendNone: 'Envoyer les réponses'
   },
   turn: {
-    yours: 'À toi',
-    next: "Ensuite, t'attend aussi",
-    none: "Rien d'épinglé ne t'attend.",
-    bots: 'Aux bots',
+    pinned: 'Fils épinglés',
     newItems: (count) => `${count} ${plural(count, 'nouvelle carte', 'nouvelles cartes')}`,
     close: 'Fermer',
     fold: 'Replier',
-    questions: (count) => `${count} ${plural(count, 'question', 'questions')}`,
-    newQuestions: (fresh, of) =>
-      fresh < of
-        ? `${of} questions, dont ${fresh} ${plural(fresh, 'nouvelle', 'nouvelles')}`
-        : plural(of, 'Nouvelle question', `${of} nouvelles questions`),
-    answered: (count, of) => `${count} sur ${of} ${plural(count, 'répondue', 'répondues')}`,
-    begun: 'Réponse commencée',
     notSent: 'Répondu, pas envoyé',
-    notRead: (time) => `Répondu à ${time}, pas encore lu`,
-    mergeChecking: 'Vérification de la fusion',
-    mergeUnread: 'Fusion non vérifiée',
-    mergeNo: 'Pas encore prête',
-    ready: 'Prête à fusionner',
-    leaving: 'Part dans quelques secondes',
-    working: 'Au travail',
     edit: 'Modifier le fil',
     editThread: (name) => `Modifier le fil ${name}`,
     name: 'Nom de ce fil, ici dans Focus seulement',
@@ -1360,13 +1422,14 @@ const fr: Strings = {
     pinnedAbove: (count) => `${count} de plus ${plural(count, 'épinglée', 'épinglées')}, au-dessus`,
     kinds: {
       ready: 'À fusionner',
+      silent: 'Bots muets',
       lastHour: 'Dernière heure',
       earlier: "Plus tôt aujourd'hui",
       quiet: 'Sans activité 5+ jours',
       questions: 'Autres questions',
       stalled: 'Au point mort',
-      working: 'En cours',
-      waiting: 'En attente',
+      working: 'Le bot travaille',
+      waiting: 'Attend autre chose',
       planned: 'Pas commencées',
       snoozed: 'Reportées'
     },
@@ -1382,7 +1445,10 @@ const fr: Strings = {
     stillChecking: 'Vérification en cours de ce qui peut être fusionné',
     notChecked: 'Impossible de vérifier ce qui peut être fusionné',
     notAllRead: "Les bots n'ont pas tous pu être lus",
-    toMerge: (words) => `À fusionner : ${words}`,
+    toMerge: {
+      checking: (count) => `${count} ${plural(count, 'fusion', 'fusions')} en vérification`,
+      unread: (count) => `${count} ${plural(count, 'fusion non vérifiée', 'fusions non vérifiées')}`
+    },
     triedAgain: 'Nouvel essai toutes les quelques minutes.',
     pinnedMaybe: (count) => `Dans tes fils épinglés : ${count}.`,
     pinnedToo: (count) => `${count} de plus dans tes fils épinglés.`,
@@ -1762,7 +1828,6 @@ const ko: Strings = {
     waiting: '대기 중',
     not_started: '시작 전'
   },
-  waitingOn: (note) => `대기 중: ${note}`,
   pr: {
     failing: '검사 실패',
     running: '검사 중',
@@ -1826,6 +1891,7 @@ const ko: Strings = {
     ].join('\n'),
   nudgeSubject: (number) => `항목 ${number} 재촉`,
   noLongerStalled: '이 항목은 더 이상 멈춰 있지 않습니다.',
+  alreadyNudged: (time) => `이미 ${time}에 이 봇을 재촉했습니다`,
   pickAnAnswer: '답변을 선택하거나 입력하세요.',
   answerTooLong: (limit) => `답변이 ${limit.toLocaleString('ko')}자를 넘습니다. 줄여 주세요. 전송되지 않았습니다.`,
   noLongerNeedsYou: '이 항목에는 더 이상 답변이 필요하지 않습니다.',
@@ -1846,6 +1912,7 @@ const ko: Strings = {
   tooltipWaiting: (cards, bots, missing) => `봇 받은편지함 · ${cards}${bots}${missing}`,
   tooltipFailed: (reason) => `봇 받은편지함 · 봇을 읽지 못했습니다 (${reason})`,
   notifyOne: (bot) => `${bot}에게 답변이 필요합니다`,
+  notifySilent: (bot) => `${bot}이(가) 조용합니다: 재촉하세요`,
   notifyMany: (count) => `답변할 새 항목 ${count}개`,
 
   fields: { title: '제목', description: '설명', doneMeans: '완료 기준', status: '상태' },
@@ -1875,13 +1942,7 @@ const ko: Strings = {
     ended: '닫힘',
     older: (count) => `이전 항목 ${count}개`,
     takeOutItem: (title) => `${title} 항목을 이 스레드에서 빼기`,
-    needsAnswer: '답변 필요',
-    sent: '답변 보냄',
-    working: '봇이 작업 중',
-    unread: '지금은 읽을 수 없음',
     moreUnread: (count) => `${count}개는 읽을 수 없음`,
-    allDone: (count, time) => (count === 1 ? `${time}에 항목 완료` : `항목 ${count}개 모두 완료, 마지막은 ${time}`),
-    allClosed: (count, time) => (count === 1 ? `${time}에 항목 취소됨` : `항목 ${count}개 모두 닫힘, 마지막은 ${time}`),
     closedAt: (status, time) => `${time}에 ${status}`,
     newFrom: (count, bot) => `${bot}의 새 항목 ${count}개, 이 스레드에 없음`,
     addStray: '추가',
@@ -1909,7 +1970,52 @@ const ko: Strings = {
     awake: (item) => `${item}: 더 이상 미루지 않음`,
     undoSnooze: (item) => `${item} 미루기 취소`,
     notSnoozed: (item, why) => `${item}: 미루지 못했습니다: ${why}`,
-    notAwake: (item, why) => `${item}: 아직 미뤄져 있습니다: ${why}`
+    notAwake: (item, why) => `${item}: 아직 미뤄져 있습니다: ${why}`,
+    nudged: (item, bot) => `${item}: ${bot}에게 재촉을 보냈습니다`,
+    notNudged: (item, why) => `${item}: 재촉하지 못했습니다: ${why}`
+  },
+  whose: {
+    leads: { you: '내 차례: ', bot: '봇: ', else: '기다림: ', nobody: '할 일 없음: ', unknown: '알 수 없음: ' },
+    tips: {
+      you: '내가 할 차례입니다',
+      bot: '내가 아니라 봇이 할 차례입니다',
+      else: '내가 아닌 다른 것을 기다립니다. 봇이 쓴 말입니다',
+      nobody: '지금은 아무도 할 일이 없습니다',
+      unknown: '누가 할 차례인지 알 수 없습니다'
+    },
+    questions: (count, fresh) =>
+      count === 1
+        ? fresh
+          ? '새 질문'
+          : '질문'
+        : fresh && fresh < count
+          ? `질문 ${count}개, 새 질문 ${fresh}개`
+          : `${fresh ? '새 ' : ''}질문 ${count}개`,
+    more: (count) => `질문 ${count}개 더`,
+    ready: '병합 가능',
+    toMerge: (mark) => `병합할 항목 ${mark}`,
+    merge: { checking: '병합 확인 중', unread: '병합 확인 못 함', no: '병합 준비 안 됨' },
+    toNudge: (count) => `재촉할 항목 ${count}개`,
+    begun: '답변 작성 중, 보내지 않음',
+    notSent: '답변 보내지 못함',
+    leaving: '몇 초 뒤 답변을 받음',
+    toRead: (time) => `${time} 답변을 읽을 차례`,
+    goesOn: (prs) => `${prs} 병합됨, 이어서 작업`,
+    noReply: (time) => `${time} 답변에 아직 반응 없음`,
+    nudged: (time) => `${time}에 재촉함`,
+    silent: (time) => `${time}부터 봇이 조용함`,
+    missedWake: (time) => `재촉하세요, ${time} 놓침`,
+    notNudged: '재촉을 보내지 못함',
+    quiet: ({ count, unit }) => `${count}${unit === 'hour' ? '시간' : '일'} 동안 활동 없음`,
+    working: '작업 중',
+    planned: '시작 전',
+    snoozed: (day) => `${day}까지 미룸`,
+    noReason: '이유가 적혀 있지 않음',
+    unread: '지금은 읽을 수 없음',
+    notReadSince: (time) => `${time} 이후 읽지 못함`,
+    asRead: (time) => `${time}에 읽은 상태`,
+    done: (count, time) => (count === 1 ? `${time}에 항목 완료` : `항목 ${count}개 모두 완료, 마지막은 ${time}`),
+    closed: (count, time) => (count === 1 ? `${time}에 항목 취소됨` : `항목 ${count}개 모두 닫힘, 마지막은 ${time}`)
   },
   several: {
     questions: (count) => `질문 ${count}개`,
@@ -1952,25 +2058,11 @@ const ko: Strings = {
     sendNone: '답변 보내기'
   },
   turn: {
-    yours: '내 차례',
-    next: '다음, 역시 답변 필요',
-    none: '고정한 항목 중 답변할 것이 없습니다.',
-    bots: '봇 차례',
+    pinned: '고정된 스레드',
     newItems: (count) => `새 항목 ${count}개`,
     close: '닫기',
     fold: '접기',
-    questions: (count) => `질문 ${count}개`,
-    newQuestions: (fresh, of) => (fresh < of ? `질문 ${of}개, 새 질문 ${fresh}개` : `새 질문 ${of}개`),
-    answered: (count, of) => `${of}개 중 ${count}개 답변함`,
-    begun: '답변 작성 중',
     notSent: '답변함, 보내지 않음',
-    notRead: (time) => `${time}에 답변함, 아직 읽지 않음`,
-    mergeChecking: '병합 확인 중',
-    mergeUnread: '병합 확인 못 함',
-    mergeNo: '아직 준비 안 됨',
-    ready: '병합 가능',
-    leaving: '몇 초 뒤 전송',
-    working: '작업 중',
     edit: '스레드 편집',
     editThread: (name) => `${name} 스레드 편집`,
     name: '이 스레드의 이름, 집중에서만 사용',
@@ -2019,13 +2111,14 @@ const ko: Strings = {
     pinnedAbove: (count) => `고정된 항목 ${count}개는 위에 있음`,
     kinds: {
       ready: '병합 가능',
+      silent: '조용한 봇',
       lastHour: '최근 1시간',
       earlier: '오늘 앞서',
       quiet: '5일 이상 활동 없음',
       questions: '다른 질문',
       stalled: '멈춤',
-      working: '작업 중',
-      waiting: '대기 중',
+      working: '봇 작업 중',
+      waiting: '다른 것을 기다림',
       planned: '시작 전',
       snoozed: '나중에 보기'
     },
@@ -2041,7 +2134,10 @@ const ko: Strings = {
     stillChecking: '병합할 수 있는 항목을 확인하는 중입니다',
     notChecked: '병합할 수 있는 항목을 확인하지 못했습니다',
     notAllRead: '일부 봇을 읽지 못했습니다',
-    toMerge: (words) => `병합: ${words}`,
+    toMerge: {
+      checking: (count) => `병합 ${count}개 확인 중`,
+      unread: (count) => `병합 ${count}개 확인 못 함`
+    },
     triedAgain: '몇 분마다 다시 시도합니다.',
     pinnedMaybe: (count) => `고정된 스레드: ${count}.`,
     pinnedToo: (count) => `고정된 스레드에 ${count}개가 더 있습니다.`,

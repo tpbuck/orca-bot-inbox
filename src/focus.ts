@@ -1,8 +1,17 @@
 // Focus: up to three pinned threads, each the items of one piece of work. The worker keeps them by these
 // rules and stores them; the panel works out from the board what each card shows.
 import type { Board, BotItem, Thread, ThreadChange, ThreadItem } from './protocol'
-import { asksForYou, hasYourAnswer, isSnoozed, itemKey, unreadBots, type ItemKey } from './items.ts'
-import { readyPrs, waitingPrs, type Unsettled } from './merge.ts'
+import {
+  asksForYou,
+  hasYourAnswer,
+  isSilent,
+  isSnoozed,
+  itemKey,
+  unreadBots,
+  waitsForYou,
+  type ItemKey
+} from './items.ts'
+import { calledReadyPrs, readyPrs, waitingPrs, type Unsettled } from './merge.ts'
 
 export const MAX_THREADS = 3
 /** The longest name a card takes. */
@@ -176,6 +185,8 @@ export function threadsFrom(stored: unknown): Thread[] {
 /** Whose turn an item is, the one that matters most to the card first: what asks, what is stuck, then what moves. */
 const STATES = [
   'you',
+  /** Its bot is silent: yours to nudge. */
+  'silent',
   'stalled',
   'sent',
   'working',
@@ -208,14 +219,14 @@ export type ThreadView = {
   state: TurnState
   /** The item the card shows, whose question or state it is; null when none can be opened. */
   shown: BotItem | null
-  /** How many of its items ask for you. */
+  /** How many of its items ask for you, or have a silent bot to nudge. */
   needsYou: number
   /** How many questions those items ask in all. */
   questions: number
   /** How many pull requests of its items are ready to merge. */
   ready: number
-  /** How many of its items ask for a merge, how many of those have one to make now, and how many may yet. */
-  merges: { asked: number; ready: number; unsettled: Unsettled }
+  /** Where the merges its items ask for stand. */
+  merges: Merges
   /** How many of its items can't be read now. */
   unread: number
   /** Every item is closed. */
@@ -257,6 +268,20 @@ export function unsettledOf(items: readonly BotItem[], board: Pick<Board, 'quali
 }
 
 /**
+ * Of some items: how many have a bot that `said` in its question that a pull request can be merged, one merged or
+ * closed already among them, how many of those still ask for a merge, have one to make now, and may yet.
+ */
+export type Merges = { said: number; asked: number; ready: number; unsettled: Unsettled }
+
+export const mergesOf = (items: readonly BotItem[], board: Pick<Board, 'quality' | 'loadedAt'>): Merges => ({
+  said: items.filter((item) => !isSnoozed(item, board.loadedAt) && asksForYou(item) && calledReadyPrs(item).length)
+    .length,
+  asked: items.filter((item) => mergeStandOf(item, board) !== null).length,
+  ready: items.filter((item) => readyOn(item, board).length).length,
+  unsettled: unsettledOf(items, board)
+})
+
+/**
  * Whether bots that were not read may ask for a merge the board does not show: of all bots, those of a computer that
  * never answered among them, or of those `among` picks.
  */
@@ -274,6 +299,7 @@ export function unreadOf(
 function turnOf(item: BotItem, board: Board): TurnState {
   if (isSnoozed(item, board.loadedAt)) return 'snoozed'
   if (asksForYou(item)) return 'you'
+  if (isSilent(item)) return 'silent'
   if (item.stalled) return 'stalled'
   if (hasYourAnswer(item)) return 'sent'
   if (item.status === 'planned') return 'planned'
@@ -312,14 +338,10 @@ export function threadView(thread: Thread, board: Board, answering: readonly Ite
     entries,
     state,
     shown,
-    needsYou: entries.filter((one) => one.state === 'you').length,
+    needsYou: entries.filter(isYourTurn).length,
     questions: entries.reduce((sum, one) => sum + (one.state === 'you' ? 1 + one.item!.moreQuestions : 0), 0),
     ready: entries.reduce((sum, one) => sum + one.ready, 0),
-    merges: {
-      asked: items.filter((item) => mergeStandOf(item, board) !== null).length,
-      ready: entries.filter((one) => one.ready).length,
-      unsettled: unsettledOf(items, board)
-    },
+    merges: mergesOf(items, board),
     unread: entries.filter((one) => one.state === 'unread').length,
     done: entries.every((one) => one.state === 'closed'),
     closedAt: Math.max(0, ...entries.map((one) => one.closed?.at ?? 0)),
@@ -338,14 +360,21 @@ export const inOrder = (entries: readonly ThreadEntry[]): ThreadEntry[] => {
   )
 }
 
-/** A question to answer, a pull request to merge among them: the thread waits on the person. */
-export const isYourTurn = ({ state }: Pick<ThreadView, 'state'>) => state === 'you'
+/** A question to answer, a pull request to merge among them, or a silent bot to nudge: the thread waits on the person. */
+export const isYourTurn = ({ state }: { state: TurnState }) => state === 'you' || state === 'silent'
 
-/** The threads by whose turn it is, each side in the order they were pinned. */
-export const turnsOf = (views: readonly ThreadView[]) => ({
-  yours: views.filter(isYourTurn),
-  bots: views.filter((view) => !isYourTurn(view))
-})
+/**
+ * The threads in one list: those that wait on the person first, then the rest, each in the order they were pinned.
+ * `held` is the order they are drawn in, which stays while a hand is on them: what is new among them comes last.
+ */
+export function inTurn(views: readonly ThreadView[], held: readonly string[] | null = null): ThreadView[] {
+  const place = (view: ThreadView) => {
+    if (!held) return isYourTurn(view) ? 0 : 1
+    const at = held.indexOf(view.id)
+    return at < 0 ? held.length : at
+  }
+  return [...views].sort((a, b) => place(a) - place(b))
+}
 
 /**
  * The item a card shows: the one unfolded in it, else one whose answer can still be taken back, for its Undo, else
@@ -393,12 +422,12 @@ export function restOf(board: Board): Board {
   return { ...board, items: board.items.filter((item) => !taken.has(itemKey(item))) }
 }
 
-/** The item waits on the person: it asks for an answer, which a merge may be, and is not set aside. */
+/** The item waits on the person: it asks for an answer, which a merge may be, or its bot is silent, and it is not set aside. */
 export const needsYouNow = (item: BotItem, board: Pick<Board, 'loadedAt'>): boolean =>
-  !isSnoozed(item, board.loadedAt) && asksForYou(item)
+  !isSnoozed(item, board.loadedAt) && waitsForYou(item)
 
 /** The groups of the list, in its order: what waits on the person, which the filters name, then the rest. */
-export const FILTERS = ['ready', 'lastHour', 'earlier', 'quiet', 'questions'] as const
+export const FILTERS = ['ready', 'silent', 'lastHour', 'earlier', 'quiet', 'questions'] as const
 export const GROUPS = [...FILTERS, 'stalled', 'working', 'waiting', 'planned', 'snoozed'] as const
 export type FilterKind = (typeof FILTERS)[number]
 export type GroupKind = (typeof GROUPS)[number]
@@ -406,8 +435,11 @@ export type GroupKind = (typeof GROUPS)[number]
 const HOUR = 3_600_000
 const QUIET_AFTER = 5 * 24 * HOUR
 
+/** The groups of questions. */
+type AgeGroup = Exclude<FilterKind, 'ready' | 'silent'>
+
 /** The group of a question by its age, from the times recorded alone: the last hour reaches into yesterday. */
-function byAge(at: number, now: number): FilterKind {
+function byAge(at: number, now: number): AgeGroup {
   if (now - at <= HOUR) return 'lastHour'
   if (at >= new Date(new Date(now).toDateString()).getTime()) return 'earlier'
   return now - at >= QUIET_AFTER ? 'quiet' : 'questions'
@@ -419,7 +451,9 @@ export function groupOf(item: BotItem, board: Board, now: number): GroupKind {
   if (readyOn(item, live).length) return 'ready'
   const turn = turnOf(item, live)
   if (turn === 'you') return byAge(item.activityAt, now)
-  return turn === 'stalled' || turn === 'working' || turn === 'planned' || turn === 'snoozed' ? turn : 'waiting'
+  return turn === 'silent' || turn === 'stalled' || turn === 'working' || turn === 'planned' || turn === 'snoozed'
+    ? turn
+    : 'waiting'
 }
 
 /** The order inside a group: the latest first, but the quiet the longest and the snoozed the soonest back. */

@@ -87,6 +87,10 @@ export type World = {
   boardRead?: () => Promise<void> | undefined
   /** Why an answer is refused; null when it is taken. */
   refuses?: () => string | null
+  /** Why a nudge is refused; null when it leaves. */
+  nudgeRefused?: () => string | null
+  /** Until when a nudge takes to leave. */
+  nudgesTake?: () => Promise<void> | undefined
   /** Why a snooze fails, when it does. */
   snoozeFails?: string
   /** The bots still being read. */
@@ -117,6 +121,8 @@ export async function panel(
     mergeTakes,
     boardRead,
     refuses = () => null,
+    nudgeRefused = () => null,
+    nudgesTake,
     snoozeFails,
     reading = () => [],
     at,
@@ -174,7 +180,10 @@ export async function panel(
       const { number, bot, until } = input as { number: number; bot: string; until: number | null }
       items = items.map((one) => (one.number === number && one.bot === bot ? { ...one, snoozedUntil: until } : one))
     }
-    if (name === 'item.nudge') return { sent: true }
+    if (name === 'item.nudge') {
+      const reason = nudgeRefused()
+      return reason === null ? { sent: true } : { sent: false, reason }
+    }
     if (name === 'chat.open') return { opened: true }
     if (name === 'pr.merge') return merged
     if (name === 'item.picture') return picture
@@ -208,6 +217,7 @@ export async function panel(
         const output = answerTo(name, input)
         if (name === 'item.answer') await answersTake
         if (name === 'pr.merge') await mergeTakes
+        if (name === 'item.nudge') await nudgesTake?.()
         return { output }
       },
       'storage.get': ({ key }: { key: string }) => ({ value: stored.get(key) ?? null }),

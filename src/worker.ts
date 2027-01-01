@@ -12,6 +12,7 @@ import {
   isItemKey,
   openAsksOf,
   isOld,
+  isSilent,
   isSnoozed,
   itemKey,
   itemPrs,
@@ -39,7 +40,7 @@ import { run, runForBytes } from './server/exec.ts'
 import { storedGroups, type StoredGroup } from './server/groups.ts'
 import { orcaCommand } from './server/orca-cli.ts'
 import { areasOf, colorsOf } from './topic.ts'
-import { AUTO_NUDGE_AFTER, NO_REPLY_AFTER, stallLabel, stallOf } from './stall.ts'
+import { AUTO_NUDGE_AFTER, NO_REPLY_AFTER, clock, isYours, stallLabel, stallOf } from './stall.ts'
 import { laptopWatchdog, nasWatchdog } from './server/watchdogs.ts'
 import { readCodeHealth } from './server/codehealth.ts'
 import { codeHealthReposOf, type CodeRepo } from './codehealth.ts'
@@ -569,18 +570,29 @@ export function nudgesFrom(stored: unknown): Nudges {
 }
 
 /**
- * Each item that looks stuck carries the rule that caught it, and the nudge sent to its bot while
- * the bot has done nothing on the item since. Runs after `withAnswers`, whose flag is one rule.
+ * Each item that looks stuck carries the rule that caught it, the nudge sent to its bot since while
+ * the bot has done nothing on the item, and whether it is yours to nudge it. `unsent` holds the items whose automatic
+ * nudge did not leave. Runs after `withAnswers`, whose flag is one rule.
  */
-export function withStalls(board: Board, nudges: Nudges, now: number): Board {
+export function withStalls(board: Board, nudges: Nudges, now: number, unsent: ReadonlySet<ItemKey> = new Set()): Board {
   // an item kept from an earlier read is not found stuck for the time its computer has been away
   const until = asOf(board, now)
   const items = board.items.map((item) => {
     const stall = stallOf(item, until(item.bot))
     if (!stall) return item.stalled === null ? item : { ...item, stalled: null }
     const nudge = nudges[itemKey(item)]
-    const shown = nudge && nudge.at > item.activityAt ? nudge : null
-    return { ...item, stalled: { ...stall, nudgedAt: shown?.at ?? null, autoNudged: shown?.auto === true } }
+    // one sent before the answer, or before the wake-up it missed, was about something else
+    const shown = nudge && nudge.at > Math.max(item.activityAt, stall.at) ? nudge : null
+    const yours = isYours(stall, shown, unsent.has(itemKey(item)), until(item.bot))
+    return {
+      ...item,
+      stalled: {
+        ...stall,
+        nudgedAt: shown?.at ?? null,
+        autoNudged: shown?.auto === true,
+        ...(yours ? { yours: true as const } : {})
+      }
+    }
   })
   return { ...board, items }
 }
@@ -693,7 +705,8 @@ export async function mergeAndTell(
  * Nudges the bot of each answer with no reply for `AUTO_NUDGE_AFTER`, with the message the Nudge
  * button sends, once per answer: any nudge sent since the answer left, by hand or not, holds it. An
  * item the round of reads under way has not read is left alone: its bot may have replied since.
- * Returns the records of the nudges sent; one that fails to leave is logged and tried on a later read.
+ * Returns the records of the nudges sent; one that fails to leave is logged, named to `onUnsent`, and tried on a later
+ * read.
  */
 export async function autoNudge(
   runner: Runner,
@@ -701,7 +714,8 @@ export async function autoNudge(
   nudges: Nudges,
   now: number,
   where: (item: BotItem) => Promise<Environment>,
-  log: (line: string) => void
+  log: (line: string) => void,
+  onUnsent: (key: ItemKey) => void = () => undefined
 ): Promise<Nudges> {
   const due = board.items.filter((item) => {
     const answer = item.yourAnswer
@@ -719,10 +733,30 @@ export async function autoNudge(
       sent[itemKey(item)] = { at: now, bot: item.bot, auto: true }
     } catch (error) {
       log(`automatic nudge of ${itemKey(item)} not sent: ${error instanceof Error ? error.message : String(error)}`)
+      onUnsent(itemKey(item))
     }
   }
   return sent
 }
+
+/**
+ * The silences told in a notification, by item key (bot and number): since when its bot was silent, and the bot. A
+ * silence is told once: a nudge that brought nothing, a snooze that ended or a restart is no new one.
+ */
+export type Silences = Record<ItemKey, { since: number; bot: string }>
+
+/** The silences the plugin's store holds, less any record not in the shape `recordOpen` writes or not kept by item key. */
+export function silencesFrom(stored: unknown): Silences {
+  if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return {}
+  return Object.fromEntries(
+    Object.entries(stored as Record<string, Partial<Silences[string]> | null>).filter(
+      ([key, entry]) => isItemKey(key) && typeof entry?.since === 'number' && typeof entry.bot === 'string'
+    )
+  ) as Silences
+}
+
+/** Since when its bot is silent: since your answer, or the last thing on an item that missed its wake-up, whichever it missed. */
+const silentSince = ({ stalled, activityAt }: BotItem) => (stalled!.kind === 'no_reply' ? stalled!.at : activityAt)
 
 /** What a notification may name: the items that ask for you, less those set aside. */
 export function waitingOnYou(board: Board, now: number): BotItem[] {
@@ -792,7 +826,12 @@ export function nextKnown(
 /** One notification for one arrival, a single summary for several. */
 export function notificationOf(items: readonly BotItem[]): { title: string; body: string } | null {
   if (!items.length) return null
-  if (items.length === 1) return { title: t().notifyOne(items[0]!.bot), body: `${items[0]!.number} ${items[0]!.title}` }
+  const [first] = items
+  if (items.length === 1)
+    return {
+      title: (isSilent(first!) ? t().notifySilent : t().notifyOne)(first!.bot),
+      body: `${first!.number} ${first!.title}`
+    }
   const bots = [...new Set(items.map((item) => item.bot))]
   return { title: t().notifyMany(items.length), body: bots.join(', ') }
 }
@@ -832,6 +871,7 @@ const ASKED_KEY = 'snoozedQuestions'
 const ANSWERS_KEY = 'answers'
 const NUDGES_KEY = 'nudges'
 const MERGES_KEY = 'merges'
+const SILENCES_KEY = 'silencesTold'
 const COMMITS_KEY = 'askedCommits'
 const STATUS_ITEM = 'needs-you'
 /** The watchdogs write their files every few minutes: once a minute is enough, and spares the NAS an ssh per read. */
@@ -910,8 +950,51 @@ export default function activate(orca: OrcaWorkerApi): void {
     return answeredFrom(await orca.storage.get(ANSWERS_KEY).catch(() => null))
   }
 
+  // those sent since the start: each left, whatever the store makes of it, and must not leave again
+  let nudgedHere: Nudges = {}
   async function nudges(): Promise<Nudges> {
-    return nudgesFrom(await orca.storage.get(NUDGES_KEY).catch(() => null))
+    return { ...nudgesFrom(await orca.storage.get(NUDGES_KEY).catch(() => null)), ...nudgedHere }
+  }
+  function keepNudges(sent: Nudges): Promise<void> {
+    nudgedHere = { ...nudgedHere, ...sent }
+    return keep(NUDGES_KEY, nudges, (kept) =>
+      (latestRead?.items ?? []).reduce((stored, item) => {
+        const entry = sent[itemKey(item)]
+        return entry ? recordOpen(stored, latestRead, item.number, entry) : stored
+      }, kept)
+    )
+  }
+  /** The items whose automatic nudge did not leave, until it does. */
+  const unreminded = new Set<ItemKey>()
+  let nudging: Promise<unknown> = Promise.resolve()
+  /** Nudges one after another, by hand or not: each knows of those before it, and none is sent twice. */
+  function nudgeInTurn<T>(send: () => Promise<T>): Promise<T> {
+    const next = nudging.then(send)
+    nudging = next.catch(() => undefined)
+    return next
+  }
+
+  // as the store holds them once it was read
+  let silences: Silences | null = null
+  /** Of the items with a silent bot, those whose silence was not told yet; none while the store can't be read. */
+  async function takeUntold(items: readonly BotItem[]): Promise<BotItem[]> {
+    try {
+      silences ??= silencesFrom(await orca.storage.get(SILENCES_KEY))
+    } catch (error) {
+      orca.log(`silences told not read: ${reasonOf(error)}`)
+      return []
+    }
+    const told = silences
+    const untold = items.filter((item) => isSilent(item) && told[itemKey(item)]?.since !== silentSince(item))
+    if (!untold.length) return []
+    silences = untold.reduce(
+      (kept, item) => recordOpen(kept, latestRead, item.number, { since: silentSince(item), bot: item.bot }),
+      told
+    )
+    await orca.storage
+      .set(SILENCES_KEY, silences)
+      .catch((error: unknown) => orca.log(`silences told not stored: ${reasonOf(error)}`))
+    return untold
   }
 
   async function merges(): Promise<Merges> {
@@ -1018,8 +1101,9 @@ export default function activate(orca: OrcaWorkerApi): void {
 
   async function publishRead(raw: Board): Promise<Board> {
     const now = Date.now()
-    if (notNews.length)
-      known = new Map([...(known ?? []), ...notNews.splice(0).map((item) => [itemKey(item), item.bot] as const)])
+    const isFirst = known === null
+    const before = new Map(notNews.splice(0).map((item) => [itemKey(item), item.bot] as const))
+    if (before.size) known = new Map([...(known ?? []), ...before])
     // a merge is said until its item asks something new, and not again after
     const isPast = ([key, entry]: [string, Merges[string]]) =>
       raw.items.some(
@@ -1046,7 +1130,7 @@ export default function activate(orca: OrcaWorkerApi): void {
       if (own) read[itemKey(item)] = withNewCommits(item, own, asked, awaited)
     }
     const board = {
-      ...withStalls(answeredBoard, await nudges(), now),
+      ...withStalls(answeredBoard, await nudges(), now, unreminded),
       areas,
       colors,
       watchdogs,
@@ -1069,7 +1153,14 @@ export default function activate(orca: OrcaWorkerApi): void {
         ...attentionLine(yours, failed, ready, { ...unsettledOf(yours, board), ...unreadOf(board) })
       })
       .catch(() => undefined)
-    const note = notificationOf(arrivals(known, waiting))
+    // on items read a while ago it can't be told whether their bot is still silent
+    const silent = await takeUntold(
+      board.items.filter((item) => isSilent(item) && !isSnoozed(item, now) && !isOld(board, item.bot, now))
+    )
+    const note = notificationOf([
+      ...arrivals(known, waiting),
+      ...silent.filter((item) => !isFirst && !before.has(itemKey(item)))
+    ])
     known = nextKnown(known, waiting, unread)
     if (note) await orca.host.call('notifications.show', note).catch(() => undefined)
     const print = fingerprint(board)
@@ -1102,24 +1193,21 @@ export default function activate(orca: OrcaWorkerApi): void {
     if (autoNudging) return
     autoNudging = true
     try {
-      const sent = await autoNudge(
-        orcaCli,
-        board,
-        await nudges(),
-        Date.now(),
-        async (item) => item.server,
-        (line) => orca.log(line)
-      )
+      const sent = await nudgeInTurn(async () => {
+        const left = await autoNudge(
+          orcaCli,
+          board,
+          await nudges(),
+          Date.now(),
+          async (item) => item.server,
+          (line) => orca.log(line),
+          (key) => unreminded.add(key)
+        )
+        Object.keys(left).forEach((key) => unreminded.delete(key))
+        if (Object.keys(left).length) await keepNudges(left)
+        return left
+      })
       if (!Object.keys(sent).length) return
-      let stored = await nudges()
-      for (const item of board.items) {
-        const entry = sent[itemKey(item)]
-        if (entry) stored = recordOpen(stored, latestRead, item.number, entry)
-      }
-      await orca.storage.set(NUDGES_KEY, stored)
-    } catch (error) {
-      orca.log(`automatic nudges not stored: ${error instanceof Error ? error.message : String(error)}`)
-      return
     } finally {
       autoNudging = false
     }
@@ -1361,7 +1449,12 @@ export default function activate(orca: OrcaWorkerApi): void {
     answersLeaving.set(key, settled)
     return next
   })
-  orca.panels.handle('item.nudge', async ({ number, bot }) => {
+  orca.panels.handle('item.nudge', ({ number, bot }) => {
+    const shown = latest?.items.find((row) => row.number === number && row.bot === bot)?.stalled?.nudgedAt ?? null
+    return nudgeInTurn(() => nudgeFrom(number, bot, shown))
+  })
+  /** `shown`: when its bot was last nudged as the press was made; one that left since holds it. */
+  async function nudgeFrom(number: number, bot: string, shown: number | null) {
     const at = Date.now()
     let item = latest?.items.find((row) => row.number === number && row.bot === bot) ?? null
     // items read a while ago are not enough to nudge on: this one is read again first
@@ -1370,17 +1463,20 @@ export default function activate(orca: OrcaWorkerApi): void {
       try {
         const now = await itemNow(item)
         const alone = { ...latest!, items: now ? [now] : [], readAt: {} }
-        item = withStalls(withAnswers(alone, await answered(), at), await nudges(), at).items[0] ?? null
+        item = withStalls(withAnswers(alone, await answered(), at), await nudges(), at, unreminded).items[0] ?? null
       } catch (error) {
         return { sent: false, reason: t().notSentTo(bot, server, reasonOf(error)) }
       }
-    }
+    } else if (item) item = withStalls({ ...latest!, items: [item] }, await nudges(), at, unreminded).items[0]!
     if (!item?.stalled) return { sent: false, reason: t().noLongerStalled }
+    const { nudgedAt, autoNudged } = item.stalled
+    if (nudgedAt !== null && (nudgedAt !== shown || !(autoNudged || isSilent(item))))
+      return { sent: false, reason: t().alreadyNudged(clock(nudgedAt, at)) }
     await nudgeItem(orcaCli, item, stallLabel(item.stalled, at), item.server)
-    await orca.storage.set(NUDGES_KEY, recordOpen(await nudges(), latestRead, number, { at, bot }))
+    await keepNudges({ [itemKey(item)]: { at, bot } })
     if (latestRead) await publish()
     return { sent: true }
-  })
+  }
   // one merge at a time: the second of two merged together knows of the first, and both are kept
   let merging: Promise<unknown> = Promise.resolve()
   async function mergeFrom({ number, bot, server, asked, repo, pr, head, base }: MergeRequest) {
@@ -1485,6 +1581,7 @@ export default function activate(orca: OrcaWorkerApi): void {
         delete kept[key]
         // brought back by hand, it is no news: only a snooze reaching its day, or a new question, notifies
         known?.set(key, bot)
+        if (shownAs) await takeUntold([shownAs])
       } else {
         kept[key] = until
         known?.delete(key)

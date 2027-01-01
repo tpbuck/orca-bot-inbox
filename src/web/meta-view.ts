@@ -1,24 +1,17 @@
 // A row's meta line: its bot as a coloured name, where the work stands, and its topic as a coloured name
 // when it is not the bot's own. Names are plain tints; stages keep bolder badges.
 import { html } from '../vendor/preact.mjs'
-import type { BotItem, LinkedPr, PrQuality, Stalled, YourAnswer as Answered } from '../protocol'
+import type { BotItem, LinkedPr, PrQuality, YourAnswer as Answered } from '../protocol'
 import { factoryPrs } from '../factory'
 import { readyPrs } from '../merge'
-import { stageOf, type Stage as StageShown } from '../stage'
+import { stageOf, type StageKind } from '../stage'
 import { nameHue, type Hue } from '../topic'
-import { isSnoozed } from '../items'
 import { clock, nudgedLabel, stallLabel } from '../stall'
 import { t } from '../i18n'
 import { Icon } from './icon'
 import { LinkedText } from './markdown-view'
+import type { TurnLabel } from './turn-label'
 import { plainText } from '../detail'
-
-/** Where the item's work stands, coloured by what it asks of you: red broke, green can merge, blue moves, grey waits. */
-export function StageBadge({ stage }: { stage: StageShown }) {
-  const strings = t()
-  const label = stage.kind === 'waiting' && stage.note ? strings.waitingOn(stage.note) : strings.stage[stage.kind]
-  return html`<span class=${`stage ${stage.kind}`}>${label}</span>`
-}
 
 /** A bot or topic name in its own colour; `label` stands in for the name when it says more. */
 export function NamePill({
@@ -55,11 +48,27 @@ export const PictureMark = ({ count }: { count: number }) =>
       >`
     : null
 
-/** Where an item stands: until when it is set aside, else how far its work is. */
-export const Stage = ({ item, quality, now }: { item: BotItem; quality: readonly PrQuality[]; now: number }) =>
-  isSnoozed(item, now)
-    ? html`<span class="stage snoozed">${t().panel.snoozedUntil(t().dayLabel(item.snoozedUntil!))}</span>`
-    : html`<${StageBadge} stage=${stageOf(item, readyPrs(item, quality).length > 0)} />`
+/** What the label of who has to act says already. */
+const SAID = new Set<StageKind>(['waiting', 'not_started', 'ready_to_merge', 'no_reply'])
+
+/** How far the work of an item is, in a quiet badge, where its links tell. */
+export function WorkBadge({ item, quality }: { item: BotItem; quality: readonly PrQuality[] }) {
+  const { kind } = stageOf(item, readyPrs(item, quality).length > 0)
+  return SAID.has(kind) ? null : html`<span class="work">${t().stage[kind]}</span>`
+}
+
+/**
+ * Who has to act and what for, at the end of a row: a filled label when it is the person, plain words when it is not.
+ * It keeps the room of the longest it may come to say by itself, so that nothing beside it moves.
+ */
+export function Whose({ label, pictures = 0 }: { label: TurnLabel; pictures?: number }) {
+  const said = html`<span class="whose-said">${label.text}</span>`
+  return html`<span class=${`whose ${label.who}`} title=${label.tip}
+    ><${PictureMark} count=${pictures} />${
+      label.room ? html`<span class="room" data-room=${label.room}>${said}</span>` : said
+    }</span
+  >`
+}
 
 /**
  * The card's Factory checks, beside its pull requests: each open one's checks (by name when read) and
@@ -169,47 +178,61 @@ export function SentReplies({
 /** A nudge from the row: on its way, or refused with why. */
 export type NudgeState = 'sending' | { error: string }
 
+/** What a nudge of the item is about: this silence, since the last nudge. A press is for no other. */
+export const nudgeAbout = ({ stalled }: Pick<BotItem, 'stalled'>): string | null =>
+  stalled && `nudge ${stalled.kind} ${stalled.at} ${stalled.nudgedAt}`
+
+/** Asks the item's bot to pick the work back up. */
+export const NudgeButton = ({
+  item,
+  nudge,
+  onNudge
+}: {
+  item: Pick<BotItem, 'bot' | 'stalled'>
+  nudge: NudgeState | undefined
+  onNudge: (event: MouseEvent) => void
+}) =>
+  html`<button
+    class="nudge"
+    data-asks=${nudgeAbout(item)}
+    disabled=${nudge === 'sending'}
+    aria-busy=${nudge === 'sending'}
+    onClick=${onNudge}
+    data-tip=${t().stall.nudgeTip(item.bot)}
+    aria-label=${t().stall.nudgeLabel(item.bot)}
+  >
+    ${t().stall.nudge}
+  </button>`
+
 /**
  * Under a stalled row: the rule that caught it, then a Nudge to its bot, or when the nudge left
- * while the bot has done nothing since. A nudge the panel sent itself keeps the button beside it.
+ * while the bot has done nothing since. The button stays beside a nudge the panel sent itself, and is
+ * back once the bot's silence is the person's again.
  */
 export function StallLine({
-  stalled,
-  bot,
+  item,
   now,
   nudge,
   onNudge
 }: {
-  stalled: Stalled
-  bot: string
+  item: Pick<BotItem, 'bot' | 'stalled'>
   now: number
   nudge: NudgeState | undefined
-  onNudge: () => void
+  onNudge: (event: MouseEvent) => void
 }) {
-  const strings = t().stall
+  const { stalled } = item
+  if (!stalled) return null
+  const { nudgedAt, autoNudged, yours } = stalled
   return html`<div class="stallbar">
     <span class="stall-why">${stallLabel(stalled, now)}</span>
-    ${
-      stalled.nudgedAt !== null
-        ? html`<span class="stall-nudged">${nudgedLabel(stalled.nudgedAt, now, stalled.autoNudged)}</span>`
-        : null
-    }${
-      stalled.nudgedAt !== null && !stalled.autoNudged
+    ${nudgedAt !== null ? html`<span class="stall-nudged">${nudgedLabel(nudgedAt, now, autoNudged)}</span>` : null}${
+      nudgedAt !== null && !autoNudged && !yours
         ? null
         : html`${
               typeof nudge === 'object'
-                ? html`<span class="stall-error" role="alert" title=${nudge.error}>${strings.notNudged}</span>`
+                ? html`<span class="stall-error" role="alert" title=${nudge.error}>${t().stall.notNudged}</span>`
                 : null
-            }<button
-              class="nudge"
-              disabled=${nudge === 'sending'}
-              aria-busy=${nudge === 'sending'}
-              onClick=${onNudge}
-              data-tip=${strings.nudgeTip(bot)}
-              aria-label=${strings.nudgeLabel(bot)}
-            >
-              ${strings.nudge}
-            </button>`
+            }<${NudgeButton} item=${item} nudge=${nudge} onNudge=${onNudge} />`
     }
   </div>`
 }

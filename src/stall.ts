@@ -21,6 +21,25 @@ export const AUTO_NUDGE_AFTER = NO_REPLY_AFTER
 /** How long an answer goes without a reply before the status line turns red and names it unread. */
 export const UNREAD_AFTER = 2 * HOUR
 
+/**
+ * Whether the silence of a stuck item's bot is the person's to act on. A missed wake-up is at once: nothing else wakes
+ * the bot. An answer with no reply is once `UNREAD_AFTER` went by, in which its bot was reminded with time left to react,
+ * or the reminder could not be sent (`unsent`). Once the person nudged, it is again after as long without a reaction.
+ * An item that is only quiet never is: what it waits for is not known.
+ */
+export function isYours(
+  stall: Stall,
+  nudge: { at: number; auto?: true } | null,
+  unsent: boolean,
+  now: number
+): boolean {
+  if (stall.kind === 'quiet') return false
+  if (nudge && !nudge.auto) return now - nudge.at >= UNREAD_AFTER
+  if (stall.kind === 'missed_wake') return true
+  if (now - stall.at < UNREAD_AFTER) return false
+  return nudge ? now - nudge.at >= UNREAD_AFTER - AUTO_NUDGE_AFTER : unsent
+}
+
 type StallInput = Pick<BotItem, 'status' | 'activityAt' | 'progress' | 'yourAnswer'>
 
 /**
@@ -49,13 +68,18 @@ export function clock(at: number, now: number): string {
     : `${strings.dayLabel(at)} ${strings.time(at)}`
 }
 
+/** How long nothing happened since, in hours, or in days past two of them. */
+export function quietFor(since: number, now: number): { count: number; unit: 'hour' | 'day' } {
+  const hours = Math.floor((now - since) / HOUR)
+  return hours < 48 ? { count: hours, unit: 'hour' } : { count: Math.floor(hours / 24), unit: 'day' }
+}
+
 /** The rule that caught the item, in plain words: "Missed its 8:24 AM wake-up". */
 export function stallLabel(stall: Stall, now: number): string {
   const strings = t().stall
   if (stall.kind === 'missed_wake') return strings.missedWake(clock(stall.at, now))
   if (stall.kind === 'no_reply') return strings.noReply(clock(stall.at, now))
-  const hours = Math.floor((now - stall.at) / HOUR)
-  return strings.quiet(hours < 48 ? { count: hours, unit: 'hour' } : { count: Math.floor(hours / 24), unit: 'day' })
+  return strings.quiet(quietFor(stall.at, now))
 }
 
 /** When the nudge left: "Nudged at 8:40 PM", or "Nudged automatically at 8:40 PM". */

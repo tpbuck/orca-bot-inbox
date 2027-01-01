@@ -87,7 +87,7 @@ const answeredItem = (number: number, fields: Partial<Parameters<typeof item>[0]
 test('an answer unread for 2 hours leads the status line, red, unless its item is snoozed', () => {
   const unread = (number: number, fields: Partial<Parameters<typeof item>[0]> = {}) =>
     answeredItem(number, {
-      stalled: { kind: 'no_reply', at: NOW - 3 * 3_600_000, nudgedAt: null, autoNudged: false },
+      stalled: { kind: 'no_reply', at: NOW - 3 * 3_600_000, nudgedAt: null, autoNudged: false, yours: true },
       ...fields
     })
   const status = statusView(board([unread(2), unread(3, { snoozedUntil: NOW + DAY })]))
@@ -96,6 +96,13 @@ test('an answer unread for 2 hours leads the status line, red, unless its item i
   assert.deepEqual(
     status.checks[0]!.items?.map((row) => row.number),
     [2]
+  )
+  const stalled = { kind: 'no_reply' as const, at: NOW - 3 * 3_600_000, nudgedAt: NOW - DAY, autoNudged: false }
+  const reminded = statusView(board([unread(2, { stalled })]))
+  assert.deepEqual(
+    [reminded.summary, reminded.tone],
+    ['1 au point mort', 'warn'],
+    'reminded a moment ago: the bot is next'
   )
   assert.equal(
     statusView(board([unread(2, { snoozedUntil: NOW + DAY })])).checks.some((c) => c.key === 'unread'),

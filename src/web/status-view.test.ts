@@ -147,7 +147,7 @@ test('the unread check lists its items, and pressing one opens it', async () => 
       bot: 'Seed Keeper',
       status: 'waiting',
       title: 'Water the seedlings',
-      stalled: { kind: 'no_reply', at: answeredAt, nudgedAt: answeredAt + 1_800_000, autoNudged: true }
+      stalled: { kind: 'no_reply', at: answeredAt, nudgedAt: answeredAt + 1_800_000, autoNudged: true, yours: true }
     })
     const opened: { number: number; bot: string }[] = []
     const panel = draw(

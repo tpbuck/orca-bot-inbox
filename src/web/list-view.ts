@@ -2,7 +2,7 @@
 // on, and one line per item. Stateless: the panel keeps the filter and what is open.
 import { html } from '../vendor/preact.mjs'
 import type { FilterKind, GroupKind } from '../focus'
-import { picturesToSee, whenLabel } from '../items'
+import { hasYourAnswer, picturesToSee, whenLabel } from '../items'
 import { stallLabel } from '../stall'
 import { t } from '../i18n'
 import { MARK_ROOM, readyCount, readyMark, unsettledWords } from '../merge'
@@ -11,19 +11,28 @@ import type { Hue } from '../topic'
 import { standingOf } from './drafts'
 import { Icon } from './icon'
 import { isOn, type Filter, type Listed } from './list'
-import { ItemNumber, NamePill, PictureMark } from './meta-view'
+import { ItemNumber, NamePill, nudgeAbout, PictureMark, Whose } from './meta-view'
 import { ChipMenu } from './nav-view'
+import type { TurnLabel } from './turn-label'
 import { askOf, moreAsks, moreAsksLabel, standingText } from './view'
 
 /**
  * What is not known yet of what is ready to merge, in words: they take what room the line leaves and no more, so that
- * nothing moves as they change. Always there, for the same reason.
+ * nothing moves as they change. Always there, for the same reason. What does not fit is left out whole, the first never:
+ * cut short, "couldn't check 2" would say the opposite.
  */
 const ToMerge = ({ listed }: { listed: Pick<Listed, 'kinds'> }) => {
-  const { count = 0, ...unsettled } = listed.kinds.find(({ kind }) => kind === 'ready') ?? {}
-  const words = unsettledWords(unsettled, count > 0)
-  const says = words && t().list.toMerge(words)
-  return html`<span class="to-merge" title=${says || undefined}>${says}</span>`
+  const { checking, unread, reading, away } = listed.kinds.find(({ kind }) => kind === 'ready') ?? {}
+  const strings = t().list.toMerge
+  const parts = [
+    checking ? strings.checking(checking) : null,
+    unread ? strings.unread(unread) : null,
+    reading ? t().merge.count.reading : null,
+    away ? t().merge.count.away : null
+  ].filter((words) => words !== null)
+  return html`<span class="to-merge" title=${parts.join(', ') || undefined}
+    >${parts.map((words) => html`<span>${words}</span> `)}</span
+  >`
 }
 
 /** That a filter is on, what it leaves, and the way out of it, in the opposite colour of the panel. */
@@ -183,7 +192,8 @@ export function ItemsList({
 /** What stands under a folded row: an answer that did not leave, what is asked, or what else it waits on. */
 function underOf(item: BotItem, group: GroupKind, unsent: string | null, now: number) {
   if (unsent) return { tone: 'need', text: unsent }
-  if (item.stalled && group === 'stalled') return { tone: 'need', text: stallLabel(item.stalled, now) }
+  if (item.stalled && (group === 'stalled' || group === 'silent'))
+    return { tone: '', text: stallLabel(item.stalled, now) }
   if (item.noLongerAsked.length)
     return {
       tone: '',
@@ -191,11 +201,14 @@ function underOf(item: BotItem, group: GroupKind, unsent: string | null, now: nu
     }
   const standing = item.part && standingOf(item, undefined)
   if (standing) return { tone: 'need', text: standingText(standing) }
+  // its label says what it waits for
+  if (group === 'waiting' && item.question === null && !hasYourAnswer(item) && !item.merged.length)
+    return { tone: '', text: '' }
   const more = moreAsks(item)
   return { tone: '', text: [askOf(item, now), more ? moreAsksLabel(more) : null].filter(Boolean).join(' · ') }
 }
 
-/** One item in the list: its number, its bot, its title and when it last moved; its question under it. */
+/** One item in the list: its number, its bot, its title, who has to act and when it last moved; its question under it. */
 export function ListLine({
   item,
   group,
@@ -204,6 +217,7 @@ export function ListLine({
   unsent,
   failed,
   room,
+  label,
   now,
   colors
 }: {
@@ -218,12 +232,12 @@ export function ListLine({
   failed: string | null
   /** The group whose room the item was raised in, by name. */
   room: string | null
+  label: TurnLabel
   now: number
   colors: Readonly<Record<string, Hue>>
 }) {
   const strings = t().panel
   const under = expanded ? null : underOf(item, group, unsent, now)
-  const when = group === 'snoozed' && item.snoozedUntil ? strings.snoozedUntil(t().dayLabel(item.snoozedUntil)) : null
   return html`<span class=${fresh ? 'unread on' : 'unread'} title=${fresh ? strings.newSince : undefined}
       >${fresh ? html`<span class="visually-hidden">${strings.newPrefix}</span>` : null}</span
     ><${ItemNumber} number=${item.number} /><${NamePill}
@@ -231,8 +245,16 @@ export function ListLine({
       label=${room ? strings.inGroup(item.bot, room) : item.bot}
       colors=${colors}
     />
-    <span class="title">${item.title}</span>
-    ${expanded ? null : html`<span class="when tabular">${when ?? whenLabel(item.activityAt, now)}</span>`}
+    <span class="top"
+      ><span class="title">${item.title}</span
+      ><span class="when"
+        ><${Whose} label=${label} />${
+          expanded || group === 'snoozed'
+            ? null
+            : html`<span class="age tabular">${whenLabel(item.activityAt, now)}</span>`
+        }</span
+      ></span
+    >
     <span class=${`row-arrow chevron${expanded ? ' up' : ''}`}><${Icon} name="chevron" size=${12} /></span>
     ${
       !expanded && (under?.text || failed)
@@ -250,6 +272,7 @@ export function LineActs({
   item,
   replies,
   choosing,
+  nudge,
   onReply,
   onSnooze,
   onPin
@@ -259,6 +282,8 @@ export function LineActs({
   replies: boolean
   /** The thread to replace is being asked; null when a press pins at once. */
   choosing: boolean | null
+  /** The button that nudges its bot, while that is the person's to do: there without the pointer too. */
+  nudge: unknown
   onReply: (event: MouseEvent) => void
   /** None for what does not wait on the person. */
   onSnooze: ((event: MouseEvent) => void) | null
@@ -268,7 +293,7 @@ export function LineActs({
   const reply = replies ? item.quickReply?.label : undefined
   /** The reply is given without seeing them. */
   const withPictures = (words: string) => (item.pictures ? `${words}, ${strings.withPictures(item.pictures)}` : words)
-  return html`<span class="line-acts" data-asks=${item.questionId ?? undefined}>
+  return html`<span class="line-acts" data-asks=${item.questionId ?? nudgeAbout(item) ?? undefined}>
     ${
       reply
         ? html`<button
@@ -302,5 +327,6 @@ export function LineActs({
     >
       <${Icon} name="pin" size=${13} />
     </button>
+    ${nudge}
   </span>`
 }

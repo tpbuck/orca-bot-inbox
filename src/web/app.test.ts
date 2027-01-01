@@ -51,7 +51,7 @@ test(
           const { root, press, cards } = on
           assert.match(root.text, /Pin the item you are working on/)
           assert.deepEqual(rowsIn(root), [1, 2])
-          assert.equal(root.all('.pinned').length, 0, 'no empty turns beside it')
+          assert.equal(root.all('.pinned').length, 0, 'no empty part above it')
           assert.match(words(root, '.list-head')[0]!, /^All items ?2$/)
           await pressItem(on, 1)
           await press('Pin as a new thread')
@@ -125,9 +125,16 @@ const answered = (number: number, fields: Partial<BotItem> = {}) =>
     },
     ...fields
   })
-/** The threads' lines and cards of one side, by its words. */
-const lines = (root: MountedNode, side: '.yours' | '.bots') =>
-  root.all(`${side} .thread`).map((one) => one.text.replace(/\s+/g, ' ').trim())
+/** The pinned threads' lines and cards in the order they stand in, as words. */
+const linesOf = (root: MountedNode) => root.all('.threads .thread').map((one) => one.text.replace(/\s+/g, ' ').trim())
+/** Those whose label says that the person has to act, or that somebody else has. */
+const lines = (root: MountedNode, side: 'yours' | 'others') =>
+  root
+    .all('.threads .thread')
+    .filter((one) => (one.all('.whose')[0]!.attributes.class === 'whose you') === (side === 'yours'))
+    .map((one) => one.text.replace(/\s+/g, ' ').trim())
+/** What each pinned thread says of who has to act. */
+const saysWhose = (root: MountedNode) => words(root, '.threads .whose')
 const link = (root: MountedNode, words: RegExp) => root.all('button').find((one) => words.test(one.text))
 
 test(
@@ -139,11 +146,11 @@ test(
       await press('Yes')
       assert.ok(button('Undo sending Yes'))
       await press('Fold')
-      assert.match(lines(root, '.yours')[0]!, /Leaves in a few seconds ?Undo/)
+      assert.match(linesOf(root)[0]!, /Item 1 ?Bot: gets your answer in a few seconds ?Undo/, 'in the place it had')
       await press('Undo')
       await settle(5_000)
       assert.deepEqual(sent(asked), [])
-      assert.match(lines(root, '.yours')[0]!, /Answered, not sent/, 'the pick is kept')
+      assert.match(lines(root, 'yours')[0]!, /Item 1 ?You: answer begun, not sent/, 'the pick is kept')
       await pressLine(on, 0)
       await press('Send this answer')
       await settle(4_000)
@@ -151,8 +158,8 @@ test(
         { number: 1, bot: BOT, server: null, answers: [{ question: 'Ask 1?', reply: 'Yes' }], asked: 'q1' }
       ])
       await change([answered(1), ask(2)])
-      assert.equal(lines(root, '.yours').length, 1)
-      assert.match(lines(root, '.bots')[0]!, /Item 1 ?Answered at .*, not read yet/)
+      assert.equal(lines(root, 'yours').length, 1)
+      assert.match(linesOf(root)[1]!, /Item 1 ?Bot: to read your .* answer/, 'and it stands under those that are')
     })
   )
 )
@@ -166,12 +173,12 @@ for (const width of [380, 1390, 2880])
         [pin(1), pin(2)],
         async ({ root, press, settle, change }) => {
           await press('Yes')
-          root.all('.yours .thread.open .item')[0]!.focus()
+          root.all('.threads .thread.open .item')[0]!.focus()
           await change([answered(1), ask(2)], false)
           await settle(6_000)
           assert.equal(root.all('li.expanded').length, 0)
           assert.equal((document.activeElement as unknown as MountedNode).attributes['data-key'], `${BOT}#2`)
-          assert.match(lines(root, '.yours')[0]!, /Item 2 ?New question|Item 2 ?1 question/)
+          assert.match(lines(root, 'yours')[0]!, /Item 2 ?You: (new )?question/)
         },
         {},
         {},
@@ -203,7 +210,7 @@ test(
       await key('c')
       await key('r')
       assert.deepEqual(acted(), ['chat.open', 'item.snooze'])
-      assert.ok(root.all('.yours').length)
+      assert.match(linesOf(root)[0]!, /Nobody: snoozed to/)
     })
   )
 )
@@ -496,11 +503,11 @@ for (const pinned of [false, true])
           assert.match(root.text, /Merged example\/garden-app#42 for 1, Item 1\. Garden Builder has your answer\./)
           assert.equal(root.all('li.expanded').length, 0, 'the card folds, as after an answer')
           const place = pinned
-            ? root.all('.bots .thread')[0]!
+            ? root.all('.threads .thread')[0]!
             : root.all('li').find((row) => row.attributes.id === `item-${BOT}#1`)!
           assert.match(
             place.text,
-            pinned ? /Merged example\/garden-app#42/ : /Merged example\/garden-app#42 · You answered/
+            pinned ? /Bot: goes on, you merged #42/ : /Merged example\/garden-app#42 · You answered/
           )
           assert.match(root.text, /Inbox\s*1/)
           await settle(6_000)
@@ -860,7 +867,7 @@ test(
       assert.deepEqual(sent(asked), [])
       assert.match(root.text, /Your answer has not been sent\./)
       await press('Fold')
-      assert.match(lines(root, '.yours')[0]!, /Answered, not sent/)
+      assert.match(lines(root, 'yours')[0]!, /You: answer begun, not sent/)
       await pressLine(on, 0)
       await press('Send this answer')
       await settle(4_000)
@@ -1091,7 +1098,7 @@ test(
 )
 
 test(
-  'the details go into the card as the panel narrows and beside it again as it widens; the bots stay under your turn',
+  'the details go into the card as the panel narrows and beside it again as it widens; the pinned threads stay in their order',
   inEnglish(() =>
     panel(
       [ask(1), ask(2, { status: 'in_progress', question: null, questionId: null, stalled: STALLED }), ask(3)],
@@ -1102,13 +1109,13 @@ test(
           await widen(width)
           assert.equal(root.all('.side .evidence').length, 1)
           assert.equal(rowsIn(root).length, 1, 'the list stays')
-          assert.match(lines(root, '.bots')[0]!, /Item 2 ?Stalled/)
+          assert.match(lines(root, 'others')[0]!, /Item 2 ?Not known: quiet for 24 hours/)
         }
         await widen(380)
         assert.equal(root.all('.evidence').length, 0, 'in the card on a narrow panel')
         link(root, /^\s*1 picture/)!.press()
         await settle()
-        assert.equal(root.all('.yours .later').length, 1)
+        assert.equal(root.all('.pinned .later').length, 1)
         await widen(1390)
         await pressItem(on, 2)
         assert.deepEqual([openCards(root), words(root, '.side .ev-head b')], [[2], ['Item 2']])
@@ -1389,8 +1396,8 @@ test(
       await settle()
       const until = (asked.find((one) => one.name === 'item.snooze')!.input as { until: number }).until
       await change([ask(1, { snoozedUntil: until })])
-      assert.match(root.text, /Nothing pinned needs you\./)
-      assert.match(lines(root, '.bots')[0]!, /Snoozed until/)
+      assert.deepEqual(lines(root, 'yours'), [])
+      assert.match(lines(root, 'others')[0]!, /Item 1 ?Nobody: snoozed to/)
     })
   )
 )
@@ -1600,7 +1607,7 @@ test(
         of = 'the new map'
         await change([ask(1, { questionId: 'q7' }), ask(2)])
         await settle()
-        assert.match(words(root, '.yours .detail')[0]!, /This is about the new questions\. ?.*the new map/)
+        assert.match(words(root, '.pinned .detail')[0]!, /This is about the new questions\. ?.*the new map/)
       },
       {},
       {},
@@ -1698,7 +1705,7 @@ test(
         assert.match(root.text, /Merged example/)
         await change([now])
         assert.match(root.text, /Merged example/)
-        assert.equal(root.all('.yours .unread').filter((one) => one.attributes.class!.includes('on')).length, 0)
+        assert.equal(root.all('.pinned .unread').filter((one) => one.attributes.class!.includes('on')).length, 0)
         await change([{ ...now, questionId: 'q3' }])
         assert.ok(!/Merged example/.test(root.text), 'a new question starts afresh')
       },
@@ -2286,7 +2293,7 @@ const pilesWorld = () => {
   ]
   return { items, quality: Object.assign({}, ...merges.map(({ quality }) => quality)) as Board['quality'] }
 }
-/** What the five filters say. */
+/** What the six filters say. */
 const chipsSay = (root: MountedNode) => words(root, 'button.chip')
 /** Presses a filter, or the way out of it, by its words. */
 const choose = async ({ root, settle }: Panel, says: RegExp) => {
@@ -2324,11 +2331,12 @@ test(
             ...['Earlier today 1', 3],
             ...['Quiet 5+ days 2', 11, 10],
             ...['Other questions 1', 6],
-            ...['Working 2', 8, 7],
+            ...['Bot working 2', 8, 7],
             '1 snoozed'
           ])
           assert.deepEqual(chipsSay(root), [
             'Ready to merge2',
+            'Silent bots0',
             'Last hour1',
             'Earlier today1',
             'Quiet 5+ days2',
@@ -2338,9 +2346,17 @@ test(
           const inbox = root.all('.view')[0]!.attributes
           assert.equal(inbox.title, '8 need you: 1 pinned, 7 not pinned')
           assert.equal(inbox['aria-label'], 'Inbox, 8 need you: 1 pinned, 7 not pinned')
-          const yours = words(root, '.yours')[0]
+          const pinned = words(root, '.pinned')[0]
           const seen: number[] = []
-          for (const [at, numbers] of [[4, 5], [2], [3], [11, 10], [6]].entries()) {
+          // one that would show nothing takes no press
+          const shows: [number, number[]][] = [
+            [0, [4, 5]],
+            [2, [2]],
+            [3, [3]],
+            [4, [11, 10]],
+            [5, [6]]
+          ]
+          for (const [at, numbers] of shows) {
             root.all('button.chip')[at]!.press()
             await on.settle()
             assert.deepEqual(listed(root), numbers, 'without a heading that says it again')
@@ -2348,13 +2364,13 @@ test(
             seen.push(...rowsIn(root))
             assert.deepEqual(
               root.all('button.chip').map((one) => one.attributes['aria-pressed']),
-              [0, 1, 2, 3, 4].map((one) => String(one === at))
+              [0, 1, 2, 3, 4, 5].map((one) => String(one === at))
             )
             assert.match(words(root, '.view')[0]!, /Inbox\s*8/)
-            assert.equal(words(root, '.yours')[0], yours, 'your turn stays as it is')
+            assert.equal(words(root, '.pinned')[0], pinned, 'the pinned threads stay as they are')
           }
           assert.equal(seen.length, 7)
-          root.all('button.chip')[4]!.press()
+          root.all('button.chip')[5]!.press()
           await on.settle()
           assert.equal(root.all('.filter-bar').length, 0, 'a second press takes it off')
         },
@@ -2637,7 +2653,7 @@ test(
   inEnglish(async () => {
     await panel([ask(1)], [pin(1)], async ({ root }) => {
       assert.match(words(root, '.items-list')[0]!, /^All items ?0 ?1 more pinned.*Every open item is pinned\.$/)
-      assert.equal(root.all('.chip.none').length, 5)
+      assert.equal(root.all('.chip.none').length, 6)
     })
     await panel([], [], async ({ root }) => assert.match(words(root, '.items-list')[0]!, /Nothing needs you/))
   })
@@ -3288,7 +3304,7 @@ for (const width of [380, 1585, 2880])
           await change([asksNew(1), ask(2)], false)
           await reopen()
           assert.deepEqual(openCards(root), [1])
-          assert.match(root.all('.yours')[0]!.text, /And 1\?/)
+          assert.match(root.all('.pinned')[0]!.text, /And 1\?/)
           assert.ok(!seen()?.includes('q1b'), 'nobody has been there yet')
           await type('Not')
           assert.ok(seen().includes('q1b'))
@@ -3359,8 +3375,7 @@ for (const width of [380, 1585, 2880])
               assert.equal(row.closest('li')!.all('.name').length > 0, true, 'the bot is named')
             }
           }
-          check('.yours', 1)
-          check('.bots', 1)
+          check('.pinned', 2)
           check('.items-list', 5)
           await pressItem(on, 4)
           check('.items-list', 5)
@@ -3368,9 +3383,9 @@ for (const width of [380, 1585, 2880])
           // a thread of several is about the item open in it
           await on.fire('item.focus', { bot: BOT, number: 17 })
           await on.settle(200)
-          assert.equal(heard(root.all('.yours button.item')[0]!), 'item 17')
+          assert.equal(heard(root.all('.pinned button.item')[0]!), 'item 17')
           assert.deepEqual(
-            root.all('.yours .thread-items .number').map((one) => one.text),
+            root.all('.pinned .thread-items .number').map((one) => one.text),
             ['item 1', 'item 17']
           )
         },
@@ -3405,22 +3420,22 @@ for (const width of [1390, 1585, 2880]) {
           await pressItem(on, 2)
           assert.deepEqual(openCards(root), [])
           await pressItem(on, 1)
-          assert.match(lineWith(root, 2), /1 question/)
+          assert.match(lineWith(root, 2), /You: question/)
           await change([ask(1), asksNew(2)])
           assert.deepEqual(openCards(root), [1])
-          assert.match(lineWith(root, 2), /New question/)
+          assert.match(lineWith(root, 2), /You: new question/)
           for (const again of [1, 2]) {
             await pressItem(on, 1)
             assert.deepEqual(openCards(root), [], `closed, time ${again}`)
             await on.press('Refresh')
             await on.reopen()
             assert.deepEqual(openCards(root), [], 'nor later')
-            assert.match(lineWith(root, 2), /New question/)
+            assert.match(lineWith(root, 2), /You: new question/)
             await pressItem(on, 1)
           }
           await pressItem(on, 2)
           await pressItem(on, 2)
-          assert.match(lineWith(root, 2), /1 question/, 'once read it is not new')
+          assert.match(lineWith(root, 2), /You: question/, 'once read it is not new')
         },
         {},
         {},
@@ -3477,7 +3492,7 @@ for (const width of [380, 1585, 2880])
           const { root, settle } = on
           await pressItem(on, 1)
           const card = () => {
-            const [open] = root.all('.yours .thread.open')
+            const [open] = root.all('.pinned .thread.open')
             assert.ok(open)
             // the small picture shown says so, without changing its words
             return [
@@ -3516,7 +3531,7 @@ test(
       async ({ root }) => {
         assert.match(detailsOf(root)!, /This item has no pictures, links or history\.$/)
         assert.ok(!root.all('.evidence-link').length && !root.all('.small-pictures').length)
-        assert.match(root.all('.yours')[0]!.text, /The gate squeaks/)
+        assert.match(root.all('.pinned')[0]!.text, /The gate squeaks/)
       },
       {},
       {},
@@ -3536,7 +3551,7 @@ test(
       [pin(1)],
       async ({ root, settle, reopen }) => {
         const beside = () => ['.skeleton', '.ev-pictures'].map((part) => root.all(`.side ${part}`).length)
-        assert.equal(root.all('.yours .detail .skeleton').length, 1, 'the card says it is being read')
+        assert.equal(root.all('.pinned .detail .skeleton').length, 1, 'the card says it is being read')
         assert.deepEqual(beside(), [1, 0])
         read()
         await settle()
@@ -3563,7 +3578,7 @@ test(
       [pin(1), { do: 'add', thread: 't0-0', bot: BOT, number: 2 }],
       async (on) => {
         const { root } = on
-        assert.deepEqual(shown(root, '.thread .line-state'), ['3 pictures with the question'], 'beside what it asks')
+        assert.deepEqual(shown(root, '.thread .whose'), ['3 pictures with the question'], 'beside what it asks')
         assert.deepEqual(shown(root, '.items-list button.item'), ['1 picture with the question'])
         await pressItem(on, 1)
         assert.deepEqual(shown(root, '.thread'), [], 'an open card shows them')
@@ -3582,17 +3597,17 @@ for (const width of [380, 1087, 2880])
         two1(),
         async (on) => {
           const { root, change, press } = on
-          assert.match(words(root, '.thread-head')[0]!, /^Item 1 ?Edit thread ?0 of 2 items done ?Working/)
+          assert.match(words(root, '.thread-head')[0]!, /^Item 1 ?Bot: working ?Edit thread/)
           await change([ask(1, working), ask(2)])
           assert.deepEqual(openCards(root), [1])
-          assert.match(words(root, '.thread-head')[0]!, /New question/)
-          assert.match(words(root, '.thread-items')[0]!, /^In this thread ?2 ?item 2 ?Item 2 ?New question/)
+          assert.match(words(root, '.thread-head')[0]!, /You: new question/)
+          assert.match(words(root, '.thread-items')[0]!, /^In this thread ?2 ?item 2 ?Item 2 ?You: new question/)
           assert.match(words(root, '.thread-items .here')[0]!, /Item 1 ?Open above/)
           link(root.all('.thread-items')[0]!, /Item 2/)!.press()
           await on.settle(200)
           assert.deepEqual(openCards(root), [2])
           assert.match(words(root, '.thread-items .here')[0]!, /Item 2 ?Open above/)
-          assert.match(words(root, '.thread-head')[0]!, /1 question/)
+          assert.match(words(root, '.thread-head')[0]!, /You: question/)
           await press('Edit thread Item 1')
           assert.equal(root.all('.thread-items').length, 1, 'the form has the list')
           assert.equal(root.all('.thread-items .here').length, 0)
@@ -3619,12 +3634,12 @@ test(
         await press('Edit thread Item 1')
         await type('Spring', root.all('.edit-name input')[0])
         await press('Save')
-        assert.match(words(root, '.thread-head')[0]!, /^Spring ?Edit thread$/)
+        assert.match(words(root, '.thread-head')[0]!, /^Spring ?You: question ?Edit thread$/)
         assert.match(words(root, '.thread .item')[0]!, /^item 1 ?Garden Builder ?Item 1/)
         assert.equal(root.all('.thread-items').length, 0)
         await press('Spring')
         assert.deepEqual(openCards(root), [], 'its name folds it')
-        assert.match(lines(root, '.yours')[0]!, /^item 1 ?Garden Builder ?Spring/)
+        assert.match(lines(root, 'yours')[0]!, /^item 1 ?Garden Builder ?Spring/)
       },
       {},
       {},
@@ -3802,7 +3817,7 @@ for (const width of [380, 1087, 2880]) {
   )
 
   test(
-    `a question beside a pull request ready to merge is said on the row and in the head, at ${width} px`,
+    `a question beside a pull request ready to merge is named on the row and in the head, at ${width} px`,
     inEnglish(() =>
       panel(
         [asksAndMerges.item, ask(2, working)],
@@ -3810,13 +3825,13 @@ for (const width of [380, 1087, 2880]) {
         async (on) => {
           const { root, change, settle } = on
           await change([ask(1, { ...asksAndMerges.item, questionId: 'q1b' }), ask(2, working)])
-          assert.match(lines(root, '.yours')[0]!, /New question ?Ready to merge/)
+          assert.match(lines(root, 'yours')[0]!, /You: ready to merge/)
           await pressItem(on, 1)
           link(root.all('.thread-items')[0]!, /Item 2/)!.press()
           await settle(200)
-          assert.match(words(root, '.thread-head')[0]!, /1 question ?Ready to merge/)
+          assert.match(words(root, '.thread-head')[0]!, /You: ready to merge/)
           await change([ask(1, { ...asksAndMerges.item, questionId: 'q1c' }), ask(2, working)])
-          assert.match(words(root, '.thread-head')[0]!, /New question ?Ready to merge/)
+          assert.match(words(root, '.thread-head')[0]!, /You: ready to merge/)
         },
         asksAndMerges.quality,
         {},
@@ -3836,12 +3851,12 @@ for (const width of [380, 1087, 2880]) {
           ahead = true
           await pressItem(on, 1)
           await on.settle()
-          assert.match(on.root.all('.yours')[0]!.text, /And 1\?/)
+          assert.match(on.root.all('.pinned')[0]!.text, /And 1\?/)
           await pressItem(on, 2)
           if (width < 1000) assert.deepEqual(openCards(on.root), [2])
           await on.change([asksNew(1), ask(2)])
           assert.equal(seenIn(on), 'q1b')
-          assert.match(lineWith(on.root, 1), /1 question/)
+          assert.match(lineWith(on.root, 1), /You: question/)
         },
         {},
         {},
@@ -3870,12 +3885,12 @@ for (const width of [380, 1087, 2880]) {
         async (on) => {
           fails = true
           await on.press('Refresh')
-          assert.match(on.root.all('.yours')[0]!.text, /not answering/)
+          assert.match(on.root.all('.pinned')[0]!.text, /not answering/)
           fails = false
           await on.change([asksNew(1), ask(2)], false)
           await on.press('Refresh')
           await on.settle()
-          assert.match(on.root.all('.yours')[0]!.text, /And 1\?/)
+          assert.match(on.root.all('.pinned')[0]!.text, /And 1\?/)
           assert.equal(seenIn(on), 'q1')
           await pressItem(on, 1)
           assert.equal(seenIn(on), 'q1b', 'closing it is having read it')
@@ -3895,7 +3910,7 @@ for (const width of [380, 1087, 2880]) {
           assert.equal(seenIn(on), 'q1', 'the card still shows the question before it')
           await pressItem(on, 1)
           assert.equal(seenIn(on), 'q1')
-          assert.match(lineWith(on.root, 1), /New question/)
+          assert.match(lineWith(on.root, 1), /You: new question/)
           await pressItem(on, 1)
           await on.press('Show the new questions')
           assert.equal(seenIn(on), 'q1b')
@@ -3919,7 +3934,7 @@ for (const width of [1087, 2880])
         [{ do: 'pin', bot: 'Seed Keeper', number: 3 }, pin(1)],
         async (on) => {
           const { root, change, reopen } = on
-          root.all('.yours button.item')[0]!.press()
+          root.all('.pinned button.item')[0]!.press()
           await on.settle()
           assert.deepEqual(openCards(root), [3])
           for (const left of [['Seed Keeper'], []]) {
@@ -3941,16 +3956,17 @@ for (const width of [1087, 2880])
   )
 
 test(
-  'while a thread is edited its bots and counts stay under its name, over the form',
+  'while a thread is edited its bots stay under its name, over the form',
   inEnglish(() =>
     panel(
-      [ask(1), ask(2)],
-      two1(),
+      [ask(1), ask(2, { bot: 'Seed Keeper' })],
+      [pin(1), { do: 'add', thread: 't0-0', bot: 'Seed Keeper', number: 2 }],
       async ({ root, press }) => {
         await press('Edit thread Item 1')
         const parts = root.all('.thread-head')[0]!.childNodes.map((one) => one.attributes?.class ?? '')
         assert.ok(parts.indexOf('thread-facts') < parts.indexOf('edit-thread'), parts.join())
         assert.ok(parts.includes('thread-facts'))
+        assert.match(words(root, '.thread-bots')[0]!, /Garden Builder ?Seed Keeper/)
       },
       {},
       {},
@@ -4061,7 +4077,9 @@ for (const width of [380, 1087, 2880]) {
             if (!collapsed) assert.match(lineOf(root, 3), /the NAS is away/)
             assert.match(
               words(root, '.thread')[0]!,
-              /Item 1 ?Answered, not sent/,
+              collapsed
+                ? /Item 1 ?You: answer begun, not sent, 1 more question/
+                : /Item 1 ?You: answer not sent, 1 more question/,
               'also on the row of its folded thread'
             )
           },
@@ -4082,7 +4100,7 @@ for (const width of [380, 1087, 2880]) {
         [{ do: 'pin', bot: 'Seed Keeper', number: 3 }, pin(1)],
         async (on) => {
           const { root, change, stored } = on
-          root.all('.bots button.item')[0]!.press()
+          root.all('.threads button.item')[1]!.press()
           await on.settle()
           await pressItem(on, 1)
           assert.deepEqual(openCards(root), [1])
@@ -4645,7 +4663,7 @@ for (const width of [1087, 1585, 2880])
           async (on) => {
             const { root } = on
             const left = root.all('.left')[0]!
-            const parts = pins.length ? ['yours', 'bots', 'items-list'] : ['items-list']
+            const parts = pins.length ? ['pinned', 'items-list'] : ['items-list']
             assert.deepEqual(
               left.all('section').map((one) => one.attributes.class),
               parts
@@ -5259,23 +5277,24 @@ test(
 
 for (const width of [380, 800, 1585])
   test(
-    `the name of a thread is typed on while its bot asks and the thread changes sides, at ${width} px`,
+    `the name of a thread is typed on while its bot asks, and no thread changes places, at ${width} px`,
     inEnglish(() =>
       panel(
         [ask(1, working), ask(2)],
         [pin(1), pin(2)],
         async (on) => {
           const { root, press, change, asked, settle } = on
+          const openable = (at: MountedNode) => at.all('.threads button.item').map(rowNumber)
           const name = () => root.all('.edit-name input')[0]!
           await press('Edit thread Item 1')
           await settle(200)
           assert.ok(focused() === name())
           const before = acted(asked).length
           await typeOn(on, ' new')
-          const was = name()
+          const [was, order] = [name(), openable(root)]
           await change(drawnAnew([ask(1), ask(2)]))
-          assert.ok(name() !== was, 'the field is drawn anew')
-          assert.ok(focused() === name(), 'and has the keyboard')
+          assert.ok(name() === was && focused() === was, 'the field stays, with the keyboard')
+          assert.deepEqual(openable(root), order, 'and every row stays in its place while it is typed in')
           await typeOn(on, ' for roses')
           assert.equal(name().attributes.value, 'Item 1 new for roses')
           assert.deepEqual([allOpen(root), acted(asked).slice(before)], [[1], []])
@@ -5387,7 +5406,7 @@ test(
       async (on) => {
         const { root, asked, settle, press, button, pressAt } = on
         await openFirst(on)
-        assert.deepEqual(words(root, '.progress'), ['3 questions'])
+        assert.deepEqual(saysWhose(root), ['You: 3 questions'])
         assert.deepEqual(states(root), ['Open', 'Open', 'Open'])
         assert.deepEqual(shut(root), [false, false, false])
         assert.ok(isOff(button('Send answers')!))
@@ -5395,7 +5414,7 @@ test(
         await pressAt(choice(root, 1, 'No'))
         assert.deepEqual(shut(root), [false, true, false])
         assert.match(words(root, '.qb-short')[0]!, /Your pick: ?No/)
-        assert.deepEqual(words(root, '.progress'), ['1 of 3 answered, not sent'])
+        assert.deepEqual(saysWhose(root), ['You: 1 of 3 answered, not sent'])
         assert.match(words(root, '.send-bar')[0]!, /1 answer is picked, not sent ?Questions 1 and 3 stay open/)
         // opened again to change it, and changed it folds again
         await pressAt(root.all('.qb')[1]!.all('.fold-q')[0]!)
@@ -5553,7 +5572,7 @@ test(
         assert.deepEqual(states(root), ['Sent', 'Open', 'Picked, not sent'], 'before the board says so')
         await change([three(partly([['Snap to the grid?', 'Yes']]))])
         assert.deepEqual(states(root), ['Sent', 'Open', 'Picked, not sent'])
-        assert.deepEqual(words(root, '.progress'), ['2 of 3 answered, not sent'])
+        assert.deepEqual(saysWhose(root), ['You: 2 of 3 answered, not sent'])
         decisions = THREE.slice(1)
         await change([three({ questionId: 'q2', asks: ['Wide paths?', 'Which seeds?'], moreQuestions: 1 })])
         await settle()
@@ -5729,7 +5748,7 @@ test(
         await openFirst(on)
         await pickIn(on, 0, 'Yes')
         await pressLine(on, 0)
-        assert.match(words(on.root, '.line-state')[0]!, /1 of 3 answered, not sent.*\+1 more question/)
+        assert.match(saysWhose(on.root)[0]!, /^You: 1 of 3 answered, not sent, 1 more question$/)
       },
       {},
       {},

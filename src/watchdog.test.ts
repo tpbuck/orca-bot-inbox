@@ -8,8 +8,8 @@ import {
   unreadCheck,
   watchdogCheck
 } from './watchdog'
-import { UNREAD_AFTER } from './stall'
-import type { BotItem, MachineWatchdog } from './protocol'
+import { UNREAD_AFTER, isYours } from './stall'
+import type { MachineWatchdog } from './protocol'
 
 const MINUTE = 60_000
 const iso = (at: number) => new Date(at).toISOString()
@@ -253,20 +253,24 @@ test('a watchdog not reporting or unreadable is red; its own error is amber, its
   assert.equal(watchdogCheck({ machine: 'laptop', state: 'missing' }, now).detail, 'ne rend pas compte')
 })
 
-const unanswered = (number: number, answeredAt: number, fields: Partial<BotItem> = {}) =>
-  item({
+/** An answer its bot left unread, reminded after 30 minutes, as the worker lists it at `now`. */
+const unanswered = (number: number, answeredAt: number, now: number) => {
+  const nudgedAt = answeredAt + 30 * MINUTE
+  const stall = { kind: 'no_reply', at: answeredAt } as const
+  const yours = isYours(stall, { at: nudgedAt, auto: true }, false, now)
+  return item({
     number,
     bot: 'Seed Keeper',
     status: 'waiting',
     title: `Arroser la planche ${number}`,
-    stalled: { kind: 'no_reply', at: answeredAt, nudgedAt: answeredAt + 30 * MINUTE, autoNudged: true },
-    ...fields
+    stalled: { ...stall, nudgedAt, autoNudged: true, ...(yours ? { yours } : {}) }
   })
+}
 
 test('an answer with no reply for 2 hours is unread: red, named, with each item, the oldest answer first', async () => {
   await inLanguage('en', () => {
     const now = at(20, 30)
-    const check = unreadCheck([unanswered(8, at(18, 20)), unanswered(7, at(18, 10))], at(20, 29), now)
+    const check = unreadCheck([unanswered(8, at(18, 20), now), unanswered(7, at(18, 10), now)], at(20, 29), now)
     assert.deepEqual(check, {
       key: 'unread',
       name: '2 answers unread',
@@ -290,7 +294,7 @@ test('an answer with no reply for 2 hours is unread: red, named, with each item,
         }
       ]
     })
-    assert.equal(unreadCheck([unanswered(7, at(18, 10))], at(20, 29), now)?.problem, '1 answer unread')
+    assert.equal(unreadCheck([unanswered(7, at(18, 10), now)], at(20, 29), now)?.problem, '1 answer unread')
   })
 })
 
@@ -300,7 +304,7 @@ test('an answer is not unread before 2 hours, and other stalls never are', () =>
     number: 9,
     stalled: { kind: 'quiet', at: now - 5 * UNREAD_AFTER, nudgedAt: null, autoNudged: false }
   })
-  assert.equal(unreadCheck([unanswered(7, now - UNREAD_AFTER + MINUTE), quiet], now, now), null)
-  assert.equal(unreadCheck([unanswered(7, now - UNREAD_AFTER)], now, now)?.items?.length, 1)
-  assert.equal(unreadCheck([unanswered(7, now - UNREAD_AFTER)], now, now)?.name, '1 réponse non lue')
+  assert.equal(unreadCheck([unanswered(7, now - UNREAD_AFTER + MINUTE, now), quiet], now, now), null)
+  assert.equal(unreadCheck([unanswered(7, now - UNREAD_AFTER, now)], now, now)?.items?.length, 1)
+  assert.equal(unreadCheck([unanswered(7, now - UNREAD_AFTER, now)], now, now)?.name, '1 réponse non lue')
 })

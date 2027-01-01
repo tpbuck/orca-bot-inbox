@@ -72,9 +72,9 @@ test('one of the five, one topic and one bot can be on together, and an item has
 })
 
 test('each count follows the other filters, never its own', () => {
-  assert.deepEqual(kindCounts(list()), [0, 1, 0, 1, 1])
-  assert.deepEqual(kindCounts(list({ kind: 'quiet' })), [0, 1, 0, 1, 1])
-  assert.deepEqual(kindCounts(list({ bot: 'Tool Shed' })), [0, 1, 0, 0, 1])
+  assert.deepEqual(kindCounts(list()), [0, 0, 1, 0, 1, 1])
+  assert.deepEqual(kindCounts(list({ kind: 'quiet' })), [0, 0, 1, 0, 1, 1])
+  assert.deepEqual(kindCounts(list({ bot: 'Tool Shed' })), [0, 0, 1, 0, 0, 1])
   const bots = (listed: Listed) => listed.bots.map(({ name, count }) => [name, count])
   assert.deepEqual(bots(list({ kind: 'quiet', bot: 'Tool Shed' })), [
     ['Seed Keeper', 1],
@@ -121,7 +121,7 @@ test('the open item keeps its row, whatever became of it, and is counted where i
   const without = list({}, board(items))
   for (const filter of [{}, { kind: 'questions' as const }])
     assert.deepEqual(kindCounts(list(filter, board(items), open)), kindCounts(without))
-  assert.deepEqual(kindCounts(without), [0, 1, 0, 1, 0])
+  assert.deepEqual(kindCounts(without), [0, 0, 1, 0, 1, 0])
   assert.deepEqual(headings(list({ kind: 'questions' }, board(items), open)), [['questions', 0]])
   assert.equal(list({ kind: 'questions' }, board(items), open).shown, 0)
   assert.deepEqual(rows(list({ kind: 'questions' }, board(items))), [], 'folded, it goes where it belongs')
@@ -203,7 +203,7 @@ test('the ready group, its count and its filter hold only what asks you for its 
     ['snoozed', 5]
   ])
   assert.deepEqual(rows(list({ kind: 'ready' }, on)), [['ready', 1]])
-  assert.deepEqual(kindCounts(list({}, on)), [1, 0, 0, 0, 2])
+  assert.deepEqual(kindCounts(list({}, on)), [1, 0, 0, 0, 0, 2])
   assert.equal(list({}, on).waiting, 3)
 })
 
@@ -327,4 +327,38 @@ test('a bot not read leaves what is ready open for the filters that take it in, 
       .kinds.slice(1)
       .every((one) => !('reading' in one))
   )
+})
+
+test('a silent bot has a group and a filter of its own after what is ready to merge, and a snoozed one is in neither', () => {
+  const stalled = {
+    kind: 'missed_wake' as const,
+    at: NOW - DAY,
+    nudgedAt: null,
+    autoNudged: false,
+    yours: true as const
+  }
+  const silent = { status: 'waiting' as const, question: null, questionId: null, stalled }
+  const items = [one(1), one(2, silent), one(3, { ...silent, snoozedUntil: NOW + DAY })]
+  const listed = list({}, board(items))
+  assert.deepEqual(rows(listed), [
+    ['silent', 2],
+    ['questions', 1],
+    ['snoozed', 3]
+  ])
+  assert.equal(listed.waiting, 2, 'it counts as waiting on the person')
+  assert.deepEqual(rows(list({ kind: 'silent' }, board(items))), [['silent', 2]])
+  assert.deepEqual(
+    list({ kind: 'questions' }, board(items)).hidden.map((each) => each.number),
+    [2]
+  )
+})
+
+test('bots still being read leave open what of the list is ready to merge, never what of the pinned threads is', () => {
+  const threads = changeThreads([], { do: 'pin', bot: 'Tool Shed', number: 1 }, ITEMS, NOW, 't1')
+  const listed = list(
+    { kind: 'ready' },
+    board(ITEMS, { threads, reading: ['Tool Shed'], failures: [{ bot: 'Weeder', reason: 'away' }] })
+  )
+  assert.deepEqual(listed.unsettled, { reading: true, away: true })
+  assert.deepEqual(listed.pinnedUnsettled, {}, 'its items are in sight, read or not')
 })

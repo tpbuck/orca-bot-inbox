@@ -13,8 +13,8 @@ import {
   withClosed,
   withItems,
   itemOnCard,
+  inTurn,
   isYourTurn,
-  turnsOf,
   type GroupKind
 } from './focus'
 import { itemKey } from './items'
@@ -281,12 +281,15 @@ test('a card counts every question its items ask, not only the first of each', (
   assert.equal(look([garden(1, { moreQuestions: 3 }), garden(2), garden(3, working)]).questions, 5)
 })
 
-test('the threads are yours or the bots’, each in the order pinned; an open one keeps its place', () => {
-  const items = [garden(1, working), garden(2), garden(3)]
+test('the threads are one list: those that wait on you first, each in the order pinned, and a held order stays', () => {
+  const silent = { kind: 'no_reply', at: NOW - DAY / 8, nudgedAt: null, autoNudged: false, yours: true } as const
+  const items = [garden(1, working), garden(2), garden(3, { ...working, stalled: silent })]
   const threads = pinned(...items)
-  const all = board(items, threads)
-  const { yours, bots } = turnsOf(threads.map((thread) => threadView(thread, all)))
-  assert.deepEqual([yours.map((one) => one.id), bots.map((one) => one.id)], [['t2', 't3'], ['t1']])
+  const views = threads.map((thread) => threadView(thread, board(items, threads)))
+  const order = (held?: readonly string[]) => inTurn(views, held).map((one) => one.id)
+  assert.deepEqual(order(), ['t2', 't3', 't1'])
+  assert.deepEqual(order(['t1', 't3', 't2']), ['t1', 't3', 't2'])
+  assert.deepEqual(order(['t1', 't2']), ['t1', 't2', 't3'], 'one that is new comes last')
 })
 
 test('the items of a thread go by what they need: you, the bots at work, what waits, then the last closed', () => {

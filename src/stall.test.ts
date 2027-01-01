@@ -1,6 +1,6 @@
 import { assert, test } from 'orca/testing'
 import { NOW, inLanguage, item } from './test-fixtures'
-import { STALL_AFTER, stallLabel, stallOf } from './stall'
+import { STALL_AFTER, isYours, stallLabel, stallOf } from './stall'
 import type { BotItem, Progress } from './protocol'
 
 const MINUTE = 60_000
@@ -115,4 +115,23 @@ test('each stalled row says in plain words which rule caught it', async () => {
     stallLabel({ kind: 'quiet', at: NOW - 3 * HOUR }, NOW),
     'Aucune activité depuis 3 h, aucun worker en cours'
   )
+})
+
+test('a silent bot is yours to nudge after 2 hours with a reminder, at once after a missed wake-up, and 2 hours after your own nudge', () => {
+  const reply = { kind: 'no_reply', at: NOW } as const
+  const missed = { kind: 'missed_wake', at: NOW } as const
+  const auto = (minutes: number) => ({ at: NOW + minutes * MINUTE, auto: true as const })
+  const own = { at: NOW + 3 * HOUR }
+  const after = (stall: Parameters<typeof isYours>[0], nudge: Parameters<typeof isYours>[1], minutes: number) =>
+    isYours(stall, nudge, false, NOW + minutes * MINUTE)
+  assert.deepEqual([after(reply, auto(30), 119), after(reply, auto(30), 120)], [false, true])
+  // reminded late, as when Orca was closed: its bot has the same 90 minutes to react
+  assert.deepEqual([after(reply, auto(300), 389), after(reply, auto(300), 390)], [false, true])
+  // never reminded: only once the reminder could not be sent
+  assert.deepEqual([after(reply, null, 300), isYours(reply, null, true, NOW + 300 * MINUTE)], [false, true])
+  assert.equal(isYours(reply, null, true, NOW + 119 * MINUTE), false)
+  assert.equal(after(missed, null, 30), true)
+  for (const stall of [reply, missed])
+    assert.deepEqual([after(stall, own, 180), after(stall, own, 299), after(stall, own, 300)], [false, false, true])
+  assert.equal(after({ kind: 'quiet', at: NOW }, null, 6000), false)
 })
