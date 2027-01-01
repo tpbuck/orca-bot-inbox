@@ -1252,7 +1252,7 @@ test("a file is read only when the item's current question holds it, by the id i
     }
   })
   const detail = await items.show(76, 'NAS')
-  assert.deepEqual(detail.files.attached, [{ id: 'e7-f0', name: 'plan.md', type: 'text/markdown' }])
+  assert.deepEqual(detail.files.attached, [{ id: 'e7-f0', name: 'plan.md', type: 'text/markdown', at: 1 }])
   assert.deepEqual(reads, [], 'nothing is read with the card')
   assert.deepEqual(await items.file(76, 'e7-f0', 0, 'NAS'), { state: 'waiting' })
   for (const id of [path, 'e7-0', 'e6-f0'])

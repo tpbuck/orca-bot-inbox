@@ -1,17 +1,19 @@
-// Marking a picture opened large: a layer over it takes a press or a drag as a place, and the keyboard a cross that
+// Marking a picture opened large, or a web page: a layer over it takes a press or a drag as a place, and the keyboard a cross that
 // moves, and each place gets a note. The picture stays open, with its note and the keyboard in it, whatever its bot
-// asks meanwhile: it holds the question it was opened for (app.ts).
+// asks meanwhile: it holds the question it was opened for (app.ts). The layer is the panel's own: a page never gets the
+// press, and is only asked what stands at the place (page-line.ts).
 import { html, useEffect, useLayoutEffect, useRef, useState } from '../vendor/preact.mjs'
 import { plainText } from '../detail'
 import { t } from '../i18n'
-import { MAX_NOTE, type Note, type Place } from '../notes'
+import { claimText, isSameClaim, isSameThing, MAX_NOTE, type Claim, type Note, type Place } from '../notes'
 import type { Picture } from '../pictures'
 import { keepsKeyboard } from './at-hand'
 import { hasRoom, type DraftNote } from './draft-notes'
 import { LargeDialog } from './large-dialog'
-import { onlyOnce } from './notes-keyboard'
-import { groupsOf, isSameQuestion, nextNumber, standOf } from './notes-state'
+import { onlyOnce, removes } from './notes-keyboard'
+import { groupsOf, isSameQuestion, nextNumber, standOf, type NoteGroup } from './notes-state'
 import { GroupActs, isPast, noteField, notesOf, placeText, RestoreAll, standText, type NotesHere } from './notes-view'
+import type { PageLine, PageView } from './page-line'
 import { LargePicture, srcOf, stepPicture, usePictures } from './pictures-view'
 import { cut } from './told-view'
 
@@ -24,8 +26,11 @@ type LayerKeys = { escape: () => boolean; arrow: (event: KeyboardEvent) => void 
 
 /** A drag shorter than this, in px on screen, is a press on a place. */
 const DRAG_PX = 6
+const px = Math.round
 /** How far an arrow key moves the cross, in px on screen. */
 const STEP_PX = 10
+/** A wheel that turns by lines turns by this many px for each. */
+const LINE_PX = 16
 /** Within this long a second press on the same spot is one with the first. */
 const TWICE_MS = 500
 const ARROWS: Record<string, Point> = {
@@ -34,6 +39,8 @@ const ARROWS: Record<string, Point> = {
   ArrowUp: { x: 0, y: -1 },
   ArrowDown: { x: 0, y: 1 }
 }
+/** The keys that scroll a page that is marked, by how many times what is seen of it. */
+const PAGES: Record<string, number> = { PageUp: -1, PageDown: 1, ' ': 1, Home: -1_000_000, End: 1_000_000 }
 const within = (value: number, most: number) => Math.min(Math.max(value, 0), most)
 const boxOf = (a: Point, b: Point): Place => ({
   x: Math.min(a.x, b.x),
@@ -45,16 +52,118 @@ const boxOf = (a: Point, b: Point): Place => ({
 const placeFrom = (a: Point, b: Point, scale: Point): Place =>
   Math.hypot((a.x - b.x) * scale.x, (a.y - b.y) * scale.y) < DRAG_PX ? a : boxOf(a, b)
 
+/** The page is as wide as it was for the note no more: what it was put on may stand elsewhere. */
+const isElsewhere = ({ file, size }: DraftNote, { w }: Size) => !!file.page && Math.abs(size.w - w) > 1
+/** Places nearer to each other than this have their numbers side by side once they have changed. */
+const BESIDE_PX = 22
+/** A number, and how far apart two of them stand; so many of them make a row. */
+const NUMBER_PX = 22
+const NEXT_PX = 24
+const IN_ROW = 5
+/** The number of a mark that has changed stands this far out of its place. */
+const OUT_PX = 11
+/** Where it starts in one direction: before the place, or after it where there is no room, and never out of the page. */
+function outOf(from: number, long: number, nth: number, room: number): number {
+  const [before, after] = [-OUT_PX - NUMBER_PX - nth * NEXT_PX, long + OUT_PX + nth * NEXT_PX]
+  const fits = (by: number) => from + by >= 0 && from + by + NUMBER_PX <= room
+  if (fits(before)) return before
+  if (fits(after)) return after
+  const isSeen = from + long >= 0 && from <= room
+  return isSeen ? within(from + before, room - NUMBER_PX) - from : before
+}
+/** So much of a mark stays in sight on a page that is narrower now. */
+const IN_SIGHT_PX = 12
+/** Where its mark is drawn: at the edge of the page, where its place would be out of sight on one narrower now. */
+const drawnAt = (note: DraftNote, own: Size): Place => {
+  const { place } = note
+  if (!isElsewhere(note, own)) return place
+  const x = Math.min(place.x, own.w - IN_SIGHT_PX)
+  return place.w === undefined ? { ...place, x } : { ...place, x, w: Math.min(place.w, own.w - x) }
+}
+
 /** Whether the item takes one more note, however long it gets. */
 const roomFor = ({ all }: NotesHere) => hasRoom({ notes: [...all] })
 
-/** The layer over the picture. Places are in px of the picture itself; `scale` is how many on screen one of them takes. */
-function MarkLayer({
+/** The page under the layer: how far it is scrolled, the line to it, and how often something on it may have changed. */
+type OnPage = { view: PageView; line: PageLine; stirs: number }
+/** Nothing of a picture is scrolled under its layer: the two scroll as one. */
+const STILL: Point = { x: 0, y: 0 }
+const NONE: ReadonlySet<string> = new Set()
+
+/** What the page says now counts once it has said so for this long: a thing that moves by itself never rests. */
+const LASTS_MS = 700
+/** Until then it is asked again this often. */
+const ASK_AGAIN_MS = 250
+
+/**
+ * The notes at whose places the page says something else now than it did then: another picture was put there, or a box
+ * inside it scrolled. A place that is out of sight, or of which the page says nothing, is as it was last.
+ */
+function useChanged(notes: readonly DraftNote[], page: OnPage | null, own: Size): ReadonlySet<string> {
+  const [changed, setChanged] = useState(NONE)
+  const asked = useRef(0)
+  /** What the page says of a place since not long ago, and what makes that count. */
+  const turning = useRef(new Map<string, { now: Claim; counts: ReturnType<typeof setTimeout> }>()).current
+  const [again, setAgain] = useState(0)
+  const told = notes.filter((note) => page && note.claim && !isElsewhere(note, own))
+  const view = page?.view ?? { x: 0, y: 0 }
+  const stay = (id: string) => {
+    clearTimeout(turning.get(id)?.counts)
+    turning.delete(id)
+  }
+  /** As `changed`, for the answers and timers that come between two drawings. */
+  const isNow = useRef(NONE)
+  const set = (id: string, is: boolean) => {
+    if (isNow.current.has(id) === is) return
+    const now = new Set(isNow.current)
+    now[is ? 'add' : 'delete'](id)
+    setChanged((isNow.current = now))
+  }
+  useEffect(() => () => [...turning.keys()].forEach(stay), [])
+  useEffect(() => {
+    const seen = told.flatMap(({ id, claim, place }) => {
+      const [x, y, w = 0, h = 0] = [place.x - view.x, place.y - view.y, place.w, place.h]
+      const isSeen = x + w / 2 >= 0 && y + h / 2 >= 0 && x + w / 2 < own.w && y + h / 2 < own.h
+      return isSeen ? [{ id, claim: claim!, at: { x, y, w, h } }] : []
+    })
+    const ask = ++asked.current
+    for (const id of turning.keys()) if (!seen.some((one) => one.id === id)) stay(id)
+    if (!seen.length) return
+    let next: ReturnType<typeof setTimeout> | undefined
+    void page!.line.askAll(seen.map(({ at }) => at)).then((answers) => {
+      if (ask !== asked.current) return
+      seen.forEach(({ id, claim }, at) => {
+        const now = answers[at]
+        if (!now) return
+        if (isSameClaim(claim, now)) {
+          stay(id)
+          return set(id, false)
+        }
+        if (isNow.current.has(id)) return
+        const before = turning.get(id)?.now
+        // the same thing elsewhere is on its way for as long as it goes on; another thing may be any
+        if (before && (isSameThing(claim, now) ? isSameClaim(before, now) : !isSameThing(claim, before))) return
+        stay(id)
+        turning.set(id, { now, counts: setTimeout(() => (stay(id), set(id, true)), LASTS_MS) })
+      })
+      if (turning.size) next = setTimeout(() => setAgain((times) => times + 1), ASK_AGAIN_MS)
+    })
+    return () => clearTimeout(next)
+  }, [page?.stirs, again, view.x, view.y, own.w, own.h, told.map(({ id, claim }) => `${id} ${claim!.spot}`).join()])
+  return changed
+}
+
+/**
+ * The layer over the picture or the page. Places are in px of the picture itself, or of the page from its top; `scale`
+ * is how many on screen one of them takes.
+ */
+export function MarkLayer({
   here,
   file,
   question,
   on,
   drawn,
+  page = null,
   onFull,
   keys
 }: {
@@ -64,6 +173,7 @@ function MarkLayer({
   question: Note['question']
   on: boolean
   drawn: Drawn
+  page?: OnPage | null
   /** A note more was asked for than the item takes. */
   onFull: () => void
   /** Filled with what the keys of the picture do here. */
@@ -75,17 +185,29 @@ function MarkLayer({
   const scale = { x: drawn.width / own.w || 1, y: drawn.height / own.h || 1 }
   const from = useRef<Point | null>(null)
   const [drag, setDrag] = useState<Place | null>(null)
-  /** Where the cross of the keyboard is, and where the box it draws began. */
+  const scroll: Point = page?.view ?? STILL
+  /** Where the cross of the keyboard is in what is seen, and the place where the box it draws began. */
   const [cross, setCross] = useState<(Point & { from: Point | null }) | null>(null)
   const notes = here.notes.filter((note) => note.file.id === file.id)
   /** The note that is open, and as it was begun: it is none yet until something is written in it. */
   const [open, setOpen] = useState<DraftNote | null>(null)
+  const opened = useRef<string | null>(null)
+  opened.current = open?.id ?? null
   const shown = open && (notes.find(({ id }) => id === open.id) ?? open)
   const isNew = open !== null && !notes.some(({ id }) => id === open.id)
   const shut = () => {
     if (shown && !isNew && !shown.text.trim()) here.onRemove([shown.id])
     setOpen(null)
   }
+  const marks = [...notes, ...(isNew ? [open!] : [])]
+  const changed = useChanged(marks, page, own)
+  /** So many marks before it stand where its number would: each has changed, and gives way to a press on its place. */
+  const beside = (note: DraftNote) =>
+    marks
+      .slice(0, marks.indexOf(note))
+      .filter(
+        (one) => changed.has(one.id) && Math.hypot(one.place.x - note.place.x, one.place.y - note.place.y) < BESIDE_PX
+      ).length
   const close = () => {
     shut()
     // the next keys are for the layer, or for nothing
@@ -94,9 +216,24 @@ function MarkLayer({
   const begin = (place: Place) => {
     close()
     setCross(null)
+    // what it says can't be sent any more, which is said over the page
+    if (here.closed) return
     if (!roomFor(here)) return onFull()
-    setOpen({ id: crypto.randomUUID(), number: nextNumber(here.all), question, file, place, size: own, text: '' })
+    const id = crypto.randomUUID()
+    setOpen({ id, number: nextNumber(here.all), question, file, place, size: own, text: '' })
+    if (!page) return
+    const seen = { ...place, x: place.x - scroll.x, y: place.y - scroll.y }
+    void page.line.ask(seen).then((claim) => {
+      // words nobody was shown are left out: the note may be closed by now
+      if (!claim || opened.current !== id) return
+      setOpen((now) => (now?.id === id ? { ...now, claim } : now))
+      // something was written in it meanwhile
+      const begun = latest.current.notes.find((note) => note.id === id)
+      if (begun) latest.current.onPut({ ...begun, claim })
+    })
   }
+  const latest = useRef(here)
+  latest.current = here
   useEffect(() => {
     if (on) layer.current?.focus({ preventScroll: true })
     else {
@@ -113,10 +250,15 @@ function MarkLayer({
   }
   const at = (event: PointerEvent): Point => {
     const { left, top } = layer.current!.getBoundingClientRect()
-    return { x: within((event.clientX - left) / scale.x, own.w), y: within((event.clientY - top) / scale.y, own.h) }
+    return {
+      x: scroll.x + within((event.clientX - left) / scale.x, own.w),
+      y: scroll.y + within((event.clientY - top) / scale.y, own.h)
+    }
   }
   const style = ({ x, y, w, h }: Place) =>
-    `left:${x * scale.x}px;top:${y * scale.y}px${w === undefined ? '' : `;width:${w * scale.x}px;height:${h! * scale.y}px`}`
+    `left:${(x - scroll.x) * scale.x}px;top:${(y - scroll.y) * scale.y}px${w === undefined ? '' : `;width:${w * scale.x}px;height:${h! * scale.y}px`}`
+  /** The place on the picture or page of a point of what is seen. */
+  const placeOf = ({ x, y }: Point): Point => ({ x: x + scroll.x, y: y + scroll.y })
   keys.current = {
     escape: () => {
       if (from.current) {
@@ -132,22 +274,34 @@ function MarkLayer({
       const arrow = ARROWS[event.key]!
       const now = cross ?? { x: own.w / 2, y: own.h / 2, from: null }
       // the first key only shows where it is
-      const moved = cross
-        ? {
-            x: within(now.x + (arrow.x * STEP_PX) / scale.x, own.w),
-            y: within(now.y + (arrow.y * STEP_PX) / scale.y, own.h)
-          }
-        : now
-      setCross({ x: moved.x, y: moved.y, from: event.shiftKey ? (now.from ?? { x: now.x, y: now.y }) : null })
+      const by = cross ? { x: (arrow.x * STEP_PX) / scale.x, y: (arrow.y * STEP_PX) / scale.y } : STILL
+      const moved = { x: within(now.x + by.x, own.w), y: within(now.y + by.y, own.h) }
+      // at the edge of what is seen a page goes on under it
+      if (page && by.x + by.y && moved.x === now.x && moved.y === now.y)
+        page.line.scrollBy(arrow.x * STEP_PX, arrow.y * STEP_PX)
+      setCross({ x: moved.x, y: moved.y, from: event.shiftKey ? (now.from ?? placeOf(now)) : null })
       layer.current?.focus({ preventScroll: true })
     }
   }
-  useEffect(() => () => void (keys.current = null), [])
+  useEffect(
+    () => () => {
+      keys.current = null
+      opened.current = null
+    },
+    []
+  )
   const byKey = (event: KeyboardEvent) => {
-    if (!on || !cross || event.key !== 'Enter' || event.repeat || event.target !== layer.current) return
+    if (!on || event.target !== layer.current) return
+    const pages = page && PAGES[event.key === ' ' && event.shiftKey ? 'PageUp' : event.key]
+    if (pages) {
+      event.preventDefault()
+      event.stopPropagation()
+      return page.line.scrollBy(0, pages * own.h * 0.9)
+    }
+    if (!cross || event.key !== 'Enter' || event.repeat) return
     event.preventDefault()
     event.stopPropagation()
-    begin(cross.from ? placeFrom(cross.from, cross, scale) : { x: cross.x, y: cross.y })
+    begin(cross.from ? placeFrom(cross.from, placeOf(cross), scale) : placeOf(cross))
   }
   const crossed = useRef<HTMLSpanElement | null>(null)
   useEffect(() => crossed.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' }), [cross])
@@ -182,29 +336,53 @@ function MarkLayer({
       setDrag(null)
     }}
     onKeyDown=${byKey}
+    onWheel=${
+      page &&
+      ((event: WheelEvent) => {
+        // the words of a note scroll by themselves
+        if ((event.target as Element).closest('.note-box')) return
+        event.preventDefault()
+        const { left, top } = layer.current!.getBoundingClientRect()
+        const px = event.deltaMode ? LINE_PX : 1
+        page.line.turn(event.clientX - left, event.clientY - top, event.deltaX * px, event.deltaY * px)
+      })
+    }
   >
     ${drag?.w === undefined ? null : html`<span class="note-pin box" style=${style(drag)}></span>`}
     ${
       cross
         ? html`${
-              cross.from ? html`<span class="note-pin box" style=${style(boxOf(cross.from, cross))}></span>` : null
-            }<span class="mark-cross" ref=${crossed} style=${style({ x: cross.x, y: cross.y })}></span
+              cross.from
+                ? html`<span class="note-pin box" style=${style(boxOf(cross.from, placeOf(cross)))}></span>`
+                : null
+            }<span class="mark-cross" ref=${crossed} style=${style(placeOf(cross))}></span
             ><span class="visually-hidden" role="status"
-              >${strings.cross(placeText(cross.from ? boxOf(cross.from, cross) : cross))}</span
+              >${strings.cross(placeText(cross.from ? boxOf(cross.from, placeOf(cross)) : placeOf(cross)))}</span
             >`
         : null
     }
-    ${[...notes, ...(isNew ? [open!] : [])].map((note) => {
+    ${marks.map((note) => {
       const isOpen = note.id === open?.id
       const number = isNew && isOpen ? null : note.number
       const isGone = standOf(note, here.sendings).is !== 'unsent'
+      const isOther = changed.has(note.id) && !isElsewhere(note, own)
+      const at = drawnAt(note, own)
+      const nth = isOther ? beside(note) : 0
+      const out = `--left:${px(outOf(at.x - scroll.x, at.w ?? 0, nth % IN_ROW, own.w))}px;--top:${px(outOf(at.y - scroll.y, at.h ?? 0, Math.floor(nth / IN_ROW), own.h))}px`
       return html`<button
         key=${note.id}
-        class=${`note-pin${note.place.w === undefined ? '' : ' box'}${isOpen ? ' open' : ''}${isGone ? ' gone' : ''}`}
-        style=${style(note.place)}
+        class=${`note-pin${note.place.w === undefined ? '' : ' box'}${isOpen ? ' open' : ''}${isGone ? ' gone' : ''}${isElsewhere(note, own) ? ' elsewhere' : ''}${isOther ? ' changed' : ''}`}
+        style=${`${style(at)}${isOther ? `;${out}` : ''}`}
         aria-label=${number === null ? strings.empty : `${strings.note(number)}: ${note.text}`}
         aria-expanded=${isOpen}
-        title=${note.text}
+        data-aimed=${page ? `open ${note.id}` : undefined}
+        title=${isOther ? `${note.text}\n${strings.changed}` : note.text}
+        onFocus=${() => {
+          // one that is scrolled away is reached by the keyboard all the same
+          const [x, y] = [note.place.x - scroll.x, note.place.y - scroll.y]
+          if (page && (x < 0 || y < 0 || x > own.w || y > own.h))
+            page.line.scrollTo(note.place.x - own.w / 2, note.place.y - own.h / 3)
+        }}
         onPointerDown=${(event: PointerEvent) => {
           // the keyboard stays in the note the first press opened
           if (last.current?.twice) event.preventDefault()
@@ -227,9 +405,11 @@ function MarkLayer({
             here=${here}
             note=${shown}
             number=${isNew ? null : shown.number}
+            isChanged=${changed.has(shown.id)}
             fixed=${standOf(shown, here.sendings).is !== 'unsent'}
             drawn=${drawn}
             scale=${scale}
+            scroll=${scroll}
             onClose=${close}
           />`
         : null
@@ -240,7 +420,7 @@ function MarkLayer({
 /** A note on the picture was removed: the keyboard goes on with the next one, or after a key with what can be done with the others. */
 function focusAfter(layer: HTMLElement, at: number, byKey: boolean): void {
   const pins = [...layer.querySelectorAll<HTMLElement>('button.note-pin')]
-  const dialog = layer.closest('dialog')
+  const dialog = layer.closest('dialog, .open-file')
   const next =
     (at < 0 ? null : (pins[at] ?? pins.at(-1))) ??
     (byKey ? dialog?.querySelector<HTMLElement>('[data-notes-do="send"]') : null) ??
@@ -253,18 +433,23 @@ function NoteBox({
   here,
   note,
   number,
+  isChanged,
   fixed,
   drawn,
   scale,
+  scroll,
   onClose
 }: {
   here: NotesHere
   note: DraftNote
   /** Null until something is written in it. */
   number: number | null
+  /** The page shows something else at its place now. */
+  isChanged: boolean
   fixed: boolean
   drawn: Drawn
   scale: Point
+  scroll: Point
   onClose: () => void
 }) {
   const strings = t().marks
@@ -279,13 +464,18 @@ function NoteBox({
   const own = here.notes.filter(
     (one) => isSameQuestion(one.question, note.question) && standOf(one, here.sendings).is === 'unsent'
   )
-  const { x, y, h = 0 } = note.place
+  const { claim } = note
+  const what = claim && claimText(claim)
+  const isMoved = isElsewhere(note, drawn.own)
+  const [x, y, h] = [note.place.x - scroll.x, note.place.y - scroll.y, note.place.h ?? 0]
   // in the room of the stage: a picture may be narrower than any words
   const { stage } = drawn
   const width = Math.min(280, stage.seen - 12)
   const left = Math.max(6 - drawn.left, Math.min(x * scale.x - 14, stage.w - drawn.left - width - 6))
   const under = (y + h) * scale.y + 18
-  const top = drawn.top + under + tall < stage.h ? under : Math.max(6 - drawn.top, y * scale.y - tall - 18)
+  const free = drawn.top + under + tall < stage.h ? under : Math.max(6 - drawn.top, y * scale.y - tall - 18)
+  // the place may be scrolled away: the note is not
+  const top = note.file.page ? Math.max(6, Math.min(free, stage.h - tall - 6)) : free
   // of the notes on this picture, which stand here in the order of their places on the layer
   const at = here.notes.filter(({ file }) => file.id === note.file.id).findIndex(({ id }) => id === note.id)
   const name = number === null ? strings.yours : strings.note(number)
@@ -312,6 +502,14 @@ function NoteBox({
       <b class=${`mark-n${fixed ? ' gone' : ''}`}>${number ?? '+'}</b><span>${placeText(note.place)}</span>
     </p>
     ${
+      what || claim?.under || claim?.count
+        ? html`<p class="note-claim" title=${claim!.path}>
+            ${what ? html`<span>${strings.calls(what)}</span>` : null}${claim!.path ? html`<span class="muted">${claim!.path}</span>` : null}${claim!.under ? html`<span>${strings.under(claim!.under)}</span>` : null}${claim!.count ? html`<span>${strings.numbered(claim!.count)}</span>` : null}
+          </p>`
+        : null
+    }
+    ${isMoved || isChanged ? html`<p class="note-other">${isMoved ? strings.elsewhere(px(note.size.w)) : strings.changed}</p>` : null}
+    ${
       fixed
         ? html`<p class="note-said">${note.text}</p>`
         : html`<textarea
@@ -326,11 +524,12 @@ function NoteBox({
           ></textarea>`
     }
     <p class="note-acts">
-      <button class="small-button" onClick=${onClose}>${strings.done}</button>${
+      <button class="small-button" data-aimed=${`done ${note.id}`} onClick=${onClose}>${strings.done}</button>${
         fixed
           ? null
           : html`<button
               class="act"
+              data-aimed=${removes(note.id)}
               onClick=${(event: MouseEvent) => {
                 const layer = box.current!.parentElement!
                 here.onRemove([note.id])
@@ -384,6 +583,20 @@ export type Large = {
   question: Note['question'] | null
 }
 
+/** All that was sent as one group, however many sendings it took: a line for each would cover the picture. */
+function inOneLine(groups: readonly NoteGroup[]): NoteGroup[] {
+  const sent = groups.filter(({ stand }) => stand.is === 'sent')
+  const [latest] = sent
+  if (!latest) return [...groups]
+  const isSameWay = new Set(sent.map(({ stand }) => stand.is === 'sent' && !!stand.sending?.answer)).size === 1
+  const all: NoteGroup = {
+    key: 'sent',
+    stand: isSameWay ? latest.stand : { is: 'sent', sending: null },
+    notes: sent.flatMap(({ notes }) => notes)
+  }
+  return [...groups.filter((group) => !sent.includes(group)), all]
+}
+
 /** Under the picture: what becomes of the notes on its question, without going back to the card. */
 function NotesBar({ here, question, full }: { here: NotesHere; question: Note['question']; full: boolean }) {
   const strings = t().marks
@@ -402,7 +615,7 @@ function NotesBar({ here, question, full }: { here: NotesHere; question: Note['q
             </div>`
           : null
       }
-      ${groupsOf(notes, here.sendings).map((group) => {
+      ${inOneLine(groupsOf(notes, here.sendings)).map((group) => {
         const { stand } = group
         return html`<div
           key=${group.key}
@@ -431,9 +644,90 @@ function NotesBar({ here, question, full }: { here: NotesHere; question: Note['q
 }
 
 /**
- * The picture opened large over the whole panel, and the marks on it. `newer` is one its bot attached since under the
- * same name: it is offered, never put in its place.
+ * What a picture or page that is open offers for its marks, wherever it stands: the button that begins and ends the
+ * marking, what is said over and under it, what its layer needs and what a key does. `onNewer` shows the one its bot
+ * attached since under the same name: that is offered, never put in its place.
  */
+export function useMarking({
+  here,
+  question,
+  file,
+  marking,
+  onMarking,
+  onNewer
+}: {
+  here: NotesHere
+  /** Null for one that no question has: it is only looked at. */
+  question: Note['question'] | null
+  file: Note['file']
+  marking: boolean
+  onMarking: (on: boolean) => void
+  onNewer: (() => void) | null
+}) {
+  const strings = t().marks
+  const { bot } = here.item
+  const [full, setFull] = useState(false)
+  useEffect(() => setFull(false), [file.id])
+  const keys = useRef<LayerKeys | null>(null)
+  const isReady = here.state === 'saved' || here.state === 'unsaved'
+  const isMarked = marking && isReady && question !== null
+  const unsent = here.notes.filter((note) => note.file.id === file.id && standOf(note, here.sendings).is === 'unsent')
+  // why nothing can be marked is said where it was going to be
+  const why = question === null || isReady ? null : here.state === 'reading' ? strings.reading : strings.unreadable
+  const hint = why
+    ? html`<p class="mark-hint error" role="status">${why}</p>`
+    : here.closed
+      ? html`<p class="mark-hint" role="status">${strings.closed}</p>`
+      : onNewer
+        ? html`<p class="mark-hint" role="status" title=${strings.newer(bot)}>
+            <span>${strings.newer(bot)}</span
+            ><button class="large-button" data-aimed="newer" onClick=${onNewer}>${strings.showNewer}</button>
+          </p>`
+        : question && isPast(here, question)
+          ? html`<p class="mark-hint" role="status" title=${plainText(question.text)}>
+              <span>${strings.askedSince(bot)} ${strings.about(cut(plainText(question.text)))}</span>
+            </p>`
+          : isMarked
+            ? html`<p class="mark-hint muted">
+                <span>${strings.hint} <span class="mark-keys">${strings.keysHint}</span></span>
+              </p>`
+            : null
+  return {
+    isMarked,
+    hint,
+    tool:
+      question &&
+      html`<button
+        class=${`large-button mark-toggle${isMarked ? ' on' : ''}`}
+        aria-pressed=${isMarked}
+        title=${strings.keysHint}
+        disabled=${!isReady || (here.closed && !isMarked)}
+        onMouseDown=${keepsKeyboard}
+        onClick=${(event: MouseEvent) => event.detail > 1 || onMarking(!marking)}
+      >
+        ${isMarked ? strings.doneMarking : strings.markUp(unsent.length)}
+      </button>`,
+    bar: question && html`<${NotesBar} here=${here} question=${question} full=${full} />`,
+    layer: { here, file, question, on: isMarked, onFull: () => setFull(true), keys },
+    /** Whether the key was for the marks: Escape ends one thing of theirs at a time. */
+    onKey(event: KeyboardEvent): boolean {
+      if (event.key === 'Escape') {
+        if (event.isComposing) return true
+        if (!keys.current?.escape()) {
+          if (!isMarked) return false
+          onMarking(false)
+        }
+      } else {
+        if (!isMarked || !ARROWS[event.key] || event.metaKey || event.ctrlKey || event.altKey) return false
+        keys.current?.arrow(event)
+      }
+      event.preventDefault()
+      return true
+    }
+  }
+}
+
+/** The picture opened large over the whole panel, and the marks on it. */
 export function LargePictures({
   large,
   here,
@@ -447,69 +741,34 @@ export function LargePictures({
   onChange: (large: Large) => void
   onClosed: () => void
 }) {
-  const strings = t().marks
   const { item, pictures, id, question } = large
   const { states } = usePictures(item, pictures)
   const [actual, setActual] = useState(false)
   const [marking, setMarking] = useState(false)
-  const [full, setFull] = useState(false)
-  const keys = useRef<LayerKeys | null>(null)
   const state = states[id]
   const src = srcOf(state)
   const seen = pictures.filter((picture) => picture.id === id || srcOf(states[picture.id]))
   const index = seen.findIndex((picture) => picture.id === id)
   const { name, at } = seen[index]!
-  const file = { id, name, ...(at === undefined ? {} : { at }) }
-  const isReady = here.state === 'saved' || here.state === 'unsaved'
-  const unsent = here.notes.filter((note) => note.file.id === id && standOf(note, here.sendings).is === 'unsent')
-  const isOver = question !== null && isPast(here, question)
   const change = (next: Large) => {
     setActual(false)
-    setFull(false)
     onChange(next)
   }
   const step = (by: number) => change({ ...large, id: stepPicture(pictures, states, id, by) })
-  const isMarked = marking && isReady
-  // why nothing can be marked is said where it was going to be
-  const why = question === null || isReady ? null : here.state === 'reading' ? strings.reading : strings.unreadable
-  const hint = why
-    ? html`<p class="mark-hint error" role="status">${why}</p>`
-    : here.closed
-      ? html`<p class="mark-hint" role="status">${strings.closed}</p>`
-      : newer
-        ? html`<p class="mark-hint" role="status" title=${strings.newer(item.bot)}>
-            <span>${strings.newer(item.bot)}</span
-            ><button class="large-button" data-aimed="newer" onClick=${() => change(newer)}>
-              ${strings.showNewer}
-            </button>
-          </p>`
-        : isOver
-          ? html`<p class="mark-hint" role="status" title=${plainText(question.text)}>
-              <span>${strings.askedSince(item.bot)} ${strings.about(cut(plainText(question.text)))}</span>
-            </p>`
-          : isMarked
-            ? html`<p class="mark-hint muted">
-                <span>${strings.hint} <span class="mark-keys">${strings.keysHint}</span></span>
-              </p>`
-            : null
+  const marks = useMarking({
+    here,
+    question,
+    file: { id, name, ...(at === undefined ? {} : { at }) },
+    marking,
+    onMarking: setMarking,
+    onNewer: newer && (() => change(newer))
+  })
   return html`<${LargeDialog}
     label=${name}
-    keeps=${isMarked ? '.large' : 'img, .large-button, .mark-layer, .large-says, .notes-bar'}
+    keeps=${marks.isMarked ? '.large' : 'img, .large-button, .mark-layer, .large-says, .notes-bar'}
     onClosed=${onClosed}
     onKey=${(event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        if (event.isComposing) return
-        if (!keys.current?.escape()) {
-          if (!isMarked) return
-          setMarking(false)
-        }
-        return event.preventDefault()
-      }
-      if (isMarked && ARROWS[event.key] && !event.metaKey && !event.ctrlKey && !event.altKey) {
-        event.preventDefault()
-        return keys.current?.arrow(event)
-      }
-      if (actual || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return
+      if (marks.onKey(event) || actual || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return
       event.preventDefault()
       step(event.key === 'ArrowLeft' ? -1 : 1)
     }}
@@ -523,41 +782,18 @@ export function LargePictures({
         onStep=${step}
         onActual=${() => setActual(!actual)}
         onClose=${close}
-        tool=${
-          question && src
-            ? html`<button
-                class=${`large-button mark-toggle${isMarked ? ' on' : ''}`}
-                aria-pressed=${isMarked}
-                title=${strings.keysHint}
-                disabled=${!isReady}
-                onMouseDown=${keepsKeyboard}
-                onClick=${(event: MouseEvent) => event.detail > 1 || setMarking(!marking)}
-              >
-                ${isMarked ? strings.doneMarking : strings.markUp(unsent.length)}
-              </button>`
-            : null
-        }
-        hint=${question ? html`<div class="large-says">${hint}</div>` : null}
+        tool=${src && marks.tool}
+        hint=${question ? html`<div class="large-says">${marks.hint}</div>` : null}
         drawn=${
           src === null
             ? html`<p class="large-why muted" role="status">
                 ${typeof state === 'string' ? t().picture.line(name, t().picture.why[state]) : t().picture.loading(name)}
               </p>`
             : question
-              ? html`<${MarkedPicture}
-                  key=${id}
-                  src=${src}
-                  name=${name}
-                  here=${here}
-                  file=${file}
-                  question=${question}
-                  on=${isMarked}
-                  onFull=${() => setFull(true)}
-                  keys=${keys}
-                />`
+              ? html`<${MarkedPicture} key=${id} src=${src} name=${name} ...${marks.layer} />`
               : undefined
         }
-        foot=${question ? html`<${NotesBar} here=${here} question=${question} full=${full} />` : null}
+        foot=${marks.bar}
       />`}
   <//>`
 }

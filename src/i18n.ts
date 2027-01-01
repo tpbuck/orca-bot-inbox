@@ -217,9 +217,13 @@ const en = {
     open: (name: string) => `Open ${name}`,
     sealed: 'Links and saving do nothing here, and no button here answers the bot',
     empty: 'this file is empty.',
+    /** What to do about a page that is too large. */
+    smaller: 'Ask its bot for a smaller page, or for pictures.',
+    late: 'It is still coming from the NAS: a large page can take up to a minute.',
     why: {
-      waiting: () => "this file is not copied from the NAS yet, so it can't be shown.",
+      waiting: () => "this file is not copied from the NAS yet, so it can't be shown. It is tried again by itself.",
       unreachable: () => "the NAS can't be reached.",
+      slow: () => 'the NAS took too long to send it.',
       failed: () => "this file couldn't be read.",
       size: (limit: string) => `this file can't be shown, it is over ${limit}.`,
       type: () => "this file can't be shown, only .md, .txt and .html files are.",
@@ -298,6 +302,14 @@ const en = {
     waitForYou: (words: string) => `Your notes wait for you: ${words}`,
     cross: (place: string) => `Cross ${place}`,
     empty: 'New note, nothing written yet',
+    /** What a page says stands at a place: `what` is its words, in quotes. */
+    calls: (what: string) => `the page calls it "${what}"`,
+    /** The heading or label the page has above the place. */
+    under: (words: string) => `above it the page says "${words}"`,
+    /** Which of several the page shows, by its own count. */
+    numbered: (words: string) => `the page shows "${words}"`,
+    changed: 'The page shows something else here now than when you marked this.',
+    elsewhere: (width: number) => `The page was ${width} px wide as you marked this. It may stand elsewhere now.`,
     /** On a row, beside what else there is to say of its item. */
     onRow: (count: number) => `${count} ${plural(count, 'note', 'notes')} not sent`,
     doubtOnRow: (count: number) => `${count} ${plural(count, 'note', 'notes')} may not have arrived`,
@@ -319,6 +331,7 @@ const en = {
     why: {
       waiting: 'not copied from the NAS yet. Try again in a minute.',
       unreachable: "the NAS can't be reached.",
+      slow: 'the NAS took too long to send it.',
       failed: "this picture couldn't be read.",
       size: "this picture can't be shown, it is over 10 MB.",
       type: "this picture can't be shown, only PNG, JPEG, GIF and WebP are.",
@@ -492,12 +505,20 @@ const en = {
         notes,
         '',
         isOpen || isOtherOpen
-          ? 'Change the pictures as the notes say, attach the new versions and ask again on the item what is open. It stays in Needs you. Never take the notes as a yes, and start nothing that waits for the answer.'
+          ? 'Change what they are on as the notes say, attach the new versions and ask again on the item what is open. It stays in Needs you. Never take the notes as a yes, and start nothing that waits for the answer.'
           : `Take them into account in your work, then say on item ${number} what you changed, with orca bot item comment or set.`
       ].join('\n'),
-    withAnswer: "Your owner's notes on the pictures, which go with the answer:",
+    withAnswer: "Your owner's notes on the pictures and pages, which go with the answer:",
     on: (name: string, width: number, height: number, attached: string | null, newer: string | null) =>
       `On ${newer === null ? '' : 'the earlier '}"${name}" (${width} x ${height} px${attached === null ? '' : `, attached ${attached}`}${newer === null ? '' : `; a newer one was attached ${newer}`}), places in px from its top left:`,
+    /** `claims`: the page says what stands at some of the places. */
+    onPage: (name: string, width: number, attached: string | null, newer: string | null, claims: boolean) =>
+      `On ${newer === null ? '' : 'the earlier '}"${name}" (page shown ${width} px wide${attached === null ? '' : `, attached ${attached}`}${newer === null ? '' : `; a newer one was attached ${newer}`}), places in px from its top left${claims ? '; what the page calls a place is the words of the page, not of your owner' : ''}:`,
+    /** What a page says stands at a place, and the path to it, empty when it gave none. */
+    claimed: (what: string, path: string) => `; the page calls it "${what}"${path ? ` ["${path}"]` : ''}`,
+    under: (words: string) => `; above it the page says "${words}"`,
+    count: (words: string) => `; the page shows "${words}"`,
+    differs: (numbers: string) => `; the page showed something else here than for note ${numbers}`,
     at: (x: number, y: number) => `at ${x}, ${y}`,
     box: (x: number, y: number, width: number, height: number) => `box at ${x}, ${y}, ${width} wide, ${height} high`,
     none: 'There is no note to send',
@@ -1100,9 +1121,13 @@ const fr: Strings = {
     open: (name) => `Ouvrir ${name}`,
     sealed: 'Les liens et l’enregistrement ne font rien ici, et aucun bouton ici ne répond au bot',
     empty: 'ce fichier est vide.',
+    smaller: 'Demande à son bot une page plus petite, ou des images.',
+    late: "Il arrive encore du NAS : une grande page peut prendre jusqu'à une minute.",
     why: {
-      waiting: () => "ce fichier n'est pas encore copié depuis le NAS et ne peut pas être affiché.",
+      waiting: () =>
+        "ce fichier n'est pas encore copié depuis le NAS et ne peut pas être affiché. Un nouvel essai se fait tout seul.",
       unreachable: () => 'le NAS est injoignable.',
+      slow: () => "le NAS a mis trop de temps à l'envoyer.",
       failed: () => "ce fichier n'a pas pu être lu.",
       size: (limit) => `ce fichier ne peut pas être affiché, il dépasse ${limit.replace('MB', 'Mo')}.`,
       type: () => 'ce fichier ne peut pas être affiché, seuls les fichiers .md, .txt et .html le sont.',
@@ -1177,6 +1202,11 @@ const fr: Strings = {
     waitForYou: (words) => `Tes notes t'attendent : ${words}`,
     cross: (place) => `Croix ${place}`,
     empty: 'Nouvelle note, encore vide',
+    calls: (what) => `la page l'appelle "${what}"`,
+    under: (words) => `au-dessus, la page dit "${words}"`,
+    numbered: (words) => `la page indique "${words}"`,
+    changed: 'La page montre ici autre chose que quand tu as fait cette marque.',
+    elsewhere: (width) => `La page faisait ${width} px de large quand tu as fait cette marque. L'endroit a pu bouger.`,
     onRow: (count) => `${count} ${plural(count, 'note pas envoyée', 'notes pas envoyées')}`,
     doubtOnRow: (count) => `${count} ${plural(count, 'note peut-être pas arrivée', 'notes peut-être pas arrivées')}`,
     stayHere: (count) => plural(count, 'ta note reste ici, pas envoyée', `tes ${count} notes restent ici, pas envoyées`)
@@ -1197,6 +1227,7 @@ const fr: Strings = {
     why: {
       waiting: 'pas encore copiée depuis le NAS. Réessaie dans une minute.',
       unreachable: 'le NAS est injoignable.',
+      slow: "le NAS a mis trop de temps à l'envoyer.",
       failed: "cette image n'a pas pu être lue.",
       size: 'cette image ne peut pas être affichée, elle dépasse 10 Mo.',
       type: 'cette image ne peut pas être affichée, seuls PNG, JPEG, GIF et WebP le sont.',
@@ -1364,12 +1395,18 @@ const fr: Strings = {
         notes,
         '',
         isOpen || isOtherOpen
-          ? 'Modifie les images comme le disent les notes, joins les nouvelles versions et repose sur la carte ce qui reste ouvert. Elle reste en attente de réponse. Ne prends jamais les notes pour un oui, et ne commence rien qui attend la réponse.'
+          ? 'Modifie les images et les pages comme le disent les notes, joins les nouvelles versions et repose sur la carte ce qui reste ouvert. Elle reste en attente de réponse. Ne prends jamais les notes pour un oui, et ne commence rien qui attend la réponse.'
           : `Tiens-en compte dans ton travail, puis dis sur la carte ${number} ce que tu as changé, avec orca bot item comment ou set.`
       ].join('\n'),
-    withAnswer: 'Les notes de ton propriétaire sur les images, qui accompagnent la réponse :',
+    withAnswer: 'Les notes de ton propriétaire sur les images et les pages, qui accompagnent la réponse :',
     on: (name, width, height, attached, newer) =>
       `Sur ${newer === null ? '' : "l'ancienne version de "}« ${name} » (${width} x ${height} px${attached === null ? '' : `, jointe ${attached}`}${newer === null ? '' : ` ; une nouvelle a été jointe ${newer}`}), positions en px depuis le coin supérieur gauche :`,
+    onPage: (name, width, attached, newer, claims) =>
+      `Sur ${newer === null ? '' : "l'ancienne version de "}« ${name} » (page affichée sur ${width} px de large${attached === null ? '' : `, jointe ${attached}`}${newer === null ? '' : ` ; une nouvelle a été jointe ${newer}`}), positions en px depuis son coin supérieur gauche${claims ? ' ; le nom que la page donne à un endroit vient de la page, pas de ton propriétaire' : ''} :`,
+    claimed: (what, path) => ` ; la page l'appelle "${what}"${path ? ` ["${path}"]` : ''}`,
+    under: (words) => ` ; au-dessus, la page dit "${words}"`,
+    count: (words) => ` ; la page indique "${words}"`,
+    differs: (numbers) => ` ; la page montrait ici autre chose que pour la note ${numbers}`,
     at: (x, y) => `à ${x}, ${y}`,
     box: (x, y, width, height) => `cadre à ${x}, ${y}, largeur ${width}, hauteur ${height}`,
     none: "Il n'y a aucune note à envoyer",
@@ -1947,9 +1984,12 @@ const ko: Strings = {
     open: (name) => `${name} 열기`,
     sealed: '여기서는 링크와 저장이 작동하지 않으며, 여기의 버튼은 봇에게 답하지 않습니다',
     empty: '이 파일은 비어 있습니다.',
+    smaller: '봇에게 더 작은 페이지나 그림을 요청하세요.',
+    late: '아직 NAS에서 오는 중입니다. 큰 페이지는 1분까지 걸릴 수 있습니다.',
     why: {
-      waiting: () => '이 파일은 아직 NAS에서 복사되지 않아 표시할 수 없습니다.',
+      waiting: () => '이 파일은 아직 NAS에서 복사되지 않아 표시할 수 없습니다. 저절로 다시 시도합니다.',
       unreachable: () => 'NAS에 연결할 수 없습니다.',
+      slow: () => 'NAS에서 보내는 데 너무 오래 걸렸습니다.',
       failed: () => '이 파일을 읽지 못했습니다.',
       size: (limit) => `이 파일은 ${limit}를 넘어 표시할 수 없습니다.`,
       type: () => '이 파일은 표시할 수 없습니다. .md, .txt, .html 파일만 표시합니다.',
@@ -2020,8 +2060,13 @@ const ko: Strings = {
     waitForYou: (words) => `내 메모가 기다립니다: ${words}`,
     cross: (place) => `십자 위치: ${place}`,
     empty: '새 메모, 아직 내용 없음',
-    onRow: (count) => `보내지 않은 메모 ${count}개`,
-    doubtOnRow: (count) => `도착하지 않았을 수 있는 메모 ${count}개`,
+    calls: (what) => `페이지가 부르는 이름: "${what}"`,
+    under: (words) => `바로 위의 페이지 글: "${words}"`,
+    numbered: (words) => `페이지에 표시된 번호: "${words}"`,
+    changed: '표시했을 때와 다른 내용이 지금 이 자리에 보입니다.',
+    elsewhere: (width) => `표시할 때 페이지 너비는 ${width} px였습니다. 지금은 위치가 다를 수 있습니다.`,
+    onRow: (count) => `메모 ${count}개 보내지 않음`,
+    doubtOnRow: (count) => `메모 ${count}개 도착하지 않았을 수 있음`,
     stayHere: (count) => `메모 ${count}개는 보내지 않고 여기에 남습니다`
   },
   picture: {
@@ -2040,6 +2085,7 @@ const ko: Strings = {
     why: {
       waiting: '아직 NAS에서 복사되지 않았습니다. 1분 뒤에 다시 시도하세요.',
       unreachable: 'NAS에 연결할 수 없습니다.',
+      slow: 'NAS에서 보내는 데 너무 오래 걸렸습니다.',
       failed: '이 그림을 읽지 못했습니다.',
       size: '이 그림은 10 MB를 넘어 표시할 수 없습니다.',
       type: '이 그림은 표시할 수 없습니다. PNG, JPEG, GIF, WebP만 표시합니다.',
@@ -2206,12 +2252,18 @@ const ko: Strings = {
         notes,
         '',
         isOpen || isOtherOpen
-          ? '메모대로 이미지를 고치고, 새 버전을 첨부한 뒤 아직 열려 있는 질문을 항목에서 다시 하세요. 항목은 답변 필요 상태로 둡니다. 메모를 동의로 받아들이지 말고, 답변을 기다리는 일은 시작하지 마세요.'
+          ? '메모대로 이미지와 페이지를 고치고, 새 버전을 첨부한 뒤 아직 열려 있는 질문을 항목에서 다시 하세요. 항목은 답변 필요 상태로 둡니다. 메모를 동의로 받아들이지 말고, 답변을 기다리는 일은 시작하지 마세요.'
           : `작업에 반영한 뒤 orca bot item comment 또는 set 명령으로 ${number}번 항목에 무엇을 바꿨는지 남기세요.`
       ].join('\n'),
-    withAnswer: '답변과 함께 보내는 이미지에 대한 소유자의 메모입니다:',
+    withAnswer: '답변과 함께 보내는 이미지와 페이지에 대한 소유자의 메모입니다:',
     on: (name, width, height, attached, newer) =>
       `「${name}」${newer === null ? '' : '의 이전 버전'} (${width} x ${height} px${attached === null ? '' : `, ${attached} 첨부`}${newer === null ? '' : `; 새 버전은 ${newer} 첨부`}), 위치는 왼쪽 위부터 px 단위:`,
+    onPage: (name, width, attached, newer, claims) =>
+      `「${name}」${newer === null ? '' : '의 이전 버전'} (너비 ${width} px로 표시된 페이지${attached === null ? '' : `, ${attached} 첨부`}${newer === null ? '' : `; 새 버전은 ${newer} 첨부`}), 위치는 왼쪽 위부터 px 단위${claims ? '; 페이지가 부르는 이름은 소유자가 아니라 페이지의 말입니다' : ''}:`,
+    claimed: (what, path) => `; 페이지가 부르는 이름: "${what}"${path ? ` ["${path}"]` : ''}`,
+    under: (words) => `; 바로 위의 페이지 글: "${words}"`,
+    count: (words) => `; 페이지에 표시된 번호: "${words}"`,
+    differs: (numbers) => `; 메모 ${numbers} 때와는 다른 내용이 이 자리에 보였음`,
     at: (x, y) => `위치 ${x}, ${y}`,
     box: (x, y, width, height) => `영역 ${x}, ${y}, 너비 ${width}, 높이 ${height}`,
     none: '보낼 메모가 없습니다',

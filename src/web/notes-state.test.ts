@@ -120,7 +120,7 @@ test('notes left are those with words that are not sent, and those in doubt by t
 })
 
 test('a note is sent without what only the panel keeps of it', () => {
-  assert.deepEqual(asSent(note('a', { sent: 3, changed: 2 })), note('a'))
+  assert.deepEqual(asSent(note('a', { sent: 3, changed: 2, removing: 4 })), note('a'))
 })
 
 test('a press counts until the board tells of it, one with an answer until the board says its notes went', () => {

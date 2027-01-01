@@ -923,6 +923,8 @@ const CLOSED_EVERY_MS = 2 * 60_000
 const gh: Runner = (args) => run('gh', args, undefined, GH_TIMEOUT_MS)
 /** The longest one picture's read over ssh may take. */
 const PICTURE_TIMEOUT_MS = 20_000
+/** The same of another file: a page may be two and a half times as large. The panel waits longer (src/web/files-view.ts). */
+const FILE_TIMEOUT_MS = 50_000
 
 export default function activate(orca: OrcaWorkerApi): void {
   let latest: Board | null = null
@@ -1434,8 +1436,11 @@ export default function activate(orca: OrcaWorkerApi): void {
     settle = setTimeout(() => void read().catch(log), SETTLE_MS)
   })
 
-  const ssh = (args: string[]) => runForBytes('ssh', args, undefined, PICTURE_TIMEOUT_MS)
-  const attachments = itemAttachments(orcaCli, { picture: pictureReader({ ssh }), file: fileReader({ ssh }) })
+  const ssh = (timeoutMs: number) => (args: string[]) => runForBytes('ssh', args, undefined, timeoutMs)
+  const attachments = itemAttachments(orcaCli, {
+    picture: pictureReader({ ssh: ssh(PICTURE_TIMEOUT_MS) }),
+    file: fileReader({ ssh: ssh(FILE_TIMEOUT_MS) })
+  })
   orca.commands.register('bot-inbox.open', () => openPanel(orcaCli))
   orca.panels.handle('board.load', async () => {
     await settingsRead

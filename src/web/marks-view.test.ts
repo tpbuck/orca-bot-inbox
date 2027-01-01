@@ -675,3 +675,69 @@ test(
     )()
   })
 )
+
+test(
+  'what went of the notes by several sendings is one line under the picture, however many they were',
+  marking(async (on) => {
+    for (let at = 5; at > 0; at--) {
+      await drag(on, [30 * at, 40])
+      await on.type(`Words ${at}`, field(on))
+      await key(on, 'Enter', { metaKey: true })
+      await on.notesBecome('sent')
+    }
+    assert.deepEqual(words(on.root, '.notes-bar-part'), [`5 notes sent to ${BOT}.`])
+    assert.ok(on.root.all('.notes').length === 5, 'the card has each sending by itself')
+  }, {})
+)
+
+test(
+  'a drag that leaves the picture ends at its edge',
+  marking(async (on) => {
+    await drag(on, [300, 200], [900, -50])
+    await on.type('Up here', field(on))
+    await on.press('Done')
+    await on.settle(1_000)
+    assert.deepEqual(stored(on)[0]!.place, { x: 600, y: 0, w: 200, h: 400 })
+  })
+)
+
+test(
+  'a press in the open note is not one on the picture',
+  marking(async (on) => {
+    await drag(on, [30, 40])
+    await on.type('Wider', field(on))
+    const open = field(on)!
+    await click(on, open, [60, 60])
+    assert.ok(field(on) === open && pins(on).length === 1)
+    await click(on, on.root.all('.note-at')[0]!, [60, 60])
+    assert.ok(field(on) === open && pins(on).length === 1)
+  })
+)
+
+test(
+  'Enter held down on the cross writes nothing: each note is a press of its own',
+  marking(async (on) => {
+    await key(on, 'ArrowRight')
+    await key(on, 'Enter', { repeat: true })
+    assert.ok(!field(on))
+    await key(on, 'Enter')
+    assert.ok(field(on))
+  })
+)
+
+test(
+  'a removed note still counts for the number of the next one, as its Undo brings it back',
+  marking(
+    async (on) => {
+      await pressOver(on, 'Note 1: Words a')
+      await pressOver(on, 'Remove')
+      await drag(on, [90, 90])
+      await on.type('Next', field(on))
+      await on.press('Done')
+      assert.deepEqual(words(on.root, '.note-pin b'), ['2'])
+      await pressOver(on, 'Undo removing note 1')
+      assert.deepEqual(words(on.root, '.note-pin b'), ['1', '2'])
+    },
+    { stored: [[KEY, { notes: [note('a')], removed: {} }]] }
+  )
+)

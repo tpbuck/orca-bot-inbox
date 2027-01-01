@@ -60,9 +60,9 @@ const asked = (events: unknown[], status = 'needs_you') =>
 test('the files of a question are those Orca wrote into its comment, quoted or not, each with its type', () => {
   const text = `Which plan?\n\n@"${mac('the plan.md')}"\n@${nas('notes.TXT')}\n@${nas('pages.html')}\n@${nas('beds.pdf')}\n@${nas('beds.png')}`
   assert.deepEqual(asked([said('e5', 0, text, { ask: {} })]), [
-    { id: 'e5-f0', name: 'the plan.md', type: 'text/markdown', path: mac('the plan.md') },
-    { id: 'e5-f1', name: 'notes.TXT', type: 'text/plain', path: nas('notes.TXT') },
-    { id: 'e5-f2', name: 'pages.html', type: 'text/html', path: nas('pages.html') }
+    { id: 'e5-f0', name: 'the plan.md', type: 'text/markdown', at: T0, path: mac('the plan.md') },
+    { id: 'e5-f1', name: 'notes.TXT', type: 'text/plain', at: T0, path: nas('notes.TXT') },
+    { id: 'e5-f2', name: 'pages.html', type: 'text/html', at: T0, path: nas('pages.html') }
   ])
 })
 
@@ -116,7 +116,7 @@ test('only Markdown, plain text and web pages open, each to its own size', () =>
   assert.equal(maxFileBytes('text/markdown'), MAX_TEXT_BYTES)
   assert.equal(maxFileBytes('text/plain'), MAX_TEXT_BYTES)
   assert.equal(maxFileBytes('text/html'), MAX_PAGE_BYTES)
-  assert.deepEqual([MAX_TEXT_BYTES, MAX_PAGE_BYTES], [1024 * 1024, 10 * 1024 * 1024])
+  assert.deepEqual([MAX_TEXT_BYTES, MAX_PAGE_BYTES], [1024 * 1024, 25 * 1024 * 1024])
 })
 
 test('a long text of attachment signs costs no time', () => {

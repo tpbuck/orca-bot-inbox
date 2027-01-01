@@ -25,6 +25,10 @@ export function standOf(note: DraftNote, sendings: readonly NoteSending[]): Stan
   return { is: 'unsent', reason: own.at(-1)?.reason ?? null }
 }
 
+/** It was removed just now, which can be taken back: it counts for nothing. One that left meanwhile is none of these. */
+export const isRemoving = (note: DraftNote, sendings: readonly NoteSending[]): boolean =>
+  note.removing !== undefined && standOf(note, sendings).is === 'unsent'
+
 /** Notes that share what became of them: one sending each, which keeps its place whatever joins it later. */
 export type NoteGroup = { key: string; stand: Stand; notes: DraftNote[] }
 
@@ -88,7 +92,7 @@ export function notesLeft(notes: readonly DraftNote[], sendings: readonly NoteSe
 }
 
 /** The note as it is sent: without what only the panel keeps of it. */
-export const asSent = ({ changed: _, sent: __, ...note }: DraftNote): Note => note
+export const asSent = ({ changed: _, sent: __, removing: ___, ...note }: DraftNote): Note => note
 
 /** All that was sent, as the board tells it, and what was pressed here and is not told yet. */
 export const withPressed = (told: readonly NoteSending[], pressed: readonly NoteSending[]): NoteSending[] => [

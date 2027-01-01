@@ -1,6 +1,7 @@
-// The notes on pictures on their way to their bots. Each step is stored before it is taken, so that a restart knows
+// The notes on pictures and pages on their way to their bots. Each step is stored before it is taken, so that a restart knows
 // what left: a note leaves once, and when it can't be told whether it did, only the person sends it again.
-import { fits, isNote, MAX_NOTE, wordsMark, wordsOf, type Note } from '../notes.ts'
+import { filesOf } from '../files.ts'
+import { claimText, fits, isNote, isToldAlike, MAX_NOTE, wordsMark, wordsOf, type Note } from '../notes.ts'
 import { clean, phrase, withoutHidden, type RawShow } from '../detail.ts'
 import { t, type NotesStand } from '../i18n.ts'
 import { attachedAt } from '../pictures.ts'
@@ -27,22 +28,44 @@ export function notesTold(
     [...new Set(own.map(by))].map((value) => own.filter((note) => by(note) === value))
   const onPicture = (own: readonly Note[]) => {
     const { file, size } = own[0]!
-    const { at, newer } = attachedAt(events, file)
+    const { at, newer } = attachedAt(events, file, file.page ? filesOf : undefined)
     const said = (time: number | null) => (time === null ? null : clock(time, now))
     return [
-      words.on(phrase(file.name), px(size.w), px(size.h), said(at), said(newer)),
+      file.page
+        ? words.onPage(
+            phrase(file.name),
+            px(size.w),
+            said(at),
+            said(newer),
+            own.some(({ claim }) => claim && (claimText(claim) ?? claim.under ?? claim.count))
+          )
+        : words.on(phrase(file.name), px(size.w), px(size.h), said(at), said(newer)),
       ...own.map((note) => {
         const { x, y, w, h } = note.place
         const where = w && h ? words.box(px(x), px(y), px(w), px(h)) : words.at(px(x), px(y))
+        const { claim } = note
+        const what = claim && claimText(claim)
+        // what the page offers nothing to tell apart by, the bot would take for one and the same
+        const others = notes.filter(
+          (one) => one.file.id === file.id && claim && one.claim && isToldAlike(claim, one.claim)
+        )
+        const called = [
+          what ? words.claimed(what, claim!.path) : '',
+          claim?.under ? words.under(claim.under) : '',
+          claim?.count ? words.count(claim.count) : '',
+          others.length ? words.differs(others.map(({ number }) => number).join(', ')) : ''
+        ].join('')
         // indented, so that no line of a note reads as the next one
-        return `${note.number}. ${where}\n   ${linesOf(note.text).replace(/\n/g, '\n   ')}`
+        return `${note.number}. ${where}${called}\n   ${linesOf(note.text).replace(/\n/g, '\n   ')}`
       })
     ].join('\n')
   }
   return groups(notes, ({ question }) => question.text)
     .map(
       (own) =>
-        `${about(own[0]!.question)}\n${groups(own, ({ file }) => file.id)
+        `${about(own[0]!.question)}\n${groups(own, ({ file, size }) =>
+          file.page ? `${file.id} ${px(size.w)}` : file.id
+        )
           .map(onPicture)
           .join('\n\n')}`
     )

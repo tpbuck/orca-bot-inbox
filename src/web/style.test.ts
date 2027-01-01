@@ -143,6 +143,7 @@ test('the column a card stands in is as wide whatever is open, so nothing on it 
     ['.wide .turns', '.wide .turns']
   )
   assert.match(block('html'), /scrollbar-gutter: stable;/, 'the scrollbar has its room, shown or not')
+  assert.match(block('html'), /overflow-y: scroll;/, 'also where the system lays its scrollbars over the page')
 })
 
 test('the details stay in view and scroll by themselves, and the list goes with the page', () => {

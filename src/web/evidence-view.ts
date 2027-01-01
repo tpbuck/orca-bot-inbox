@@ -5,6 +5,7 @@ import { html, useState } from '../vendor/preact.mjs'
 import type { BotItem, FocusRequest, ItemDetail, LinkedPr, PrQuality } from '../protocol'
 import { briefParts, type Brief } from '../brief'
 import { plainText } from '../detail'
+import { itemKey } from '../items'
 import type { Note } from '../notes'
 import { language, t } from '../i18n'
 import type { QuestionPart } from '../question-parts'
@@ -12,7 +13,7 @@ import { descriptionOpensFirst, type DetailState } from './details'
 import { BriefFirst, BriefLater, BriefScope, BriefWhy } from './brief-view'
 import type { QuestionFile } from '../files'
 import type { Hue } from '../topic'
-import { FileBeside, QuestionFiles, TextWithFiles, withoutFileLines, type OpenBeside } from './files-view'
+import { FileView, QuestionFiles, TextWithFiles, withoutFileLines, type FileOpener, type OpenFile } from './files-view'
 import { asked } from './drafts'
 import { HistoryEvent } from './history-view'
 import { Icon } from './icon'
@@ -111,12 +112,10 @@ export function Why({
   item: BotItem
   detail: ItemDetail
   newer?: boolean
-  onFile: OpenBeside
+  onFile: FileOpener
 }) {
   const { brief, explanation, decisions, files } = detail
-  const attached = files.attached.length
-    ? html`<${QuestionFiles} item=${item} files=${files.attached} onOpen=${onFile} />`
-    : null
+  const attached = files.attached.length ? html`<${QuestionFiles} files=${files.attached} onFile=${onFile} />` : null
   const elsewhere = files.names.map(
     (name) => html`<p key=${name} class="muted small file-why">${t().panel.fileElsewhere(name, files.on)}</p>`
   )
@@ -126,7 +125,7 @@ export function Why({
       <div class="why-first">
         ${newer ? html`<${BriefWhy} brief=${brief} />` : null}
         <${BriefScope} brief=${brief} />
-        <${BriefFirst} brief=${brief} draw=${withFiles(item, files.attached, onFile)} />
+        <${BriefFirst} brief=${brief} draw=${withFiles(files.attached, onFile)} />
         ${elsewhere}
       </div>`
   const said = explanation && withoutFileLines(explanation, files.attached)
@@ -136,9 +135,8 @@ export function Why({
 }
 
 /** Draws a text of the brief with a button where a line only names a file the panel can open. */
-export const withFiles =
-  (item: BotItem, files: ItemDetail['files']['attached'], onOpen: OpenBeside) => (source: string) =>
-    html`<${TextWithFiles} source=${source} item=${item} files=${files} onOpen=${onOpen} />`
+export const withFiles = (files: ItemDetail['files']['attached'], onFile: FileOpener) => (source: string) =>
+  html`<${TextWithFiles} source=${source} files=${files} onFile=${onFile} />`
 
 /** What one question is explained by, as a brief of its own. */
 export const briefOf = (part: QuestionPart): Brief => ({
@@ -173,8 +171,8 @@ export const PartLater = ({
   item: BotItem
   detail: ItemDetail
   part: QuestionPart
-  onFile: OpenBeside
-}) => html`<${BriefLater} brief=${briefOf(part)} draw=${withFiles(item, detail.files.attached, onFile)} />`
+  onFile: FileOpener
+}) => html`<${BriefLater} brief=${briefOf(part)} draw=${withFiles(detail.files.attached, onFile)} />`
 
 /** The number of a question, the same wherever it is spoken of; a check once it is answered. */
 export const QuestionNumber = ({ at, done = false }: { at: number; done?: boolean }) =>
@@ -187,7 +185,7 @@ type LaterProps = {
   detail: ItemDetail
   quality: PrQuality[]
   folds?: FocusRequest['open']
-  onFile: OpenBeside
+  onFile: FileOpener
   onLarge: NotesHere['onLarge']
 }
 
@@ -196,6 +194,14 @@ export const questionOf = (detail: ItemDetail, at = 0): Note['question'] | null 
   detail.questionId !== null && detail.decisions[at]
     ? { id: detail.questionId, text: asked(detail.decisions[at]) }
     : null
+
+/** It has pictures or pages, which can be marked. */
+export const mayMark = ({ pictures, files }: ItemDetail): boolean =>
+  pictures.length > 0 || files.attached.some(({ type }) => type === 'text/html')
+
+/** The question a file of the item is marked for: the one that names it, else the first. */
+export const questionOfFile = (detail: ItemDetail, { id }: QuestionFile): Note['question'] | null =>
+  questionOf(detail, Math.max(0, detail.parts?.parts.findIndex((part) => part?.files.includes(id)) ?? 0))
 
 const Pictures = ({ item, detail, onLarge }: Pick<LaterProps, 'item' | 'detail' | 'onLarge'>) =>
   detail.pictures.length
@@ -224,7 +230,7 @@ function Rest({ item, detail, quality, folds = [], onFile }: LaterProps) {
   const now = Date.now()
   return html`<${PullRequests} prs=${item.prs} />
     <${FactoryChecks} prs=${item.prs} qualities=${quality} />
-    ${detail.brief ? html`<${BriefLater} brief=${detail.brief} draw=${withFiles(item, detail.files.attached, onFile)} />` : null}
+    ${detail.brief ? html`<${BriefLater} brief=${detail.brief} draw=${withFiles(detail.files.attached, onFile)} />` : null}
     ${
       detail.description
         ? html`<${Fold}
@@ -293,7 +299,7 @@ function QuestionDetails({
   part: QuestionPart
   item: BotItem
   detail: ItemDetail
-  onFile: OpenBeside
+  onFile: FileOpener
   onLarge: NotesHere['onLarge']
 }) {
   const { later } = briefParts(briefOf(part))
@@ -323,7 +329,9 @@ export function DetailsBeside({
   room,
   state,
   file,
+  notes,
   opened,
+  over,
   onFileClosed,
   onLeave,
   colors,
@@ -332,9 +340,13 @@ export function DetailsBeside({
   /** The group whose room it was raised in, by name. */
   room: string | null
   state: DetailState | undefined
-  file: QuestionFile | null
+  /** The file open in their place, and the notes of its item. */
+  file: OpenFile | null
+  notes: NotesHere
   /** Changes as the details are opened anew: they start at their top then, with their folds as asked. */
   opened: string
+  /** There is no room beside the card: only the file is there, over the panel. */
+  over: boolean
   onFileClosed: () => void
   /** Escape: the keyboard goes back to the card. */
   onLeave: () => void
@@ -343,8 +355,9 @@ export function DetailsBeside({
   const detail = state?.status === 'ready' ? state.detail : null
   const parts = detail && detail.decisions.length > 1 ? detail.parts?.parts : undefined
   const whole = detail && wholeOf(detail)
-  const body =
-    !detail || !whole
+  const body = over
+    ? null
+    : !detail || !whole
       ? state?.status === 'failed'
         ? null
         : html`<div class="skeleton small" role="status" aria-label=${t().panel.loadingItem}></div>`
@@ -385,27 +398,46 @@ export function DetailsBeside({
                 onLarge=${props.onLarge}
               /><${Rest} key=${`rest ${detail.questionId}`} item=${item} detail=${detail} ...${props} />`
   return html`<section class="evidence" aria-label=${t().turn.details}>
-    <div class="ev-head">
-      <${ItemNumber} number=${item.number} /><${NamePill}
-        name=${item.bot}
-        label=${room ? t().panel.inGroup(item.bot, room) : item.bot}
-        colors=${colors}
-      />
-      <b class="clamp2">${item.title}</b>
-    </div>
-    ${file ? html`<${FileBeside} key=${`file ${file.name}`} item=${item} file=${file} onClosed=${onFileClosed} />` : null}
-    <div
-      key=${opened}
-      class="ev-body"
-      tabindex="-1"
-      hidden=${file !== null}
-      onKeyDown=${(event: KeyboardEvent) => {
-        if (event.key !== 'Escape') return
-        event.stopPropagation()
-        onLeave()
-      }}
-    >
-      ${body}
-    </div>
+    ${
+      over
+        ? null
+        : html`<div class="ev-head">
+            <${ItemNumber} number=${item.number} /><${NamePill}
+              name=${item.bot}
+              label=${room ? t().panel.inGroup(item.bot, room) : item.bot}
+              colors=${colors}
+            />
+            <b class="clamp2">${item.title}</b>
+          </div>`
+    }
+    ${
+      file
+        ? html`<${FileView}
+            key=${`file ${itemKey(item)} ${file.file.name}`}
+            beside=${!over}
+            item=${item}
+            here=${notes}
+            open=${file}
+            onClosed=${onFileClosed}
+          />`
+        : null
+    }
+    ${
+      over
+        ? null
+        : html`<div
+            key=${opened}
+            class="ev-body"
+            tabindex="-1"
+            hidden=${file !== null}
+            onKeyDown=${(event: KeyboardEvent) => {
+              if (event.key !== 'Escape') return
+              event.stopPropagation()
+              onLeave()
+            }}
+          >
+            ${body}
+          </div>`
+    }
   </section>`
 }

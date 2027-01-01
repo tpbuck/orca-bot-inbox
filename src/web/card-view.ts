@@ -29,8 +29,9 @@ import {
   type Draft
 } from './drafts'
 import type { QuestionFile } from '../files'
-import { evidenceLabel, Later, wholeOf, Why } from './evidence-view'
-import { withoutFileLines } from './files-view'
+import type { Note } from '../notes'
+import { evidenceLabel, Later, mayMark, questionOfFile, wholeOf, Why } from './evidence-view'
+import { withoutFileLines, type FileOpener } from './files-view'
 import { SmallPictures } from './pictures-view'
 import { Icon } from './icon'
 import { answerField } from './keyboard'
@@ -49,10 +50,12 @@ export type QuickState = 'pending' | 'sending' | 'sent' | { error: string }
 export type MergeActions = { entries: MergeEntry[]; onStep: (pr: MergeablePr, step: MergeStep) => void }
 
 /** Where the details of a card are, by the room the panel has: in a column of their own, or in the card by a press. */
-export type EvidenceHere =
+export type EvidenceHere = {
+  /** Opens a file of a card for the question it is marked for there. */
+  onFile: (file: QuestionFile, question: Note['question'] | null) => void
+} & (
   | {
       beside: true
-      onFile: (file: QuestionFile) => void
       /** Brings the pictures into view there. */
       onPictures: () => void
       /** The keyboard goes there. */
@@ -61,6 +64,7 @@ export type EvidenceHere =
       onQuestion: (index: number) => void
     }
   | { beside: false; open: boolean; onToggle: () => void }
+)
 
 const dayLabel = (at: number) => t().dayLabel(at)
 
@@ -506,7 +510,10 @@ export function Detail({
   const fits = goesOn ? (inBoxes ? repliesIn(goesOn, detail.decisions) : answersOf(goesOn)).length : 0
   const label = asksNow || evidence.beside ? evidenceLabel(item, inBoxes ? wholeOf(shown) : shown) : null
   const later = !evidence.beside && (evidence.open || !asksNow)
-  const onFile = evidence.beside ? evidence.onFile : null
+  const onFile: FileOpener = {
+    over: !evidence.beside,
+    open: (file) => evidence.onFile(file, questionOfFile(shown, file))
+  }
   // in the card, the evidence opens under the replies: the picture pressed comes into view
   const showPicture = () => {
     if (evidence.beside) return evidence.onPictures()
@@ -531,7 +538,7 @@ export function Detail({
     here=${notes}
     asked=${asks.map((_, index) => noted(index))}
     next=${replaced ? detail.questionId : null}
-    pictures=${detail.pictures.length > 0}
+    pictures=${mayMark(detail)}
     resting=${resting}
   />`
   // while none of its questions is open, under what was answered

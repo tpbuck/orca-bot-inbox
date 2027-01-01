@@ -74,12 +74,12 @@ export const fileType = (file: string): FileType | null => typeIn<FileType>(TYPE
 
 /** Past this size a text is not read: far more than a person reads, and still drawn at once. */
 export const MAX_TEXT_BYTES = 1024 * 1024
-/** Past this size a web page, which holds its pictures, is not read: what a picture may have. */
-export const MAX_PAGE_BYTES = 10 * 1024 * 1024
+/** Past this size a web page is not read: it holds its pictures, and the panel stands still for most of a second as one this large opens. */
+export const MAX_PAGE_BYTES = 25 * 1024 * 1024
 export const maxFileBytes = (type: FileType) => (type === 'text/html' ? MAX_PAGE_BYTES : MAX_TEXT_BYTES)
 
-/** One file of the question, as its card names it. */
-export type QuestionFile = { id: string; name: string; type: FileType }
+/** One file of the question, as its card names it, and when it was attached: two of one name are told apart by that. */
+export type QuestionFile = { id: string; name: string; type: FileType; at?: number }
 /** A file with where it is; the panel never gets the path. Orca records no size for it. */
 export type AttachedFile = QuestionFile & { path: string }
 
@@ -87,14 +87,15 @@ export type AttachedFile = QuestionFile & { path: string }
 const ATTACHED = /@"((?:\\"|[^"]){1,4000})"|@([^\s"]{1,4000})/g
 const IN_STORE = /^(?:[/\\]|[A-Za-z]:[/\\]).*[/\\]agent-session-attachments[/\\][^/\\]+[/\\][^/\\]+$/
 
-function filesOf(event: RawEvent): AttachedFile[] {
+export function filesOf(event: RawEvent): AttachedFile[] {
   const text = event.data?.text
   if (typeof text !== 'string') return []
   const paths = [...text.matchAll(ATTACHED)].map(([, quoted, bare]) => quoted?.replaceAll('\\"', '"') ?? bare!)
+  const at = typeof event.at === 'number' ? { at: event.at } : {}
   return [...new Set(paths)].flatMap((path, index) => {
     const attachment = IN_STORE.test(path) ? attachmentOf(path, path.startsWith('/') ? '/' : '\\') : null
     const type = attachment && fileType(attachment.file)
-    return type ? [{ id: `${String(event.id)}-f${index}`, name: label(attachment.file), type, path }] : []
+    return type ? [{ id: `${String(event.id)}-f${index}`, name: label(attachment.file), type, path, ...at }] : []
   })
 }
 

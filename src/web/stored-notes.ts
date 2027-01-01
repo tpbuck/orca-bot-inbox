@@ -9,6 +9,7 @@ import {
   isRemoved,
   joinedNotes,
   lockedNotes,
+  notesRemoving,
   ofLate,
   putNote,
   removedAt,
@@ -171,7 +172,7 @@ function notesKeeper(setDrafts: SetDrafts, changed: () => void) {
         // one another panel removed is known to be
         const gone = (before.get(item) ?? [])
           .filter((note) => !ids.has(note.id) && !isRemoved(note, knownOf(item).removed))
-          .map((note) => [note.id, removedAt(note, Date.now())] as const)
+          .map((note) => [note.id, removedAt(note, note.removing ?? Date.now())] as const)
         const still = Object.entries(removedOf(item)).filter(([id]) => !ids.has(id))
         removed.set(item, Object.fromEntries([...still, ...gone]))
         if (isBehind(item)) void save(item)
@@ -211,6 +212,10 @@ export function useStoredNotes(drafts: Drafts, setDrafts: SetDrafts, sendings: r
     /** Puts the note, or changes it: not before the item's notes are read, nor while it is sent. */
     put: (item: ItemKey, note: Note) => {
       if (isOpen(item)) setDrafts((all) => putNote(all, item, note, Date.now(), locked))
+    },
+    /** Begins to remove notes, or takes that back. */
+    removing: (item: ItemKey, ids: readonly string[], isOn: boolean) => {
+      if (isOpen(item)) setDrafts((all) => notesRemoving(all, item, ids, isOn, Date.now(), locked))
     },
     remove: (item: ItemKey, id: string) => {
       if (isOpen(item)) setDrafts((all) => removeNote(all, item, id, locked))

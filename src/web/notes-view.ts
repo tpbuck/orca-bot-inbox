@@ -4,7 +4,7 @@ import { html, useRef, useState } from '../vendor/preact.mjs'
 import { plainText } from '../detail'
 import { t } from '../i18n'
 import { itemKey } from '../items'
-import { MAX_NOTE, type Note, type Place } from '../notes'
+import { claimText, MAX_NOTE, type Note, type Place } from '../notes'
 import type { Picture } from '../pictures'
 import type { NoteSending } from '../protocol'
 import { clock } from '../stall'
@@ -60,7 +60,16 @@ export const noteField = (id: string) => `note ${id}`
 const px = Math.round
 export const placeText = ({ x, y, w, h }: Place): string =>
   w && h ? t().notes.box(px(x), px(y), px(w), px(h)) : t().notes.at(px(x), px(y))
-const where = ({ file, place }: DraftNote) => `${file.name}, ${placeText(place)}`
+/** The file and the place: what the page calls it, in its words, or where it is. */
+const where = ({ file, place, claim }: DraftNote) => {
+  const what = claim && claimText(claim)
+  const called = what ? [`${t().marks.calls(what)}${claim!.path ? ` ["${claim!.path}"]` : ''}`] : []
+  const above = [
+    ...(claim?.under ? [t().marks.under(claim.under)] : []),
+    ...(claim?.count ? [t().marks.numbered(claim.count)] : [])
+  ]
+  return [file.name, ...(called.length || above.length ? [...above, ...called] : [placeText(place)])].join(', ')
+}
 /** What all of the notes have in common, or null. */
 const shared = <T>(notes: readonly DraftNote[], of: (note: DraftNote) => T): T | null =>
   new Set(notes.map(of)).size === 1 ? of(notes[0]!) : null

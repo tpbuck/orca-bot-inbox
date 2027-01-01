@@ -19,6 +19,8 @@ const NAS_SERVER = 'nas'
 export const PART_BYTES = 510 * 1024
 /** Files read whole and not yet sent to the last part, kept at most. */
 const MAX_HELD = 3
+/** They are let go once no part of any was asked for this long: what one was for was closed before all of it came. */
+const KEPT_MS = 60_000
 
 /** One word for the remote shell, whatever it holds: ssh hands its arguments to a shell as text. */
 const quoted = (word: string) => `'${word.replaceAll("'", `'\\''`)}'`
@@ -38,6 +40,7 @@ const missing: Refusal = { state: 'unshown', reason: 'missing' }
 
 /** What a failed ssh read means: ssh exits with 255 when it cannot connect, and gives no code when stopped at its time limit. */
 function nasRefusal(error: unknown): Refusal {
+  if (error instanceof CommandError && error.timedOut) return { state: 'slow' }
   const code = error instanceof CommandError ? error.exitCode : null
   if (code === null || code === 255) return { state: 'unreachable' }
   return code === NO_COPY ? { state: 'waiting' } : missing
@@ -55,9 +58,11 @@ type Ssh = (args: string[]) => Promise<Buffer>
  * one left, so a large one costs one read.
  */
 function inParts<A extends { path: string }>(
-  whole: (attachment: A, server: string | null) => Promise<{ type: string; data: Buffer } | Refusal>
+  whole: (attachment: A, server: string | null) => Promise<{ type: string; data: Buffer } | Refusal>,
+  keptMs = KEPT_MS
 ) {
   const held = new Map<string, { type: string; data: Buffer }>()
+  let letGo: ReturnType<typeof setTimeout> | undefined
   return async (attachment: A, server: string | null, part: number): Promise<PicturePart> => {
     const key = `${server ?? ''} ${attachment.path}`
     const read = (part > 0 && held.get(key)) || (await whole(attachment, server))
@@ -68,6 +73,8 @@ function inParts<A extends { path: string }>(
     held.delete(key)
     if (part < parts - 1) held.set(key, read)
     if (held.size > MAX_HELD) held.delete(held.keys().next().value!)
+    clearTimeout(letGo)
+    if (held.size) letGo = setTimeout(() => held.clear(), keptMs).unref()
     const slice = read.data.subarray(part * PART_BYTES, (part + 1) * PART_BYTES)
     return { state: 'read', type: read.type, data: slice.toString('base64'), parts }
   }
@@ -129,10 +136,12 @@ async function readUpTo(path: string, limit: number): Promise<Buffer | null> {
  */
 export function fileReader({
   ssh,
-  folder = join(orcaUserData(), 'agent-session-attachments')
+  folder = join(orcaUserData(), 'agent-session-attachments'),
+  keptMs
 }: {
   ssh: Ssh
   folder?: string
+  keptMs?: number
 }) {
   return inParts(async ({ path }: Pick<AttachedFile, 'path'>, server) => {
     const type = fileType(path)
@@ -151,5 +160,5 @@ export function fileReader({
     } catch (error) {
       return nasRefusal(error)
     }
-  })
+  }, keptMs)
 }

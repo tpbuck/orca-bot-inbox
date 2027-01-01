@@ -25,6 +25,8 @@ export type TurnLabel = {
   room?: string
   /** The part of its text that is left out last where room is short. */
   stays?: string
+  /** What its text begins with, which says enough where all of it has no room. */
+  brief?: string
   /** What else there is to know of a thread, which asks nothing of anybody. */
   more?: string[]
 }
@@ -118,19 +120,24 @@ function stalledLabel(
   return kind === 'no_reply' ? say('bot', strings.noReply(time(at))) : say('unknown', strings.quiet(quietFor(at, now)))
 }
 
-/** The notes that are not sent, or may not have arrived, in words; null when there are none. */
-const notesText = (all: readonly NotesLeft[]): string | null => {
+/** The notes that are not sent, or may not have arrived, in words and how many they are; null when there are none. */
+const notesText = (all: readonly NotesLeft[]): { words: string; count: string } | null => {
   const sum = (of: keyof NotesLeft) => all.reduce((count, one) => count + one[of], 0)
   const [unsent, unknown] = [sum('unsent'), sum('unknown')]
-  return join(unsent ? t().marks.onRow(unsent) : null, unknown ? t().marks.doubtOnRow(unknown) : null) || null
+  if (!unsent && !unknown) return null
+  return {
+    words: join(unsent ? t().marks.onRow(unsent) : null, unknown ? t().marks.doubtOnRow(unknown) : null),
+    count: t().marks.count(unsent || unknown)
+  }
 }
 /**
  * The label with the notes that wait on the person. What they have to do beside comes first and is never left out. Where
  * somebody else has to act, the notes are theirs all the same, unless they set the item aside or its answer leaves now;
  * the tip, from the same label with its times in `full`, tells the two apart.
  */
-function withNotes(label: TurnLabel, words: string | null, staysAs: boolean, full = label): TurnLabel {
-  if (words === null) return { ...label, tip: full.tip }
+function withNotes(label: TurnLabel, notes: ReturnType<typeof notesText>, staysAs: boolean, full = label): TurnLabel {
+  if (notes === null) return { ...label, tip: full.tip }
+  const { words, count } = notes
   const isYours = label.who === 'you'
   const added = {
     ...label,
@@ -145,7 +152,10 @@ function withNotes(label: TurnLabel, words: string | null, staysAs: boolean, ful
         })
   }
   if (isYours) return { ...added, tip: join(full.tip, words) }
-  return { ...(staysAs ? added : say('you', words)), tip: `${t().marks.waitForYou(words)}\n${full.text}` }
+  return {
+    ...(staysAs ? added : { ...say('you', words), brief: t().whose.leads.you + count }),
+    tip: `${t().marks.waitForYou(words)}\n${full.text}`
+  }
 }
 /** It is set aside, or its answer leaves in a moment: the label goes on saying so. */
 const isAside = (item: BotItem, held: Held, now: number) => held.leaving || isSnoozed(item, now)
@@ -162,8 +172,8 @@ export const itemLabel = (item: BotItem, held: Held, now: number): TurnLabel =>
 /** All there is to say of an item of several, on a line of its own. */
 function inFull(item: BotItem, held: Held, now: number): string {
   const label = labelLess(item, held, now, clock)
-  const words = notesText([held.notes])
-  if (words === null) return label.text
+  const words = notesText([held.notes])?.words
+  if (words === undefined) return label.text
   return label.who === 'you' ? join(label.text, words) : `${label.text}. ${t().marks.waitForYou(words)}`
 }
 

@@ -18,6 +18,8 @@ export class MountedNode {
   oninput = null
   onchange = null
   onload = null
+  onwheel = null
+  onfocus = null
   onpointerdown = null
   onmousedown = null
   onpointermove = null
@@ -111,7 +113,7 @@ export class MountedNode {
     }
     for (const node of [...way].reverse()) reach(node, this.nameOf(type, true))
     for (const node of way) reach(node, type)
-    if (type === 'keydown' && fields.key === 'Escape' && !prevented) this.closest('dialog')?.close()
+    if (type === 'keydown' && fields.key === 'Escape' && !prevented) this.closest('dialog')?.cancel()
     return !stopped
   }
   /** Whether a selector picks it: tags, classes, `[name="value"]`, one inside another, and lists of these. */
@@ -183,12 +185,17 @@ export class MountedNode {
   scrollIntoView() {}
   /** A `dialog`, open over the page with the keyboard on its first button until `close`, which tells it closed. */
   open = false
+  private isModal = false
   showModal() {
-    this.open = true
+    this.open = this.isModal = true
     this.all('button')[0]?.focus()
   }
+  /** Escape: one that is not over the page stays. */
+  private cancel() {
+    if (this.isModal) this.close()
+  }
   close() {
-    this.open = false
+    this.open = this.isModal = false
     this.send('close')
   }
   querySelector(match: string): MountedNode | null {

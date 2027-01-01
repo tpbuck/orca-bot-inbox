@@ -170,6 +170,9 @@ export async function run(command: string, args: string[], input?: string, timeo
   return (await runForBytes(command, args, input, timeoutMs)).toString('utf8')
 }
 
+/** The most a command may print: more than the largest file read over ssh (`MAX_PAGE_BYTES`). */
+const MAX_OUTPUT_BYTES = 32 * 1024 * 1024
+
 /** `run` for a command whose output is a file's bytes, kept as they are. */
 export function runForBytes(command: string, args: string[], input?: string, timeoutMs = 20_000): Promise<Buffer> {
   return new Promise((resolve, reject) => {
@@ -180,7 +183,7 @@ export function runForBytes(command: string, args: string[], input?: string, tim
       args,
       {
         timeout: timeoutMs,
-        maxBuffer: 16 * 1024 * 1024,
+        maxBuffer: MAX_OUTPUT_BYTES,
         env: withPath(process.env, buildPath()),
         encoding: 'buffer'
       },

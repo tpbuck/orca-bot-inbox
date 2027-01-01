@@ -227,7 +227,7 @@ test('a file attached to the question is named in its text and told of apart, wi
   assert.equal(told.explanation, 'The plan: plan.md')
   assert.deepEqual(
     told.files,
-    { attached: [{ id: 'e1-f0', name: 'plan.md', type: 'text/markdown' }], names: [], on: null },
+    { attached: [{ id: 'e1-f0', name: 'plan.md', type: 'text/markdown', at: 1 }], names: [], on: null },
     'one that asks nothing keeps the file its card names'
   )
 })
@@ -268,7 +268,7 @@ test("the current question's own files are to open, by an id and never a path; a
     'NAS'
   )
   assert.deepEqual(detail.files, {
-    attached: [{ id: 'e1-f0', name: 'plan.md', type: 'text/markdown' }],
+    attached: [{ id: 'e1-f0', name: 'plan.md', type: 'text/markdown', at: 1 }],
     names: ['beds.pdf', 'older.md'],
     on: 'NAS'
   })

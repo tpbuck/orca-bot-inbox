@@ -32,8 +32,9 @@ export const STYLES = `
 * { box-sizing: border-box; }
 ::-webkit-scrollbar { width: 10px; }
 ::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--muted-fg) 30%, transparent); border: 3px solid transparent; border-radius: 999px; background-clip: padding-box; }
-/* the scrollbar has its room, shown or not: the page is as wide when a list makes it longer */
-html { scrollbar-gutter: stable; }
+/* the scrollbar has its room, shown or not: the page is as wide when a list makes it longer. The gutter alone keeps
+   none where the system lays its scrollbars over the page, though the one drawn here takes room there too */
+html { scrollbar-gutter: stable; overflow-y: scroll; }
 html, body { margin: 0; background: var(--surface); color: var(--fg); }
 body { font: 12px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
 button, select { font: inherit; color: inherit; }
@@ -229,6 +230,10 @@ li.expanded .item .title { font-size: 13px; font-weight: 600; }
 pre.large-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; line-height: 1.5; }
 .large-page { flex: 1; min-height: 0; width: 100%; border: 1px solid var(--border); background: #fff; color-scheme: light; }
 .large-stage { position: relative; }
+/* a page and the layer over it: what is scrolled away of the marks is not drawn, and nothing scrolls but the page */
+.mark-frame { flex: 1; position: relative; display: flex; min-height: 0; border: 1px solid var(--border); }
+.mark-frame .large-page { border: 0; }
+.mark-frame .mark-layer { overflow: clip; }
 /* the card behind grows with its notes: a scroll bar that comes with that would take room from the picture */
 html:has(dialog.large[open]) { overflow: hidden; }
 .large-why { margin: auto; padding: 24px 12px; font-size: 12.5px; text-align: center; }
@@ -245,6 +250,12 @@ html:has(dialog.large[open]) { overflow: hidden; }
 .note-pin:focus-visible { outline: none; }
 .note-pin.gone b, .mark-n.gone { background: #6b6b73; }
 .note-pin.gone.box { border-color: #6b6b73; }
+.note-pin.elsewhere.box { border-style: dashed; }
+.note-pin.elsewhere b { border-style: dashed; border-color: #18181b; }
+/* the page shows something else there now: a press on the place is for that, so the number stands out of it */
+.note-pin.changed b { left: var(--left); top: var(--top); border-style: dashed; border-color: #18181b; }
+.note-pin.changed.box { border-style: dashed; background: none; }
+.note-pin.changed:not(.box)::before { content: ''; position: absolute; left: -6px; top: -6px; width: 12px; height: 12px; box-sizing: border-box; border: 2px dashed #c81e5b; border-radius: 50%; box-shadow: 0 0 0 1px #fff; pointer-events: none; }
 .mark-cross { position: absolute; width: 0; height: 0; pointer-events: none; }
 .mark-cross::before, .mark-cross::after { content: ''; position: absolute; background: #c81e5b; box-shadow: 0 0 0 1px #fff; }
 .mark-cross::before { left: -12px; top: -1px; width: 24px; height: 2px; }
@@ -252,6 +263,11 @@ html:has(dialog.large[open]) { overflow: hidden; }
 .note-box { position: absolute; z-index: 3; box-sizing: border-box; padding: 9px 10px; border: 1px solid var(--input); border-radius: 8px; background: var(--surface); color: var(--fg); box-shadow: 0 8px 24px rgb(0 0 0 / .4); cursor: default; pointer-events: auto; }
 .note-box p { margin: 0; display: flex; align-items: center; gap: 8px; font-size: 12px; }
 .note-at span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.note-box .note-claim { display: block; margin-top: 3px; overflow-wrap: anywhere; }
+.note-claim span { display: block; }
+.note-claim span:not(.muted)::first-letter { text-transform: uppercase; }
+.note-box .note-other { display: block; margin-top: 3px; font-weight: 600; }
+.note-claim .muted { font-size: 11px; }
 .note-box .note-said { display: block; max-height: 140px; margin: 7px 0; overflow: auto; overflow-wrap: anywhere; white-space: pre-wrap; }
 .note-box textarea { box-sizing: border-box; width: 100%; max-height: 140px; margin: 7px 0; padding: 6px 8px; border: 1px solid var(--input); border-radius: 6px; background: transparent; color: var(--fg); font: inherit; font-size: 12.5px; resize: none; field-sizing: content; }
 .note-box textarea:focus { outline: 2px solid var(--ring); outline-offset: 0; }
@@ -774,8 +790,8 @@ li:hover:not([data-at-hand]) > :is(.row-undo:not(.gone), .line-acts) { cursor: d
 li:hover:not([data-at-hand]) :is(.line-acts, .rows > li, .row-end) > .nudge:not(:focus-visible), li:hover:not([data-at-hand]) > .line > .clear:not(:focus-visible) { opacity: .35; cursor: default; }
 li:hover:not([data-at-hand]) > .row-undo:not(.gone, :focus-visible), li:hover:not([data-at-hand]) > .line-acts > .icon-button:not(:focus-visible) { opacity: .35; cursor: default; }
 li:hover:not([data-at-hand]) > .line-acts > .icon-button:not(:focus-visible)::after { display: none; }
-/* a button for an aimed press alone, which slid under the pointer or came to mean something else there: it takes none, and shows the one it did not take */
-[data-aimed]:not(.item):hover:not([data-at-hand], :focus-visible, :disabled) { opacity: .35; cursor: default; }
+/* a button for an aimed press alone, which slid under the pointer or came to mean something else there: it takes none, and shows the one it did not take. The number of a mark just made is under the pointer anyway, and is not dimmed for it */
+[data-aimed]:not(.item, .note-pin):hover:not([data-at-hand], :focus-visible, :disabled) { opacity: .35; cursor: default; }
 [data-aimed][data-refused]:hover:not([data-at-hand]) { opacity: .5; outline: 2px dashed var(--ring); outline-offset: -2px; cursor: not-allowed; }
 /* a row stays readable under the pointer, and shows a key that came too soon for what it is about now */
 .item[data-aimed][data-refused]:hover:not([data-at-hand]) { opacity: 1; }
@@ -800,6 +816,8 @@ li:hover:not([data-at-hand]) > .line-acts > .icon-button:not(:focus-visible)::af
 .ev-body:focus, .open-file:focus { outline: none; }
 .ev-body[hidden] { display: none; }
 .open-file { flex: 1; display: flex; flex-direction: column; gap: 8px; min-width: 0; min-height: 0; padding: 10px 14px 14px; }
+dialog.open-file { position: static; width: auto; max-width: none; height: auto; max-height: none; margin: 0; border: 0; background: none; color: inherit; }
+.side.over, .side.over > .evidence { display: contents; }
 .side-none { margin: 0; padding: 14px 16px; border: 1px dashed var(--border); border-radius: 10px; font-size: 12.5px; }
 /* for the keyboard: it shows once Tab reaches it */
 .to-details:not(:focus) { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
