@@ -37,11 +37,12 @@ export type Draft = {
   /** Until when an answer in it is taken to be on its way from the panel that gave it, for the others. */
   leaving?: number
   at: number
-  /** Which change of this item's drafts it is, by the clock but always later than the one before: of two the newer counts. */
-  rev?: number
+  /** Which changes are in it, so that two panels know whether one goes on from the other (kept-drafts.ts). */
+  by?: Version
 }
+/** By panel, when it made the last of its changes that is in there. */
+export type Version = Record<string, number>
 export type Drafts = Record<ItemKey, Draft>
-export const revOf = (draft: Draft): number => draft.rev ?? draft.at
 
 /** What a panel's message to the store may weigh, less some room for the rest of the message. */
 export const STORED_BYTES = 56 * 1024
@@ -493,6 +494,11 @@ const isLists = (value: unknown) =>
   typeof value === 'object' &&
   !Array.isArray(value) &&
   Object.values(value).every((one) => Array.isArray(one) && one.every(isText))
+export const isVersion = (value: unknown): value is Version =>
+  !!value &&
+  typeof value === 'object' &&
+  Object.keys(value).length > 0 &&
+  Object.values(value).every((at) => typeof at === 'number')
 const isDraft = (value: unknown): value is Draft => {
   const one = value as Partial<Draft> | null
   return (
@@ -509,7 +515,8 @@ const isDraft = (value: unknown): value is Draft => {
     (one.moved === undefined || one.moved === null || isText(one.moved)) &&
     (one.unused === undefined || (Array.isArray(one.unused) && one.unused.every(isText))) &&
     (one.stays === undefined || one.stays === true) &&
-    [one.gone, one.leaving, one.rev].every((at) => at === undefined || typeof at === 'number') &&
+    [one.gone, one.leaving].every((at) => at === undefined || typeof at === 'number') &&
+    (one.by === undefined || isVersion(one.by)) &&
     typeof one.at === 'number'
   )
 }

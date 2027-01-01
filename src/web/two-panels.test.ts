@@ -202,7 +202,7 @@ test(
       [`${BOT}#1`]: {
         ...stored(on)!,
         held: { 'Ask 1?': 'half a sentence' },
-        rev: Date.now() + 1,
+        by: { other: Date.now() + 1, ...stored(on)!.by },
         leaving: Date.now() + 400
       }
     })
@@ -217,12 +217,12 @@ test(
   'a choice taken back gives each panel exactly what was there',
   both(async (on, b) => {
     await on.type('Only by the pond')
-    const { rev: _, ...before } = stored(on)!
+    const { by: _, ...before } = stored(on)!
     on.root.querySelector(`button.item[data-key="${BOT}#1"]`)!.press()
     await on.settle()
     await on.press('Reply Yes to Garden Builder')
     await on.press('Undo sending Yes')
-    const { rev: __, ...after } = stored(on)!
+    const { by: __, ...after } = stored(on)!
     assert.deepEqual(after, before)
     for (const root of [on.root, b]) await openIn(on, root)
     assert.deepEqual([inField(on.root), inField(b)], ['Only by the pond', 'Only by the pond'])

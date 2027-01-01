@@ -301,7 +301,8 @@ const fromOther = (typed: string, at = Date.now(), number = 1): Draft => ({
   typed: { [`Ask ${number}?`]: typed },
   reopened: null,
   changed: [],
-  at
+  at,
+  by: { other: at }
 })
 const MEANWHILE: Record<string, { saved: (mine: Draft) => Record<string, Draft>; then: Record<number, string[]> }> = {
   'words on another item': {
@@ -311,7 +312,7 @@ const MEANWHILE: Record<string, { saved: (mine: Draft) => Record<string, Draft>;
   'that words were removed': {
     saved: (mine) => ({
       [`${BOT}#1`]: mine,
-      removed: { [`${BOT}#3`]: { upTo: Date.now() + 1_000, at: Date.now() } } as never
+      removed: { [`${BOT}#3`]: { by: { '': Date.now() + 1_000 }, at: Date.now() } } as never
     }),
     then: { 1: [WORDS], 3: [] }
   },

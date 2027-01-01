@@ -9,22 +9,25 @@ import {
   NO_KEPT,
   stampDrafts,
   storedForm,
+  versionOf,
   type KeptDrafts
 } from './kept-drafts'
 
 const KEY = 'Cofounder#7'
 const ASKS = [{ question: 'Path?', replies: [{ label: 'Yes', recommended: true }] }]
-const typed = (words: string, rev: number, fields: Partial<Draft> = {}): Draft => ({
-  ...startDraft('q1', ASKS, rev),
+/** As an earlier panel left it at that time. */
+const typed = (words: string, at: number, fields: Partial<Draft> = {}): Draft => ({
+  ...startDraft('q1', ASKS, at),
   typed: { 'Path?': words },
-  rev,
   ...fields
 })
 const kept = (drafts: Drafts, fields: Partial<KeptDrafts> = {}): KeptDrafts => ({ ...NO_KEPT, drafts, ...fields })
 const wordsIn = ({ drafts }: Pick<KeptDrafts, 'drafts'>, key = KEY) => drafts[key]?.typed['Path?']
 
+let panels = 0
 /** A panel on a store it shares: `change` is what the person does in it, `sync` its next read and write. */
 function panelOn(store: { value: unknown }) {
+  const me = `panel${panels++}`
   let mine = NO_KEPT
   let known: Drafts | null = null
   let syncedAt = 0
@@ -37,12 +40,13 @@ function panelOn(store: { value: unknown }) {
     draft: (key = KEY) => mine.drafts[key],
     change: (next: Draft | null, now: number, key = KEY) => {
       const { [key]: _, ...others } = mine.drafts
-      mine = stampDrafts(mine, next ? { ...others, [key]: next } : others, now)
+      mine = stampDrafts(mine, next ? { ...others, [key]: next } : others, now, me)
     },
     /** What the board says, which both panels hear. */
-    told: (next: Drafts) => (mine = stampDrafts(mine, next, null)),
-    sync: (now: number) => {
-      const all = joinDrafts({ mine, theirs: keptFrom(store.value), known, syncedAt, leaving })
+    told: (next: Drafts) => (mine = stampDrafts(mine, next, null, me)),
+    /** `stored` is what it read, when another wrote since. */
+    sync: (now: number, stored = store.value) => {
+      const all = joinDrafts({ mine, theirs: keptFrom(stored), known, syncedAt, leaving })
       const next = storedForm(all.store)
       mine = all.here
       known = all.known
@@ -111,8 +115,8 @@ test('what is taken back with Undo stays back, also once the other panel heard o
   a.change(before, 300)
   for (const one of [b, a, b]) one.sync(300)
   for (const one of [a.draft()!, b.draft()!, stored().drafts[KEY]!]) {
-    const { rev: _, ...draft } = one
-    const { rev: __, ...was } = before
+    const { by: _, ...draft } = one
+    const { by: __, ...was } = before
     assert.deepEqual(draft, was)
   }
 })
@@ -228,10 +232,10 @@ test('what was removed is remembered for the latest ones only, and a panel that 
 test('a note changed on a draft leaves its words as old as they were', () => {
   const words = typed('Words', 100)
   const notes = [{ id: 'a' }] as never
-  const noted = stampDrafts(kept({ [KEY]: words }), { [KEY]: { ...words, notes } }, 900)
-  assert.equal(noted.drafts[KEY]!.rev, 100)
-  const gone = stampDrafts(noted, { [KEY]: { ...startDraft(null, [], 900), notes } }, 950)
-  assert.equal(gone.removed[KEY]!.upTo, 100)
+  const noted = stampDrafts(kept({ [KEY]: words }), { [KEY]: { ...words, notes } }, 900, 'me')
+  assert.deepEqual(versionOf(noted.drafts[KEY]!), versionOf(words))
+  const gone = stampDrafts(noted, { [KEY]: { ...startDraft(null, [], 900), notes } }, 950, 'me')
+  assert.deepEqual(gone.removed[KEY]!.by, versionOf(words))
   const all = joinDrafts({
     mine: gone,
     theirs: kept({ [KEY]: words }),
@@ -245,9 +249,9 @@ test('a note changed on a draft leaves its words as old as they were', () => {
 })
 
 test('the store of before is read, and what is odd in it is left out', () => {
-  const { rev: _, ...old } = typed('Words', 100)
-  assert.equal(wordsIn(keptFrom({ [KEY]: old })), 'Words')
-  for (const removed of [null, 3, { [KEY]: 4 }, { [KEY]: { upTo: 'x', at: 1 } }])
+  assert.equal(wordsIn(keptFrom({ [KEY]: typed('Words', 100) })), 'Words')
+  for (const by of [3, { a: 'x' }]) assert.deepEqual(keptFrom({ [KEY]: { ...typed('Words', 100), by } }).drafts, {})
+  for (const removed of [null, 3, { [KEY]: 4 }, { [KEY]: { by: { a: 'x' }, at: 1 } }, { [KEY]: { by: null, at: 1 } }])
     assert.deepEqual(keptFrom({ removed }).removed, {})
   assert.deepEqual(keptFrom(null), NO_KEPT)
 })
@@ -281,4 +285,34 @@ test('what is typed and sent or cleared before the first read takes none of the 
     go(a)
     assert.deepEqual([wordsIn(keptFrom(store.value)), a.words()], ['Kept', 'Kept'])
   }
+})
+
+test('of two saves in the same instant the one written over is not lost, however much was written since', () => {
+  const { store, a, b, stored } = two('By the')
+  const read = store.value
+  b.change(typed('By the pond', 0), 300)
+  b.sync(300, read)
+  // the other had read the store before that, and changed its own copy by itself
+  a.change({ ...a.draft()!, stays: true }, 400)
+  a.sync(400, read)
+  a.change({ ...a.draft()!, changed: ['Path?'] }, 410)
+  a.sync(410)
+  for (const one of [b, a, b]) one.sync(500)
+  assert.deepEqual([wordsIn(stored()), a.words(), b.words()], Array(3).fill('By the pond'))
+})
+
+test('a draft that many panels wrote in knows the latest of them, and is still newer than all before', () => {
+  const store = { value: {} as unknown }
+  const first = panelOn(store)
+  first.change(typed('One', 0), 100)
+  first.sync(100)
+  for (let at = 1; at <= 12; at++) {
+    const next = panelOn(store)
+    next.sync(100 * at)
+    next.change(typed(`Panel ${at}`, 0), 100 * at + 50)
+    next.sync(100 * at + 60)
+  }
+  assert.ok(Object.keys(keptFrom(store.value).drafts[KEY]!.by!).length <= 5)
+  first.sync(9_000)
+  assert.equal(first.words(), 'Panel 12')
 })

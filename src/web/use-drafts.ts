@@ -11,6 +11,8 @@ const DRAFTS_KEY = 'drafts'
 
 /** `drawn` is called as the drafts change, or how they stand with the store. */
 function draftsKeeper(drawn: () => void) {
+  /** This page among all that change the drafts. */
+  const me = crypto.randomUUID().slice(0, 8)
   let mine = NO_KEPT
   /** What the store held when it was last read or written here; null before it was read. */
   let known: Drafts | null = null
@@ -82,8 +84,8 @@ function draftsKeeper(drawn: () => void) {
   return {
     drafts: () => mine.drafts,
     /** Changes them: by the person, or by what the board says. */
-    change: (change: (all: Drafts) => Drafts) => changedTo(stampDrafts(mine, change(mine.drafts), Date.now())),
-    follow: (change: (all: Drafts) => Drafts) => changedTo(stampDrafts(mine, change(mine.drafts), null)),
+    change: (change: (all: Drafts) => Drafts) => changedTo(stampDrafts(mine, change(mine.drafts), Date.now(), me)),
+    follow: (change: (all: Drafts) => Drafts) => changedTo(stampDrafts(mine, change(mine.drafts), null, me)),
     close: () => void (isClosed = true),
     /** Joins them with the store. */
     save: () => save(),

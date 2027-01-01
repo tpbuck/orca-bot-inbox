@@ -10,15 +10,16 @@ import {
   draftsFrom,
   fitted,
   isSetAside,
-  revOf,
+  isVersion,
   STORED_BYTES,
   within,
   type Draft,
-  type Drafts
+  type Drafts,
+  type Version
 } from './drafts'
 
-/** That what was begun on an item was sent or removed: every draft of it up to that change is gone. It holds no words. */
-type Removal = { upTo: number; at: number }
+/** That what was begun on an item was sent or removed: every draft is gone that has no change but those in `by`. It holds no words. */
+type Removal = { by: Version; at: number }
 export type KeptDrafts = {
   drafts: Drafts
   removed: Record<ItemKey, Removal>
@@ -29,29 +30,54 @@ export const NO_KEPT: KeptDrafts = { drafts: {}, removed: {}, forgot: 0 }
 /** How many removals are remembered, the latest ones. */
 export const MAX_REMOVED = 50
 
-const upTo = ({ removed }: Pick<KeptDrafts, 'removed'>, key: ItemKey) => removed[key]?.upTo ?? -Infinity
-const keysOf = (...all: Record<ItemKey, unknown>[]) => [...new Set(all.flatMap((one) => Object.keys(one)))]
+/** In place of the panels left out of a version: it has all that any panel changed up to then. */
+const ANY = ''
+/** How many panels a version names, the latest ones. */
+const MAX_PANELS = 4
+
+/** Which changes are in the draft. One that an earlier version of the panel stored knows only when it was written. */
+export const versionOf = (draft: Draft): Version => draft.by ?? { [ANY]: draft.at }
+/** Every change of `b` is in `a` too. */
+const has = (a: Version, b: Version) => {
+  const upTo = (panel: string) => Math.max(a[panel] ?? -Infinity, a[ANY] ?? -Infinity)
+  return Object.entries(b).every(([panel, at]) => upTo(panel) >= at)
+}
+const latestIn = (version: Version) => Math.max(...Object.values(version))
+const revOf = (draft: Draft) => latestIn(versionOf(draft))
+/** The changes of all of them. */
+function versionOfAll(...all: Version[]): Version {
+  const entries = keysOf(...all)
+    .map((panel): [string, number] => [panel, Math.max(...all.map((one) => one[panel] ?? -Infinity))])
+    .sort(([, a], [, b]) => b - a)
+  const named = entries.filter(([panel]) => panel !== ANY)
+  const rest = [...named.slice(MAX_PANELS), ...entries.filter(([panel]) => panel === ANY)]
+  return {
+    ...Object.fromEntries(named.slice(0, MAX_PANELS)),
+    ...(rest.length ? { [ANY]: Math.max(...rest.map(([, at]) => at)) } : {})
+  }
+}
+const keysOf = (...all: Record<string, unknown>[]) => [...new Set(all.flatMap((one) => Object.keys(one)))]
 
 /**
- * The drafts as they are now, each change with its place in time, and what was begun and is no longer as removed.
- * `now` is null for what the board says, which every panel hears: it makes no draft newer than it is. A removal goes as
- * far as what was seen here, so that it takes nothing another panel wrote since.
+ * The drafts as they are now, each change marked as one of the panel `me`, and what was begun and is no longer as
+ * removed: only what was seen here, so that nothing goes that another panel wrote since. `now` is null for what the
+ * board says, which every panel hears: that is no change of anyone's.
  */
-export function stampDrafts(before: KeptDrafts, next: Drafts, now: number | null): KeptDrafts {
+export function stampDrafts(before: KeptDrafts, next: Drafts, now: number | null, me: string): KeptDrafts {
   const changed = keysOf(before.drafts, next).filter((key) => before.drafts[key] !== next[key])
   if (!changed.length) return before
   const drafts = { ...next }
   const removed = { ...before.removed }
   for (const key of changed) {
     const [was, draft] = [before.drafts[key], next[key]]
-    if (begun(was) && !begun(draft)) {
-      const last = Math.max(revOf(was), upTo(before, key))
-      removed[key] = { upTo: last, at: Math.max(now ?? was.at, last) }
-    }
+    const seen = was ? versionOf(was) : (removed[key]?.by ?? {})
+    if (begun(was) && !begun(draft)) removed[key] = { by: seen, at: now ?? latestIn(seen) }
     if (!draft) continue
-    const isNewer = now !== null && !(was && sameButNotes(was, draft))
-    const rev = isNewer ? Math.max(now, (was ? revOf(was) : 0) + 1, upTo(before, key) + 1) : revOf(was ?? draft)
-    drafts[key] = { ...draft, rev }
+    const isOwn = now !== null && !(was && sameButNotes(was, draft))
+    // later than all before, also once the clock was set back
+    const by = isOwn ? versionOfAll(seen, { [me]: Math.max(now, latestIn({ ...seen, [me]: 0 }) + 1) }) : was?.by
+    const { by: _, ...rest } = draft
+    drafts[key] = by ? { ...rest, by } : rest
   }
   return { ...before, drafts, removed }
 }
@@ -83,7 +109,8 @@ function textOfBoth(older: string, newer: string, common: string): string {
  * it is not on wait in its field as no answer, as with a bot that asks something else.
  */
 function ofBoth(one: Draft, two: Draft, common: Draft | undefined): Draft {
-  const [older, newer] = revOf(one) < revOf(two) ? [one, two] : [two, one]
+  const isFirst = revOf(one) === revOf(two) ? asText(one) < asText(two) : revOf(one) < revOf(two)
+  const [older, newer] = isFirst ? [one, two] : [two, one]
   // words left over from an answer join the question that is open, not the other way round
   const [base, other] = newer.question === null && older.question !== null ? [older, newer] : [newer, older]
   const from =
@@ -103,7 +130,7 @@ function ofBoth(one: Draft, two: Draft, common: Draft | undefined): Draft {
     typed,
     ...(moved ? { moved } : {}),
     ...(unused.length ? { unused } : {}),
-    rev: revOf(newer) + 1
+    by: versionOfAll(versionOf(one), versionOf(two))
   }
 }
 
@@ -132,14 +159,13 @@ export function joinDrafts({
   leavingThere: ItemKey[]
 } {
   const removed = { ...mine.removed }
-  for (const [key, one] of Object.entries(theirs.removed)) if (one.upTo >= upTo(mine, key)) removed[key] = one
-  const forgot = Math.max(mine.forgot, theirs.forgot)
-  /** The draft, unless it was removed. One that was not seen where it was removed is newer than that, whatever its time. */
-  const leftOf = (key: ItemKey, draft: Draft | undefined, isUnseen: boolean): Draft | undefined => {
-    if (!begun(draft)) return undefined
-    if (revOf(draft) > upTo({ removed }, key)) return draft
-    return isUnseen ? { ...draft, rev: upTo({ removed }, key) + 1 } : undefined
+  for (const [key, { by, at }] of Object.entries(theirs.removed)) {
+    const own = removed[key]
+    removed[key] = own ? { by: versionOfAll(own.by, by), at: Math.max(own.at, at) } : { by, at }
   }
+  const forgot = Math.max(mine.forgot, theirs.forgot)
+  const leftOf = (key: ItemKey, draft: Draft | undefined): Draft | undefined =>
+    begun(draft) && !(removed[key] && has(removed[key].by, versionOf(draft))) ? draft : undefined
   const here: Drafts = {}
   const store: Drafts = {}
   const nowKnown: Drafts = {}
@@ -152,16 +178,11 @@ export function joinDrafts({
       return fitted(until === undefined ? rest : { ...rest, leaving: until })
     }
     const was = known?.[key]
-    const isNew = (draft: Draft | undefined) => !!draft && (!was || revOf(draft) > revOf(was))
-    const there = leftOf(
-      key,
-      theirs.drafts[key],
-      isNew(theirs.drafts[key]) && revOf(theirs.drafts[key]!) > upTo(theirs, key)
-    )
+    const there = leftOf(key, theirs.drafts[key])
     const isChanged = !!own && !(was && isSameStored(toStore(own), was))
     // so long asleep that its removal may be forgotten: unchanged here and no longer stored, it is gone
     const isForgotten = !there && !!was && !isChanged && syncedAt < forgot
-    const ours = isForgotten ? undefined : leftOf(key, own, isNew(own))
+    const ours = isForgotten ? undefined : leftOf(key, own)
     // notes were once stored in the drafts
     const old = theirs.drafts[key]?.notes
     const notes = old ? joinedNotes(unremoved(own?.notes), unremoved(old)).notes : own?.notes
@@ -171,17 +192,18 @@ export function joinDrafts({
       if (!draft) return
       store[key] = nowKnown[key] = toStore(draft)
     }
-    if (ours && there && until !== undefined && isNew(there) && !isSameStored(there, was)) {
+    const isOver = !!ours && !!there && has(versionOf(ours), versionOf(there))
+    const isUnder = !!ours && !!there && has(versionOf(there), versionOf(ours))
+    if (ours && there && until !== undefined && !isOver) {
       here[key] = own!
-      // newer than what leaves, so that it stays once that has
-      store[key] = { ...there, rev: Math.max(revOf(there), revOf(own!) + 1) }
+      store[key] = there
       if (was) nowKnown[key] = was
       continue
     }
     if (!ours || !there) keep(ours ?? there)
-    else if (revOf(ours) === revOf(there)) keep(isChanged || isSameStored(there, was) ? ours : there)
-    else if (isNew(ours) && isNew(there)) keep(ofBoth(ours, there, was))
-    else keep(revOf(ours) > revOf(there) ? ours : there)
+    // the same changes, but that the board said something since
+    else if (isOver && isUnder) keep(isChanged || isSameStored(there, was) ? ours : there)
+    else keep(isOver ? ours : isUnder ? there : ofBoth(ours, there, was))
     if (known && until === undefined && there?.leaving !== undefined && there.leaving !== was?.leaving)
       leavingThere.push(key)
   }
@@ -210,7 +232,7 @@ export function storedForm({ drafts, removed, forgot }: KeptDrafts): Record<stri
 export function keptFrom(stored: unknown): KeptDrafts {
   const { removed, forgot } = (stored ?? {}) as Partial<Record<'removed' | 'forgot', unknown>>
   const isRemoval = (one: unknown): one is Removal =>
-    typeof (one as Removal | null)?.upTo === 'number' && typeof (one as Removal).at === 'number'
+    isVersion((one as Removal | null)?.by) && typeof (one as Removal).at === 'number'
   return {
     drafts: draftsFrom(stored),
     removed:

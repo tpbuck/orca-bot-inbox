@@ -143,8 +143,8 @@ export function stillKept(drafts: Drafts, board: Read): Drafts {
 
 /** The two differ in their notes at most. */
 export const sameButNotes = (a: Draft, b: Draft): boolean => {
-  const { notes: _, rev: __, ...one } = a
-  const { notes: ___, rev: ____, ...other } = b
+  const { notes: _, by: __, ...one } = a
+  const { notes: ___, by: ____, ...other } = b
   return JSON.stringify(one) === JSON.stringify(other)
 }
 
