@@ -260,6 +260,18 @@ export async function panel(
     // the panel reads the board again every few minutes, which no test waits for; its clock runs by `pass`
     setInterval: (run: () => void, ms: number) => (ms <= 60_000 && ticks.add(run), run),
     clearInterval: (run: () => void) => void ticks.delete(run),
+    /** Told of an element once it is drawn, and of each resize of the panel after. */
+    ResizeObserver: class {
+      private resized: { dispose: () => void } | null = null
+      constructor(private tell: () => void) {}
+      observe() {
+        setTimeout(this.tell)
+        this.resized ??= listen('window resize', this.tell)
+      }
+      disconnect() {
+        this.resized?.dispose()
+      }
+    },
     CSS: { escape: (text: string) => text },
     orca: { plugin: { on: listen, request: orca.request }, host: { call: orca.call } }
   }

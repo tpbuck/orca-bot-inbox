@@ -70,24 +70,30 @@ export class MountedNode {
   removeEventListener(type: string) {
     delete this.listeners[type]
   }
+  /** The element, then each around it. */
+  private get way(): MountedNode[] {
+    return [this, ...(this.parentNode?.way ?? [])]
+  }
   /** Presses the element: the click reaches it, then each element around it, as in a browser. */
   press() {
-    for (let node: MountedNode | null = this; node; node = node.parentNode)
-      node.listeners.click?.call(node, { type: 'click', target: this })
+    const { way } = this
+    for (const node of way)
+      node.listeners.click?.call(node, { type: 'click', target: this, currentTarget: node, composedPath: () => way })
   }
   /** Sends the element an event of the type, which goes up through the elements around it until one stops it; whether none did. Escape then closes the dialog it is in, as a browser does. */
   send(type: string, fields: Record<string, unknown> = {}): boolean {
     let stopped = false
     let prevented = false
+    const { way } = this
     const event = {
       type,
       target: this,
+      composedPath: () => way,
       preventDefault: () => (prevented = true),
       stopPropagation: () => (stopped = true),
       ...fields
     }
-    for (let node: MountedNode | null = this; node && !stopped; node = node.parentNode)
-      node.listeners[type]?.call(node, event)
+    for (const node of way) if (!stopped) node.listeners[type]?.call(node, { ...event, currentTarget: node })
     if (type === 'keydown' && fields.key === 'Escape' && !prevented) this.closest('dialog')?.close()
     return !stopped
   }
