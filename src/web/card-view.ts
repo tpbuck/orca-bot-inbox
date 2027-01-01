@@ -162,6 +162,7 @@ export function Detail({
   room,
   state,
   openNote,
+  chatNote,
   quick,
   answers,
   draft: kept,
@@ -184,6 +185,8 @@ export function Detail({
   room: string | null
   state: DetailState | undefined
   openNote: string | null
+  /** That the chat could not be opened: told by its button. */
+  chatNote: string | null
   /** The answer given from this panel, while it waits out its undo delay, leaves, or is refused. */
   quick: QuickState | undefined
   answers: Answer[] | undefined
@@ -843,7 +846,7 @@ export function Detail({
       }
       ${
         item.chatId
-          ? html`<button class="act" onClick=${onOpenChat}>
+          ? html`<button class="act" data-aimed="chat" onClick=${onOpenChat}>
               <${Icon} name="chat" size=${13} />${room ? strings.openGroupChat(room) : strings.openChatOf(item.bot)}
             </button>`
           : null
@@ -861,7 +864,7 @@ export function Detail({
               </button>`
             : null
       }
-      ${foot}
+      ${foot} ${chatNote ? html`<p class="note chat-note" role="status">${chatNote}</p>` : null}
     </div>
     ${later ? html`<${Later} item=${item} detail=${inBoxes ? wholeOf(shown) : shown} quality=${quality} folds=${folds} onFile=${onFile} onLarge=${notes.onLarge} />` : null}
     ${

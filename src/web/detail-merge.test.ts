@@ -82,6 +82,7 @@ function card(
       room: null,
       state: { status: 'ready', detail },
       openNote: null,
+      chatNote: null,
       quick: undefined,
       answers: undefined,
       onAnswer: (answers: { reply: string }[]) => asked.push(`answer ${answers.map((one) => one.reply).join()}`),

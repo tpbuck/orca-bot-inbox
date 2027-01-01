@@ -2,8 +2,10 @@
 // too, and the home folder is empty, so nothing of this machine is read and nothing leaves it.
 import { mockHost, mountWorker, type MockHostOptions, type TestWorker } from 'orca/testing'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { execFile } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
+import { promisify } from 'node:util'
 import type { Board } from './protocol'
 import { itemKey } from './items'
 import { waitingPrs } from './merge'
@@ -24,12 +26,18 @@ const waits = new Set<ReturnType<typeof setTimeout>>()
 const home = mkdtempSync(join(tmpdir(), 'bot-inbox-'))
 process.once('exit', () => rmSync(home, { recursive: true, force: true }))
 
+const FIRST_START = '--first-start'
 function script(name: string, body: string): string {
   const file = join(home, name)
-  writeFileSync(file, `#!/bin/sh\n${body}\n`)
+  writeFileSync(file, `#!/bin/sh\n[ "$1" = ${FIRST_START} ] && exit\n${body}\n`)
   chmodSync(file, 0o755)
   return file
 }
+/**
+ * Starts a stand-in once, for nothing. macOS checks a program newly written before its first start, which takes
+ * seconds while other programs run their tests: the waits of a test are for the worker alone.
+ */
+const startsOnce = (file: string) => promisify(execFile)(file, [FIRST_START])
 const answer = (name: string, result: unknown) =>
   writeFileSync(join(home, `${name}.json`), JSON.stringify({ ok: true, result }))
 
@@ -55,6 +63,14 @@ export function listBots(bots: { name: string; server?: string }[], unreachable:
 /** The open items of a bot as `orca bot item list` gives them; null when they can't be read. */
 export const listItems = (bot: string, items: unknown[] | null) =>
   items ? answer(bot, { items, nextCursor: null }) : rmSync(join(home, `${bot}.json`), { force: true })
+/**
+ * A bot's running chats as `orca bot chats` gives them, on this computer or on the paired server given, each in
+ * a workspace there (`folder:<id>`) as `orca agent list` names it. Replaces what was listed there before.
+ */
+export function listChats(bot: string, chats: { id: string; home: boolean }[], server = 'here'): void {
+  answer(`chats-${server}-${bot}`, { bot, chats: chats.map((chat) => ({ ...chat, closed: false })) })
+  answer(`agents-${server}`, { agents: chats.map(({ id }) => ({ orcaSessionId: id, worktreeId: `folder:${id}` })) })
+}
 /** One item as `orca bot item show` gives it, on this computer or on the paired server given. */
 export const showsItem = (number: number, item: unknown, server = 'here', events: unknown[] = []) =>
   answer(`show-${server}-${number}`, { item, events })
@@ -110,9 +126,8 @@ export async function startWorker({
 > = {}): Promise<TestWorker> {
   answer('none', { items: [], nextCursor: null })
   if (!existsSync(join(home, 'environments.json'))) answer('environments', { environments: [] })
-  script('ssh', ssh)
-  script('gh', gh)
-  process.env.ORCA_CLI_COMMAND = script(
+  const others = [script('ssh', ssh), script('gh', gh)]
+  const orca = script(
     'orca',
     `cd "${home}"
 on=$ORCA_ENVIRONMENT
@@ -135,14 +150,17 @@ case "$*" in
 'bot list'*) [ "$on" = here ] && exec cat bots.json; exec cat "bots-$on.json" ;;
 *done,canceled*) exec cat none.json ;;
 'bot item list'*) exec cat "$bot.json" ;;
+'bot chats'*) [ -f "chats-$on-$bot.json" ] && exec cat "chats-$on-$bot.json"; echo '{"ok":true,"result":{"bot":"'"$bot"'","chats":[]}}' ;;
 'bot item show'*) exec cat "show-$on-$4.json" ;;
 'plugin list'*) echo '{"ok":true,"result":{"plugins":[{"pluginKey":"example.bot-inbox"}]}}' ;;
 'plugin open'*) echo "$*" >> opened.log; echo '{"ok":true,"result":{}}' ;;
-'agent list'*) echo '{"ok":true,"result":{"agents":[]}}' ;;
+'agent list'*) [ -f "agents-$on.json" ] && exec cat "agents-$on.json"; echo '{"ok":true,"result":{"agents":[]}}' ;;
 'orchestration send'*) printf '%s\\0' "$*" >> sent.log; echo '{"ok":true,"result":{}}' ;;
 *) exit 1 ;;
 esac`
   )
+  await Promise.all([orca, ...others].map(startsOnce))
+  process.env.ORCA_CLI_COMMAND = orca
   process.env.HOME = home
   process.env.ORCA_USER_DATA_PATH = home
   process.env.PATH = [home, realEnv.PATH].join(delimiter)
