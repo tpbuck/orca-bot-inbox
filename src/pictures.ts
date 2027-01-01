@@ -112,15 +112,16 @@ function commentsAt(events: RawEvent[], at: number): RawEvent[] {
 /** The pictures of the question the item asks now. */
 export const questionPictures = (raw: RawPictures): AttachedPicture[] => questionComments(raw).flatMap(picturesOf)
 
-/** When a picture was attached, and when the last one of its name was since; null for what Orca does not say. */
+/** When a picture, or what `attachedIn` gives, was attached, and when the last one of its name was since; null for what Orca does not say. */
 export function attachedAt(
   events: RawEvent[] | undefined,
-  { id, name }: Picture
+  { id, name }: Picture,
+  attachedIn: (event: RawEvent) => readonly Picture[] = picturesOf
 ): { at: number | null; newer: number | null } {
   const all = inTime({ events })
   const from = all.findIndex((event) => String(event.id) === id.slice(0, id.lastIndexOf('-')))
   const since = from < 0 ? [] : all.slice(from + 1)
-  const newer = since.filter((event) => botComment(event) && picturesOf(event).some((one) => one.name === name)).at(-1)
+  const newer = since.filter((event) => botComment(event) && attachedIn(event).some((one) => one.name === name)).at(-1)
   return { at: (all[from]?.at as number | undefined) ?? null, newer: (newer?.at as number | undefined) ?? null }
 }
 

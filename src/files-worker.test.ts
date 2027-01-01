@@ -50,7 +50,7 @@ test('a file attached here or on the NAS is named with its item and read on its 
   ] as const) {
     const at = { number, bot, server }
     const { files }: ItemDetail = await worker.request('item.show', at)
-    assert.deepEqual(files, { attached: [{ id: 'e1-f0', name, type }], names: [], on: server })
+    assert.deepEqual(files, { attached: [{ id: 'e1-f0', name, type, at: 1 }], names: [], on: server })
     const read: PicturePart = await worker.request('item.file', { ...at, id: 'e1-f0', part: 0 })
     assert.equal(read.state, 'read')
     if (read.state === 'read') assert.match(Buffer.from(read.data, 'base64').toString(), text)

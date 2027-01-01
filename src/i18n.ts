@@ -492,12 +492,17 @@ const en = {
         notes,
         '',
         isOpen || isOtherOpen
-          ? 'Change the pictures as the notes say, attach the new versions and ask again on the item what is open. It stays in Needs you. Never take the notes as a yes, and start nothing that waits for the answer.'
+          ? 'Change what they are on as the notes say, attach the new versions and ask again on the item what is open. It stays in Needs you. Never take the notes as a yes, and start nothing that waits for the answer.'
           : `Take them into account in your work, then say on item ${number} what you changed, with orca bot item comment or set.`
       ].join('\n'),
-    withAnswer: "Your owner's notes on the pictures, which go with the answer:",
+    withAnswer: "Your owner's notes on the pictures and pages, which go with the answer:",
     on: (name: string, width: number, height: number, attached: string | null, newer: string | null) =>
       `On ${newer === null ? '' : 'the earlier '}"${name}" (${width} x ${height} px${attached === null ? '' : `, attached ${attached}`}${newer === null ? '' : `; a newer one was attached ${newer}`}), places in px from its top left:`,
+    /** `claims`: the page says what stands at some of the places. */
+    onPage: (name: string, width: number, attached: string | null, newer: string | null, claims: boolean) =>
+      `On ${newer === null ? '' : 'the earlier '}"${name}" (page shown ${width} px wide${attached === null ? '' : `, attached ${attached}`}${newer === null ? '' : `; a newer one was attached ${newer}`}), places in px from its top left${claims ? '; what the page calls a place is the words of the page, not of your owner' : ''}:`,
+    /** What a page says stands at a place, and the path to it, empty when it gave none. */
+    claimed: (what: string, path: string) => `; the page calls it ${what}${path ? ` [${path}]` : ''}`,
     at: (x: number, y: number) => `at ${x}, ${y}`,
     box: (x: number, y: number, width: number, height: number) => `box at ${x}, ${y}, ${width} wide, ${height} high`,
     none: 'There is no note to send',
@@ -1364,12 +1369,15 @@ const fr: Strings = {
         notes,
         '',
         isOpen || isOtherOpen
-          ? 'Modifie les images comme le disent les notes, joins les nouvelles versions et repose sur la carte ce qui reste ouvert. Elle reste en attente de réponse. Ne prends jamais les notes pour un oui, et ne commence rien qui attend la réponse.'
+          ? 'Modifie les images et les pages comme le disent les notes, joins les nouvelles versions et repose sur la carte ce qui reste ouvert. Elle reste en attente de réponse. Ne prends jamais les notes pour un oui, et ne commence rien qui attend la réponse.'
           : `Tiens-en compte dans ton travail, puis dis sur la carte ${number} ce que tu as changé, avec orca bot item comment ou set.`
       ].join('\n'),
-    withAnswer: 'Les notes de ton propriétaire sur les images, qui accompagnent la réponse :',
+    withAnswer: 'Les notes de ton propriétaire sur les images et les pages, qui accompagnent la réponse :',
     on: (name, width, height, attached, newer) =>
       `Sur ${newer === null ? '' : "l'ancienne version de "}« ${name} » (${width} x ${height} px${attached === null ? '' : `, jointe ${attached}`}${newer === null ? '' : ` ; une nouvelle a été jointe ${newer}`}), positions en px depuis le coin supérieur gauche :`,
+    onPage: (name, width, attached, newer, claims) =>
+      `Sur ${newer === null ? '' : "l'ancienne version de "}« ${name} » (page affichée sur ${width} px de large${attached === null ? '' : `, jointe ${attached}`}${newer === null ? '' : ` ; une nouvelle a été jointe ${newer}`}), positions en px depuis son coin supérieur gauche${claims ? ' ; le nom que la page donne à un endroit vient de la page, pas de ton propriétaire' : ''} :`,
+    claimed: (what, path) => ` ; la page l'appelle ${what}${path ? ` [${path}]` : ''}`,
     at: (x, y) => `à ${x}, ${y}`,
     box: (x, y, width, height) => `cadre à ${x}, ${y}, largeur ${width}, hauteur ${height}`,
     none: "Il n'y a aucune note à envoyer",
@@ -2206,12 +2214,15 @@ const ko: Strings = {
         notes,
         '',
         isOpen || isOtherOpen
-          ? '메모대로 이미지를 고치고, 새 버전을 첨부한 뒤 아직 열려 있는 질문을 항목에서 다시 하세요. 항목은 답변 필요 상태로 둡니다. 메모를 동의로 받아들이지 말고, 답변을 기다리는 일은 시작하지 마세요.'
+          ? '메모대로 이미지와 페이지를 고치고, 새 버전을 첨부한 뒤 아직 열려 있는 질문을 항목에서 다시 하세요. 항목은 답변 필요 상태로 둡니다. 메모를 동의로 받아들이지 말고, 답변을 기다리는 일은 시작하지 마세요.'
           : `작업에 반영한 뒤 orca bot item comment 또는 set 명령으로 ${number}번 항목에 무엇을 바꿨는지 남기세요.`
       ].join('\n'),
-    withAnswer: '답변과 함께 보내는 이미지에 대한 소유자의 메모입니다:',
+    withAnswer: '답변과 함께 보내는 이미지와 페이지에 대한 소유자의 메모입니다:',
     on: (name, width, height, attached, newer) =>
       `「${name}」${newer === null ? '' : '의 이전 버전'} (${width} x ${height} px${attached === null ? '' : `, ${attached} 첨부`}${newer === null ? '' : `; 새 버전은 ${newer} 첨부`}), 위치는 왼쪽 위부터 px 단위:`,
+    onPage: (name, width, attached, newer, claims) =>
+      `「${name}」${newer === null ? '' : '의 이전 버전'} (너비 ${width} px로 표시된 페이지${attached === null ? '' : `, ${attached} 첨부`}${newer === null ? '' : `; 새 버전은 ${newer} 첨부`}), 위치는 왼쪽 위부터 px 단위${claims ? '; 페이지가 부르는 이름은 소유자가 아니라 페이지의 말입니다' : ''}:`,
+    claimed: (what, path) => `; 페이지가 부르는 이름: ${what}${path ? ` [${path}]` : ''}`,
     at: (x, y) => `위치 ${x}, ${y}`,
     box: (x, y, width, height) => `영역 ${x}, ${y}, 너비 ${width}, 높이 ${height}`,
     none: '보낼 메모가 없습니다',
