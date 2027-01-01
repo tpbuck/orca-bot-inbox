@@ -681,7 +681,10 @@ const en = {
     notAwake: (item: string, why: string) => `${item}: still snoozed: ${why}`,
     nudged: (item: string, bot: string) => `${item}: ${bot} was nudged`,
     notNudged: (item: string, why: string) => `${item}: not nudged: ${why}`,
-    chatNotOpened: (item: string, line: string) => `${item}: ${line}`
+    chatNotOpened: (item: string, line: string) => `${item}: ${line}`,
+    /** Why a key did nothing: the keyboard went from one number to the other by itself. */
+    keyKept: (from: string, now: string, isOver: boolean) =>
+      `${isOver ? `${from} was closed. You are on ${now} now` : `You are on ${now} now, not on ${from}`}: press J, Tab or click before you answer.`
   },
   /** Who has to act on an item or a thread, and what for: the label at the end of its row. */
   whose: {
@@ -1562,7 +1565,9 @@ const fr: Strings = {
     notAwake: (item, why) => `${item} : toujours reportée : ${why}`,
     nudged: (item, bot) => `${item} : ${bot} a été relancé`,
     notNudged: (item, why) => `${item} : pas de relance : ${why}`,
-    chatNotOpened: (item, line) => `${item} : ${line}`
+    chatNotOpened: (item, line) => `${item} : ${line}`,
+    keyKept: (from, now, isOver) =>
+      `${isOver ? `${from} a été fermé. Vous êtes maintenant sur ${now}` : `Vous êtes maintenant sur ${now}, et non plus sur ${from}`} : appuyez sur J ou Tab, ou cliquez, avant de répondre.`
   },
   whose: {
     leads: {
@@ -2417,7 +2422,9 @@ const ko: Strings = {
     notAwake: (item, why) => `${item}: 아직 미뤄져 있습니다: ${why}`,
     nudged: (item, bot) => `${item}: ${bot}에게 재촉을 보냈습니다`,
     notNudged: (item, why) => `${item}: 재촉하지 못했습니다: ${why}`,
-    chatNotOpened: (item, line) => `${item}: ${line}`
+    chatNotOpened: (item, line) => `${item}: ${line}`,
+    keyKept: (from, now, isOver) =>
+      `${isOver ? `${from} 항목이 닫혔습니다. 지금은 ${now} 항목에 있습니다` : `지금은 ${from} 항목이 아니라 ${now} 항목에 있습니다`}. 답하기 전에 J나 Tab을 누르거나 클릭하세요.`
   },
   whose: {
     leads: { you: '내 차례: ', bot: '봇: ', else: '기다림: ', nobody: '할 일 없음: ', unknown: '알 수 없음: ' },

@@ -1,5 +1,5 @@
-// A key pressed just as what it acts on becomes another item or question does nothing, and shows it; a moment later,
-// and after anything the person did themselves, it acts at once.
+// A key pressed just as what it acts on becomes another item or question does nothing, and shows it. For a question that
+// lasts a moment, for an item until the person goes on, and after anything they did themselves it acts at once.
 import { assert, test } from 'orca/testing'
 import type { ItemDetail } from '../protocol'
 import { elementAt, type MountedNode } from './mounted'
@@ -102,12 +102,15 @@ for (const [key, acts] of [
   ['c', 'chat.open chat-2']
 ] as const)
   test(
-    `${key.toUpperCase()} pressed just as a thread goes on to its next item does nothing to that one, and does a moment later`,
+    `${key.toUpperCase()} pressed just as a thread goes on to its next item does nothing to that one, and does once the person goes on`,
     goesOn(async (on, goOn) => {
       await justAfter(on, goOn, () => on.key(key, row(on)))
       assert.deepEqual(did(on), [])
       assert.equal(on.root.all('[data-key-refused]').length, 1, 'it shows that the key was not taken')
       await on.settle(A_MOMENT)
+      await on.key(key, row(on))
+      assert.deepEqual(did(on), [], 'however late')
+      await on.key('ArrowLeft', row(on))
       assert.equal(on.root.all('[data-key-refused]').length, 0)
       await on.key(key, row(on))
       assert.deepEqual(did(on), [acts])
@@ -130,6 +133,9 @@ for (const key of ['Enter', ' ', 'ArrowRight'])
       await justAfter(on, goOn, press)
       assert.equal(isOpen(on), false)
       await on.settle(A_MOMENT)
+      await press()
+      assert.equal(isOpen(on), false, 'however late')
+      await on.key('ArrowLeft', row(on))
       await press()
       assert.equal(isOpen(on), true)
     })
