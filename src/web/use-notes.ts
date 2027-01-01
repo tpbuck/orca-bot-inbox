@@ -122,9 +122,6 @@ export function useNotes({
       }
     })
   }
-  /** No note of the item is still to be sent, on its way or in doubt. */
-  const allArrived = (key: ItemKey): boolean =>
-    of(key).every((note) => !note.text.trim() || standOf(note, sendingsNow()).is === 'sent')
   const left = (key: ItemKey): NotesLeft => notesLeft(of(key), sendingsNow())
   const isClosed = (item: Pick<PicturesOf, 'bot' | 'number'>) =>
     !!board && !board.items.some((one) => itemKey(one) === itemKey(item)) && wasRead(board, item.bot)
@@ -252,7 +249,6 @@ export function useNotes({
     reads: stored.reads,
     of,
     left,
-    allArrived,
     here,
     isClosed,
     /** The notes of closed items that are not known to have arrived: these items have no card. */

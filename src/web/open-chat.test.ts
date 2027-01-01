@@ -1,13 +1,11 @@
 // The button that opens the bot's chat, and the key C: what the card says when no chat could be opened, where, and for
 // how long. It is no error of an answer, so it stands by the button and never where a refused answer is told.
 import { assert, test } from 'orca/testing'
-import { wordsOf } from '../notes'
-import type { BotItem, NoteSending } from '../protocol'
+import type { BotItem } from '../protocol'
 import { ask, BOT, inEnglish, panel, type Panel, type World } from './whole-panel'
 
 const LABEL = "Open Garden Builder's chat"
-const ALONE = 'The chat could not be opened.'
-const LINE = `${ALONE} Your answers still reach Garden Builder.`
+const LINE = 'The chat could not be opened.'
 const one = (fields: Partial<BotItem> = {}) => ask(1, { chatId: 'c1', ...fields })
 const two = ask(2, { chatId: 'c2' })
 const lines = ({ root }: Panel) => root.all('.chat-note').map((line) => line.text)
@@ -46,15 +44,11 @@ onCard(
   }
 )
 
-onCard(
-  'an error of Orca stays readable there, without a word on answers, which may not arrive either',
-  { chatOpens: () => 'Orca server NAS is not answering' },
-  async (on) => {
-    await on.press(LABEL)
-    assert.deepEqual(lines(on), ['The chat could not be opened: Orca server NAS is not answering'])
-    assert.equal(on.root.all('.note.error').length, 0)
-  }
-)
+onCard('an error of Orca stays readable there', { chatOpens: () => 'Orca server NAS is not answering' }, async (on) => {
+  await on.press(LABEL)
+  assert.deepEqual(lines(on), ['The chat could not be opened: Orca server NAS is not answering'])
+  assert.equal(on.root.all('.note.error').length, 0)
+})
 
 let opens = false
 onCard('the line goes once a later press opens the chat', { chatOpens: () => opens }, async (on) => {
@@ -84,7 +78,7 @@ onCard(
       on.root.all('.decision .note.error').map((note) => note.text),
       ['The bot could not be reached']
     )
-    assert.deepEqual(lines(on), [ALONE], 'no word that answers arrive: this one did not')
+    assert.deepEqual(lines(on), [LINE])
   }
 )
 
@@ -94,64 +88,10 @@ const held = () => {
   return { until, release }
 }
 
-const leaving = held()
-onCard(
-  'nothing says that answers arrive while one is leaving',
-  { chatOpens: () => false, answersTake: leaving.until },
-  async (on) => {
-    await on.press(LABEL)
-    await on.press('Yes')
-    assert.deepEqual(lines(on), [ALONE], 'it can still be undone')
-    await on.settle(5_000)
-    assert.deepEqual(lines(on), [ALONE], 'it may not have arrived')
-    leaving.release()
-    await on.settle(100)
-  }
-)
-
-const note = {
-  id: 'a',
-  number: 1,
-  question: { id: 'q1', text: 'Ask 1?' },
-  file: { id: 'p1', name: 'Bed map' },
-  place: { x: 10, y: 20 },
-  size: { w: 800, h: 600 },
-  text: 'Wider'
-}
-const sending = (state: NoteSending['state']): NoteSending => ({
-  id: 's1',
-  number: 1,
-  bot: BOT,
-  server: null,
-  question: note.question,
-  notes: ['a'],
-  words: wordsOf([note]),
-  state,
-  at: Date.now()
-})
-for (const [what, sendings, line] of [
-  ['was not sent', [], ALONE],
-  ['is leaving', [sending('sending')], ALONE],
-  ['may not have arrived', [sending('unknown')], ALONE],
-  ['was sent', [sending('sent')], LINE]
-] as const)
-  onCard(
-    `with a note that ${what} the line says ${line === LINE ? 'that' : 'nothing of whether'} answers arrive`,
-    {
-      chatOpens: () => false,
-      sendings: () => [...sendings],
-      stored: [[`notes ${BOT}#1`, { notes: [note], removed: {} }]]
-    },
-    async (on) => {
-      await on.press(LABEL)
-      assert.deepEqual(lines(on), [line])
-    }
-  )
-
 onCard('C on a folded row, which has no button, tells it in the header', { chatOpens: () => false }, async (on) => {
   await on.key('c', rowOf(on, 2))
   assert.deepEqual(lines(on), [])
-  assert.deepEqual(said(on), [`Item 2: ${ALONE}`])
+  assert.deepEqual(said(on), [`Item 2: ${LINE}`])
 })
 
 const folded = (what: string, world: World, check: (on: Panel) => Promise<void>) =>
@@ -169,7 +109,7 @@ folded(
     const refusal = said(on)
     assert.match(refusal.join(), /not sent: The bot could not be reached/)
     await on.key('c', rowOf(on, 1))
-    assert.deepEqual(said(on), [...refusal, `Item 1: ${ALONE}`])
+    assert.deepEqual(said(on), [...refusal, `Item 1: ${LINE}`])
   }
 )
 
@@ -178,7 +118,7 @@ folded('and an answer that is leaving', {}, async (on) => {
   const before = said(on)
   assert.match(before.join(), /leaves in a few seconds/)
   await on.key('c', rowOf(on, 1))
-  assert.deepEqual(said(on), [...before, `Item 1: ${ALONE}`])
+  assert.deepEqual(said(on), [...before, `Item 1: ${LINE}`])
 })
 
 const slowly = held()
@@ -193,7 +133,7 @@ folded(
     slowly.release()
     await on.settle(100)
     assert.deepEqual(undo(), ['Undo snoozing 1, Item 1'])
-    assert.equal(said(on).at(-1), `Item 1: ${ALONE}`)
+    assert.equal(said(on).at(-1), `Item 1: ${LINE}`)
   }
 )
 
@@ -207,7 +147,7 @@ onCard(
     looking.release()
     await on.settle(100)
     assert.deepEqual(lines(on), [], 'it is no part of the new question')
-    assert.deepEqual(said(on), [`Item 1: ${ALONE}`])
+    assert.deepEqual(said(on), [`Item 1: ${LINE}`])
   }
 )
 

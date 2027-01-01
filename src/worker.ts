@@ -360,13 +360,18 @@ export async function localWorkspaceId(workspaceId: string, list?: ListWorkspace
   return row?.id ?? workspaceId
 }
 
-/** The bot's own running chats, on the computer it lives on, by id: its current Home Chat first. */
+/**
+ * The bot's own running chats, on the computer it lives on, by id: its current Home Chat first. Its seat in a
+ * group's room (`bot-group-member-…`) is none: that is the group's conversation.
+ */
 async function runningChatsOf(runner: Runner, bot: string, environment: Environment): Promise<unknown[]> {
   const { chats } = await cli<{ chats?: ({ id?: unknown; home?: unknown; closed?: unknown } | null)[] }>(
     runner,
     onServer(['bot', 'chats', '--bot', bot], environment)
   )
-  const running = listIn(chats).filter((chat) => chat?.closed !== true)
+  const running = listIn(chats).filter(
+    (chat) => chat?.closed !== true && !String(chat?.id).startsWith('bot-group-member-')
+  )
   return [...running.filter((chat) => chat?.home === true), ...running].map((chat) => chat?.id)
 }
 

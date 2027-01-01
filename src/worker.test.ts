@@ -281,10 +281,20 @@ test('with its Home Chat not listed another running chat of the same bot is show
   const opened: string[] = []
   const open = async (id: string) => void opened.push(id)
   const gone = { chatId: 'gone', bot: 'Garden Builder' }
-  const shown = { 'seed-home': 'folder:seeds', 'old-chat': 'folder:old', 'task-chat': 'folder:garden' }
+  const shown = {
+    'seed-home': 'folder:seeds',
+    'old-chat': 'folder:old',
+    'bot-group-member-1': 'folder:room',
+    'task-chat': 'folder:garden'
+  }
   const chats = {
     'Seed Keeper': [{ id: 'seed-home', home: true, closed: false }],
-    'Garden Builder': [{ id: 'old-chat', home: false, closed: true }, ...GARDEN_CHATS]
+    'Garden Builder': [
+      { id: 'old-chat', home: false, closed: true },
+      // its seat in a group's room: a conversation of the group
+      { id: 'bot-group-member-1', home: false, closed: false },
+      ...GARDEN_CHATS
+    ]
   }
   assert.deepEqual(await openChat(chatsRunner(shown, chats), open, gone), { opened: true })
   assert.deepEqual(opened, ['folder:garden'])
