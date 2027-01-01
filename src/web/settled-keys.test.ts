@@ -23,11 +23,14 @@ const goTo = async (on: Panel, element: MountedNode) => {
   await on.fire('document focusin', {})
   await on.settle(A_MOMENT)
 }
-/** The key, a few ms after the change was drawn. */
-const justAfter = async (change: Promise<void>, press: () => Promise<void>) => {
-  await new Promise<void>((done) => wait(done, 15))
+/** The key, as soon as the change is drawn on the row of the first thread. */
+const justAfter = async (on: Panel, change: () => Promise<void>, press: () => Promise<void>) => {
+  const about = () => `${row(on).attributes['data-key']} ${on.root.all('.detail')[0]?.attributes['data-asked']}`
+  const before = about()
+  const changing = change()
+  while (about() === before) await new Promise<void>((done) => wait(done, 1))
   await press()
-  await change
+  await changing
 }
 const working = { status: 'in_progress' as const, question: null, questionId: null, quickReply: null }
 const chat = (number: number) => ({ chatId: `chat-${number}` })
@@ -52,7 +55,7 @@ for (const [key, acts] of [
   test(
     `${key.toUpperCase()} pressed just as a thread goes on to its next item does nothing to that one, and does a moment later`,
     goesOn(async (on, goOn) => {
-      await justAfter(goOn(), () => on.key(key, row(on)))
+      await justAfter(on, goOn, () => on.key(key, row(on)))
       assert.deepEqual(did(on), [])
       assert.equal(on.root.all('[data-key-refused]').length, 1, 'it shows that the key was not taken')
       await on.settle(A_MOMENT)
@@ -75,7 +78,7 @@ for (const key of ['Enter', ' ', 'ArrowRight'])
         if (!kept && key !== 'ArrowRight') target.send('click', { detail: 0 })
         await on.settle()
       }
-      await justAfter(goOn(), press)
+      await justAfter(on, goOn, press)
       assert.equal(isOpen(on), false)
       await on.settle(A_MOMENT)
       await press()
@@ -97,8 +100,8 @@ test(
           await goTo(on, from())
           const before = repliesSent(on.asked).length
           decisions = [{ question: `Red ${before}?`, replies: REPLIES }]
-          const change = on.change([ask(1, { questionId: `q1-${before}`, activityAt: Date.now() })])
-          await justAfter(change, () => on.key('1', from()))
+          const change = () => on.change([ask(1, { questionId: `q1-${before}`, activityAt: Date.now() })])
+          await justAfter(on, change, () => on.key('1', from()))
           await on.settle(LEAVES)
           assert.equal(repliesSent(on.asked).length, before)
           await on.key('1', from())
