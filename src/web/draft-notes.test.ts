@@ -80,7 +80,7 @@ test('whatever a draft becomes, its notes stay, as they are now', () => {
   assert.deepEqual(gone, {})
 })
 
-test('the notes stay as their item is answered, moves on, is asked anew or closes, and their draft goes', () => {
+test('the notes stay as their item is answered, moves on, is asked anew or closes, and outlast their draft', () => {
   const answered = { yourAnswer: { at: NOW + 1, asked: 'q1', answers: [], noReply: false }, answeredAt: NOW + 1 }
   const boards = {
     answered: board([asking(answered)]),
@@ -94,8 +94,11 @@ test('the notes stay as their item is answered, moves on, is asked anew or close
     assert.deepEqual(textsIn(kept), ['Words a', 'Words b'], what)
     assert.equal(stillKept(kept, now), kept, `${what}: the same object once nothing goes`)
   }
-  const held = stillKept({ [KEY]: drafted({ held: { 'Path?': 'Yes' }, notes: [note('a')] }) }, boards.closed)
-  assert.deepEqual(held[KEY]!.held, {}, 'the answer begun goes with its item, as without notes')
+  const begun = drafted({ held: { 'Path?': 'Yes' }, notes: [note('a')] })
+  const held = stillKept({ [KEY]: begun }, boards.closed)
+  assert.deepEqual(held[KEY]!.held, { 'Path?': 'Yes' }, 'the answer begun waits for its item for a time')
+  const long = stillKept({ [KEY]: { ...begun, gone: NOW - 8 * 86_400_000 } }, boards.closed)
+  assert.deepEqual([long[KEY]!.held, textsIn(long)], [{}, ['Words a']], 'then it goes, as without notes')
 })
 
 test('a note goes from those to send only once the worker says it was sent', () => {

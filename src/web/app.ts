@@ -134,6 +134,7 @@ export function Row({
   onUndo,
   onFold,
   draft,
+  unsaved,
   onDraft,
   evidence,
   nudge,
@@ -175,6 +176,8 @@ export function Row({
   onUndo: () => void
   onFold: () => void
   draft: Draft | undefined
+  /** What was written or picked last is not stored. */
+  unsaved: boolean
   onDraft: (draft: Draft | null) => void
   evidence: EvidenceHere
   nudge: NudgeState | undefined
@@ -237,6 +240,7 @@ export function Row({
             onFold=${onFold}
             foot=${group ? acts : null}
             draft=${draft}
+            unsaved=${unsaved}
             onDraft=${onDraft}
             evidence=${evidence}
             snoozedHere=${snoozedHere}
@@ -264,6 +268,8 @@ type RowActions = {
   onFold: () => void
   isOpen: (item: BotItem) => boolean
   draft: (item: BotItem) => Draft | undefined
+  /** What was written or picked last in the cards is not stored. */
+  draftsUnsaved: boolean
   onDraft: (item: BotItem, draft: Draft | null) => void
   evidence: (item: BotItem) => EvidenceHere
   details: Record<ItemKey, DetailState>
@@ -327,6 +333,7 @@ function rowOf(
     onUndo=${() => actions.onUndo(item)}
     onFold=${actions.onFold}
     draft=${actions.draft(item)}
+    unsaved=${actions.draftsUnsaved}
     onDraft=${(draft: Draft | null) => actions.onDraft(item, draft)}
     evidence=${actions.evidence(item)}
     nudge=${actions.nudge(item)}
@@ -341,7 +348,8 @@ function rowOf(
 
 /**
  * A value kept in the plugin's store: read once, with what changed here meanwhile over it, then written as it changes.
- * Without the store it is only kept while the page is open. The third part says it was read, or can't be.
+ * Without the store it is only kept while the page is open. The third part says it was read, or can't be, the fourth
+ * that what changed last is not stored: it could not be read, or a write failed more than once.
  */
 function useStored<Value>(
   key: string,
@@ -352,7 +360,10 @@ function useStored<Value>(
 ) {
   const [value, setValue] = useState<Value>(none)
   const [state, setState] = useState<'loading' | 'ready' | 'unavailable'>('loading')
-  const save = useRef(lastWins((next: string) => orca.host.call('storage.set', { key, value: JSON.parse(next) })))
+  const [isFailing, setFailing] = useState(false)
+  const save = useRef(
+    lastWins((next: string) => orca.host.call('storage.set', { key, value: JSON.parse(next) }), setFailing)
+  )
   useEffect(() => {
     orca.host.call('storage.get', { key }).then(
       (stored) => {
@@ -370,7 +381,7 @@ function useStored<Value>(
     if (kept.current !== null && kept.current !== next) save.current(next)
     kept.current = next
   }, [value, state])
-  return [value, setValue, state !== 'loading'] as const
+  return [value, setValue, state !== 'loading', isFailing || state === 'unavailable'] as const
 }
 const NO_DRAFTS: Drafts = {}
 
@@ -476,8 +487,12 @@ export function App() {
   const [threadError, setThreadError] = useState<string | null>(null)
   // where the person is in the panel, and what they have begun to answer: read back when the page opens again
   const [place, setPlace, placeRead] = useStored<Place>(PLACE_KEY, NO_PLACE, placeFrom, mergedPlace)
-  const [drafts, setDrafts, draftsRead] = useStored<Drafts>(DRAFTS_KEY, NO_DRAFTS, draftsFrom, mergedDrafts, (all) =>
-    within(withoutNotes(all))
+  const [drafts, setDrafts, draftsRead, draftsUnsaved] = useStored<Drafts>(
+    DRAFTS_KEY,
+    NO_DRAFTS,
+    draftsFrom,
+    mergedDrafts,
+    (all) => within(withoutNotes(all))
   )
   /** The picture open over the panel. It stays with its question, whatever the bot asks meanwhile. */
   const [large, setLarge] = useState<Large | null>(null)
@@ -1625,6 +1640,7 @@ export function App() {
     labelOf,
     labelOfThread,
     draft: (item: BotItem) => drafts[itemKey(item)],
+    draftsUnsaved,
     onDraft: (item: BotItem, draft: Draft | null) => {
       setDraft(item, draft)
       sawCard(item, draft)
