@@ -833,9 +833,11 @@ main.wide { box-sizing: border-box; width: 100%; max-width: 2276px; height: 100v
 .wide .above { flex: none; display: flex; flex-direction: column; gap: 12px; max-height: 45%; overflow-y: auto; overscroll-behavior: contain; margin-top: -6px; padding-top: 6px; }
 .wide .above:empty { display: none; }
 .wide .above > * { flex: none; }
-.wide .turns { flex: 1; min-height: 0; display: grid; grid-template-columns: min(720px, 54%) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 32px; padding: 0; }
+.wide .turns { flex: 1; min-height: 0; display: grid; grid-template-columns: min(720px, 54%) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 32px; margin-top: -3px; padding: 0; }
 /* its scroll bar stands between the sides, and the frame of the keyboard has room: the cards are as wide as they were */
 .wide .left-side { --head: 0px; display: block; overflow: hidden scroll; overscroll-behavior: contain; margin: 0 -18px 0 -6px; padding: 0 8px 0 6px; }
+/* the line that says a filter is on lies over what is scrolled up: the keyboard goes to nothing under it */
+.wide .filtered > :not(.filter-on) :is(button, a, select, summary, textarea, [tabindex]) { scroll-margin-top: 72px; }
 .wide .left { padding: 3px 0 20px; }
 .wide .side { min-width: 0; min-height: 0; padding: 3px 0 20px; }
 .wide .evidence { box-sizing: border-box; display: flex; flex-direction: column; max-height: 100%; }

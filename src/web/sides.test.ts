@@ -163,6 +163,7 @@ for (const [from, to] of [
       const edge = () => (globalThis.innerWidth < 1_000 ? on.root.all('.header')[0]! : side(on)).getBoundingClientRect()
       const below = () => (globalThis.innerWidth < 1_000 ? edge().bottom : edge().top)
       scroller().scrollTop = row(on, 6).getBoundingClientRect().top - below() - 3
+      await on.fire('document scrollend', { target: scroller() })
       const was = top(6) - below()
       const other = scroller()
       await on.widen(to)
@@ -191,5 +192,45 @@ test(
     },
     undefined,
     gone
+  )
+)
+
+test(
+  'an open card at the end of a short list keeps its place: the room for that is under the left side, not under the page',
+  inEnglish(() =>
+    panel(
+      [ask(1), ask(2, { status: 'in_progress', question: null, questionId: null, quickReply: null })],
+      [pin(1), { do: 'add', thread: 't0-0', bot: BOT, number: 2 }],
+      async (on) => {
+        const left = on.root.all('.left')[0]!
+        const room = () => parseFloat(left.style.paddingBottom || '0')
+        const ends = () => 700 + room()
+        let scrolled = 0
+        Object.defineProperties(side(on), {
+          clientHeight: { value: 1_000 },
+          scrollHeight: { get: () => Math.max(1_000, ends()) },
+          scrollTop: {
+            get: () => scrolled,
+            set: (to: number) => void (scrolled = Math.min(to, Math.max(1_000, ends()) - 1_000))
+          }
+        })
+        const at = (top: number) => ({ left: 0, top, width: 100, height: 10, right: 100, bottom: top + 10 })
+        side(on).getBoundingClientRect = () => at(50)
+        left.getBoundingClientRect = () => ({ ...at(50 - scrolled), bottom: 50 + ends() - scrolled })
+        const label = () => on.root.all('.thread-head .whose')[0]!.text
+        const short = label()
+        const top = () => 300 + (label() === short ? 0 : 46) - scrolled
+        on.root.all('li.expanded .detail')[0]!.getBoundingClientRect = () => at(top())
+        await on.change([ask(1), ask(2)])
+        assert.notEqual(label(), short)
+        assert.deepEqual([top(), room(), document.body?.style?.paddingBottom], [300, 346, undefined])
+        scrolled = 0
+        await on.fire('document scrollend', { target: side(on) })
+        assert.equal(room(), 300, 'what of it is out of sight goes: the end of the list may be seen with the rest')
+      },
+      {},
+      {},
+      { width: 1390, opened: 1 }
+    )
   )
 )

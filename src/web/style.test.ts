@@ -165,6 +165,11 @@ test('from 1,000 px the page stands still, and the left side and the details eac
 test('that a filter is on stays in sight, at the top of what scrolls', () => {
   assert.match(block('.filter-on'), /position: sticky; top: var\(--head\);/)
   assert.match(block('.wide .left-side'), /--head: 0px;/)
+  assert.match(
+    block('.wide .filtered > :not(.filter-on) :is(button, a, select, summary, textarea, [tabindex])'),
+    /scroll-margin-top: \d\dpx;/,
+    'what the keyboard goes to never stays under it'
+  )
 })
 
 test('under 1,000 px what the sides are made of is not there for the page', () => {

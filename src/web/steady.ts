@@ -54,11 +54,17 @@ const canScroll = (page: HTMLElement) =>
     : under().getBoundingClientRect().bottom - scrollerTop() + page.scrollTop - page.clientHeight
 type Side = 'paddingTop' | 'paddingBottom'
 type Added = { to: HTMLElement; own: number; px: number }
-/** The first row that can be seen, and where it stands under the edge of what can. */
-const firstInView = () => {
+/** What a place in the list or in the open card is known by, whatever the width makes of the rest. */
+const READ =
+  '.left button.item, .left li.expanded h3, .left li.expanded h4, .left li.expanded p, .left li.expanded button'
+/** The head of the open card where it is in view, else the first of them that is, and how far under the edge of the view; null at the very top, which stays the top. */
+const placeInView = () => {
+  if (!listScroller().scrollTop) return null
   const from = listViewTop()
-  const on = [...document.querySelectorAll('.left button.item')].find((row) => topOf(row) >= from)
-  return on && { on, under: topOf(on) - from }
+  const isSeen = (one: Element | null) => !!one && topOf(one) >= from && topOf(one) < globalThis.innerHeight
+  const open = document.querySelector(`${CARD} button.item`)
+  const on = isSeen(open) ? open : [...document.querySelectorAll(READ)].find(isSeen)
+  return on ? { on, under: topOf(on) - from } : null
 }
 
 /**
@@ -67,7 +73,12 @@ const firstInView = () => {
  * may have another scroll: what was in view there is in view here.
  */
 export function useSteadyCards(asked: { current: number }, room: Room): () => void {
-  const lastRoom = useRef(room)
+  /** Where the person was in the list as it was last drawn or scrolled: a browser lays a new width out before it says so. */
+  const last = useRef<{ room: Room; width: number; place: ReturnType<typeof placeInView> }>({
+    room,
+    width: 0,
+    place: null
+  })
   const pressed = useRef<{ on: Element | null; at: number }>({ on: null, at: -BY_HAND_MS })
   const added = useRef(new Map<Side, Added>())
   const addedTo = (to: HTMLElement, side: Side) => {
@@ -88,6 +99,7 @@ export function useSteadyCards(asked: { current: number }, room: Room): () => vo
     // the only way room goes by itself: what of it was scrolled out of sight, so that nothing moves
     const scrolled = (event: Event) => {
       if (!isListScroll(event)) return
+      if (last.current.width === globalThis.innerWidth) last.current.place = placeInView()
       const page = listScroller()
       const below = roomIn(under(), 'paddingBottom')
       const past = below && unseen(below, page.scrollHeight - page.clientHeight - page.scrollTop)
@@ -121,24 +133,33 @@ export function useSteadyCards(asked: { current: number }, room: Room): () => vo
     id: card?.id,
     place: card && placeOf(card),
     width: globalThis.innerWidth,
-    edge: scrollerTop(),
-    row: card || lastRoom.current === room ? null : firstInView()
+    edge: scrollerTop()
   }
   useLayoutEffect(() => {
-    lastRoom.current = room
+    const was = last.current
+    last.current = { room, width: globalThis.innerWidth, place: null }
+    hold(was.room === room ? null : was)
+    last.current.place = placeInView()
+  })
+  const hold = (other: { place: ReturnType<typeof placeInView> } | null) => {
     const now = document.querySelector<HTMLElement>(CARD)
-    const { id, place, width, row, edge } = before
+    const { id, place, width, edge } = before
     const left = document.querySelector<HTMLElement>('.left')
     if (!left || width !== globalThis.innerWidth) return
     const page = listScroller()
     const below = added.current.get('paddingBottom')
     // the page of a wide panel has no end to add room to
     if (below && below.to !== under()) add(below.to, 'paddingBottom', 0)
-    if (row?.on.isConnected) page.scrollTop += topOf(row.on) - listViewTop() - row.under
+    // with another room the list may be scrolled by something else: what was in view there is in view here
+    if (other) {
+      const { place: seen } = other
+      page.scrollTop = seen?.on.isConnected ? page.scrollTop + topOf(seen.on) - listViewTop() - seen.under : 0
+      return
+    }
     // what comes over both sides, or goes, moves no row of a list that is scrolled
     const pushed = scrollerTop() - edge
     const holdsNothing = byHand ? !before.places.some(({ on }) => left.contains(on)) : !before.places.length
-    if (holdsNothing && !row && pushed && page.scrollTop) page.scrollTop += pushed
+    if (holdsNothing && pushed && page.scrollTop) page.scrollTop += pushed
     if (!before.places.length || (!byHand && now?.id !== id)) return
     const held = before.places.find(({ on }) => left.contains(on))
     /** How far the open card went by itself, its body where it had one. */
@@ -164,7 +185,7 @@ export function useSteadyCards(asked: { current: number }, room: Room): () => vo
     add(left, 'paddingTop', to.gap)
     if (to.below) add(under(), 'paddingBottom', roomIn(under(), 'paddingBottom') + Math.ceil(to.below))
     page.scrollTop = to.scrolled
-  })
+  }
   return () => {
     pressed.current = { on: null, at: -BY_HAND_MS }
   }
