@@ -10,12 +10,13 @@ import {
   listBots,
   listItems,
   LOGS_GH,
+  READ_TRIES,
   sentMail,
   showsItem,
   startWorker,
   stopWorker,
-  viewsPr,
-  VIEWS_PR
+  VIEWS_PR,
+  viewsPr
 } from './stand-in-worker'
 
 const BOT = 'Garden Builder'
@@ -88,7 +89,7 @@ const becomes = (item: object) => {
   showsItem(7, item)
 }
 async function until(check: () => Promise<unknown>, what: string): Promise<void> {
-  for (let tries = 0; tries < 120; tries++) {
+  for (let tries = 0; tries < READ_TRIES; tries++) {
     if (await check()) return
     await new Promise((done) => setTimeout(done, 25))
   }

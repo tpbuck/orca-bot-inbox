@@ -183,9 +183,15 @@ export async function readThrough(worker: TestWorker): Promise<Board> {
   return board
 }
 
+/**
+ * How many times, 25 ms apart, a test looks for what a stand-in told the worker. macOS checks a program newly written
+ * before its first start, which takes seconds while other programs run their tests.
+ */
+export const READ_TRIES = 1_200
+
 /** The board once the pull requests its bots call ready were read: before that no card offers a merge. */
 export async function readPrs(worker: TestWorker): Promise<Board> {
-  for (let tries = 0; tries < 200; tries++) {
+  for (let tries = 0; tries < READ_TRIES; tries++) {
     const board = await worker.request('board.latest')
     const waits = board.items.flatMap((item) => waitingPrs(item, board.quality[itemKey(item)] ?? []))
     if (!waits.some(({ why }) => why === 'checking')) return board
