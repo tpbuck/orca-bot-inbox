@@ -56,7 +56,7 @@ export const asked = (ask: Asks[number]) => plainText(ask.question)
 export const begun = (draft: Draft | undefined): draft is Draft => !!draft && (hasTicks(draft) || said(draft))
 
 /** The words typed there are no answer: written for another question, or left over beside a choice that was sent. */
-const isSetAside = (draft: Draft, question: string) => draft.moved === question || !!draft.unused?.includes(question)
+export const isSetAside = (draft: Draft, question: string) => draft.moved === question || !!draft.unused?.includes(question)
 
 /** Something in it may still be sent: more than words left over beside a choice that was. */
 export const isAnswering = (draft: Draft | undefined): draft is Draft =>

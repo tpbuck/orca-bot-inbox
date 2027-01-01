@@ -17,6 +17,7 @@ import {
   carried,
   detailFor,
   draftOn,
+  isSetAside,
   isSeveral,
   looseWords,
   picksOf,
@@ -350,8 +351,13 @@ export function Detail({
       value=${wordsAt(index)}
       onInput=${(event: Event) => {
         const { value } = event.target as HTMLTextAreaElement
-        const emptied = !value.trim() && draft.moved === textAt(index)
-        save({ typed: { ...draft.typed, [textAt(index)]: value }, ...(emptied ? { moved: null } : {}) })
+        const text = textAt(index)
+        const emptied = !value.trim() && draft.moved === text
+        save({
+          typed: { ...draft.typed, [text]: value },
+          ...(emptied ? { moved: null } : {}),
+          ...(draft.unused?.includes(text) ? { unused: draft.unused.filter((one) => one !== text) } : {})
+        })
       }}
       onKeyDown=${(event: KeyboardEvent) => {
         if (event.key !== 'Enter' || event.isComposing) return
@@ -628,7 +634,7 @@ export function Detail({
               </div>`
       }
       ${
-        draft.moved === textAt(index) && draft.typed[draft.moved]?.trim()
+        isSetAside(draft, textAt(index)) && draft.typed[textAt(index)]?.trim()
           ? html`<p class="moved muted small">${turn.movedHere}</p>`
           : null
       }
