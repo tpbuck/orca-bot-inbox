@@ -289,11 +289,17 @@ html:has(dialog.large[open]) { overflow: hidden; }
   .large-head .mark-hint > span { -webkit-line-clamp: 1; }
 }
 .large-foot { flex: none; display: flex; align-items: center; gap: 8px; }
-.large-foot > .notes-bar, .large-foot > .large-step { flex: 1; min-width: 0; }
-.large-foot > .notes-bar + .large-step { flex: none; }
+/* the arrows are in the centre, with notes beside them or none: those have the room before them, and grow over the picture */
+.large-foot:has(> .large-step) { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
+.large-foot > .large-step { grid-column: 2; }
+.large-foot > .notes-bar { flex: 1; min-width: 0; }
 .large:not(:has(.mark-layer.on)) .large-foot:not(:has(.large-step)):has(.notes-bar-in:empty) { display: none; }
 .notes-bar { flex: none; position: relative; z-index: 2; height: 28px; font-size: 12px; }
 .notes-bar-in { position: absolute; left: 0; right: 0; bottom: 0; max-height: 40vh; overflow: auto; padding: 2px; background: var(--surface); }
+/* before the arrows there may be room for no more than the button: its words take a second line, in the room around the bar */
+.large-foot:has(> .large-step) .notes-bar-in { bottom: -8px; box-sizing: border-box; min-height: 44px; display: grid; align-content: center; padding-block: 0; }
+.large-foot:has(> .large-step) .notes-bar-in :is(.notes-bar-part, .notes-go) { row-gap: 0; min-width: 0; }
+.large-foot:has(> .large-step) .notes-bar-in .small-button { flex-shrink: 1; white-space: normal; text-align: left; }
 .notes-bar p { margin: 0 0 4px; }
 .notes-bar-part:focus, .notes:focus { outline: none; }
 .notes-bar-part:focus-visible, .notes:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
