@@ -219,6 +219,9 @@ li.expanded .item .title { font-size: 13px; font-weight: 600; }
 .large[open] { display: flex; flex-direction: column; gap: 8px; }
 .large-head, .large-step { flex: none; display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 11.5px; }
 .large-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+/* which picture of how many it is: right after the name, whatever comes into the head, and a long name gives way to it */
+.large-name:has(+ .tabular) { max-width: max-content; }
+.large-name + .tabular { flex: none; margin-right: auto; }
 .large-button { flex: none; min-height: 24px; padding: 0 10px; border: 1px solid var(--border); border-radius: 5px; background: transparent; color: var(--fg); font-size: 11.5px; cursor: pointer; }
 .large-button:hover { background: var(--hover); }
 .large-button:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
@@ -284,7 +287,7 @@ html:has(dialog.large[open]) { overflow: hidden; }
 /* a picture has all the height: what is said over it stands in its head, under that on a narrow panel, and the notes beside its steps */
 @media (max-width: 999px) { .large-head:has(.large-says) { flex-wrap: wrap; } .large-head .large-says { order: 1; flex: 0 0 100%; height: 32px; } .large-head .mark-hint > span { -webkit-line-clamp: 2; } }
 @media (min-width: 1000px) {
-  .large-head:has(.large-says) .large-name { flex: 0 1 auto; max-width: 30%; }
+  .large-head:has(.large-says) .large-name, .large-name:has(+ .tabular) { flex: 0 1 auto; max-width: 30%; }
   .large-head .large-says { flex: 1; min-width: 0; height: 24px; }
   .large-head .mark-hint > span { -webkit-line-clamp: 1; }
 }
