@@ -531,7 +531,10 @@ export function App() {
   const drawnSpots = useRef(new Map<ItemKey, Spot>())
   /** The row the keyboard is in belongs elsewhere by now: it goes there once the person leaves it. */
   const rowHeld = useRef(false)
-  const keptKey = keyboard.keptRow() as ItemKey | null
+  /** The row that keeps its place for the keyboard, also while a press elsewhere is not done yet. */
+  const keptRow = useRef<ItemKey | null>(null)
+  if (!pressing.current) keptRow.current = keyboard.keptRow() as ItemKey | null
+  const keptKey = keptRow.current
   const keptSpot = keptKey && drawnSpots.current.get(keptKey)
   if (keptKey && keptSpot) held.set(keptKey, keptSpot)
   const keptItem = keptSpot && board?.items.find((item) => itemKey(item) === keptKey)
@@ -1442,12 +1445,18 @@ export function App() {
   }, [])
   useEffect(() => {
     // by then the keyboard is where it went, which may be another field of theirs, and a press has done what it does
-    const left = () => setTimeout(() => (orderHeld.current || rowHeld.current) && letGo())
+    const left = () =>
+      setTimeout(() => {
+        if (!orderHeld.current && !rowHeld.current) return
+        // the row that was left by a key goes by itself: the page stays where it is, and does not go along with it
+        if (rowHeld.current) holdCards()
+        letGo()
+      })
     const down = () => void (pressing.current = true)
     const up = () =>
       setTimeout(() => {
         pressing.current = false
-        if (orderHeld.current) letGo()
+        if (orderHeld.current || rowHeld.current) letGo()
       })
     const moved = ({ buttons }: PointerEvent) => void (buttons === 0 && pressing.current && up())
     document.addEventListener('focusout', left)

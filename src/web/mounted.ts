@@ -116,7 +116,7 @@ export class MountedNode {
     if (type === 'keydown' && fields.key === 'Escape' && !prevented) this.closest('dialog')?.cancel()
     return !stopped
   }
-  /** Whether a selector picks it: tags, classes, `[name="value"]`, one inside another, and lists of these. */
+  /** Whether a selector picks it: tags, classes, `[name="value"]`, one inside another or right in it (`>`), and lists of these. */
   matches(selector: string): boolean {
     return selector.split(', ').some((one) => {
       const parts = one.split(/ (?![^[]*\])/)
@@ -132,7 +132,9 @@ export class MountedNode {
                 : this.attributes[attribute] === value
             : this.localName === whole
       )
-      return own && (!parts.length || !!this.parentNode?.closest(parts.join(' ')))
+      if (!own || !parts.length) return own
+      if (parts.at(-1) !== '>') return !!this.parentNode?.closest(parts.join(' '))
+      return !!this.parentNode?.matches(parts.slice(0, -1).join(' '))
     })
   }
   /** Every element inside, in the order they are read, that `matches`. */

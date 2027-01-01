@@ -375,7 +375,7 @@ test(
 )
 
 test(
-  'a press elsewhere in between lets the row go, and the place is forgotten',
+  'a press elsewhere in between, once it has done what it does, lets the row go, and the place is forgotten',
   inList(async (here) => {
     await goTo(here, 2)
     await reply(here, 2)
@@ -384,12 +384,40 @@ test(
     await here.settle(SAID)
     assert.deepEqual(rows(here), [1, 2, 3, 4, 5])
     await here.fire('window pointerdown', { target: here.root })
+    await here.fire('document pointerdown', { target: here.root })
     here.root.all('body')[0]!.focus()
     await here.fire('document focusout', {})
+    await here.settle(200)
+    assert.deepEqual(rows(here), [1, 2, 3, 4, 5], 'nothing moves under a button that is still down')
+    await here.fire('document pointerup', {})
     await here.settle(200)
     assert.deepEqual(rows(here), [1, 3, 4, 5, 2])
     await go(here, 'j')
     assert.equal(on(), 1)
+  })
+)
+
+test(
+  'the page does not go along with the row that is left by a key',
+  inList(async (here) => {
+    await goTo(here, 2)
+    await reply(here, 2)
+    await here.settle(LEAVES)
+    await here.change(but(five(), { 2: working }))
+    await here.settle(SAID)
+    const page = document.documentElement
+    for (const line of here.root.all('.pile-rows > li'))
+      line.getBoundingClientRect = () => {
+        const top = here.root.all('.pile-rows > li').indexOf(line) * 30 - page.scrollTop
+        return { left: 0, top, width: 400, height: 30, right: 400, bottom: top + 30 }
+      }
+    // the row goes at once, as the keyboard leaves it
+    const pressed = here.key('j')
+    await here.fire('document focusout', {})
+    await pressed
+    assert.deepEqual(rows(here), [1, 3, 4, 5, 2])
+    assert.equal(on(), 3)
+    assert.equal(page.scrollTop, 0)
   })
 )
 
