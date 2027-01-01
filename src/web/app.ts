@@ -530,8 +530,8 @@ export function App() {
   const listed = live && listOf(live, place.filter, now, listItem && { key: itemKey(listItem), spot: place.spot }, held)
   const [details, setDetails] = useState<Record<ItemKey, DetailState>>({})
   const [openNote, setOpenNote] = useState<{ key: ItemKey; text: string } | null>(null)
-  /** That a chat could not be opened, and the question its item asked then: with another one it is over. */
-  const [chatNote, setChatNote] = useState<{ key: ItemKey; about: string | null; text: string } | null>(null)
+  /** That a chat could not be opened, and why if Orca said so; with another question than its item asked then it is over. */
+  const [chatNote, setChatNote] = useState<{ key: ItemKey; about: string | null; why: string | null } | null>(null)
 
   /** The picture its bot attached since under the same name as the one that is open, with the question that is for. */
   const newerThan = ({ item, pictures, id }: Large): Large | null => {
@@ -945,11 +945,14 @@ export function App() {
   async function openChat(item: BotItem): Promise<void> {
     if (!item.chatId) return
     const key = itemKey(item)
+    // a place of its own in the header: that of the item may hold an answer not sent, or an Undo
+    const place = `chat ${key}`
     const notOpened = (why: string | null) => {
-      const text = t().panel.chatNotOpened(item.bot, why)
-      if (latest.current.openKey === key) setChatNote({ key, about: item.questionId, text })
-      // folded, nothing else would say it
-      else tell(key, t().told.chatNotOpened(cut(item.title), text))
+      const { board: current, openKey: shown } = latest.current
+      const asks = current?.items.find((one) => itemKey(one) === key)?.questionId
+      if (shown === key && asks === item.questionId) return setChatNote({ key, about: asks, why })
+      // folded, nothing else would say it; beside another question it would seem to be about that one
+      tell(place, t().told.chatNotOpened(cut(item.title), t().panel.chatNotOpened(why)))
     }
     try {
       const answer = await orca.plugin.request('chat.open', {
@@ -957,8 +960,9 @@ export function App() {
         bot: item.bot,
         server: item.server
       })
-      if (answer.opened) setChatNote(null)
-      else notOpened(null)
+      if (!answer.opened) return notOpened(null)
+      setChatNote(null)
+      endTold(({ id }) => id === place)
     } catch (failure) {
       notOpened(failure instanceof Error ? failure.message : String(failure))
     }
@@ -1469,6 +1473,18 @@ export function App() {
     </main>`
   }
 
+  /** Everything given to the item's bot here has arrived, as far as the panel can tell. */
+  const allArrived = (item: BotItem): boolean => {
+    const state = quickOf(item)
+    return (!state || state === 'sent') && unsentOf(item) === null && notes.allArrived(itemKey(item))
+  }
+  const chatNoteOf = (item: BotItem): string | null => {
+    if (chatNote?.key !== itemKey(item) || chatNote.about !== item.questionId) return null
+    const line = strings.chatNotOpened(chatNote.why)
+    // with an error of Orca an answer may not arrive either
+    return chatNote.why === null && allArrived(item) ? `${line} ${strings.answersReach(item.bot)}` : line
+  }
+
   const notice = readNotice(board)
   const isAway = (bot: string) =>
     board.failures.some((one) => one.bot === bot) || board.unreached.some(({ bots }) => bots.includes(bot))
@@ -1627,7 +1643,7 @@ export function App() {
     evidence: evidenceHere,
     details,
     openNote,
-    chatNote: (item) => (chatNote?.key === itemKey(item) && chatNote.about === item.questionId ? chatNote.text : null),
+    chatNote: chatNoteOf,
     foldsOpen,
     fresh: isFresh,
     quick: quickOf,

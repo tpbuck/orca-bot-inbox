@@ -607,6 +607,7 @@ const en = {
   /** Of the items that wait, how many more, or how many, may turn out to be ready to merge. */
   mayMerge: (count: number, more: boolean) => `checking whether ${count} ${more ? 'more' : 'of them'} can be merged`,
   mergeUnread: (count: number) => `could not check whether ${count} of them can be merged`,
+  orcaUnclear: "Bot Inbox did not understand Orca's answer",
   alreadyAnswered: (bot: string) => `You already answered; ${bot} has not read it yet`,
   readingYourAnswer: (bot: string, time: string) => `${bot} to read your answer, sent at ${time}`,
   unreadable: (bots: readonly string[]) =>
@@ -978,10 +979,8 @@ const en = {
     answerLeaves: (reply: string) => `"${reply}" leaves in a few seconds`,
     withPictures: (count: number) => `${count} ${plural(count, 'picture', 'pictures')} with the question`,
     itemWord: 'item',
-    chatNotOpened: (bot: string, why: string | null) =>
-      why === null
-        ? `The chat could not be opened. Your answers still reach ${bot}.`
-        : `The chat could not be opened: ${why}`,
+    chatNotOpened: (why: string | null) => `The chat could not be opened${why === null ? '.' : `: ${why}`}`,
+    answersReach: (bot: string) => `Your answers still reach ${bot}.`,
     refresh: 'Refresh',
     readFailed: 'The items could not be read.',
     reading: 'Reading the items…',
@@ -1493,6 +1492,7 @@ const fr: Strings = {
   toMerge: (count) => `dont ${count} à fusionner`,
   mayMerge: (count, more) => `${count} ${more ? 'de plus ' : ''}peut-être à fusionner, vérification en cours`,
   mergeUnread: (count) => `${count} peut-être à fusionner, vérification impossible`,
+  orcaUnclear: "Bot Inbox n'a pas compris la réponse d'Orca",
   alreadyAnswered: (bot) => `Tu as déjà répondu ; ${bot} ne l'a pas encore lu`,
   readingYourAnswer: (bot, time) => `que ${bot} lise ta réponse, envoyée à ${time}`,
   unreadable: (bots) => (bots.length === 1 ? `${bots[0]} illisible` : `${bots.length} bots illisibles`),
@@ -1852,10 +1852,8 @@ const fr: Strings = {
     answerLeaves: (reply) => `« ${reply} » part dans quelques secondes`,
     withPictures: (count) => `${count} ${plural(count, 'image', 'images')} avec la question`,
     itemWord: 'carte',
-    chatNotOpened: (bot, why) =>
-      why === null
-        ? `Le chat n'a pas pu être ouvert. Tes réponses arrivent toujours à ${bot}.`
-        : `Le chat n'a pas pu être ouvert : ${why}`,
+    chatNotOpened: (why) => `Le chat n'a pas pu être ouvert${why === null ? '.' : ` : ${why}`}`,
+    answersReach: (bot) => `Tes réponses arrivent toujours à ${bot}.`,
     refresh: 'Rafraîchir',
     readFailed: "Les cartes n'ont pas pu être lues.",
     reading: 'Lecture des cartes…',
@@ -2349,6 +2347,7 @@ const ko: Strings = {
   toMerge: (count) => `그중 병합할 항목 ${count}개`,
   mayMerge: (count, more) => `병합할 수 있는지 확인 중인 항목 ${more ? '추가 ' : ''}${count}개`,
   mergeUnread: (count) => `병합할 수 있는지 확인하지 못한 항목 ${count}개`,
+  orcaUnclear: 'Orca의 응답을 이해하지 못했습니다.',
   alreadyAnswered: (bot) => `이미 답변을 보냈습니다. 아직 ${bot}에서 읽지 않았습니다.`,
   readingYourAnswer: (bot, time) => `${bot}의 내 답변 확인 (${time} 전송)`,
   unreadable: (bots) => (bots.length === 1 ? `읽지 못한 봇: ${bots[0]}` : `읽지 못한 봇 ${bots.length}개`),
@@ -2678,8 +2677,8 @@ const ko: Strings = {
     answerLeaves: (reply) => `「${reply}」 답변이 몇 초 뒤 전송됩니다.`,
     withPictures: (count) => `질문에 그림 ${count}개`,
     itemWord: '항목',
-    chatNotOpened: (bot, why) =>
-      why === null ? `채팅을 열지 못했습니다. 답변은 계속 ${bot}에 전달됩니다.` : `채팅을 열지 못했습니다: ${why}`,
+    chatNotOpened: (why) => `채팅을 열지 못했습니다${why === null ? '.' : `: ${why}`}`,
+    answersReach: (bot) => `답변은 계속 ${bot}에 전달됩니다.`,
     refresh: '새로 고침',
     readFailed: '항목을 읽지 못했습니다.',
     reading: '항목을 읽는 중…',

@@ -63,7 +63,7 @@ import { questionPictures, type AttachedPicture, type PicturePart } from './pict
 import { fileReader, pictureReader } from './server/pictures.ts'
 import { closedSince, threadStore } from './server/threads.ts'
 import { changeThreads, needsYouNow, readyOn, unreadOf, unsettledOf, withItems } from './focus.ts'
-import { botReads, cli, loadClosed, onServer, type Environment, type Runner } from './server/bot-reads.ts'
+import { botReads, cli, listIn, loadClosed, onServer, type Environment, type Runner } from './server/bot-reads.ts'
 import { savedBoard } from './server/saved-board.ts'
 import { noteMail, noteSender, notesTold } from './server/notes.ts'
 import { UNDO_MS, type Note } from './notes.ts'
@@ -360,14 +360,14 @@ export async function localWorkspaceId(workspaceId: string, list?: ListWorkspace
   return row?.id ?? workspaceId
 }
 
-/** The id of the bot's current Home Chat, on the computer the bot lives on; null when none is open. */
-async function homeChatOf(runner: Runner, bot: string, environment: Environment): Promise<string | null> {
-  const { chats } = await cli<{ chats?: { id?: unknown; home?: unknown; closed?: unknown }[] }>(
+/** The bot's own running chats, on the computer it lives on, by id: its current Home Chat first. */
+async function runningChatsOf(runner: Runner, bot: string, environment: Environment): Promise<unknown[]> {
+  const { chats } = await cli<{ chats?: ({ id?: unknown; home?: unknown; closed?: unknown } | null)[] }>(
     runner,
     onServer(['bot', 'chats', '--bot', bot], environment)
   )
-  const id = chats?.find((chat) => chat.home === true && chat.closed !== true)?.id
-  return typeof id === 'string' ? id : null
+  const running = listIn(chats).filter((chat) => chat?.closed !== true)
+  return [...running.filter((chat) => chat?.home === true), ...running].map((chat) => chat?.id)
 }
 
 /**
@@ -375,8 +375,10 @@ async function homeChatOf(runner: Runner, bot: string, environment: Environment)
  * room, where Orca opens the room, else the workspace `orca agent list` names for the chat. A chat
  * of a bot on a paired server is listed by that server (`--environment`), and opened here.
  *
- * A chat that list does not name is closed, or runs without being shown. Its bot's current Home Chat is
- * shown instead: `orca bot chats open` would bring a closed chat back.
+ * A chat that list does not name is closed, or runs without being shown, and the workspace of one it names may be
+ * gone. Its bot's current Home Chat is shown instead, or another running chat of that bot where this one is not
+ * listed either: `orca bot chats open` would bring a closed chat back. Not for a group's room: the button names the
+ * group, and a chat with the bot alone is another conversation.
  */
 export async function openChat(
   runner: Runner,
@@ -386,7 +388,8 @@ export async function openChat(
   environment: Environment = null,
   list?: ListWorkspaces
 ): Promise<{ opened: boolean }> {
-  const home = groups.find((group) => group.sessionIds.includes(chatId))?.workspaceId
+  const group = groups.find((one) => one.sessionIds.includes(chatId))
+  const home = group?.workspaceId
   // a group whose home is gone falls back to the chat's own workspace, if Orca still lists it
   if (
     home &&
@@ -396,18 +399,30 @@ export async function openChat(
     ))
   )
     return { opened: true }
-  const { agents } = await cli<{ agents?: { orcaSessionId?: unknown; worktreeId?: unknown }[] }>(
+  const answer = await cli<{ agents?: ({ orcaSessionId?: unknown; worktreeId?: unknown } | null)[] }>(
     runner,
     onServer(['agent', 'list'], environment)
   )
-  const workspaceOf = (id: unknown) => {
-    const found = agents?.find((agent) => agent.orcaSessionId === id)?.worktreeId
-    return typeof found === 'string' ? found : null
+  const agents = listIn(answer.agents)
+  const tried = new Set<string>()
+  const refusals: unknown[] = []
+  const shows = async (id: unknown): Promise<boolean> => {
+    const workspaceId = agents.find((agent) => typeof id === 'string' && agent?.orcaSessionId === id)?.worktreeId
+    if (typeof workspaceId !== 'string' || tried.has(workspaceId)) return false
+    tried.add(workspaceId)
+    try {
+      await open(environment ? await localWorkspaceId(workspaceId, list) : workspaceId)
+      return true
+    } catch (error) {
+      refusals.push(error)
+      return false
+    }
   }
-  const workspaceId = workspaceOf(chatId) ?? (bot ? workspaceOf(await homeChatOf(runner, bot, environment)) : null)
-  if (workspaceId === null) return { opened: false }
-  await open(environment ? await localWorkspaceId(workspaceId, list) : workspaceId)
-  return { opened: true }
+  if (await shows(chatId)) return { opened: true }
+  if (bot && !group)
+    for (const id of await runningChatsOf(runner, bot, environment)) if (await shows(id)) return { opened: true }
+  if (refusals.length) throw refusals[0]
+  return { opened: false }
 }
 
 /** Snoozes kept by this plugin, by item key (bot and number), with the time each one ends. */

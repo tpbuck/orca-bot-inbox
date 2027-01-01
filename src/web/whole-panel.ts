@@ -113,6 +113,8 @@ export type World = {
   snoozeFails?: string
   /** Whether the chat of an item, or its bot's Home Chat, is opened; the error when Orca gives one. */
   chatOpens?: () => boolean | string
+  /** Until when Orca takes to look for a chat. */
+  chatsTake?: () => Promise<void> | undefined
   /** The bots still being read. */
   reading?: () => string[]
   /** The time it is when the panel opens. */
@@ -161,6 +163,7 @@ export async function panel(
     nudgesTake,
     snoozeFails,
     chatOpens = () => true,
+    chatsTake,
     reading = () => [],
     at,
     readAt,
@@ -319,6 +322,7 @@ export async function panel(
         if (name === 'item.answer') await answersTake
         if (name === 'pr.merge') await mergeTakes
         if (name === 'item.nudge') await nudgesTake?.()
+        if (name === 'chat.open') await chatsTake?.()
         return { output }
       },
       'storage.get': async ({ key }: { key: string }) => {
