@@ -375,6 +375,7 @@ export async function panel(
     document: {
       visibilityState: 'visible',
       activeElement: null,
+      hasFocus: () => true,
       createElement: (name: string) => new MountedNode(name),
       createElementNS: (_: string, name: string) => new MountedNode(name),
       createTextNode: (data: string) => new MountedNode('#text', data),

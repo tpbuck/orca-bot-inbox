@@ -4968,7 +4968,7 @@ test(
 )
 
 test(
-  'the room that kept a pressed row in its place stays after the row is folded, until it is scrolled out of sight',
+  'the room that kept a pressed row in its place stays after the row is folded while the pointer rests there, until it is scrolled out of sight',
   inEnglish(() =>
     panel(
       [ask(1), ask(2)],
@@ -4990,6 +4990,7 @@ test(
         const second = at(() => room() + (allOpen(root).includes(1) ? 300 : 100))
         for (let node = pressed; node !== left; node = node.parentNode!)
           Object.assign(node, { getBoundingClientRect: second })
+        MountedNode.hovered = pressed
         const pressSecond = async () => {
           await fire('document click', { target: pressed })
           await pressItem(on, 2)
@@ -5008,6 +5009,7 @@ test(
         page.scrollTop = 90
         await scrolls('scrollend')
         assert.deepEqual([room(), page.scrollTop], [0, 10])
+        MountedNode.hovered = null
       },
       {},
       {},

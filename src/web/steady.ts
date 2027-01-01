@@ -2,9 +2,11 @@
 // of its own thread too: an
 // answer that left moves its row and sends its thread to the bots, and a press on its way to a reply must not land on
 // the one beside it. A row pressed open stays under the pointer too, whatever card folds over it, and a question
-// box stays where it is as it folds, or comes into view when its top was over the panel.
+// box stays where it is as it folds, or comes into view when its top was over the panel. The room that takes at the
+// top or the end goes again once nobody needs it.
 import { useEffect, useLayoutEffect, useRef } from '../vendor/preact.mjs'
 import { keyRows } from './keys'
+import { isTypedIn } from './keys'
 import type { Room } from './layout'
 import { isListScroll, listScroller, scrollerTop, listViewTop } from './sides'
 
@@ -17,6 +19,19 @@ const PRESSED_IN = ['.qb', BODY, '.thread, .pile-rows > li']
 const EDGE_PX = 8
 /** For how long what is drawn after a press or a key counts as done by it. */
 const BY_HAND_MS = 100
+/** For how long the hand has to be still before added room goes, and a press after that is no longer one on its way. */
+const STILL_MS = 600
+/** What says that the hand is not still, or that it left the left side. */
+const STIRS = [
+  ...['pointermove', 'pointerout', 'pointerdown', 'pointerup', 'pointercancel', 'wheel'],
+  ...['keydown', 'keyup', 'focusin', 'focusout']
+]
+/** Whether the person is on the left side: the pointer rests there, or they type there. Nothing there may move then. */
+const isOnLeft = () => {
+  const on = document.activeElement as HTMLElement | null
+  const types = document.hasFocus() && !!on?.closest('.left-side') && isTypedIn(on)
+  return types || !!document.querySelector('.left-side:hover')
+}
 
 /**
  * How a card that moved by that many px is put back: the page is scrolled along, and where that is at its start, a gap
@@ -126,7 +141,7 @@ export function useSteadyCards(asked: { current: number }, room: Room): () => vo
     const look = () => {
       if (last.current.width === globalThis.innerWidth) last.current.place = placeInView()
     }
-    // the only way room goes by itself: what of it was scrolled out of sight, so that nothing moves
+    // what of added room was scrolled out of sight goes at once, as nothing moves
     const scrolled = (event: Event) => {
       if (!isListScroll(event)) return
       look()
@@ -154,6 +169,59 @@ export function useSteadyCards(asked: { current: number }, room: Room): () => vo
       document.removeEventListener('scrollend', scrolled, true)
     }
   }, [])
+  const isHeld = useRef(false)
+  const untilStill = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const untilAimed = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  /** Takes all added room away: what is in view moves by what of it was in view. */
+  const closeRoom = () => {
+    const left = document.querySelector<HTMLElement>('.left')
+    if (!left || !added.current.size) return
+    const page = listScroller()
+    const gap = roomIn(left, 'paddingTop')
+    const to = Math.max(0, page.scrollTop - gap)
+    const was = topOf(left) + gap
+    for (const [side, one] of [...added.current]) add(one.to, side, 0)
+    page.scrollTop = to
+    last.current.place = placeInView()
+    if (Math.abs(topOf(left) - was) < 1) return
+    clearTimeout(untilAimed.current)
+    untilAimed.current = setTimeout(() => (untilAimed.current = undefined), STILL_MS)
+  }
+  const closeOnceStill = () => {
+    clearTimeout(untilStill.current)
+    untilStill.current = setTimeout(() => {
+      untilStill.current = undefined
+      if (!isHeld.current && !isOnLeft()) closeRoom()
+    }, STILL_MS)
+  }
+  useEffect(() => {
+    const stirred = (event: Event) => {
+      const { buttons } = event as PointerEvent
+      if (buttons !== undefined) isHeld.current = buttons > 0
+      closeOnceStill()
+    }
+    const hidden = () => {
+      if (document.visibilityState === 'hidden') closeRoom()
+    }
+    // aimed at what stood there before the room went
+    const pressed = (event: MouseEvent) => {
+      if (!untilAimed.current || !event.detail || !(event.target as Element).closest('.left-side')) return
+      event.preventDefault()
+      event.stopPropagation()
+    }
+    STIRS.forEach((type) => document.addEventListener(type, stirred, { passive: true, capture: true }))
+    globalThis.addEventListener('blur', closeOnceStill)
+    document.addEventListener('visibilitychange', hidden)
+    document.addEventListener('click', pressed, true)
+    return () => {
+      clearTimeout(untilStill.current)
+      clearTimeout(untilAimed.current)
+      STIRS.forEach((type) => document.removeEventListener(type, stirred, true))
+      globalThis.removeEventListener('blur', closeOnceStill)
+      document.removeEventListener('visibilitychange', hidden)
+      document.removeEventListener('click', pressed, true)
+    }
+  }, [])
   // read while the panel is still drawn as it was: what was pressed, else the open card
   const byHand = Date.now() - pressed.current.at < BY_HAND_MS
   const card = document.querySelector<HTMLElement>(CARD)
@@ -172,6 +240,9 @@ export function useSteadyCards(asked: { current: number }, room: Room): () => vo
     last.current = { room, width: globalThis.innerWidth, place: null }
     hold(was.room === room ? null : was)
     last.current.place = placeInView()
+    // an open card may be read: it moves only after the person did something
+    const isRead = document.hasFocus() && !!document.querySelector(CARD)
+    if (added.current.size && !untilStill.current && !isRead) closeOnceStill()
   })
   const hold = (other: { place: PlaceInView | null } | null) => {
     const now = document.querySelector<HTMLElement>(CARD)
