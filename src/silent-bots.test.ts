@@ -145,7 +145,7 @@ test('a missed wake-up needs you: in its group, the status line, its request and
   assert.deepEqual(await counts(), all(1))
   assert.equal(groupOf(missed, board, Date.now()), 'silent')
   assert.equal(buildRequests(board, Date.now()).open[0]!.waiting?.number, 7)
-  assert.ok(statusView(board).checks.some((check) => check.problem === '1 stalled'))
+  assert.ok(statusView(board).checks.some((check) => check.problem === '1 silent bot'))
   assert.deepEqual(told(), [{ title: 'Garden Builder is silent: nudge it', body: '7 Bed map' }])
   // another of its automations was due too, and the first link goes: it is the same silence
   listItems(BOT, [wakes(START + 20 * MINUTE)])
@@ -389,7 +389,11 @@ test('the time a server was away is not counted for its bots, and is for those o
   await later(20 * MINUTE)
   assert.equal(titles().length, 1)
   await later(15 * MINUTE)
-  await until(() => titles().length > 1, 'told once its round ended')
+  // read on until its round, which takes real seconds, has told it
+  for (let tries = 0; tries < 60 && titles().length < 2; tries++) {
+    await asleep(20_000)
+    await new Promise((next) => setTimeout(next, 50))
+  }
   assert.deepEqual(titles().slice(1), ['Weeder is silent: nudge it'])
 })
 

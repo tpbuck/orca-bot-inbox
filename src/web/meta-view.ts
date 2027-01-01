@@ -59,10 +59,16 @@ export function WorkBadge({ item, quality }: { item: BotItem; quality: readonly 
 
 /**
  * Who has to act and what for, at the end of a row: a filled label when it is the person, plain words when it is not.
+ * Where room is short, whole parts go from its end, so that what is left is not misread; the pointer has all of it.
  * It keeps the room of the longest it may come to say by itself, so that nothing beside it moves.
  */
 export function Whose({ label, pictures = 0 }: { label: TurnLabel; pictures?: number }) {
-  const said = html`<span class="whose-said">${label.text}</span>`
+  // a bot's own note is one part, however it is written
+  const [first, ...rest] = label.who === 'else' ? [label.text] : label.text.split(', ')
+  const said = html`<span class="whose-said"
+    ><span class="whose-part">${first}</span
+    >${rest.map((part) => html`<span class="whose-part">, ${part}</span>`)}</span
+  >`
   return html`<span class=${`whose ${label.who}`} title=${label.tip}
     ><${PictureMark} count=${pictures} />${
       label.room ? html`<span class="room" data-room=${label.room}>${said}</span>` : said

@@ -92,7 +92,7 @@ test('an answer unread for 2 hours leads the status line, red, unless its item i
     })
   const status = statusView(board([unread(2), unread(3, { snoozedUntil: NOW + DAY })]))
   assert.equal(status.tone, 'bad')
-  assert.equal(status.summary, '1 réponse non lue · 1 au point mort')
+  assert.equal(status.summary, '1 réponse non lue · 1 bot muet')
   assert.deepEqual(
     status.checks[0]!.items?.map((row) => row.number),
     [2]
@@ -172,7 +172,7 @@ test('the status line is always there: what is stalled, and each watchdog, even 
   })
 })
 
-test("a watchdog's stalls are rows of their own, no items, and count in the stalled check", async () => {
+test("a watchdog's stalls are rows of their own, no items, and count by themselves", async () => {
   const stuck = item({
     number: 3,
     status: 'in_progress',
@@ -189,8 +189,11 @@ test("a watchdog's stalls are rows of their own, no items, and count in the stal
   }
   await inLanguage('en', () => {
     const status = statusView(shown)
-    assert.equal(status.checks[0]!.name, '3 stalled')
-    assert.equal(status.summary, '3 stalled')
+    assert.deepEqual(
+      status.checks.slice(0, 2).map(({ name }) => name),
+      ['1 stalled', '2 stuck agents']
+    )
+    assert.equal(status.summary, '1 stalled · 2 stuck agents')
     assert.deepEqual(machineStallsOf(shown), [
       {
         key: 'nas:sess-1:example-app/feature/login',

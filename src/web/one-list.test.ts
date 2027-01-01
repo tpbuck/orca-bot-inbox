@@ -76,31 +76,73 @@ test(
   )
 )
 
+const openItem = async ({ root, settle }: Panel, number: number) => {
+  root
+    .all('button.item')
+    .find((row) => numberOf(row) === number)!
+    .press()
+  await settle(200)
+}
+
 test(
-  'no row moves while a card of theirs is open or a field of theirs is typed in, nor does a card in the list hold them',
+  'an open card does not hold the threads: a question that comes goes on top, and the card stays open',
   inEnglish(() =>
-    panel([ask(1), ask(2, working), ask(3, working), ask(4)], [pin(1), pin(2), pin(3)], async (on) => {
-      const openItem = async (number: number) => {
-        on.root
-          .all('button.item')
-          .find((row) => numberOf(row) === number)!
-          .press()
-        await on.settle(200)
-      }
-      await openItem(2)
-      await on.press('Edit thread Item 2')
-      await on.type('Paths', on.root.all('.edit-name input')[0])
-      await on.change([ask(1, working), ask(2, working), ask(3), ask(4)])
-      assert.deepEqual(order(on), [1, 2, 3])
-      assert.equal(on.root.all('.edit-name input')[0]!.attributes.value, 'Paths')
-      assert.deepEqual(open(on), [2])
-      await openItem(2)
-      assert.deepEqual(order(on), [3, 1, 2], 'folded, they take their places')
-      await openItem(4)
-      await on.change([ask(1), ask(2, working), ask(3, working), ask(4)])
-      assert.deepEqual(order(on), [1, 2, 3])
+    panel([ask(1), ask(2, working), ask(3, working)], [pin(1), pin(2), pin(3)], async (on) => {
+      await openItem(on, 2)
+      await arrive(on)
+      await on.change([ask(1, working), ask(2, working), ask(3)])
+      assert.deepEqual(order(on), [1, 2, 3], 'not under the pointer')
+      await leave(on)
+      assert.deepEqual([order(on), open(on)], [[3, 1, 2], [2]])
+      await on.change([ask(1), ask(2, working), ask(3, working)])
+      assert.deepEqual([order(on), open(on)], [[1, 2, 3], [2]])
     })
   )
+)
+
+test(
+  'no row moves while a field of theirs has the keyboard, until it goes elsewhere',
+  inEnglish(() =>
+    panel([ask(1), ask(2, working), ask(3, working)], [pin(1), pin(2), pin(3)], async (on) => {
+      await openItem(on, 2)
+      await on.press('Edit thread Item 2')
+      const field = on.root.all('.edit-name input')[0]!
+      Object.assign(document, { activeElement: field })
+      await on.type('Paths', field)
+      await on.change([ask(1, working), ask(2, working), ask(3)])
+      assert.deepEqual(order(on), [1, 2, 3])
+      assert.equal(on.root.all('.edit-name input')[0]!.attributes.value, 'Paths')
+      Object.assign(document, { activeElement: null })
+      await on.fire('document focusout', {})
+      await on.settle()
+      assert.deepEqual([order(on), open(on)], [[3, 1, 2], [2]])
+      assert.equal(on.root.all('.edit-name input')[0]!.attributes.value, 'Paths')
+    })
+  )
+)
+
+test(
+  'the order of a saved board is not held, whatever is open or under the pointer, until every bot was read',
+  inEnglish(() => {
+    let reading = [BOT]
+    return panel(
+      [ask(1, working), ask(2, working), ask(3, working)],
+      [pin(1), pin(2), pin(3)],
+      async (on) => {
+        await arrive(on)
+        await on.change([ask(1, working), ask(2), ask(3, working)])
+        assert.deepEqual(order(on), [2, 1, 3])
+        reading = []
+        await on.change([ask(1, working), ask(2, working), ask(3)])
+        assert.deepEqual(order(on), [3, 1, 2], 'nor as the last of them is read')
+        await on.change([ask(1), ask(2, working), ask(3, working)])
+        assert.deepEqual(order(on), [3, 1, 2], 'from then on it is')
+      },
+      {},
+      {},
+      { opened: 1, reading: () => reading }
+    )
+  })
 )
 
 test(
@@ -225,6 +267,131 @@ test(
     panel([ask(1, { noLongerAsked: ['Which colour?'] }), ask(2, { createdAt: NOW + 1000 })], [pin(1)], async (on) => {
       assert.deepEqual(says(on), ['You: question'])
       assert.match(words(on.root, '.threads .also')[0]!, /^1 question is no longer asked · 1 new item$/)
+    })
+  )
+)
+
+for (const width of [380, 1585])
+  test(
+    `of two bots with one item number, each on its computer, the one whose button is pressed is nudged, at ${width} px`,
+    inEnglish(async () => {
+      const far = { bot: 'Weeder', server: 'NAS', title: 'Hoses' }
+      const pinFar: ThreadChange = { do: 'pin', bot: 'Weeder', number: 1 }
+      const here = { number: 1, bot: BOT, server: null }
+      const there = { number: 1, bot: 'Weeder', server: 'NAS' }
+      const places: [ThreadChange[], string, string | null][] = [
+        [[pin(1), pinFar], '.threads .thread', null],
+        [[], '.items-list li', null],
+        [[pin(1), pinFar], '.threads .thread', 'its card']
+      ]
+      for (const [pins, rows, card] of places)
+        for (const items of [
+          [silent(1), silent(1, far)],
+          [silent(1, far), silent(1)]
+        ])
+          await panel(
+            items,
+            pins,
+            async (on) => {
+              const row = (title: string) =>
+                on.root.all(rows).find((one) => one.all('.nudge, .item').length && one.text.includes(title))!
+              const pressed = async (title: string) => {
+                if (card) {
+                  row(title).all('button.item')[0]!.press()
+                  await on.settle(200)
+                }
+                await on.pressAt(row(title).all('.nudge')[0]!)
+              }
+              await pressed('Hoses')
+              assert.deepEqual(nudges(on), [there])
+              await pressed('Item 1')
+              assert.deepEqual(nudges(on), [there, here])
+            },
+            {},
+            {},
+            { width }
+          )
+    })
+  )
+
+test(
+  'a Nudge that comes under the resting pointer, on a row or in an open card, takes no press until the pointer moves',
+  inEnglish(() =>
+    panel([ask(1, working), ask(2)], [pin(1), pin(2)], async (on) => {
+      const first = () => on.root.all('.threads .thread').find((one) => one.text.includes('Item 1'))!
+      const button = () => first().all('.nudge')[0]!
+      await arrive(on)
+      // the pointer moves on the row, then its bot goes silent
+      const rest = () => on.rest(first().all('.item')[0]!)
+      await rest()
+      await on.change([silent(1), ask(2)])
+      await on.pressAt(button(), { slid: true })
+      assert.deepEqual([nudges(on), open(on)], [[], []])
+      await on.pressAt(button())
+      assert.equal(nudges(on).length, 1)
+      await on.change([ask(1, working), ask(2)])
+      await openItem(on, 1)
+      await rest()
+      await on.change([
+        silent(1, {
+          stalled: { kind: 'missed_wake', at: NOW - 2 * HOUR, nudgedAt: null, autoNudged: false, yours: true }
+        }),
+        ask(2)
+      ])
+      await on.pressAt(button(), { slid: true })
+      assert.equal(nudges(on).length, 1, 'nor in the card')
+      await on.pressAt(button())
+      assert.equal(nudges(on).length, 2)
+    })
+  )
+)
+
+test(
+  'the Nudge in an open card takes no press when the card slid under the resting pointer',
+  inEnglish(() =>
+    panel(
+      [silent(1), silent(2)],
+      [pin(1), pin(2)],
+      async (on) => {
+        const card = () => on.root.all('.threads li.expanded .nudge')[0]!
+        await on.pressAt(on.root.all('.threads .thread')[1]!.all('.nudge')[0]!)
+        assert.equal(nudges(on).length, 1)
+        await on.pressAt(card(), { slid: true })
+        assert.equal(nudges(on).length, 1)
+        await on.pressAt(card())
+        assert.equal(nudges(on).length, 2)
+      },
+      {},
+      {},
+      { opened: 1 }
+    )
+  )
+)
+
+test(
+  'Clear comes with the end of a thread and takes no press until the pointer moves',
+  inEnglish(() =>
+    panel([silent(1), ask(2)], [pin(1), pin(2)], async (on) => {
+      const row = () => on.root.all('.threads .thread').find((one) => one.text.includes('Item 1'))!
+      const cleared = () => on.asked.filter((one) => one.name === 'thread.change').length
+      await on.rest(row().all('.item')[0]!)
+      await on.finish(1)
+      const clear = () => on.root.all('.threads .clear')[0]!
+      await on.pressAt(clear(), { slid: true })
+      assert.equal(cleared(), 0)
+      await on.pressAt(clear())
+      assert.equal(cleared(), 1)
+    })
+  )
+)
+
+test(
+  'a snoozed item has no Nudge on its row, in a thread or in the list, however silent its bot is',
+  inEnglish(() =>
+    panel([silent(1, { snoozedUntil: NOW + HOUR }), silent(2, { snoozedUntil: NOW + HOUR })], [pin(1)], async (on) => {
+      await on.press('1 snoozed')
+      assert.ok(words(on.root, '.items-list li').some((line) => line.includes('Item 2')))
+      assert.equal(on.root.all('.nudge').length, 0)
     })
   )
 )

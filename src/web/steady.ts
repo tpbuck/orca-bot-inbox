@@ -7,7 +7,7 @@ import { useEffect, useLayoutEffect, useRef } from '../vendor/preact.mjs'
 const CARD = '.left li.expanded'
 /** What a press is in: a thread, or a row of the list. */
 const ROWS = '.qb, .thread, .pile-rows > li'
-/** How far from the top of the panel a box that folded out of view is put. */
+/** How far under the header a box that folded out of view is put. */
 const EDGE_PX = 8
 /** For how long what is drawn after a press or a key counts as done by it. */
 const BY_HAND_MS = 100
@@ -32,6 +32,8 @@ export function takeUp(
 /** How much of an added room can go without anything moving: what of it is out of sight. */
 export const unseen = (room: number, outOfSight: number): number => Math.max(0, Math.min(room, Math.floor(outOfSight)))
 
+/** Where what stays in sight at the top of the panel ends: what is scrolled under it can't be seen. */
+export const headBottom = () => document.querySelector('.header')?.getBoundingClientRect().bottom ?? 0
 const topOf = (element: Element) => element.getBoundingClientRect().top
 type Added = { side: 'paddingTop' | 'paddingBottom'; own: number; px: number }
 
@@ -91,7 +93,7 @@ export function useSteadyCards(asked: { current: number }): () => void {
     const now = document.querySelector<HTMLElement>(CARD)
     const { id, cardTop, width } = before
     // its choices were on screen, its top was not: folded, all of it would be out of view
-    const top = before.held?.matches('.qb.shut') ? Math.max(before.top, EDGE_PX) : before.top
+    const top = before.held?.matches('.qb.shut') ? Math.max(before.top, headBottom() + EDGE_PX) : before.top
     const left = document.querySelector<HTMLElement>('.left')
     if (!before.held || !left || width !== globalThis.innerWidth || (!byHand && now?.id !== id)) return
     // an open card that went to another place by itself, into a thread or out of it, is held as it was

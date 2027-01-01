@@ -7,10 +7,10 @@ import { useEffect, useLayoutEffect, useRef } from '../vendor/preact.mjs'
 const TREMBLE_PX = 4
 const MARK = 'data-at-hand'
 
-/** What a press on the row is about: its item, or the part of a card it is, and the question its check answers, or the silence its nudge ends, while it has one. */
+/** What a press on the row is about: its item, or the part of a card it is, and the question its check answers, the silence its nudge ends, or that it can be cleared, while it has one. */
 const aboutOf = (row: Element) => ({
   item: row.getAttribute('id'),
-  asks: row.querySelector('.line-acts, .nudge')?.getAttribute('data-asks') ?? null
+  asks: row.querySelector('.line-acts, .nudge, .clear')?.getAttribute('data-asks') ?? null
 })
 
 /**
@@ -50,8 +50,9 @@ export function useAtHand(rows = 'li'): (act: () => void) => (event: MouseEvent)
     const { row, about } = hand.current
     if (!row || !about) return
     const now = aboutOf(row)
-    // the same row goes on to another item or another question: that was not what the pointer was moved to
-    if (now.item !== about.item || (now.asks !== null && about.asks !== null && now.asks !== about.asks)) take(null)
+    // the same row goes on to another item or another question, or gets a button it had not: that was not what the
+    // pointer was moved to
+    if (now.item !== about.item || (now.asks !== null && now.asks !== about.asks)) take(null)
     else hand.current.about = { ...now, asks: now.asks ?? about.asks }
   })
   // a key on a button is a click without a count: it acts where the keyboard is. The second press of a double one is

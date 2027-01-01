@@ -74,6 +74,13 @@ export function clock(at: number, now: number): string {
     : `${strings.dayLabel(at)} ${strings.time(at)}`
 }
 
+/** The same as short as it can be told: the clock today, the weekday within a week, else the date. */
+export function dayClock(at: number, now: number): string {
+  const strings = t()
+  if (new Date(at).toDateString() === new Date(now).toDateString()) return strings.time(at)
+  return Math.abs(now - at) < 6 * 24 * HOUR ? strings.weekday(at) : strings.shortDate(at)
+}
+
 /** How long nothing happened since, in hours, or in days past two of them. */
 export function quietFor(since: number, now: number): { count: number; unit: 'hour' | 'day' } {
   const hours = Math.floor((now - since) / HOUR)

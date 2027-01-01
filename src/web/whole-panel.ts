@@ -64,6 +64,10 @@ export type Panel = {
   point: (number: number, nth: number, off?: number) => Promise<void>
   /** The button pressed where the pointer is, whatever is under it by now; `count` as the browser counts a double press. */
   click: (count?: number) => Promise<void>
+  /** The pointer moved there, and left to rest. */
+  rest: (element: MountedNode) => Promise<void>
+  /** The item's bot is done with it, and says so. */
+  finish: (number: number) => Promise<void>
   /** A press of the pointer there, which moved there first unless what is there slid under it. */
   pressAt: (element: MountedNode, how?: { slid?: boolean; count?: number }) => Promise<void>
 }
@@ -365,6 +369,20 @@ export async function panel(
       click: async (count = 1) => {
         under(pointer.clientX, pointer.clientY)?.send('click', { detail: count })
         await settle()
+      },
+      rest: async (element) => {
+        Object.assign(document, { elementFromPoint: () => element })
+        pointer.clientX += 50
+        await tell('document pointermove', { ...pointer, target: element })
+      },
+      finish: async (number) => {
+        items = items.filter((one) => one.number !== number)
+        const closed = { at: NOW, status: 'done' as const }
+        threads = threads.map((thread) => ({
+          ...thread,
+          items: thread.items.map((one) => (one.number === number ? { ...one, closed } : one))
+        }))
+        await tell('board.changed', null)
       },
       pressAt: async (element, { slid = false, count = 1 } = {}) => {
         Object.assign(document, { elementFromPoint: () => element })

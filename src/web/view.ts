@@ -1,10 +1,10 @@
 // What the panel says of the whole board and of one item, with no DOM: tested in Node.
 import { ageLabel, asksForYou, hasYourAnswer, isSnoozed } from '../items'
 import { clock } from '../stall'
-import { machineStallLabel, stalledCheck, unreadCheck, watchdogCheck } from '../watchdog'
+import { machineStallLabel, countCheck, stalledCheck, unreadCheck, watchdogCheck } from '../watchdog'
 import { projectStatus } from '../codehealth'
 import { statusOf, type StatusView } from '../status'
-import { needsYouNow } from '../focus'
+import { groupOf, needsYouNow, type GroupKind } from '../focus'
 import type { Standing } from './drafts'
 import { t } from '../i18n'
 import type { Board, BotItem, LinkedPr, MachineStall } from '../protocol'
@@ -27,13 +27,18 @@ export const machineStallsOf = (board: Board): MachineStallRow[] =>
 export function statusView(board: Board): StatusView {
   const now = board.loadedAt
   const awake = board.items.filter((item) => !isSnoozed(item, now))
-  const stalledCount = awake.filter((item) => item.stalled !== null).length + machineStallsOf(board).length
+  // each by the group it stands in, so that one word has one number here and in the list
+  const countOf = (kind: GroupKind) => awake.filter((item) => groupOf(item, board, now) === kind).length
+  const silent = countOf('silent')
+  const stuck = machineStallsOf(board).length
   // an answer left unread is the worst there is: its check comes first, ahead of the other red ones
   const unread = unreadCheck(awake, now, now)
   return statusOf(
     [
       ...(unread ? [unread] : []),
-      stalledCheck(stalledCount, now, now),
+      ...(silent ? [countCheck('silent', silent, t().health.silentSome(silent), now, now)] : []),
+      stalledCheck(countOf('stalled'), now, now),
+      ...(stuck ? [countCheck('stuck', stuck, t().health.stuckSome(stuck), now, now)] : []),
       ...board.watchdogs.map((one) => watchdogCheck(one, now))
     ],
     board.codeHealth.map((health) => projectStatus(health, now)),
@@ -64,7 +69,7 @@ export function askOf(item: BotItem, now: number): string | null {
     const replies = item.yourAnswer.answers.map((answer) => answer.reply).join(' · ')
     return [merged, t().youAnswered(clock(item.yourAnswer.at, now), replies)].filter(Boolean).join(' · ')
   }
-  if (merged) return merged
+  if (merged) return [merged, item.waitsOn && t().waitsOn(item.waitsOn)].filter(Boolean).join(' · ')
   return item.question ?? (item.waitsOn ? t().waitsOn(item.waitsOn) : null)
 }
 

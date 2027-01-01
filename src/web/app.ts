@@ -49,7 +49,7 @@ import { useKeyboard } from './keyboard'
 import { isTypedIn, keyRows } from './keys'
 import { stillIn } from './files-view'
 import { useAtHand } from './at-hand'
-import { useSteadyCards } from './steady'
+import { headBottom, useSteadyCards } from './steady'
 import { cut, named, ToldBar, type Undo } from './told-view'
 import {
   GROUPS,
@@ -371,7 +371,7 @@ export function App() {
   const asked = useRef(0)
   /** The pointer rests on the pinned threads. */
   const pointerOn = useRef(false)
-  /** The threads in the order they were last drawn. */
+  /** The threads in the order they were last drawn; none while that was made from a board not read in full. */
   const drawnOrder = useRef<string[]>([])
   /** They were drawn in the order before, for a hand that was on them. */
   const orderHeld = useRef(false)
@@ -1224,9 +1224,12 @@ export function App() {
 
   /**
    * While a hand is on the threads each row keeps its place, whatever it comes to say: the pointer rests on them, or a
-   * card is open in them, with the fields that are typed in.
+   * field of theirs has the keyboard. An open card alone does not hold them: it stays where it is on screen (steady.ts).
    */
-  const handOnThreads = (): boolean => pointerOn.current || (openKey !== null && !!threadOf(openKey))
+  const handOnThreads = (): boolean => {
+    const on = document.activeElement as HTMLElement | null
+    return pointerOn.current || (!!on?.closest('.threads') && isTypedIn(on))
+  }
   /** The threads may take their places again: a hand went. */
   const letGo = () => tick((count) => count + 1)
   useEffect(() => {
@@ -1234,6 +1237,12 @@ export function App() {
     if (!document.querySelector('.threads')) pointerOn.current = false
     if (orderHeld.current && !handOnThreads()) letGo()
   })
+  useEffect(() => {
+    // by then the keyboard is where it went, which may be another field of theirs
+    const left = () => setTimeout(() => orderHeld.current && letGo())
+    document.addEventListener('focusout', left)
+    return () => document.removeEventListener('focusout', left)
+  }, [])
 
   if (!board || !listed || !status) {
     return html`<main>
@@ -1318,7 +1327,7 @@ export function App() {
           onOpenItem=${setFocus}
           onTakeOut=${(one: ThreadEntry) => void takeOut(view, one)}
           onAddItem=${() => void focusSoon(listStart)}
-          onUnpin=${() => void unpin(view)}
+          onUnpin=${view.done ? atHand(() => void unpin(view)) : () => void unpin(view)}
         />`
       : null
   /** A thread's line or card, about the item open in it, else the one that matters most. */
@@ -1366,7 +1375,7 @@ export function App() {
       edit=${item ? null : editForm(view)}
       onEdit=${() => editThread(view)}
       onOpenItem=${setFocus}
-      onUnpin=${() => void unpin(view)}
+      onUnpin=${view.done ? atHand(() => void unpin(view)) : () => void unpin(view)}
       onAdd=${(one: BotItem) => void addItem(one, view, true)}
       onLeaveOut=${(one: BotItem) => void leaveOut(view, one)}
     />`
@@ -1509,7 +1518,7 @@ export function App() {
   ${error ? html`<div class="notice danger" role="alert"><strong>${strings.refreshFailed}</strong>${error}</div>` : null}`
   orderHeld.current = handOnThreads()
   const inOrder = inTurn(threads, orderHeld.current && drawnOrder.current.length ? drawnOrder.current : null)
-  drawnOrder.current = inOrder.map((view) => view.id)
+  drawnOrder.current = board.reading?.length ? [] : inOrder.map((view) => view.id)
   const { filter } = place
   const list = t().list
   const filtered = isOn(filter)
@@ -1521,7 +1530,7 @@ export function App() {
     // other rows are read from the first one, with what narrows them in view
     setTimeout(() => {
       const shown = document.querySelector<HTMLElement>('.items-list')
-      if (shown && shown.getBoundingClientRect().top < 0) shown.scrollIntoView({ block: 'start' })
+      if (shown && shown.getBoundingClientRect().top < headBottom()) shown.scrollIntoView({ block: 'start' })
     })
   }
   /** Clears the filter, with the keyboard on what follows its button, which goes. */
@@ -1593,7 +1602,6 @@ export function App() {
     onClear=${clearFilter}
   />`
   return html`<main class=${tab === 'inbox' && wide ? 'wide' : ''} style=${`--number: ${digits}ch`}>
-    <${ToldBar} told=${toldNow} />
     <div class="header">
       <${ViewSwitch}
         tab=${tab}
@@ -1602,7 +1610,10 @@ export function App() {
         requests=${requests?.open.length ?? 0}
         onPick=${switchTab}
       />
-      <${StatusLine} status=${status} open=${statusOpen} onToggle=${() => setStatusOpen(!statusOpen)} />
+      <div class="status-place">
+        <${StatusLine} status=${status} open=${statusOpen} onToggle=${() => setStatusOpen(!statusOpen)} />
+        <${ToldBar} told=${toldNow} />
+      </div>
       <div class="header-tools">
         <button
           class="icon-button"

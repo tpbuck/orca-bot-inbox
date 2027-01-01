@@ -146,11 +146,11 @@ test('the column a card stands in is as wide whatever is open, so nothing on it 
 })
 
 test('the details stay in view and scroll by themselves, and the list goes with the page', () => {
-  assert.match(wide, /\.wide \.side \{[^}]*position: sticky; top: 12px;/)
+  assert.match(wide, /\.wide \.side \{[^}]*position: sticky; top: var\(--head\);/)
   assert.match(wide, /\.wide \.evidence \{[^}]*max-height: calc\(100vh - \d+px\);/)
   assert.match(wide, /\.wide \.ev-body \{[^}]*overflow-y: auto;/)
   assert.ok(!/overflow|height/.test(block('.list-body')))
-  assert.match(block('.filter-on'), /position: sticky; top: 0;/, 'that a filter is on stays in sight')
+  assert.match(block('.filter-on'), /position: sticky; top: var\(--head\);/, 'that a filter is on stays in sight')
 })
 
 test('a small picture has one size, read or not', () => {
@@ -162,8 +162,12 @@ test('the bar of a filter is in the opposite colour of the panel', () => {
 })
 
 test('what comes and goes as an answer leaves takes no room, so nothing on screen moves for it', () => {
-  assert.match(block('.told'), /position: sticky;[^}]* height: 0; margin: -4px 0 -8px;/, 'less the gap of the page')
-  assert.match(block('.announce'), / height: 28px;/, 'one line, however long what it says')
+  assert.match(block('.status-place'), /position: relative;[^}]* min-height: 28px;/)
+  assert.match(
+    block('.announce'),
+    /position: absolute; top: 0; bottom: 0;/,
+    'over the status line, however long what it says'
+  )
   assert.match(block('.line-acts'), /opacity: 0; pointer-events: none;/)
   assert.match(STYLES, /\.line-acts, [^{]*\.row-undo \{ position: absolute;/)
 })

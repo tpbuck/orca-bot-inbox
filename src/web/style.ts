@@ -59,7 +59,10 @@ main { padding: 10px 8px 16px; display: flex; flex-direction: column; gap: 12px;
 .view .n { font-size: 11px; font-weight: 500; opacity: .65; }
 .view:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
 .header .status-line { flex: 0 1 auto; width: auto; min-width: 0; margin: 0 0 0 auto; border: 0; border-radius: 6px; font-size: 12px; }
-.header:has(> .status-line) { flex-wrap: nowrap; }
+/* it stays in sight as the page scrolls, with the place of what was just done in it: a bar of its own would lie over a row */
+html { --head: 50px; scroll-padding-top: var(--head); }
+.header:has(> .status-place) { position: sticky; top: 0; z-index: 7; flex-wrap: nowrap; margin: -10px 0 -4px; padding-block: 10px 4px; background: var(--surface); }
+.status-place { position: relative; flex: 1 1 0; display: flex; align-items: center; min-width: 0; min-height: 28px; }
 .icon-button { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border: 0; border-radius: 6px; background: transparent; color: var(--muted-fg); cursor: pointer; }
 .icon-button:hover { background: var(--hover); color: var(--fg); }
 .icon-button:disabled { opacity: .5; cursor: default; }
@@ -117,7 +120,9 @@ main { padding: 10px 8px 16px; display: flex; flex-direction: column; gap: 12px;
 .work { flex: none; padding: 0 6px; border: 1px solid var(--input); border-radius: 4px; font-size: 10.5px; line-height: 16px; color: var(--muted-fg); white-space: nowrap; }
 /* who has to act, at the end of a row: a filled label waits on the person, plain words do not */
 .whose { flex: 0 1 auto; display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; font-size: 12px; line-height: 20px; color: var(--muted-fg); }
-.whose-said { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* one line of whole parts: one without room wraps to a line that is not shown */
+.whose-said { display: flex; flex-wrap: wrap; min-width: 0; max-width: 100%; height: 20px; overflow: hidden; }
+.whose-part { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
 .whose.you .whose-said { padding: 0 9px; border-radius: 999px; background: var(--needs); color: #18181b; font-weight: 600; }
 .whose .room { min-width: 0; grid-template-columns: minmax(0, max-content); justify-items: end; }
 .whose .room::after { padding: 0 9px; font-weight: 600; }
@@ -467,15 +472,12 @@ a:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; border-ra
 .menu.end { left: auto; right: 0; }
 .menu button span { white-space: nowrap; }
 .icon-button.small { width: 26px; height: 24px; }
-/* what was just done lies over the header, never over a thread, and takes no room, so nothing moves for it; it holds
-   the presses on its place for as long as it is there */
-.told { position: sticky; top: 6px; z-index: 5; height: 0; margin: -4px 0 -8px; }
-.announce { display: flex; align-items: center; gap: 8px; height: 28px; margin: 0; padding: 0 10px; border: 1px solid var(--input); border-radius: 9px; background: var(--surface); font-size: 12px; color: var(--sent-ink); }
-.announce .small-button { flex: none; margin-left: auto; }
+/* what was just done lies over the status line and takes no room, so nothing moves for it; it holds the presses on its
+   place for as long as it is there */
+.announce { position: absolute; top: 0; bottom: 0; box-sizing: border-box; display: flex; align-items: center; gap: 8px; margin: 0; padding: 0 8px 0 3px; overflow: hidden; border: 1px solid var(--input); border-radius: 8px; background: var(--surface); font-size: 12px; color: var(--sent-ink); }
+.announce .small-button { order: -1; flex: none; height: 20px; }
+.announce .said:only-child { padding-left: 6px; }
 .said { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* narrow, the words take two lines, and every line of the bar has room for them: no Undo moves as another line changes */
-main:not(.wide) .announce { height: 44px; }
-main:not(.wide) .said { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 16px; white-space: normal; overflow-wrap: anywhere; }
 kbd { font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px; border: 1px solid var(--border); border-radius: 3px; color: inherit; opacity: .6; }
 .keys { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: -4px 4px 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--muted); font-size: 11.5px; }
 .keys dt { white-space: nowrap; }
@@ -612,7 +614,7 @@ kbd { font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px;
 .to-merge > span { display: inline-block; white-space: nowrap; }
 .to-merge > span + span { margin-left: 8px; }
 /* the list goes with the page: that a filter is on, and what it hides, stay in sight */
-.filter-on { position: sticky; top: 0; z-index: 3; padding-bottom: 7px; background: var(--surface); border-radius: 9px 9px 0 0; }
+.filter-on { position: sticky; top: var(--head); z-index: 3; padding-bottom: 7px; background: var(--surface); border-radius: 9px 9px 0 0; }
 .filter-on + .filters { padding-top: 2px; }
 .filter-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 7px 8px 7px 14px; border-radius: 9px 9px 0 0; background: var(--fg); color: var(--surface); font-size: 13px; overflow-wrap: anywhere; }
 .filter-bar > span { flex: 1 1 0; min-width: 90px; }
@@ -677,7 +679,7 @@ kbd { font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px;
 .pile-rows li:not(.expanded) > .row-undo { min-width: 64px; justify-content: center; margin: 0; background: var(--surface); }
 /* a row that slid under the pointer: its buttons take no press until the pointer moves (at-hand.ts) */
 li:hover:not([data-at-hand]) > :is(.row-undo:not(.gone), .line-acts) { cursor: default; }
-li:hover:not([data-at-hand]) :is(.line-acts, .rows > li, .row-end) > .nudge:not(:focus-visible) { opacity: .35; cursor: default; }
+li:hover:not([data-at-hand]) :is(.line-acts, .rows > li, .row-end) > .nudge:not(:focus-visible), li:hover:not([data-at-hand]) > .line > .clear:not(:focus-visible) { opacity: .35; cursor: default; }
 li:hover:not([data-at-hand]) > .row-undo:not(.gone, :focus-visible), li:hover:not([data-at-hand]) > .line-acts > .icon-button:not(:focus-visible) { opacity: .35; cursor: default; }
 li:hover:not([data-at-hand]) > .line-acts > .icon-button:not(:focus-visible)::after { display: none; }
 .row-undo.gone { border-color: transparent; color: var(--sent-ink); cursor: default; }
@@ -704,10 +706,9 @@ li:hover:not([data-at-hand]) > .line-acts > .icon-button:not(:focus-visible)::af
 /* for the keyboard: it shows once Tab reaches it */
 .to-details:not(:focus) { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 @media (min-width: 1000px) {
-  main.wide { width: 100%; max-width: 2276px; margin: 0 auto; padding: 12px 16px 20px; }
+  main.wide { width: 100%; max-width: 2276px; margin: 0 auto; padding: 10px 16px 20px; }
   .wide .turns { display: grid; grid-template-columns: min(720px, 54%) minmax(0, 1fr); gap: 32px; align-items: start; padding: 0; }
-  .wide .told { width: min(720px, 54%); }
-  .wide .side { min-width: 0; position: sticky; top: 12px; }
+  .wide .side { min-width: 0; position: sticky; top: var(--head); }
   .wide .evidence { box-sizing: border-box; display: flex; flex-direction: column; max-height: calc(100vh - 72px); }
   .wide .evidence:has(> .open-file) { height: calc(100vh - 72px); }
   .wide .ev-head { flex: none; }
@@ -726,7 +727,6 @@ li:hover:not([data-at-hand]) > .line-acts > .icon-button:not(:focus-visible)::af
 }
 @media (min-width: 2300px) {
   .wide .turns { grid-template-columns: 880px minmax(0, 1fr); }
-  .wide .told { width: 880px; }
 }
 @media (max-width: 999px) {
   .thread.open.parts, .thread.yours.open.parts { padding: 10px 0 8px; }
@@ -763,7 +763,7 @@ li:hover:not([data-at-hand]) > .line-acts > .icon-button:not(:focus-visible)::af
   ul.pile-rows .name { max-width: 100%; }
   /* the first line is for who has to act: a nudge and the time stand at the end of a line under it */
   .thread:not(.open) .rows > li { position: relative; }
-  .thread:not(.open) .rows > li > .nudge { position: absolute; right: 10px; bottom: 7px; margin: 0; }
+  .thread:not(.open) .rows > li > .nudge { position: absolute; right: 10px; bottom: 4px; height: 18px; margin: 0; }
   .thread:not(.open) .rows > li:has(> .nudge) .line-main { padding-right: 60px; }
   .list-body { padding-inline: 4px; }
   ul.pile-rows .item { grid-template-columns: 7px auto minmax(40px, 1fr) fit-content(calc(100% - 105px)) 12px; column-gap: 7px; }
@@ -775,6 +775,12 @@ li:hover:not([data-at-hand]) > .line-acts > .icon-button:not(:focus-visible)::af
 }
 /* under what a filter hides, a line of its own for what is not known yet: beside it, there is no room for the words */
 @media (max-width: 599px) {
+  /* the status line has a line of its own: beside the switch there is no room for its words, nor for what was just done */
+  html { --head: 82px; }
+  .header:has(> .status-place) { flex-wrap: wrap; }
+  .status-place { order: 1; flex: 1 0 100%; min-height: 32px; margin: 0 -4px; }
+  .header .status-line { margin: 0; }
+  .said { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 11px; line-height: 14px; white-space: normal; overflow-wrap: anywhere; }
   .filter-hides { flex-wrap: wrap; }
   .filter-hides > span:first-child { flex: 1 0 100%; }
 }

@@ -274,3 +274,60 @@ test('the labels are in French and Korean too, and say who acts first', async ()
     assert.match(textOf(garden(1, { ...quiet, status: 'in_progress' })), /^봇: 작업 중$/)
   })
 })
+
+test('a merge made here is said until its bot says what comes next: its own note, or that it has not started', () =>
+  inLanguage('en', () => {
+    const merged = { ...quiet, merged: ['example/garden-app#42'] }
+    const note = 'the nightly deploy, then a look at the logs of both machines'
+    assert.equal(textOf(garden(1, { ...merged, waitsOn: note })), `Waits for: ${note}`, 'in full')
+    assert.equal(textOf(garden(1, { ...merged, status: 'planned' })), 'Nobody: not started')
+    assert.equal(textOf(garden(1, { ...merged, waitsOn: null })), 'Bot: goes on, you merged #42')
+    assert.equal(textOf(garden(1, { ...merged, status: 'in_progress' })), 'Bot: goes on, you merged #42')
+  }))
+
+test('a time of another day is its weekday, past a week its date, and whole under the pointer', () =>
+  inLanguage('en', () => {
+    const since = (ago: number) => labelOf(garden(1, stalled({ kind: 'missed_wake', at: now - ago, yours: true })))
+    const day = (ago: number, options: Intl.DateTimeFormatOptions) =>
+      new Date(now - ago).toLocaleDateString('en-US', options)
+    assert.equal(since(2 * DAY).text, `You: nudge it, missed ${day(2 * DAY, { weekday: 'short' })}`)
+    assert.equal(since(9 * DAY).text, `You: nudge it, missed ${day(9 * DAY, { month: 'short', day: 'numeric' })}`)
+    assert.ok(since(2 * DAY).tip.includes(day(2 * DAY, { month: 'short', day: 'numeric' })))
+    assert.match(since(2 * DAY).tip, /\d:\d\d [AP]M/)
+  }))
+
+test('while one answer of a thread leaves, what else it needs from you stays said', () =>
+  inLanguage('en', () => {
+    const leaves = (item: BotItem) => ({ leaving: item.number === 1 })
+    const silent = garden(2, stalled({ kind: 'missed_wake', at: at(14), yours: true }))
+    assert.equal(thread([garden(1), garden(2)], [], leaves).text, 'You: question')
+    assert.equal(thread([garden(1), silent], [], leaves).text, 'You: nudge it, missed 2:00 PM')
+    assert.equal(
+      thread([garden(1), garden(2, { ...quiet, status: 'in_progress' })], [], leaves).text,
+      'Bot: gets your answer in a few seconds'
+    )
+  }))
+
+test('an answer that did not leave is said on its thread, whichever of its questions is on show', () =>
+  inLanguage('en', () => {
+    for (const number of [1, 2]) {
+      const label = thread([garden(1), garden(2)], [], (item) => ({
+        unsent: item.number === number ? 'Not sent: no network' : null
+      }))
+      assert.equal(label.text, 'You: answer not sent, 1 more question')
+    }
+    const draft = { ...startDraft('q1', [{ question: 'Q', replies: [] }], now), held: { Q: 'May' } }
+    assert.equal(
+      textOf(garden(1, { questionId: 'q1' }), { draft }),
+      'You: answer not sent',
+      'picked and let go, as the panel closed'
+    )
+  }))
+
+test('the pointer on a thread has every item in full, a silent bot too', () =>
+  inLanguage('en', () => {
+    const silent = garden(2, stalled({ kind: 'missed_wake', at: now - 2 * DAY, yours: true }))
+    const { text, tip } = thread([garden(1), silent])
+    assert.equal(text, 'You: question, 1 to nudge')
+    assert.match(tip, /^2 You: nudge it, missed \w+, \w+ \d+ \d+:\d\d [AP]M$/m)
+  }))

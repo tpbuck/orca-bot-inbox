@@ -150,7 +150,7 @@ test(
       await press('Undo')
       await settle(5_000)
       assert.deepEqual(sent(asked), [])
-      assert.match(lines(root, 'yours')[0]!, /Item 1 ?You: answer begun, not sent/, 'the pick is kept')
+      assert.match(lines(root, 'yours')[0]!, /Item 1 ?You: answer not sent/, 'the pick is kept')
       await pressLine(on, 0)
       await press('Send this answer')
       await settle(4_000)
@@ -867,7 +867,7 @@ test(
       assert.deepEqual(sent(asked), [])
       assert.match(root.text, /Your answer has not been sent\./)
       await press('Fold')
-      assert.match(lines(root, 'yours')[0]!, /You: answer begun, not sent/)
+      assert.match(lines(root, 'yours')[0]!, /You: answer not sent/)
       await pressLine(on, 0)
       await press('Send this answer')
       await settle(4_000)
@@ -4077,9 +4077,7 @@ for (const width of [380, 1087, 2880]) {
             if (!collapsed) assert.match(lineOf(root, 3), /the NAS is away/)
             assert.match(
               words(root, '.thread')[0]!,
-              collapsed
-                ? /Item 1 ?You: answer begun, not sent, 1 more question/
-                : /Item 1 ?You: answer not sent, 1 more question/,
+              /Item 1 ?You: answer not sent, 1 more question/,
               'also on the row of its folded thread'
             )
           },

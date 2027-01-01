@@ -4,11 +4,14 @@ import { isYourTurn, type Merges, type ThreadEntry, type ThreadView } from '../f
 import { asksForYou, hasYourAnswer, isSnoozed } from '../items'
 import { readyCount, readyMark } from '../merge'
 import type { BotItem, Stalled } from '../protocol'
-import { clock, quietFor } from '../stall'
+import { clock, dayClock, quietFor } from '../stall'
 import { t } from '../i18n'
 import { isAnswering, standingOf, type Draft } from './drafts'
 import type { NudgeState } from './meta-view'
 import { standingLabel } from './view'
+
+/** How a time is said: in full for the tip, as short as it can be told on a row. */
+type Clock = (at: number, now: number) => string
 
 /** `you` alone has the filled look; every other one is quiet. */
 export type Who = 'you' | 'bot' | 'else' | 'nobody' | 'unknown'
@@ -69,6 +72,8 @@ function questions(
 
 const questionsIn = (item: BotItem) => 1 + item.moreQuestions
 
+const hasHeld = (draft: Draft) => Object.keys(draft.held).length > 0
+
 /**
  * How far the person's answer to it is, in place of what it asks; null while there is none. Words begun on the question
  * before a new one don't hide that one.
@@ -76,14 +81,22 @@ const questionsIn = (item: BotItem) => 1 + item.moreQuestions
 function answerLabel(item: BotItem, { unsent, draft, fresh }: Held): TurnLabel | null {
   const strings = t().whose
   if (unsent) return { ...say('you', strings.notSent), tip: unsent }
+  // picked and let go, it did not leave: refused, or the panel was closed before it could
+  if (item.asks.length < 2 && item.questionId !== null && draft?.question === item.questionId && hasHeld(draft))
+    return say('you', strings.notSent)
   const standing = standingOf(item, draft)
   if (standing) return say('you', standingLabel(standing))
   return !fresh && isAnswering(draft) && draft.question !== null ? say('you', strings.begun) : null
 }
 
-function stalledLabel({ kind, at, nudgedAt, yours }: Stalled, nudge: NudgeState | undefined, now: number): TurnLabel {
+function stalledLabel(
+  { kind, at, nudgedAt, yours }: Stalled,
+  nudge: NudgeState | undefined,
+  now: number,
+  said: Clock
+): TurnLabel {
   const strings = t().whose
-  const time = (when: number) => clock(when, now)
+  const time = (when: number) => said(when, now)
   if (yours) {
     if (typeof nudge === 'object') {
       const label = say('you', strings.notNudged)
@@ -100,21 +113,36 @@ function stalledLabel({ kind, at, nudgedAt, yours }: Stalled, nudge: NudgeState 
   return kind === 'no_reply' ? say('bot', strings.noReply(time(at))) : say('unknown', strings.quiet(quietFor(at, now)))
 }
 
-export function itemLabel(item: BotItem, held: Held, now: number): TurnLabel {
+/** The label of an item, with its times in full in the tip. */
+export const itemLabel = (item: BotItem, held: Held, now: number): TurnLabel => ({
+  ...labelWith(item, held, now, dayClock),
+  tip: labelWith(item, held, now, clock).tip
+})
+
+function labelWith(item: BotItem, held: Held, now: number, clock: Clock): TurnLabel {
   const strings = t().whose
   const { leaving, fresh, merges, readAt, nudge } = held
   if (leaving) return say('bot', strings.leaving)
   if (isSnoozed(item, now)) return say('nobody', strings.snoozed(t().dayLabel(item.snoozedUntil!)))
   const asRead = (label: TurnLabel): TurnLabel =>
-    readAt === null ? label : { ...label, text: join(label.text, strings.asRead(clock(readAt, now))), room: undefined }
+    readAt === null
+      ? label
+      : {
+          ...label,
+          text: join(label.text, strings.asRead(clock(readAt, now))),
+          tip: join(label.tip, strings.asRead(clock(readAt, now))),
+          room: undefined
+        }
   if (asksForYou(item)) {
     const count = questionsIn(item)
     return asRead(answerLabel(item, held) ?? questions(count, fresh ? count : 0, merges))
   }
-  if (item.stalled?.yours) return asRead(stalledLabel(item.stalled, nudge, now))
+  if (item.stalled?.yours) return asRead(stalledLabel(item.stalled, nudge, now, clock))
   if (readAt !== null) return say('unknown', strings.notReadSince(clock(readAt, now)))
-  if (item.stalled) return stalledLabel(item.stalled, nudge, now)
-  if (item.merged.length)
+  if (item.stalled) return stalledLabel(item.stalled, nudge, now, clock)
+  // until its bot says what comes next, in its own words or by setting the item aside
+  const goesOn = hasYourAnswer(item) || (item.status !== 'planned' && item.waitsOn === null)
+  if (item.merged.length && goesOn)
     return say('bot', strings.goesOn(item.merged.map((pr) => pr.slice(pr.indexOf('#'))).join(', ')))
   if (hasYourAnswer(item)) return say('bot', strings.toRead(clock(item.yourAnswer?.at ?? item.answeredAt!, now)))
   if (item.status === 'planned') return say('nobody', strings.planned)
@@ -137,11 +165,16 @@ function quietly(view: ThreadView): string[] {
 /** The label of an item that can't be read and is not known to be closed. */
 export const unreadLabel = (): TurnLabel => say('unknown', t().whose.unread)
 
+/** The items of the thread that are the person's to act on, less those whose answer is leaving. */
+const mineIn = (view: ThreadView, heldOf: (item: BotItem) => Held): BotItem[] =>
+  view.entries.flatMap((one) => (isYourTurn(one) && !heldOf(one.item!).leaving ? [one.item!] : []))
+
 /** What the thread asks of the person: its questions in all, or how far the answer to the one it shows is, then what it has to nudge. */
 function yourLabel(view: ThreadView, heldOf: (item: BotItem) => Held, now: number): TurnLabel {
   const strings = t().whose
-  const shown = view.shown!
-  const mine = view.entries.flatMap((one) => (isYourTurn(one) ? [one.item!] : []))
+  const mine = mineIn(view, heldOf)
+  const [first] = mine
+  const shown = mine.find((item) => item === view.shown) ?? first!
   if (mine.length === 1) return itemLabel(shown, heldOf(shown), now)
   const asking = mine.filter(asksForYou)
   const nudges = mine.length - asking.length
@@ -149,8 +182,11 @@ function yourLabel(view: ThreadView, heldOf: (item: BotItem) => Held, now: numbe
   if (!asking.length) return say('you', toNudge!)
   const sum = (items: BotItem[]) => items.reduce((all, item) => all + questionsIn(item), 0)
   const fresh = (items: BotItem[]) => sum(items.filter((item) => heldOf(item).fresh))
-  const own = answerLabel(shown, heldOf(shown))
-  const others = asking.filter((item) => item !== shown)
+  // one whose answer did not leave is said before the one on show, which only asks
+  const notSent = asking.find((item) => answerLabel(item, heldOf(item))?.text === strings.leads.you + strings.notSent)
+  const said = notSent ?? shown
+  const own = answerLabel(said, heldOf(said))
+  const others = asking.filter((item) => item !== said)
   const ofOthers = fresh(others)
     ? strings.questions(fresh(others), fresh(others))
     : others.length
@@ -172,19 +208,20 @@ export function threadLabel(view: ThreadView, heldOf: (item: BotItem) => Held, n
   })
   if (view.done) {
     const canceled = view.entries.some((one) => one.closed?.status === 'canceled')
-    const said = (canceled ? strings.closed : strings.done)(view.entries.length, clock(view.closedAt, now))
-    const label = say('nobody', said)
-    return withMore(label, [label.tip])
+    const saidWith = (clock: Clock) =>
+      say('nobody', (canceled ? strings.closed : strings.done)(view.entries.length, clock(view.closedAt, now)))
+    return withMore(saidWith(dayClock), [saidWith(clock).tip])
   }
   const labelOf = ({ item }: ThreadEntry) => (item ? itemLabel(item, heldOf(item), now) : unreadLabel())
   const open = view.entries.filter((one) => one.state !== 'closed')
   const leaving = open.find(({ item }) => item && heldOf(item).leaving)
   const shown = leaving ?? open.find(({ item }) => item === view.shown) ?? open[0]!
-  const label = !leaving && isYourTurn(view) ? yourLabel(view, heldOf, now) : labelOf(shown)
+  const label = mineIn(view, heldOf).length ? yourLabel(view, heldOf, now) : labelOf(shown)
+  const inFull = ({ item }: ThreadEntry) => (item ? labelWith(item, heldOf(item), now, clock) : unreadLabel()).text
   const { ready, unsettled } = view.merges
   const notKnown = Object.keys(unsettled).length > 0 && ready > 0
   return withMore(label, [
-    ...(open.length > 1 ? open.map((one) => `${one.number} ${labelOf(one).text}`) : [label.tip]),
+    ...(open.length > 1 ? open.map((one) => `${one.number} ${inFull(one)}`) : [label.tip]),
     ...(notKnown ? [readyCount(ready, unsettled)] : [])
   ])
 }

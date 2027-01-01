@@ -379,7 +379,7 @@ export function ThreadCard({
   edit: unknown
   onEdit: () => void
   onOpenItem: (item: ItemRef) => void
-  onUnpin: () => void
+  onUnpin: (event: MouseEvent) => void
   onAdd: (item: BotItem) => void
   onLeaveOut: (item: BotItem) => void
 }) {
@@ -395,7 +395,12 @@ export function ThreadCard({
             <${ThreadLine} view=${view} item=${null} room=${null} label=${label} colors=${colors} />
             ${
               view.done
-                ? html`<button class="small-button" onClick=${onUnpin} aria-label=${t().focus.clearThread(view.name)}>
+                ? html`<button
+                    class="small-button clear"
+                    data-asks="clear"
+                    onClick=${onUnpin}
+                    aria-label=${t().focus.clearThread(view.name)}
+                  >
                     ${t().focus.clear}
                   </button>`
                 : html`<${EditButton} name=${view.name} on=${editing} onPress=${onEdit} />`

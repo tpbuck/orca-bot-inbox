@@ -69,11 +69,14 @@ export function machineStallLabel(kind: string): string {
 }
 
 /** The stalled check: how many are stalled, and when the bots were last read; amber once any is. */
-export function stalledCheck(count: number, loadedAt: number, now: number): StatusCheck {
+export const stalledCheck = (count: number, loadedAt: number, now: number): StatusCheck =>
+  countCheck('stalled', count, count ? t().health.stalledSome(count) : t().health.stalledNone, loadedAt, now)
+
+/** How many of something there are that should be none, under the name given. */
+export function countCheck(key: string, count: number, name: string, loadedAt: number, now: number): StatusCheck {
   const strings = t().health
-  const name = count ? strings.stalledSome(count) : strings.stalledNone
   return {
-    key: 'stalled',
+    key,
     name,
     detail: strings.checked(clock(loadedAt, now)),
     tone: count ? 'warn' : 'ok',
