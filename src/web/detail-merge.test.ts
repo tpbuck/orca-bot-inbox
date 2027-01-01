@@ -1,6 +1,6 @@
 import { assert, test } from 'orca/testing'
 import { parseBrief } from '../brief'
-import { inLanguage, item } from '../test-fixtures'
+import { inLanguage, item, noNotes } from '../test-fixtures'
 import type { BotItem, ItemDetail, PrQuality } from '../protocol'
 import { Detail } from './card-view'
 import type { MergeEntry } from './merge-view'
@@ -88,6 +88,7 @@ function card(
       onUndo: () => asked.push('undo'),
       draft: undefined,
       onDraft: () => undefined,
+      notes: noNotes(),
       evidence: { beside: false, open: false, onToggle: () => undefined },
       onSnooze: () => undefined,
       onOpenChat: () => undefined,

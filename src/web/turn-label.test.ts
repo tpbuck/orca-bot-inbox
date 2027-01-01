@@ -62,6 +62,7 @@ const held = (one: BotItem, board: Board, fields: Partial<Held> = {}): Held => (
   leaving: false,
   unsent: null,
   draft: undefined,
+  notes: { unsent: 0, unknown: 0 },
   fresh: false,
   merges: mergesOf([one], board),
   readAt: null,
@@ -330,4 +331,55 @@ test('the pointer on a thread has every item in full, a silent bot too', () =>
     const { text, tip } = thread([garden(1), silent])
     assert.equal(text, 'You: question, 1 to nudge')
     assert.match(tip, /^2 You: nudge it, missed \w+, \w+ \d+ \d+:\d\d [AP]M$/m)
+  }))
+
+test('notes not sent stand beside the question, which is said first and never left out', () =>
+  inLanguage('en', () => {
+    const notes = { unsent: 2, unknown: 0 }
+    assert.equal(textOf(garden(1), { notes }), 'You: question, 2 notes not sent')
+    assert.equal(textOf(garden(1), { notes: { unsent: 0, unknown: 1 } }), 'You: question, 1 note may not have arrived')
+    assert.equal(textOf(garden(1), { notes, fresh: true }), 'You: new question, 2 notes not sent')
+    assert.equal(textOf(garden(1, { moreQuestions: 2 }), { notes }), 'You: 3 questions, 2 notes not sent')
+    assert.equal(textOf(garden(1)), 'You: question')
+  }))
+
+test('notes left where somebody else has to act are yours, and the tip tells the two apart', () =>
+  inLanguage('en', () => {
+    const notes = { unsent: 2, unknown: 0 }
+    const of = (item: BotItem, more: Parameters<typeof textOf>[1] = {}) => {
+      const { who, text, tip } = itemLabel(item, held(item, boardOf([item]), { notes, ...more }), now)
+      return [who, text, tip]
+    }
+    const WAIT = 'Your notes wait for you: 2 notes not sent'
+    assert.deepEqual(of(garden(1, { ...quiet, status: 'in_progress' })), [
+      'you',
+      'You: 2 notes not sent',
+      `${WAIT}\nBot: working`
+    ])
+    assert.deepEqual(of(garden(1, { ...quiet, status: 'waiting', waitsOn: 'the print shop' })), [
+      'you',
+      'You: 2 notes not sent',
+      `${WAIT}\nWaits for: the print shop`
+    ])
+    const [who, text, tip] = of(garden(1, { snoozedUntil: now + 3 * 86_400_000 }))
+    assert.equal(who, 'nobody')
+    assert.match(text!, /^Nobody: snoozed to .*, 2 notes not sent$/)
+    assert.match(tip!, /^Your notes wait for you: 2 notes not sent\nNobody: snoozed to .*$/)
+    assert.match(of(garden(1), { leaving: true })[1]!, /^Bot: .*, 2 notes not sent$/)
+  }))
+
+test('a thread sums the notes of all its items, and its tip has those of each', () =>
+  inLanguage('en', () => {
+    const asks = garden(1)
+    const works = garden(2, { ...quiet, status: 'in_progress' })
+    const label = (items: BotItem[]) => thread(items, [], () => ({ notes: { unsent: 1, unknown: 0 } }))
+    assert.equal(label([garden(1), garden(2)]).text, 'You: 2 questions, 2 notes not sent')
+    const both = label([asks, works])
+    assert.equal(both.text, 'You: question, 2 notes not sent')
+    assert.deepEqual(both.tip.split('\n'), [
+      '1 You: question, 1 note not sent',
+      '2 Bot: working. Your notes wait for you: 1 note not sent'
+    ])
+    const none = label([works, garden(3, { ...quiet, status: 'in_progress' })])
+    assert.deepEqual([none.who, none.text], ['you', 'You: 2 notes not sent'])
   }))

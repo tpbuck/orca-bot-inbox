@@ -45,7 +45,9 @@ export function LargeDialog({
     onClick=${(event: MouseEvent) => {
       // a text selected up to beside it ends in a click there
       if (globalThis.getSelection?.()?.isCollapsed === false) return
-      if (!(event.target as HTMLElement).closest(keeps)) close()
+      // by the way the press went: a button may be gone by now, as what it was pressed for is done
+      const way = event.composedPath() as Partial<HTMLElement>[]
+      if (!way.some((one) => one.matches?.(keeps))) close()
     }}
     onKeyDown=${(event: KeyboardEvent) => {
       event.stopPropagation()

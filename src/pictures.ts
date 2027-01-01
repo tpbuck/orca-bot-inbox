@@ -2,8 +2,8 @@
 // `orca bot item show --json`. A picture's path is on the computer that holds the item, its name is
 // whatever the bot called the file: both are untrusted.
 
-/** One picture of the question, as its card names it. */
-export type Picture = { id: string; name: string }
+/** One picture of the question, as its card names it, and when it was attached: two of one name are told apart by that. */
+export type Picture = { id: string; name: string; at?: number }
 
 /** A picture with where its file is; the panel never gets the path. */
 export type AttachedPicture = Picture & {
@@ -60,7 +60,15 @@ function picturesOf(event: RawEvent): AttachedPicture[] {
     const { path, name, bytes } = image
     const size = typeof bytes === 'number' && Number.isSafeInteger(bytes) && bytes > 0 ? bytes : null
     const shown = label(typeof name === 'string' ? name : '') || label(path.split(/[\\/]/).pop()!)
-    return [{ id: `${String(event.id)}-${index}`, name: shown, bytes: size, path }]
+    return [
+      {
+        id: `${String(event.id)}-${index}`,
+        name: shown,
+        bytes: size,
+        path,
+        ...(typeof event.at === 'number' ? { at: event.at } : {})
+      }
+    ]
   })
 }
 
@@ -103,6 +111,18 @@ function commentsAt(events: RawEvent[], at: number): RawEvent[] {
 
 /** The pictures of the question the item asks now. */
 export const questionPictures = (raw: RawPictures): AttachedPicture[] => questionComments(raw).flatMap(picturesOf)
+
+/** When a picture was attached, and when the last one of its name was since; null for what Orca does not say. */
+export function attachedAt(
+  events: RawEvent[] | undefined,
+  { id, name }: Picture
+): { at: number | null; newer: number | null } {
+  const all = inTime({ events })
+  const from = all.findIndex((event) => String(event.id) === id.slice(0, id.lastIndexOf('-')))
+  const since = from < 0 ? [] : all.slice(from + 1)
+  const newer = since.filter((event) => botComment(event) && picturesOf(event).some((one) => one.name === name)).at(-1)
+  return { at: (all[from]?.at as number | undefined) ?? null, newer: (newer?.at as number | undefined) ?? null }
+}
 
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
 

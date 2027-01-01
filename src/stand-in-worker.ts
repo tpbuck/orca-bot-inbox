@@ -7,6 +7,7 @@ import { delimiter, join } from 'node:path'
 import type { Board } from './protocol'
 import { itemKey } from './items'
 import { waitingPrs } from './merge'
+import { UNDO_MS } from './notes'
 import { carryPost, carryStored, panelSide } from './orca-bridge'
 import { SERVER_RETRY_AFTER_MS } from './server/bot-reads'
 
@@ -94,12 +95,16 @@ export const LOGS_GH = `echo "$*" >> "${home}/gh.log"`
 export const viewsPr = (view: object) => writeFileSync(join(home, 'pr.json'), JSON.stringify(view))
 export const VIEWS_PR = `cat "${home}/pr.json"`
 
-/** Starts the worker on what the stand-ins list now; `gh` and `ssh` are the bodies of their shell scripts. */
+/**
+ * Starts the worker on what the stand-ins list now; `gh` and `ssh` are the bodies of their shell scripts. With
+ * `soonLeft` the time to take notes back is a tenth of the real one.
+ */
 export async function startWorker({
   gh = refuse,
   ssh = refuse,
+  soonLeft = false,
   ...host
-}: { gh?: string; ssh?: string } & Pick<
+}: { gh?: string; ssh?: string; soonLeft?: boolean } & Pick<
   MockHostOptions,
   'settings' | 'storage' | 'results'
 > = {}): Promise<TestWorker> {
@@ -146,7 +151,8 @@ esac`
     realSetInterval(...args).unref()) as typeof realSetInterval
   // the pause before a server is tried again is a tenth of the real one, and a stopped worker waits for nothing more
   globalThis.setTimeout = ((run: () => void, ms = 0) => {
-    const wait = realSetTimeout(run, ms > SERVER_RETRY_AFTER_MS - 1_000 && ms <= SERVER_RETRY_AFTER_MS ? ms / 10 : ms)
+    const isShort = (most: number) => ms > most - 1_000 && ms <= most
+    const wait = realSetTimeout(run, isShort(SERVER_RETRY_AFTER_MS) || (soonLeft && isShort(UNDO_MS)) ? ms / 10 : ms)
     waits.add(wait)
     return wait
   }) as typeof realSetTimeout

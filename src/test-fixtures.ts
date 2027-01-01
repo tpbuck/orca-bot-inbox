@@ -1,4 +1,6 @@
 import type { BotItem } from './protocol'
+import { wordsMark } from './notes'
+import type { NotesHere } from './web/notes-view'
 import { language, setLanguage, type Language } from './i18n'
 
 // the assertions are written in French, whatever language the machine running them speaks
@@ -54,3 +56,33 @@ export function item(fields: Partial<BotItem> & Pick<BotItem, 'number'>): BotIte
     ...fields
   }
 }
+
+/** The notes of an item that has none, as its views get them, or those given. */
+export const noNotes = (fields: Partial<NotesHere> = {}): NotesHere => ({
+  item: { number: 1, bot: 'Cofounder', server: null },
+  notes: [],
+  all: fields.notes ?? [],
+  sendings: [],
+  state: 'saved',
+  why: {},
+  said: null,
+  asks: null,
+  last: fields.asks ?? null,
+  closed: false,
+  editing: null,
+  onEdit: () => undefined,
+  onPut: () => undefined,
+  onRemove: () => undefined,
+  onRestore: () => undefined,
+  onSend: () => undefined,
+  onUndo: () => undefined,
+  onArrived: () => undefined,
+  onLarge: () => undefined,
+  ...fields
+})
+
+/** The number of a note named by a letter in a test: 1 for `a`. */
+export const letterAt = (id: string): number => id.charCodeAt(0) - 96
+/** The marks of notes that say `Words a`, as a sending has them. */
+export const wordsSent = (...ids: string[]): Record<string, string> =>
+  Object.fromEntries(ids.map((id) => [id, wordsMark(`Words ${id}`)]))

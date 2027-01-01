@@ -2,10 +2,21 @@
 // on the few document calls it makes (mounted.ts). What it asks the worker is kept in `asked`.
 import { assert, mockHost } from 'orca/testing'
 import { html, render } from '../vendor/preact.mjs'
-import type { Board, BotItem, ItemDetail, PrQuality, ThreadChange } from '../protocol'
+import type {
+  Board,
+  BotItem,
+  ItemDetail,
+  NoteRequest,
+  NotesPressed,
+  NoteSending,
+  NotesWithAnswer,
+  PrQuality,
+  ThreadChange
+} from '../protocol'
 import { DAY, inLanguage, item } from '../test-fixtures'
 import { changeThreads, withItems } from '../focus'
 import { itemKey } from '../items'
+import { wordsOf } from '../notes'
 import { carryPost, panelSide } from '../orca-bridge'
 import { parseBrief } from '../brief'
 import type { PicturePart } from '../pictures'
@@ -60,6 +71,8 @@ export type Panel = {
   type: (words: string, field?: MountedNode) => Promise<void>
   /** Time goes by with the panel open and the board not read again. */
   pass: (ms: number) => Promise<void>
+  /** What was pressed of notes and not taken back goes on to that state, with why, and the panel is told. */
+  notesBecome: (state: NoteSending['state'], reason?: string) => Promise<void>
   /** The pointer moved over a row of the list, on its nth button, `off` px from the middle of it. */
   point: (number: number, nth: number, off?: number) => Promise<void>
   /** The button pressed where the pointer is, whatever is under it by now; `count` as the browser counts a double press. */
@@ -105,6 +118,22 @@ export type World = {
   readAt?: number
   /** What a read of a picture gives. */
   picture?: unknown
+  /** What the worker tells of the notes it sent. */
+  sendings?: () => NoteSending[]
+  /** What a press of notes is answered with, when it is not just taken. */
+  notesPressed?: (request: NoteRequest) => NotesPressed | Promise<NotesPressed>
+  /** What taking them back comes to, when they are not just taken back. */
+  notesUndone?: () => { undone: boolean; reason?: string }
+  /** What became of the notes of an answer, when all went. */
+  notesWithAnswer?: (notes: string[]) => NotesWithAnswer
+  /** What the plugin's store fails to read; of the key `*`, that it can't name its keys. */
+  unreadable?: (key: string) => boolean
+  /** What it fails to write. */
+  unwritable?: (key: string) => boolean
+  /** What it says it does not hold, though it does. */
+  blank?: (key: string) => boolean
+  /** Until when it takes to answer, and to write. */
+  storeTakes?: (what: 'get' | 'set', key: string) => Promise<void> | undefined
 }
 
 /** Mounts the panel on the items, with the threads those changes make, runs the check, and takes it down. */
@@ -131,7 +160,15 @@ export async function panel(
     reading = () => [],
     at,
     readAt,
-    picture = { state: 'waiting' }
+    picture = { state: 'waiting' },
+    sendings = () => [],
+    notesPressed,
+    notesUndone = () => ({ undone: true }),
+    notesWithAnswer = (went) => ({ went, stayed: [] }),
+    unreadable = () => false,
+    unwritable = () => false,
+    blank = () => false,
+    storeTakes = () => undefined
   }: World = {}
 ): Promise<void> {
   let items = start
@@ -139,6 +176,8 @@ export async function panel(
   const apply = (change: ThreadChange) => {
     threads = withItems(changeThreads(threads, change, items, NOW, `t${asked.length}-${threads.length}`), items, NOW)
   }
+  /** The notes this panel sent, as the worker tells of them. */
+  let onTheirWay: NoteSending[] = []
   const board = (): Board => ({
     loadedAt: readAt ?? Date.now(),
     failures: [],
@@ -155,7 +194,8 @@ export async function panel(
     codeHealth: [],
     quality,
     threads,
-    closed: []
+    closed: [],
+    sendings: [...sendings(), ...onTheirWay]
   })
   const asked: Panel['asked'] = []
   const stored = new Map<string, unknown>(before)
@@ -165,6 +205,8 @@ export async function panel(
     heard.set(event, all.add(listener as never))
     return { dispose: () => void all.delete(listener as never) }
   }
+  /** Every panel hears of a change in the store, the one that made it too. */
+  const storeChanged = (key: string) => void wait(() => heard.get('storage')?.forEach((hear) => hear({ key })))
   changes.forEach(apply)
   const realNow = Date.now
   let ahead = at === undefined ? 0 : at - realNow()
@@ -178,7 +220,54 @@ export async function panel(
     if (name === 'thread.change') apply(input as ThreadChange)
     if (name === 'item.answer') {
       const reason = refuses()
-      return reason === null ? { sent: true } : { sent: false, reason }
+      const { notes, ...at } = input as { number: number; bot: string; notes?: NoteRequest['notes'] }
+      if (reason !== null || !notes) return reason === null ? { sent: true } : { sent: false, reason }
+      const told = notesWithAnswer(notes.map(({ id }) => id))
+      const { number, bot } = at
+      const { question } = notes[0]!
+      const id = `answer-${asked.length}`
+      onTheirWay.push({
+        id,
+        number,
+        bot,
+        question,
+        notes: told.went,
+        words: wordsOf(notes),
+        state: 'sent',
+        at: Date.now(),
+        answer: true
+      })
+      return { sent: true, notes: told }
+    }
+    if (name === 'item.notes') {
+      const { id, number, bot, question, notes } = input as NoteRequest
+      const take = (answer: NotesPressed) => {
+        if (!answer.taken) return answer
+        const went = notes.map((one) => one.id).filter((one) => !answer.stayed.some((other) => other.id === one))
+        onTheirWay = onTheirWay.filter((one) => !one.notes.some((other) => went.includes(other)))
+        onTheirWay.push({
+          id,
+          number,
+          bot,
+          question,
+          notes: went,
+          words: wordsOf(notes),
+          state: 'waiting',
+          at: answer.leavesAt
+        })
+        return answer
+      }
+      const answer = notesPressed?.(input as NoteRequest) ?? { taken: true, leavesAt: Date.now() + 4_000, stayed: [] }
+      return answer instanceof Promise ? answer.then(take) : take(answer)
+    }
+    if (name === 'item.notes.undo') {
+      const answer = notesUndone()
+      if (answer.undone) onTheirWay = onTheirWay.filter(({ id }) => id !== (input as { id: string }).id)
+      return answer
+    }
+    if (name === 'item.notes.arrived') {
+      onTheirWay = onTheirWay.map((one) => (one.id === (input as { id: string }).id ? { ...one, state: 'sent' } : one))
+      return { settled: true }
     }
     if (name === 'item.snooze') {
       const { number, bot, until } = input as { number: number; bot: string; until: number | null }
@@ -218,14 +307,34 @@ export async function panel(
         if (name === 'item.show') await itemsRead
         if (name === 'board.load') await boardRead?.()
         if (name === 'item.snooze' && snoozeFails) throw new Error(snoozeFails)
-        const output = answerTo(name, input)
+        const output = await answerTo(name, input)
         if (name === 'item.answer') await answersTake
         if (name === 'pr.merge') await mergeTakes
         if (name === 'item.nudge') await nudgesTake?.()
         return { output }
       },
-      'storage.get': ({ key }: { key: string }) => ({ value: stored.get(key) ?? null }),
-      'storage.set': ({ key, value }: { key: string; value: unknown }) => (stored.set(key, value), { ok: true })
+      'storage.get': async ({ key }: { key: string }) => {
+        if (unreadable(key)) throw new Error('not read')
+        const value = blank(key) ? null : (stored.get(key) ?? null)
+        await storeTakes('get', key)
+        return { value }
+      },
+      'storage.set': async ({ key, value }: { key: string; value: unknown }) => {
+        await storeTakes('set', key)
+        if (unwritable(key)) throw new Error('not written')
+        stored.set(key, value)
+        storeChanged(key)
+        return { ok: true }
+      },
+      'storage.delete': ({ key }: { key: string }) => {
+        stored.delete(key)
+        storeChanged(key)
+        return { ok: true }
+      },
+      'storage.keys': () => {
+        if (unreadable('*')) throw new Error('not read')
+        return { keys: [...stored.keys()] }
+      }
     }
   })
   const orca = panelSide(host)
@@ -260,8 +369,24 @@ export async function panel(
     // the panel reads the board again every few minutes, which no test waits for; its clock runs by `pass`
     setInterval: (run: () => void, ms: number) => (ms <= 60_000 && ticks.add(run), run),
     clearInterval: (run: () => void) => void ticks.delete(run),
+    /** Told of an element once it is drawn, and of each resize of the panel after. */
+    ResizeObserver: class {
+      private resized: { dispose: () => void } | null = null
+      constructor(private tell: () => void) {}
+      observe() {
+        setTimeout(this.tell)
+        this.resized ??= listen('window resize', this.tell)
+      }
+      disconnect() {
+        this.resized?.dispose()
+      }
+    },
     CSS: { escape: (text: string) => text },
-    orca: { plugin: { on: listen, request: orca.request }, host: { call: orca.call } }
+    orca: {
+      plugin: { on: listen, request: orca.request },
+      host: { call: orca.call },
+      storage: { onDidChange: (hear: (payload: never) => void) => listen('storage', hear) }
+    }
   }
   const own = Object.keys(fakes).map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const)
   for (const [name, value] of Object.entries(fakes))
@@ -362,6 +487,14 @@ export async function panel(
         ticks.forEach((tick) => tick())
         await settle()
       },
+      notesBecome: async (state, reason) => {
+        onTheirWay = onTheirWay.map((one) =>
+          one.state === 'waiting' || one.state === 'sending'
+            ? { ...one, state, at: Date.now(), ...(reason === undefined ? {} : { reason }) }
+            : one
+        )
+        await tell('board.changed', null)
+      },
       point: async (number, nth, off = 0) => {
         Object.assign(document, { elementFromPoint: under })
         const at = listRows().findIndex((row) => row.attributes.id === `item-${BOT}#${number}`)
@@ -415,6 +548,13 @@ export async function panel(
 export const pin = (number: number): ThreadChange => ({ do: 'pin', bot: BOT, number })
 export const inEnglish = (check: () => Promise<void>) => () => inLanguage('en', check)
 export const sent = (asked: Panel['asked']) => asked.filter((one) => one.name === 'item.answer').map((one) => one.input)
+/** A press of the mouse, which takes the keyboard to the button unless it is kept from that; `count` as the browser counts. */
+export async function mouse(on: Panel, element: MountedNode, count = 1): Promise<void> {
+  let isKept = false
+  element.send('mousedown', { detail: count, preventDefault: () => (isKept = true) })
+  if (!isKept) element.focus()
+  await on.pressAt(element, { slid: count > 1, count })
+}
 export const words = (root: MountedNode, match: string) =>
   root.all(match).map((one) => one.text.replace(/\s+/g, ' ').trim())
 /** The question boxes of the open card: where each stands, whether it is folded, and presses in the nth. */

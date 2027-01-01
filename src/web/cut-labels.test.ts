@@ -87,6 +87,19 @@ test(
 )
 
 test(
+  'a label left with one part keeps nothing of how it was cut: the parts it gets next are measured anew',
+  inEnglish(() =>
+    panel([ask(1)], [pin(1)], async ({ root, fire }) => {
+      const [label] = root.all('.threads .whose-said')
+      assert.equal(label!.all('.whose-more').length, 0)
+      label!.setAttribute('data-tight', '')
+      await fire('window resize', {})
+      assert.ok(!('data-tight' in label!.attributes))
+    })
+  )
+)
+
+test(
   "a bot's own note is one part, whatever commas are in it",
   inEnglish(() =>
     panel(

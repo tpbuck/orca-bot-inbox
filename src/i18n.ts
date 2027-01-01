@@ -20,12 +20,19 @@ export type AnswerNotes = {
   open?: readonly string[]
   /** How many questions there are, when this message answers the last of them after an earlier one. */
   all?: number | null
+  /** The notes on its pictures that go with it, as `notesTold` in src/server/notes.ts words them. */
+  marks?: string | null
 }
+
+/** How the question stands that notes are about, as they leave: still asked, answered, or no longer asked. */
+export type NotesStand = 'open' | 'answered' | 'over'
+/** Whether a question of theirs is still open, or else another one of the item. */
+type NotesAsk = { isOpen: boolean; isOtherOpen: boolean }
 
 /** The lines of a message that say what was answered, and what was not. */
 function answersTold(
   answers: readonly GivenAnswer[],
-  { replaces = null, open = [], all = null }: AnswerNotes,
+  { replaces = null, open = [], all = null, marks = null }: AnswerNotes,
   words: {
     question: string
     answer: string
@@ -34,6 +41,7 @@ function answersTold(
     open: string
     askAgain: string
     all: (count: number) => string
+    marks: string
   }
 ): string[] {
   const alone = answers.length === 1 && !open.length && all === null && answers[0]!.before === undefined
@@ -48,6 +56,7 @@ function answersTold(
     '',
     ...(replaces === null ? [] : [words.replaces(replaces), '']),
     ...(all === null ? [] : [words.all(all), '']),
+    ...(marks === null ? [] : [words.marks, marks, '']),
     ...(open.length ? [words.open, ...open.map((question) => `- ${question}`), '', words.askAgain, ''] : [])
   ]
 }
@@ -218,6 +227,82 @@ const en = {
       server: () => "this file can't be shown, it is on another computer."
     }
   },
+  /** The notes on pictures, on a card and on the picture itself. */
+  marks: {
+    markUp: (count: number) => (count ? `Mark up (${count})` : 'Mark up'),
+    doneMarking: 'Done marking',
+    hint: 'Drag a box around an area, or click a place.',
+    keysHint: 'Arrow keys move the cross, Shift and arrows draw a box, Enter writes a note there.',
+    layer: (name: string) =>
+      `Places on ${name}. Arrow keys move the cross, Shift and arrows draw a box, Enter writes a note there.`,
+    note: (number: number) => `Note ${number}`,
+    words: (number: number) => `Words of note ${number}`,
+    placeholder: 'What should change here?',
+    done: 'Done',
+    change: 'Change',
+    changeNote: (number: number) => `Change note ${number}`,
+    remove: 'Remove',
+    removeNote: (number: number) => `Remove note ${number}`,
+    yours: 'Your notes',
+    count: (count: number) => `${count} ${plural(count, 'note', 'notes')}`,
+    notSent: 'not sent yet',
+    /** On an earlier question or version; `time` is when that picture was attached. */
+    earlier: (count: number, time: string | null) =>
+      `${count} ${plural(count, 'note', 'notes')} on the earlier version${time === null ? '' : ` of ${time}`}`,
+    askedAgain: (bot: string) => `not sent: ${bot} has asked again since`,
+    onNew: (count: number) => `${count} ${plural(count, 'note', 'notes')} on the new question`,
+    withAnswer: 'leaving with your answer',
+    goWithIt: (count: number) => `${count} ${plural(count, 'note goes', 'notes go')} with it`,
+    sendNow: (count: number) => (count === 1 ? 'Send note now' : `Send ${count} notes now`),
+    sendAnyway: (count: number) => (count === 1 ? 'Send it anyway' : `Send ${count} anyway`),
+    sendTip: 'Sends them by themselves: the question stays open (⌘ Enter in a note)',
+    orWithAnswer: 'or with your answer',
+    leaves: (count: number) => `${count === 1 ? 'the note leaves' : `${count} notes leave`} in a few seconds`,
+    leaving: 'leaving in a few seconds',
+    left: (count: number, bot: string) => `${count === 1 ? 'the note was' : `${count} notes were`} sent to ${bot}`,
+    /** `time` is when that picture was attached. */
+    on: (name: string, time: string | null) => `On ${name}${time === null ? '' : `, attached ${time}`}.`,
+    about: (question: string) => `About "${question}"`,
+    staysOpen: 'The question stays open.',
+    askedSince: (bot: string) => `${bot} has asked something else since.`,
+    undo: 'Undo',
+    undoLabel: (count: number) => `Undo sending ${count} ${plural(count, 'note', 'notes')}`,
+    sending: 'being sent',
+    tooLate: 'Too late to take them back: they have left.',
+    /** `count` is for languages in which it changes the words. */
+    sent: (bot: string, _count: number) => `sent to ${bot}`,
+    sentWithAnswer: (bot: string, _count: number) => `sent to ${bot} with your answer`,
+    unknown: 'may not have arrived',
+    sendAgain: 'Send again',
+    twice: (bot: string) => `Sent again, ${bot} may get them twice.`,
+    arrived: 'They arrived',
+    stays: (numbers: string, reason: string) => `Note ${numbers} was not sent. ${reason}`,
+    unsaved: 'The last change of your notes is not saved yet. It is tried again: keep the panel open until then.',
+    unreadable: 'The notes of this item can not be read right now, so nothing can be marked. It is tried again.',
+    reading: 'Still reading the notes of this item. Nothing can be marked until then.',
+    full: 'This item takes no more notes. Send or remove some first.',
+    newer: (bot: string) => `${bot} attached a newer version. You are marking the earlier one.`,
+    showNewer: 'Show the newer one',
+    closed: 'The item is closed since. Its notes can be copied, not sent.',
+    closedItems: (count: number, items: number) =>
+      `${count} ${plural(count, 'note', 'notes')} left: ${items === 1 ? 'the item is closed' : 'their items are closed'}`,
+    copy: 'Copy',
+    copied: 'Copied',
+    notCopied: 'Not copied. Their words are selected: press ⌘ C.',
+    removeAll: 'Remove them',
+    /** Said for a few seconds, beside Undo. */
+    removed: (count: number) => (count === 1 ? 'Removed' : `${count} notes removed`),
+    undoRemove: (number: number) => `Undo removing note ${number}`,
+    undoRemoveAll: (count: number) => `Undo removing ${count} notes`,
+    /** Of notes beside what somebody else has to do; `words` say how many. */
+    waitForYou: (words: string) => `Your notes wait for you: ${words}`,
+    cross: (place: string) => `Cross ${place}`,
+    empty: 'New note, nothing written yet',
+    /** On a row, beside what else there is to say of its item. */
+    onRow: (count: number) => `${count} ${plural(count, 'note', 'notes')} not sent`,
+    doubtOnRow: (count: number) => `${count} ${plural(count, 'note', 'notes')} may not have arrived`,
+    stayHere: (count: number) => `your ${plural(count, 'note stays', `${count} notes stay`)} here, not sent`
+  },
   picture: {
     section: 'Pictures of the question',
     open: (name: string) => `Enlarge picture ${name}`,
@@ -271,6 +356,8 @@ const en = {
     notSaidReady: (bot: string) => `Nothing was merged: ${bot} no longer says that it is ready to merge`,
     askedSince: (bot: string) => `Nothing was merged: ${bot} has asked something else since`,
     answeredFirst: (bot: string) => `Nothing was merged: your answer to ${bot} was sent, or is on its way`,
+    notesFirst: (bot: string) =>
+      `Nothing was merged: your notes to ${bot} were sent, or are on their way. Merge again once you see what it makes of them`,
     stillMerging: 'Nothing was sent: the merge you confirmed here is still under way',
     hasAnswered: (bot: string) => `Nothing was sent: your merge has answered this question, and ${bot} was told`,
     /** Why a merge pressed for one commit and base is not made: the pull request is another one by now. */
@@ -384,6 +471,51 @@ const en = {
     when: (day: number) => `${enDate(day, { weekday: 'short', month: 'short', day: 'numeric' })}, 9 AM`
   },
 
+  /** Notes put on the pictures of a question. */
+  notes: {
+    subject: (number: number) => `Notes on item ${number}`,
+    /** The line over the notes of a question; null where the message says how it stands. */
+    about: (question: string, stands: NotesStand | null) =>
+      stands === null
+        ? `About your question "${question}":`
+        : {
+            open: `About your question "${question}", which is still open:`,
+            answered: `About your question "${question}", which your owner has answered already. These notes do not change that answer:`,
+            over: `About your question "${question}", which the item no longer asks:`
+          }[stands],
+    body: (number: number, title: string, { isOpen, isOtherOpen }: NotesAsk, notes: string) =>
+      [
+        `Notes from your owner on item ${number} "${title}", sent from the Bot Inbox panel.`,
+        '',
+        `They are no answer, no approval and no merge.${isOtherOpen ? ' The item asks another question, which they are not about: it is still open.' : ''}`,
+        '',
+        notes,
+        '',
+        isOpen || isOtherOpen
+          ? 'Change the pictures as the notes say, attach the new versions and ask again on the item what is open. It stays in Needs you. Never take the notes as a yes, and start nothing that waits for the answer.'
+          : `Take them into account in your work, then say on item ${number} what you changed, with orca bot item comment or set.`
+      ].join('\n'),
+    withAnswer: "Your owner's notes on the pictures, which go with the answer:",
+    on: (name: string, width: number, height: number, attached: string | null, newer: string | null) =>
+      `On ${newer === null ? '' : 'the earlier '}"${name}" (${width} x ${height} px${attached === null ? '' : `, attached ${attached}`}${newer === null ? '' : `; a newer one was attached ${newer}`}), places in px from its top left:`,
+    at: (x: number, y: number) => `at ${x}, ${y}`,
+    box: (x: number, y: number, width: number, height: number) => `box at ${x}, ${y}, ${width} wide, ${height} high`,
+    none: 'There is no note to send',
+    tooMany: 'One message holds no more notes',
+    tooLong: (most: number) => `It is longer than ${most} characters`,
+    noWords: 'It has no words',
+    otherQuestion: 'It is about another question',
+    unreadable: 'It can not be read',
+    alreadySent: 'These notes were sent, or are on their way',
+    notSaved: 'The notes could not be saved first. Nothing was sent, and the notes stay here',
+    notSavedAnswer: 'It could not be saved first, so it did not go with the answer',
+    undoNotSaved:
+      'The notes are held back, but that could not be saved yet. It is tried again. If the plugin stops before then, they go once it starts again',
+    notRead: 'It can not be read yet which notes wait. Nothing was taken back: try again',
+    tooLate:
+      'You pressed Send more than 10 minutes ago, and the notes had not left yet: the computer slept or Orca was closed. Nothing was sent',
+    gone: (bot: string) => `Nothing was sent: the item is closed, or no longer one of ${bot}. The notes stay here`
+  },
   cutAt: (count: number) => `cut off at ${count} items`,
   answerBody: (number: number, title: string, answers: readonly GivenAnswer[], notes: AnswerNotes = {}) =>
     [
@@ -397,7 +529,8 @@ const en = {
         open: 'Your owner has not decided these questions yet:',
         askAgain:
           'Do not act on them, and never take silence as a yes. Do what the answers above allow by themselves. In the same step ask the open questions again, word for word with the same choices, and leave the item in Needs you. Do not ask again what is answered.',
-        all: (count) => `With the answers sent earlier, all ${count} questions are answered.`
+        all: (count) => `With the answers sent earlier, all ${count} questions are answered.`,
+        marks: t().notes.withAnswer
       }),
       `Carry on accordingly, then reply in this chat or update item ${number} with orca bot item comment or set.`
     ].join('\n'),
@@ -977,6 +1110,77 @@ const fr: Strings = {
       server: () => 'ce fichier ne peut pas être affiché, il est sur un autre ordinateur.'
     }
   },
+  marks: {
+    markUp: (count) => (count ? `Annoter (${count})` : 'Annoter'),
+    doneMarking: "Finir d'annoter",
+    hint: "Trace un cadre autour d'une zone, ou clique sur un endroit.",
+    keysHint: 'Les flèches déplacent la croix, Maj et les flèches tracent un cadre, Entrée y écrit une note.',
+    layer: (name) =>
+      `Endroits de ${name}. Les flèches déplacent la croix, Maj et les flèches tracent un cadre, Entrée y écrit une note.`,
+    note: (number) => `Note ${number}`,
+    words: (number) => `Texte de la note ${number}`,
+    placeholder: 'Que faut-il changer ici ?',
+    done: 'OK',
+    change: 'Modifier',
+    changeNote: (number) => `Modifier la note ${number}`,
+    remove: 'Supprimer',
+    removeNote: (number) => `Supprimer la note ${number}`,
+    yours: 'Tes notes',
+    count: (count) => `${count} ${plural(count, 'note', 'notes')}`,
+    notSent: 'à envoyer',
+    earlier: (count, time) =>
+      `${count} ${plural(count, 'note', 'notes')} sur l'ancienne version${time === null ? '' : ` de ${time}`}`,
+    askedAgain: (bot) => `encore ici : ${bot} a reposé sa question depuis`,
+    onNew: (count) => `${count} ${plural(count, 'note', 'notes')} sur la nouvelle question`,
+    withAnswer: 'départ avec ta réponse',
+    goWithIt: (count) => `${count} ${plural(count, 'note part', 'notes partent')} avec`,
+    sendNow: (count) => (count === 1 ? 'Envoyer la note' : `Envoyer les ${count} notes`),
+    sendAnyway: (count) => (count === 1 ? "L'envoyer quand même" : `Envoyer les ${count} quand même`),
+    sendTip: 'Les envoie seules : la question reste ouverte (⌘ Entrée dans une note)',
+    orWithAnswer: 'ou avec ta réponse',
+    leaves: (count) => `${count === 1 ? 'la note part' : `${count} notes partent`} dans quelques secondes`,
+    leaving: 'départ dans quelques secondes',
+    left: (count, bot) => `${count === 1 ? 'la note est partie' : `${count} notes sont parties`} chez ${bot}`,
+    on: (name, time) => `Sur ${name}${time === null ? '' : `, jointe à ${time}`}.`,
+    about: (question) => `Sur « ${question} »`,
+    staysOpen: 'La question reste ouverte.',
+    askedSince: (bot) => `${bot} a demandé autre chose depuis.`,
+    undo: 'Annuler',
+    undoLabel: (count) => `Annuler l'envoi de ${count} ${plural(count, 'note', 'notes')}`,
+    sending: "en cours d'envoi",
+    tooLate: 'Trop tard pour les retenir : elles sont parties.',
+    sent: (bot, count) => `${plural(count, 'envoyée', 'envoyées')} à ${bot}`,
+    sentWithAnswer: (bot, count) => `${plural(count, 'envoyée', 'envoyées')} à ${bot} avec ta réponse`,
+    unknown: 'arrivée incertaine',
+    sendAgain: 'Renvoyer',
+    twice: (bot) => `Renvoyées, ${bot} les recevra peut-être deux fois.`,
+    arrived: 'Elles sont arrivées',
+    stays: (numbers, reason) => `La note ${numbers} n'est pas partie. ${reason}`,
+    unsaved:
+      "Le dernier changement de tes notes n'est pas encore enregistré. Un nouvel essai suit : garde le panneau ouvert d'ici là.",
+    unreadable:
+      'Les notes de cette carte sont illisibles pour le moment, on ne peut donc rien annoter. Un nouvel essai suit.',
+    reading: "Lecture des notes de cette carte. On ne peut rien annoter d'ici là.",
+    full: "Cette carte ne prend plus de notes. Envoies-en ou supprimes-en d'abord.",
+    newer: (bot) => `${bot} a joint une nouvelle version. Tu annotes l'ancienne.`,
+    showNewer: 'Montrer la nouvelle',
+    closed: 'La carte est close depuis. Ses notes peuvent être copiées, pas envoyées.',
+    closedItems: (count, items) =>
+      `${count} ${plural(count, 'note restante', 'notes restantes')} : ${items === 1 ? 'la carte est close' : 'leurs cartes sont closes'}`,
+    copy: 'Copier',
+    copied: 'Copié',
+    notCopied: 'Pas copié. Le texte est sélectionné : appuie sur ⌘ C.',
+    removeAll: 'Les supprimer',
+    removed: (count) => (count === 1 ? 'Supprimée' : `${count} notes supprimées`),
+    undoRemove: (number) => `Annuler la suppression de la note ${number}`,
+    undoRemoveAll: (count) => `Annuler la suppression de ${count} notes`,
+    waitForYou: (words) => `Tes notes t'attendent : ${words}`,
+    cross: (place) => `Croix ${place}`,
+    empty: 'Nouvelle note, encore vide',
+    onRow: (count) => `${count} ${plural(count, 'note pas envoyée', 'notes pas envoyées')}`,
+    doubtOnRow: (count) => `${count} ${plural(count, 'note peut-être pas arrivée', 'notes peut-être pas arrivées')}`,
+    stayHere: (count) => plural(count, 'ta note reste ici, pas envoyée', `tes ${count} notes restent ici, pas envoyées`)
+  },
   picture: {
     section: 'Images de la question',
     open: (name) => `Agrandir l'image ${name}`,
@@ -1028,6 +1232,8 @@ const fr: Strings = {
     notSaidReady: (bot) => `Rien n'a été fusionné : ${bot} ne dit plus qu'elle est prête à fusionner`,
     askedSince: (bot) => `Rien n'a été fusionné : ${bot} a demandé autre chose depuis`,
     answeredFirst: (bot) => `Rien n'a été fusionné : ta réponse à ${bot} est envoyée ou en route`,
+    notesFirst: (bot) =>
+      `Rien n'a été fusionné : tes notes à ${bot} sont envoyées ou en route. Fusionne de nouveau quand tu auras vu ce qu'il en fait`,
     stillMerging: "Rien n'a été envoyé : la fusion que tu as confirmée ici est encore en cours",
     hasAnswered: (bot) => `Rien n'a été envoyé : ta fusion a répondu à cette question, et ${bot} en est averti`,
     changed: {
@@ -1139,6 +1345,49 @@ const fr: Strings = {
     when: (day) => `${frDate(day, { weekday: 'short', day: 'numeric', month: 'short' })}, 9 h`
   },
 
+  notes: {
+    subject: (number) => `Notes sur la carte ${number}`,
+    about: (question, stands) =>
+      stands === null
+        ? `Sur ta question « ${question} » :`
+        : {
+            open: `Sur ta question « ${question} », qui reste ouverte :`,
+            answered: `Sur ta question « ${question} », à laquelle ton propriétaire a déjà répondu. Ces notes ne changent rien à sa réponse :`,
+            over: `Sur ta question « ${question} », que la carte ne pose plus :`
+          }[stands],
+    body: (number, title, { isOpen, isOtherOpen }, notes) =>
+      [
+        `Notes de ton propriétaire sur la carte ${number} « ${title} », envoyées depuis le panneau Bot Inbox.`,
+        '',
+        `Ce n'est ni une réponse, ni un accord, ni une fusion.${isOtherOpen ? ' La carte pose une autre question, dont ces notes ne parlent pas : elle reste ouverte.' : ''}`,
+        '',
+        notes,
+        '',
+        isOpen || isOtherOpen
+          ? 'Modifie les images comme le disent les notes, joins les nouvelles versions et repose sur la carte ce qui reste ouvert. Elle reste en attente de réponse. Ne prends jamais les notes pour un oui, et ne commence rien qui attend la réponse.'
+          : `Tiens-en compte dans ton travail, puis dis sur la carte ${number} ce que tu as changé, avec orca bot item comment ou set.`
+      ].join('\n'),
+    withAnswer: 'Les notes de ton propriétaire sur les images, qui accompagnent la réponse :',
+    on: (name, width, height, attached, newer) =>
+      `Sur ${newer === null ? '' : "l'ancienne version de "}« ${name} » (${width} x ${height} px${attached === null ? '' : `, jointe ${attached}`}${newer === null ? '' : ` ; une nouvelle a été jointe ${newer}`}), positions en px depuis le coin supérieur gauche :`,
+    at: (x, y) => `à ${x}, ${y}`,
+    box: (x, y, width, height) => `cadre à ${x}, ${y}, largeur ${width}, hauteur ${height}`,
+    none: "Il n'y a aucune note à envoyer",
+    tooMany: 'Un seul message ne contient pas plus de notes',
+    tooLong: (most) => `Elle dépasse ${most} caractères`,
+    noWords: 'Elle est vide',
+    otherQuestion: 'Elle porte sur une autre question',
+    unreadable: 'Elle est illisible',
+    alreadySent: 'Ces notes sont envoyées ou en route',
+    notSaved: "Les notes n'ont pas pu être enregistrées d'abord. Rien n'a été envoyé, et les notes restent ici",
+    notSavedAnswer: "Elle n'a pas pu être enregistrée d'abord et n'est donc pas partie avec la réponse",
+    undoNotSaved:
+      "Les notes sont retenues, mais cela n'a pas encore pu être enregistré. Un nouvel essai suit. Si le plugin s'arrête avant, elles partiront à son redémarrage",
+    notRead: "Impossible de lire pour l'instant quelles notes attendent. Rien n'a été repris : réessaie",
+    tooLate:
+      "L'envoi de ces notes date de plus de 10 minutes : l'ordinateur était en veille ou Orca fermé avant leur départ. Rien n'a été envoyé",
+    gone: (bot) => `Rien n'a été envoyé : la carte est fermée, ou n'est plus à ${bot}. Les notes restent ici`
+  },
   cutAt: (count) => `coupé à ${count} cartes`,
   answerBody: (number, title, answers, notes = {}) =>
     [
@@ -1152,7 +1401,8 @@ const fr: Strings = {
         open: "Ton propriétaire n'a pas encore tranché ces questions :",
         askAgain:
           "N'agis pas dessus, et ne prends jamais un silence pour un oui. Fais ce que les réponses ci-dessus permettent à elles seules. Dans la même étape, repose les questions ouvertes, mot pour mot et avec les mêmes choix, et laisse la carte en attente de réponse. Ne repose pas ce qui a sa réponse.",
-        all: (count) => `Avec les réponses déjà envoyées, les ${count} questions ont leur réponse.`
+        all: (count) => `Avec les réponses déjà envoyées, les ${count} questions ont leur réponse.`,
+        marks: t().notes.withAnswer
       }),
       `Continue en conséquence, puis réponds dans ce chat ou mets la carte ${number} à jour avec orca bot item comment ou set.`
     ].join('\n'),
@@ -1707,6 +1957,73 @@ const ko: Strings = {
       server: () => '이 파일은 다른 컴퓨터에 있어 표시할 수 없습니다.'
     }
   },
+  marks: {
+    markUp: (count) => (count ? `표시하기 (${count})` : '표시하기'),
+    doneMarking: '표시 끝내기',
+    hint: '영역을 끌어서 상자를 그리거나 한 곳을 클릭하세요.',
+    keysHint: '화살표 키로 십자를 옮기고, Shift와 화살표로 상자를 그리고, Enter로 메모를 씁니다.',
+    layer: (name) =>
+      `${name}의 위치. 화살표 키로 십자를 옮기고, Shift와 화살표로 상자를 그리고, Enter로 메모를 씁니다.`,
+    note: (number) => `메모 ${number}`,
+    words: (number) => `메모 ${number}의 내용`,
+    placeholder: '여기서 무엇을 바꿀까요?',
+    done: '완료',
+    change: '수정',
+    changeNote: (number) => `메모 ${number} 수정`,
+    remove: '삭제',
+    removeNote: (number) => `메모 ${number} 삭제`,
+    yours: '내 메모',
+    count: (count) => `메모 ${count}개`,
+    notSent: '아직 보내지 않음',
+    earlier: (count, time) => `${time === null ? '이전 버전' : `${time}에 첨부된 이전 버전`}의 메모 ${count}개`,
+    askedAgain: (bot) => `보내지 않음: 그 뒤 ${bot}이(가) 다시 질문했습니다`,
+    onNew: (count) => `새 질문의 메모 ${count}개`,
+    withAnswer: '답변과 함께 나갑니다',
+    goWithIt: (count) => `메모 ${count}개가 함께 나갑니다`,
+    sendNow: (count) => `메모 ${count}개 지금 보내기`,
+    sendAnyway: (count) => `그래도 ${count}개 보내기`,
+    sendTip: '메모만 보냅니다. 질문은 그대로 열려 있습니다(메모에서 ⌘ Enter).',
+    orWithAnswer: '또는 답변과 함께',
+    leaves: (count) => `메모 ${count}개가 몇 초 뒤 나갑니다`,
+    leaving: '몇 초 뒤 나갑니다',
+    left: (count, bot) => `메모 ${count}개를 ${bot}에게 보냈습니다`,
+    on: (name, time) => `${name}${time === null ? '' : ` (${time} 첨부)`}.`,
+    about: (question) => `「${question}」에 대해`,
+    staysOpen: '질문은 그대로 열려 있습니다.',
+    askedSince: (bot) => `그 뒤 ${bot}이(가) 다른 질문을 했습니다.`,
+    undo: '취소',
+    undoLabel: (count) => `메모 ${count}개 보내기 취소`,
+    sending: '보내는 중',
+    tooLate: '취소하기에는 늦었습니다. 이미 나갔습니다.',
+    sent: (bot) => `${bot}에게 보냄`,
+    sentWithAnswer: (bot) => `답변과 함께 ${bot}에게 보냄`,
+    unknown: '도착하지 않았을 수 있음',
+    sendAgain: '다시 보내기',
+    twice: (bot) => `다시 보내면 ${bot}이(가) 두 번 받을 수도 있습니다.`,
+    arrived: '도착했습니다',
+    stays: (numbers, reason) => `메모 ${numbers}은(는) 나가지 않았습니다. ${reason}`,
+    unsaved: '마지막으로 바꾼 메모가 아직 저장되지 않았습니다. 다시 시도하니 그때까지 패널을 열어 두세요.',
+    unreadable: '지금은 이 항목의 메모를 읽을 수 없어 표시할 수 없습니다. 다시 시도합니다.',
+    reading: '이 항목의 메모를 읽는 중입니다. 그때까지는 표시할 수 없습니다.',
+    full: '이 항목에는 메모를 더 추가할 수 없습니다. 먼저 몇 개를 보내거나 삭제하세요.',
+    newer: (bot) => `${bot}이(가) 새 버전을 첨부했습니다. 지금은 이전 버전에 표시하고 있습니다.`,
+    showNewer: '새 버전 보기',
+    closed: '그 뒤 항목이 닫혔습니다. 메모를 복사할 수는 있지만 보낼 수는 없습니다.',
+    closedItems: (count) => `남은 메모 ${count}개: 항목이 닫힘`,
+    copy: '복사',
+    copied: '복사됨',
+    notCopied: '복사하지 못했습니다. 내용이 선택되어 있으니 ⌘ C를 누르세요.',
+    removeAll: '모두 삭제',
+    removed: (count) => (count === 1 ? '삭제됨' : `메모 ${count}개 삭제됨`),
+    undoRemove: (number) => `메모 ${number} 삭제 취소`,
+    undoRemoveAll: (count) => `메모 ${count}개 삭제 취소`,
+    waitForYou: (words) => `내 메모가 기다립니다: ${words}`,
+    cross: (place) => `십자 위치: ${place}`,
+    empty: '새 메모, 아직 내용 없음',
+    onRow: (count) => `보내지 않은 메모 ${count}개`,
+    doubtOnRow: (count) => `도착하지 않았을 수 있는 메모 ${count}개`,
+    stayHere: (count) => `메모 ${count}개는 보내지 않고 여기에 남습니다`
+  },
   picture: {
     section: '질문의 그림',
     open: (name) => `${name} 그림 크게 보기`,
@@ -1758,6 +2075,8 @@ const ko: Strings = {
     notSaidReady: (bot) => `아무것도 병합되지 않았습니다: ${bot}에서 더 이상 병합할 준비가 되었다고 하지 않습니다`,
     askedSince: (bot) => `아무것도 병합되지 않았습니다: 그 뒤에 ${bot}에서 다른 질문을 했습니다`,
     answeredFirst: (bot) => `아무것도 병합되지 않았습니다: ${bot}에게 보낸 답변이 전송되었거나 전송 중입니다`,
+    notesFirst: (bot) =>
+      `아무것도 병합되지 않았습니다: ${bot}에게 보낸 메모가 전송되었거나 전송 중입니다. 봇이 어떻게 반영했는지 본 뒤 다시 병합하세요`,
     stillMerging: '아무것도 보내지 않았습니다: 여기서 확인한 병합이 아직 진행 중입니다',
     hasAnswered: (bot) => `아무것도 보내지 않았습니다: 병합이 이미 이 질문의 답이 되었고 ${bot}에게도 전달되었습니다`,
     changed: {
@@ -1868,6 +2187,50 @@ const ko: Strings = {
     when: (day) => `${koDay(day)} 오전 9시`
   },
 
+  notes: {
+    subject: (number) => `항목 ${number}에 대한 메모`,
+    about: (question, stands) =>
+      stands === null
+        ? `질문 「${question}」에 대한 메모:`
+        : {
+            open: `아직 답변을 기다리는 질문 「${question}」에 대한 메모:`,
+            answered: `소유자가 이미 답변한 질문 「${question}」에 대한 메모이며, 그 답변을 바꾸지 않습니다:`,
+            over: `항목에서 더 이상 묻지 않는 질문 「${question}」에 대한 메모:`
+          }[stands],
+    body: (number, title, { isOpen, isOtherOpen }, notes) =>
+      [
+        `항목 ${number} 「${title}」에 대한 소유자의 메모입니다. 봇 받은편지함 패널에서 보냈습니다.`,
+        '',
+        `답변도, 승인도, 병합도 아닙니다.${isOtherOpen ? ' 항목에는 이 메모와 관계없는 다른 질문이 있으며, 그 질문은 아직 답변을 기다립니다.' : ''}`,
+        '',
+        notes,
+        '',
+        isOpen || isOtherOpen
+          ? '메모대로 이미지를 고치고, 새 버전을 첨부한 뒤 아직 열려 있는 질문을 항목에서 다시 하세요. 항목은 답변 필요 상태로 둡니다. 메모를 동의로 받아들이지 말고, 답변을 기다리는 일은 시작하지 마세요.'
+          : `작업에 반영한 뒤 orca bot item comment 또는 set 명령으로 ${number}번 항목에 무엇을 바꿨는지 남기세요.`
+      ].join('\n'),
+    withAnswer: '답변과 함께 보내는 이미지에 대한 소유자의 메모입니다:',
+    on: (name, width, height, attached, newer) =>
+      `「${name}」${newer === null ? '' : '의 이전 버전'} (${width} x ${height} px${attached === null ? '' : `, ${attached} 첨부`}${newer === null ? '' : `; 새 버전은 ${newer} 첨부`}), 위치는 왼쪽 위부터 px 단위:`,
+    at: (x, y) => `위치 ${x}, ${y}`,
+    box: (x, y, width, height) => `영역 ${x}, ${y}, 너비 ${width}, 높이 ${height}`,
+    none: '보낼 메모가 없습니다',
+    tooMany: '한 메시지에 더 이상 메모를 담을 수 없습니다.',
+    tooLong: (most) => `${most}자를 넘습니다.`,
+    noWords: '내용이 없습니다.',
+    otherQuestion: '다른 질문에 대한 메모입니다.',
+    unreadable: '읽을 수 없는 메모입니다.',
+    alreadySent: '이미 보냈거나 전송 중인 메모입니다.',
+    notSaved: '메모를 먼저 저장하지 못했습니다. 아무것도 보내지 않았으며 메모는 여기에 남아 있습니다.',
+    notSavedAnswer: '먼저 저장하지 못해 답변과 함께 보내지 않았습니다.',
+    undoNotSaved:
+      '메모를 보류했지만 아직 저장하지 못했습니다. 다시 시도합니다. 그 전에 플러그인이 멈추면 다시 시작할 때 전송됩니다.',
+    notRead: '대기 중인 메모를 아직 읽을 수 없습니다. 취소되지 않았으니 다시 시도하세요.',
+    tooLate:
+      '보내기를 누른 지 10분이 넘었고, 그사이 컴퓨터가 잠들었거나 Orca가 닫혀 메모가 나가지 않았습니다. 아무것도 보내지 않았습니다.',
+    gone: (bot) =>
+      `아무것도 보내지 않았습니다: 항목이 닫혔거나 더 이상 ${bot}의 항목이 아닙니다. 메모는 여기에 남아 있습니다.`
+  },
   cutAt: (count) => `${count}개까지만 표시`,
   answerBody: (number, title, answers, notes = {}) =>
     [
@@ -1881,7 +2244,8 @@ const ko: Strings = {
         open: '소유자가 아직 결정하지 않은 질문입니다:',
         askAgain:
           '이 질문에 대해서는 진행하지 말고, 침묵을 동의로 받아들이지 마세요. 위의 답변만으로 할 수 있는 일을 하세요. 같은 단계에서 남은 질문을 같은 문구와 같은 선택지로 다시 묻고, 항목을 답변 필요 상태로 두세요. 이미 답변한 질문은 다시 묻지 마세요.',
-        all: (count) => `앞서 보낸 답변과 함께 질문 ${count}개에 모두 답했습니다.`
+        all: (count) => `앞서 보낸 답변과 함께 질문 ${count}개에 모두 답했습니다.`,
+        marks: t().notes.withAnswer
       }),
       `답변에 따라 진행한 뒤 이 채팅에 회신하거나 orca bot item comment 또는 set 명령으로 ${number}번 항목을 업데이트하세요.`
     ].join('\n'),

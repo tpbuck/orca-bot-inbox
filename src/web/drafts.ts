@@ -5,6 +5,7 @@ import type { Board, BotItem, ItemDetail } from '../protocol'
 import { plainText } from '../detail'
 import { hasYourAnswer, isItemKey, itemKey, wasRead, type ItemKey } from '../items'
 import type { QuestionPart } from '../question-parts'
+import type { DraftNote } from './draft-notes'
 
 type Asks = ItemDetail['decisions']
 export type Answer = { question: string; reply: string }
@@ -29,6 +30,8 @@ export type Draft = {
   unused?: string[]
   /** Its questions stay on the card even with nothing said to them: the person was in their field as the bot asked others. */
   stays?: true
+  /** The notes put on its pictures, to any of its questions: kept whatever becomes of the rest (draft-notes.ts). */
+  notes?: DraftNote[]
   at: number
 }
 export type Drafts = Record<ItemKey, Draft>
@@ -53,7 +56,8 @@ export const asked = (ask: Asks[number]) => plainText(ask.question)
 export const begun = (draft: Draft | undefined): draft is Draft => !!draft && (hasTicks(draft) || said(draft))
 
 /** The words typed there are no answer: written for another question, or left over beside a choice that was sent. */
-const isSetAside = (draft: Draft, question: string) => draft.moved === question || !!draft.unused?.includes(question)
+export const isSetAside = (draft: Draft, question: string) =>
+  draft.moved === question || !!draft.unused?.includes(question)
 
 /** Something in it may still be sent: more than words left over beside a choice that was. */
 export const isAnswering = (draft: Draft | undefined): draft is Draft =>

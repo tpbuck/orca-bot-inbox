@@ -11,13 +11,15 @@ import type { QuestionPart } from '../question-parts'
 import { useAtHand } from './at-hand'
 import { BriefFirst, BriefScope, BriefWhy } from './brief-view'
 import { asked, isSeveral, picksOf, repliesIn, replyIn, ticksOf, unsentIn, type Answer, type Draft } from './drafts'
-import { briefOf, PartLater, QuestionNumber, wholeOf, Why, withFiles } from './evidence-view'
+import { briefOf, PartLater, QuestionNumber, questionOf, wholeOf, Why, withFiles } from './evidence-view'
 import { QuestionFiles, withoutFileLines, type OpenBeside } from './files-view'
 import { Icon } from './icon'
 import { answerField } from './keyboard'
 import { hasKeys, inView, isTypedIn } from './keys'
 import { InlineOrTable } from './markdown-view'
-import { SmallPictures } from './pictures-view'
+import { isSameQuestion, standOf } from './notes-state'
+import { NotesBeside, NotesUnder, type NotesHere } from './notes-view'
+import { QuestionPictures, SmallPictures } from './pictures-view'
 
 /** The replies a question lists before it points to the chat for the rest. */
 export const MAX_REPLIES = 5
@@ -49,6 +51,7 @@ export function Questions({
   resting,
   plain,
   here,
+  notes,
   onFile,
   onPictures,
   picturesShown,
@@ -74,6 +77,7 @@ export function Questions({
   /** A press on a merge button is the one to make: no reply is recommended beside it. */
   plain: (label: string) => boolean
   here: PartHere
+  notes: NotesHere
   onFile: OpenBeside
   /** Brings the pictures of the whole item into view. */
   onPictures: () => void
@@ -261,6 +265,9 @@ export function Questions({
   }, [])
   const byHand = (act: () => void) => atHand(() => ((folded.current = true), act()))
 
+  /** The question of that name as a note on it holds it. */
+  const noted = (text: string) => ({ id: draft.question ?? '', text })
+  const notesOn = (name: string) => notes.notes.filter(({ question }) => isSameQuestion(question, noted(name)))
   const toSend = unsentIn(draft, asks, sent)
   const of = asks.length + detail.moreDecisions
   const stillOpen = asks.flatMap((_, at) => (replyAt(at) === undefined ? [at + 1] : []))
@@ -285,11 +292,19 @@ export function Questions({
           />`
         : null
     }
+    <${NotesBeside}
+      here=${notes}
+      asked=${names.map(noted)}
+      next=${replaced === null ? null : detail.questionId}
+      pictures=${detail.pictures.length > 0}
+      resting=${resting}
+    />
   </div>`
 
+  const picturesOf = (part: QuestionPart) => detail.pictures.filter(({ id }) => part.pictures.includes(id))
   const explained = (part: QuestionPart, index: number) => {
     const brief = briefOf(part)
-    const pictures = detail.pictures.filter(({ id }) => part.pictures.includes(id))
+    const pictures = picturesOf(part)
     const files = detail.files.attached.filter(({ id }) => part.files.includes(id))
     return html`<${BriefWhy} brief=${brief} />
       <div class="why-first">
@@ -314,6 +329,7 @@ export function Questions({
   /** What can wait of the question: a way to it beside the card, else opened under its choices. */
   const later = (part: QuestionPart, index: number) => {
     const open = laterOpen.includes(names[index]!)
+    const pictures = picturesOf(part)
     if (here.beside)
       return html`<button class="act more" onClick=${() => here.onGo(index)}>${strings.toDetails(index + 1)} →</button>`
     return html`<button
@@ -323,7 +339,23 @@ export function Questions({
       >
         <span class="chevron"><${Icon} name="chevron" size=${12} /></span>${strings.toDetails(index + 1)}
       </button>
-      ${open ? html`<div class="later"><${PartLater} item=${item} detail=${detail} part=${part} onFile=${onFile} /></div>` : null}`
+      ${
+        open
+          ? html`<div class="later">
+              ${
+                pictures.length
+                  ? html`<${QuestionPictures}
+                      item=${item}
+                      pictures=${pictures}
+                      onLarge=${(all: ItemDetail['pictures'], id: string) =>
+                        notes.onLarge(all, id, questionOf(detail, index))}
+                    />`
+                  : null
+              }
+              <${PartLater} item=${item} detail=${detail} part=${part} onFile=${onFile} />
+            </div>`
+          : null
+      }`
   }
 
   const ownInput = (index: number) => {
@@ -409,6 +441,9 @@ export function Questions({
       !!words && (isUnused(name) || (!isSeveral(ask) && draft.held[name] !== undefined && draft.held[name] !== words))
     const note = waiting ? t().turn.movedHere : unsaid ? strings.wordsStay : null
     const rating = part?.risk?.rating
+    const unsentNotes = shut
+      ? notesOn(name).filter((one) => one.text.trim() && standOf(one, notes.sendings).is === 'unsent').length
+      : 0
     const recommended = ask.replies.find((one) => one.recommended && !plain(plainText(one.label)))
     const toggle = byHand(() => fold({ [name]: shut ? undefined : reply === undefined ? 'hand' : 'answered' }))
     return html`<section
@@ -458,8 +493,16 @@ export function Questions({
                   : null
               }
               ${note ? html`<span class="muted">${note}</span>` : null}
+              ${
+                unsentNotes
+                  ? html`<span class="muted"
+                      >${(now !== undefined && !goes && !replaced ? t().marks.goWithIt : t().marks.onRow)(unsentNotes)}</span
+                    >`
+                  : null
+              }
             </p>`
           : html`${part ? explained(part, index) : null}
+              <${NotesUnder} here=${notes} question=${noted(name)} withAnswer=${!replaced} resting=${resting} />
               <div>
                 ${isSeveral(ask) ? html`<p class="muted small pick-hint">${t().turn.pickSeveral}</p>` : null}
                 ${ask.replies.length ? choices(index) : ownInput(index)}

@@ -271,6 +271,7 @@ export function ListLine({
 export function LineActs({
   item,
   replies,
+  notes,
   choosing,
   nudge,
   onReply,
@@ -280,6 +281,8 @@ export function LineActs({
   item: BotItem
   /** The recommended reply can be given from here. */
   replies: boolean
+  /** How many notes on its pictures are not sent: the reply leaves them. */
+  notes: number
   /** The thread to replace is being asked; null when a press pins at once. */
   choosing: boolean | null
   /** The button that nudges its bot, while that is the person's to do: there without the pointer too. */
@@ -292,7 +295,10 @@ export function LineActs({
   const strings = t().panel
   const reply = replies ? item.quickReply?.label : undefined
   /** The reply is given without seeing them. */
-  const withPictures = (words: string) => (item.pictures ? `${words}, ${strings.withPictures(item.pictures)}` : words)
+  const withPictures = (words: string) =>
+    [words, item.pictures ? strings.withPictures(item.pictures) : null, notes ? t().marks.stayHere(notes) : null]
+      .filter(Boolean)
+      .join(', ')
   return html`<span class="line-acts" data-asks=${item.questionId ?? nudgeAbout(item) ?? undefined}>
     ${
       reply

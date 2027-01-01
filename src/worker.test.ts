@@ -1214,7 +1214,7 @@ test("a picture is read only when the item's current question holds it, on the i
   })
   const detail = await pictures.show(76, 'NAS')
   // the panel gets no path
-  assert.deepEqual(detail.pictures, [{ id: 'e7-0', name: 'beds.png' }])
+  assert.deepEqual(detail.pictures, [{ id: 'e7-0', name: 'beds.png', at: 1 }])
   assert.deepEqual(await pictures.picture(76, 'e7-0', 0, 'NAS'), { state: 'waiting' })
   assert.equal(calls.length, 1, 'the item is not read again for its pictures')
   assert.deepEqual(await pictures.picture(76, path, 0, 'NAS'), { state: 'unshown', reason: 'missing' })

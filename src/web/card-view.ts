@@ -17,6 +17,7 @@ import {
   carried,
   detailFor,
   draftOn,
+  isSetAside,
   isSeveral,
   looseWords,
   picksOf,
@@ -34,6 +35,7 @@ import { SmallPictures } from './pictures-view'
 import { Icon } from './icon'
 import { answerField } from './keyboard'
 import { hasKeys, inView, isTypedIn } from './keys'
+import { NotesBeside, NotesUnder, type NotesHere } from './notes-view'
 import { MAX_REPLIES, Questions, shownReplies } from './questions-view'
 import { InlineOrTable, LinkedText } from './markdown-view'
 import { isMerging, MergeButtons, NotReadyLines, type MergeEntry, type MergeStep } from './merge-view'
@@ -169,6 +171,7 @@ export function Detail({
   folds = [],
   quality,
   merge,
+  notes,
   foot = null
 }: {
   item: BotItem
@@ -196,6 +199,8 @@ export function Detail({
   /** The checks of the item's pull requests and what they do to the code health counts: shown beside them. */
   quality: PrQuality[]
   merge: MergeActions
+  /** The notes put on its pictures. */
+  notes: NotesHere
   /** What else the end of the card offers. */
   foot?: unknown
 }) {
@@ -350,8 +355,13 @@ export function Detail({
       value=${wordsAt(index)}
       onInput=${(event: Event) => {
         const { value } = event.target as HTMLTextAreaElement
-        const emptied = !value.trim() && draft.moved === textAt(index)
-        save({ typed: { ...draft.typed, [textAt(index)]: value }, ...(emptied ? { moved: null } : {}) })
+        const text = textAt(index)
+        const emptied = !value.trim() && draft.moved === text
+        save({
+          typed: { ...draft.typed, [text]: value },
+          ...(emptied ? { moved: null } : {}),
+          ...(draft.unused?.includes(text) ? { unused: draft.unused.filter((one) => one !== text) } : {})
+        })
       }}
       onKeyDown=${(event: KeyboardEvent) => {
         if (event.key !== 'Enter' || event.isComposing) return
@@ -441,7 +451,8 @@ export function Detail({
         state?.status === 'failed'
           ? html`<p class="note error" role="alert">${strings.unreadableContent(state.reason)}</p>
               ${item.question ? html`<p class="q">${plainText(item.question)}</p>` : null}
-              ${item.yourAnswer ? html`<${YouSaid} answer=${item.yourAnswer} now=${now} />` : null}`
+              ${item.yourAnswer ? html`<${YouSaid} answer=${item.yourAnswer} now=${now} />` : null}
+              <${NotesBeside} here=${notes} asked=${[]} />`
           : html`<div class="skeleton small" role="status" aria-label=${strings.loadingItem}></div>`
       }
       ${given ? actions : null}
@@ -514,6 +525,29 @@ export function Detail({
           />`
         : null
     }`
+
+  const noted = (index: number) => ({ id: draft.question ?? '', text: textAt(index) })
+  const notesBeside = html`<${NotesBeside}
+    here=${notes}
+    asked=${asks.map((_, index) => noted(index))}
+    next=${replaced ? detail.questionId : null}
+    pictures=${detail.pictures.length > 0}
+    resting=${resting}
+  />`
+  // while none of its questions is open, under what was answered
+  const notesBelow =
+    openIndex === null && !inBoxes
+      ? html`${asks.map(
+          (_, index) =>
+            html`<${NotesUnder}
+              key=${textAt(index)}
+              here=${notes}
+              question=${noted(index)}
+              withAnswer=${false}
+              resting=${resting}
+            />`
+        )}${notesBeside}`
+      : null
 
   const answeredRow = (index: number, reply: string) => {
     const question = textAt(index)
@@ -590,6 +624,8 @@ export function Detail({
       <p class="q-at">${changing ? turn.changing(index + 1, asks.length) : null}</p>
       <div class="q"><${InlineOrTable} source=${shownAsk(ask.question)} /></div>
       ${reasons}
+      <${NotesUnder} here=${notes} question=${noted(index)} withAnswer=${!replaced} resting=${resting} />
+      ${notesBeside}
       ${
         isSeveral(ask)
           ? picksForm(index)
@@ -628,7 +664,7 @@ export function Detail({
               </div>`
       }
       ${
-        draft.moved === textAt(index) && draft.typed[draft.moved]?.trim()
+        isSetAside(draft, textAt(index)) && draft.typed[textAt(index)]?.trim()
           ? html`<p class="moved muted small">${turn.movedHere}</p>`
           : null
       }
@@ -679,6 +715,7 @@ export function Detail({
         resting=${resting}
         plain=${(reply: string) => readyPrs(item, quality).length > 0 && saysMerged(reply)}
         here=${evidence.beside ? { beside: true, onGo: evidence.onQuestion } : { beside: false }}
+        notes=${notes}
         onFile=${onFile}
         onPictures=${showPicture}
         picturesShown=${evidence.beside || evidence.open}
@@ -747,7 +784,7 @@ export function Detail({
           : null
       }
       ${asksNow ? questions : item.waitsOn ? html`<p class="q waits"><${LinkedText} text=${item.waitsOn} /></p>` : null}
-      ${ownUnsent ? html`<p class="muted small own-unsent">${turn.ownUnsent(ownUnsent)}</p>` : null}
+      ${notesBelow} ${ownUnsent ? html`<p class="muted small own-unsent">${turn.ownUnsent(ownUnsent)}</p>` : null}
       ${sentHere && !isMerged && asks.some((ask) => !isSeveral(ask)) ? html`<p class="muted small">${strings.changeAnswer}</p>` : null}
       ${shown.moreDecisions && !inBoxes ? html`<p class="muted small">${strings.moreQuestions(shown.moreDecisions)}</p>` : null}
       ${actions}
@@ -796,7 +833,7 @@ export function Detail({
       }
       ${foot}
     </div>
-    ${later ? html`<${Later} item=${item} detail=${inBoxes ? wholeOf(shown) : shown} quality=${quality} folds=${folds} onFile=${onFile} />` : null}
+    ${later ? html`<${Later} item=${item} detail=${inBoxes ? wholeOf(shown) : shown} quality=${quality} folds=${folds} onFile=${onFile} onLarge=${notes.onLarge} />` : null}
     ${
       later && label
         ? html`<div class="to-replies">

@@ -2,6 +2,7 @@
 import type { Brief } from './brief'
 import type { Hue } from './topic'
 import type { QuestionFile } from './files'
+import type { Note } from './notes'
 import type { Picture, PicturePart } from './pictures'
 import type { QuestionParts } from './question-parts'
 
@@ -231,6 +232,21 @@ export type ItemDetail = {
   uncounted: { number: number; why: 'place' | 'form' }[]
 }
 
+/** Notes a person sends by themselves. `id` is one press: sent twice, it is still one. */
+export type NoteRequest = ItemAt & {
+  /** Of this press: the same one again is not taken twice, so a new press has a new id. */
+  id: string
+  question: Note['question']
+  notes: Note[]
+  /** The person sends those again of which it is not known whether they arrived. */
+  again?: boolean
+}
+/** A note that was not sent, and why. */
+export type NoteStayed = { id: string; reason: string }
+export type NotesPressed = { taken: true; leavesAt: number; stayed: NoteStayed[] } | { taken: false; reason: string }
+/** The ids of the notes that went in the mail of an answer, and those that stay to be sent. */
+export type NotesWithAnswer = { went: string[]; stayed: NoteStayed[] }
+
 /** A computer whose factory watchdog writes a status file: this laptop, or the NAS (read over ssh). */
 export type Machine = 'laptop' | 'nas'
 
@@ -417,6 +433,27 @@ export type Board = {
   quality: Record<string, PrQuality[]>
   /** The threads pinned to Focus, in their order. */
   threads: Thread[]
+  /** The notes sent on pictures, on their way or not known to have arrived, oldest first. */
+  sendings?: NoteSending[]
+}
+
+/**
+ * Notes that leave together, by themselves or with an answer. `waiting` until `at`, when they leave; then since `at`
+ * `sending`, `sent`, or `unknown` when it can't be told whether their bot got them. `refused` ones did not leave.
+ */
+export type NoteSending = ItemAt & {
+  id: string
+  question: Note['question']
+  /** The ids of the notes. */
+  notes: string[]
+  /** What they said as they were pressed, as marks by their ids (`wordsMark`). */
+  words: Record<string, string>
+  state: 'waiting' | 'sending' | 'sent' | 'unknown' | 'refused'
+  at: number
+  /** Why they were refused. */
+  reason?: string
+  /** They went with an answer. */
+  answer?: true
 }
 
 declare module 'orca' {
@@ -445,9 +482,25 @@ declare module 'orca' {
         answers: { question: string; reply: string }[]
         /** The question's event the answers are for: once the bot asks something else, nothing is sent. */
         asked?: string
+        /** The notes on its pictures to go in the same mail. None holds the answer up: what stays is told. */
+        notes?: Note[]
       }
-      output: { sent: boolean; reason?: string }
+      /** `notes` once an answer with notes was sent. */
+      output: { sent: boolean; reason?: string; notes?: NotesWithAnswer }
     }
+    /**
+     * Sends notes on the pictures of a question to its bot, by themselves and no answer, once the time to take them back
+     * is over: the worker counts it, so a panel that closes holds nothing up. What becomes of them is in `sendings` of
+     * the board. `again` takes those of which it is not known whether they arrived.
+     */
+    'item.notes': { input: NoteRequest; output: NotesPressed }
+    /**
+     * Takes back notes that still wait. Without `undone` they left before, or `reason` says that it could not be stored
+     * yet: they do not go then, unless the plugin stops before it is.
+     */
+    'item.notes.undo': { input: { id: string }; output: { undone: boolean; reason?: string } }
+    /** The person knows that notes in doubt arrived: that is all it changes, nothing is sent. */
+    'item.notes.arrived': { input: { id: string }; output: { settled: boolean } }
     /** Asks the bot of a stalled item, as mail on the item, to check where the work stands and pick it back up. */
     'item.nudge': { input: ItemAt; output: { sent: boolean; reason?: string } }
     /**

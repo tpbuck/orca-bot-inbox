@@ -17,6 +17,12 @@ export class MountedNode {
   onkeydown = null
   oninput = null
   onchange = null
+  onload = null
+  onpointerdown = null
+  onmousedown = null
+  onpointermove = null
+  onpointerup = null
+  onpointercancel = null
   onpointerenter = null
   onpointerleave = null
   constructor(
@@ -41,6 +47,9 @@ export class MountedNode {
     return this.data + this.childNodes.map((child) => child.text).join('')
   }
   insertBefore(child: MountedNode, before: MountedNode | null) {
+    // what is moved loses the keyboard, as in a browser
+    const on = globalThis.document as unknown as { activeElement: MountedNode | null; body: MountedNode }
+    if (child.parentNode && on.activeElement?.way.includes(child)) on.activeElement = on.body
     child.parentNode?.removeChild(child)
     const at = before ? this.childNodes.indexOf(before) : -1
     this.childNodes.splice(at < 0 ? this.childNodes.length : at, 0, child)
@@ -64,30 +73,44 @@ export class MountedNode {
     delete this.attributes[name]
   }
   private listeners: Record<string, (event: unknown) => void> = {}
-  addEventListener(type: string, listener: (event: unknown) => void) {
-    this.listeners[type] = listener
+  /** Those that hear an event before the elements inside do stand apart. */
+  private readonly nameOf = (type: string, capture?: boolean) => (capture ? `${type} first` : type)
+  addEventListener(type: string, listener: (event: unknown) => void, capture?: boolean) {
+    this.listeners[this.nameOf(type, capture)] = listener
   }
-  removeEventListener(type: string) {
-    delete this.listeners[type]
+  removeEventListener(type: string, _?: unknown, capture?: boolean) {
+    delete this.listeners[this.nameOf(type, capture)]
+  }
+  /** The element, then each around it. */
+  private get way(): MountedNode[] {
+    return [this, ...(this.parentNode?.way ?? [])]
   }
   /** Presses the element: the click reaches it, then each element around it, as in a browser. */
   press() {
-    for (let node: MountedNode | null = this; node; node = node.parentNode)
-      node.listeners.click?.call(node, { type: 'click', target: this })
+    const { way } = this
+    const reach = (node: MountedNode, name: string) =>
+      node.listeners[name]?.call(node, { type: 'click', target: this, currentTarget: node, composedPath: () => way })
+    for (const node of [...way].reverse()) reach(node, this.nameOf('click', true))
+    for (const node of way) reach(node, 'click')
   }
   /** Sends the element an event of the type, which goes up through the elements around it until one stops it; whether none did. Escape then closes the dialog it is in, as a browser does. */
   send(type: string, fields: Record<string, unknown> = {}): boolean {
     let stopped = false
     let prevented = false
+    const { way } = this
     const event = {
       type,
       target: this,
+      composedPath: () => way,
       preventDefault: () => (prevented = true),
       stopPropagation: () => (stopped = true),
       ...fields
     }
-    for (let node: MountedNode | null = this; node && !stopped; node = node.parentNode)
-      node.listeners[type]?.call(node, event)
+    const reach = (node: MountedNode, name: string) => {
+      if (!stopped) node.listeners[name]?.call(node, { ...event, currentTarget: node })
+    }
+    for (const node of [...way].reverse()) reach(node, this.nameOf(type, true))
+    for (const node of way) reach(node, type)
     if (type === 'keydown' && fields.key === 'Escape' && !prevented) this.closest('dialog')?.close()
     return !stopped
   }
@@ -137,9 +160,25 @@ export class MountedNode {
   /** Where the element is: a line of its own, which `elementAt` finds again, or far above the page. */
   getBoundingClientRect() {
     const top = this.outOfSight ? -10_000 : (this.line ??= (lines.push(this) - 1) * 10)
-    return { left: 0, top, width: 100, height: 10, right: 100, bottom: top + 10 }
+    const [width, height] = this.localName === 'img' ? [this.offsetWidth, this.offsetHeight] : [100, 10]
+    return { left: 0, top, width, height, right: width, bottom: top + height }
   }
   private line: number | undefined
+  /** Every element is drawn this large, and every picture has this many px of its own. */
+  offsetLeft = 0
+  offsetTop = 0
+  offsetWidth = 400
+  offsetHeight = 300
+  clientWidth = 400
+  clientHeight = 300
+  scrollLeft = 0
+  scrollTop = 0
+  naturalWidth = 800
+  naturalHeight = 600
+  get parentElement(): MountedNode | null {
+    return this.parentNode
+  }
+  setPointerCapture() {}
   select() {}
   scrollIntoView() {}
   /** A `dialog`, open over the page with the keyboard on its first button until `close`, which tells it closed. */
