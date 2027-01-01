@@ -61,37 +61,22 @@ const resolve = (value: string, css: string): string => {
     new RegExp(`${name}: ([^;]+);`).exec(css)?.[1] ?? new RegExp(`${name}: ([^;]+);`).exec(block(':root'))?.[1]
   return found ? resolve(found, css) : value
 }
-/** The last declaration of `property` in the rules naming `.stage.<kind>`, or in `.stage` itself. */
-const stageProperty = (kind: string, property: string) => {
-  const rules = STYLES.split('\n').filter((line) => new RegExp(`\\.stage\\.${kind}\\b[^{]*\\{`).test(line))
-  const pick = (css: string) => new RegExp(`(?:^|[;{ ])${property}: ([^;]+);`).exec(css)?.[1]
-  return (
-    rules
-      .map((rule) => pick(rule.slice(rule.indexOf('{'))))
-      .filter(Boolean)
-      .at(-1) ?? pick(block('.stage'))
-  )
-}
-
-test('every stage badge, the snoozed one too, is a solid fill under light text at 4.5:1 or more in both themes', () => {
-  const kinds = [...Object.keys(t().stage), 'snoozed']
-  for (const css of [block(':root'), block(':root.light')])
-    for (const kind of kinds) {
-      const fill = resolve(stageProperty(kind, 'background') ?? '', css)
-      const text = resolve(stageProperty(kind, 'color') ?? '', css)
-      assert.ok(/^#[0-9a-f]{6}$/.test(fill), `${kind} is filled solid: ${fill}`)
-      assert.ok(/^#[0-9a-f]{6}$/.test(text) && luminance(channels(text)) > 0.85, `${kind} has light text: ${text}`)
-      const ratio = contrast(channels(fill), channels(text))
-      assert.ok(ratio >= 4.5, `${kind} ${text} on ${fill}: ${ratio.toFixed(2)}:1`)
-    }
-})
-
-test('a name pill reads apart from a stage badge: lighter weight and no outline', () => {
+test('a name pill and the badge of the work are quiet: normal weight, no fill of their own', () => {
   const name = block('.name')
   assert.ok(/font-weight: 400/.test(name), 'names are in normal weight')
-  assert.ok(/font-weight: 600/.test(block('.stage')), 'stages stay bold')
   assert.ok(!/box-shadow|border:/.test(name), 'names have no outline')
   assert.ok(/border-radius: [34]px/.test(name), 'names have square corners')
+  assert.ok(!/background|font-weight/.test(block('.work')), 'how far the work is never looks like what waits on you')
+})
+
+test('only what waits on the person has a filled label, and its room is as wide as it is', () => {
+  const filled = STYLES.split('\n').filter((line) => /\.whose/.test(line) && /background/.test(line))
+  assert.deepEqual(
+    filled.map((line) => line.slice(0, line.indexOf(' {'))),
+    ['.whose.you .whose-said']
+  )
+  for (const rule of ['.whose.you .whose-said', '.whose .room::after'])
+    assert.match(block(rule), /padding: 0 9px;.*font-weight: 600/, rule)
 })
 
 test('a link looks the same wherever it is drawn, not only inside Markdown', () => {
@@ -111,8 +96,8 @@ test('Merge is a filled button, on a card and in its confirm, its words at 4.5:1
   assert.ok(!STYLES.includes('.merge-confirm .merge-button'), 'the confirm keeps the same fill')
 })
 
-test('the amber head of what is yours and the green suggested reply read at 4.5:1 or more in both themes', () => {
-  for (const selector of ['.turn-head.need > span', '.reply.recommended', '.reply.recommended:hover']) {
+test('the amber label of what is yours and the green suggested reply read at 4.5:1 or more in both themes', () => {
+  for (const selector of ['.whose.you .whose-said', '.reply.recommended', '.reply.recommended:hover']) {
     const of = (property: string) =>
       new RegExp(`[;{ ]${property}: ([^;]+);`).exec(block(selector))?.[1] ??
       new RegExp(`[;{ ]${property}: ([^;]+);`).exec(block(selector.replace(':hover', '')))![1]!
@@ -161,11 +146,11 @@ test('the column a card stands in is as wide whatever is open, so nothing on it 
 })
 
 test('the details stay in view and scroll by themselves, and the list goes with the page', () => {
-  assert.match(wide, /\.wide \.side \{[^}]*position: sticky; top: 12px;/)
+  assert.match(wide, /\.wide \.side \{[^}]*position: sticky; top: var\(--head\);/)
   assert.match(wide, /\.wide \.evidence \{[^}]*max-height: calc\(100vh - \d+px\);/)
   assert.match(wide, /\.wide \.ev-body \{[^}]*overflow-y: auto;/)
   assert.ok(!/overflow|height/.test(block('.list-body')))
-  assert.match(block('.filter-on'), /position: sticky; top: 0;/, 'that a filter is on stays in sight')
+  assert.match(block('.filter-on'), /position: sticky; top: var\(--head\);/, 'that a filter is on stays in sight')
 })
 
 test('a small picture has one size, read or not', () => {
@@ -177,8 +162,12 @@ test('the bar of a filter is in the opposite colour of the panel', () => {
 })
 
 test('what comes and goes as an answer leaves takes no room, so nothing on screen moves for it', () => {
-  assert.match(block('.told'), /position: sticky;[^}]* height: 0; margin-bottom: -12px;/, 'less the gap of the page')
-  assert.match(block('.announce'), / height: 28px;/, 'one line, however long what it says')
+  assert.match(block('.status-place'), /position: relative;[^}]* min-height: 28px;/)
+  assert.match(
+    block('.announce'),
+    /position: absolute; top: 0; bottom: 0;/,
+    'over the status line, however long what it says'
+  )
   assert.match(block('.line-acts'), /opacity: 0; pointer-events: none;/)
   assert.match(STYLES, /\.line-acts, [^{]*\.row-undo \{ position: absolute;/)
 })
@@ -187,4 +176,9 @@ test('no rule meant for something else reaches a question box by the name of its
   const states = [...new Set([...STYLES.matchAll(/\.qb\.([\w-]+)/g)].map((found) => found[1]!))]
   assert.ok(states.length >= 3, states.join())
   for (const state of states) assert.ok(!new RegExp(`(^|[,}]) *\\.${state} *[,{]`, 'm').test(STYLES), `.${state}`)
+})
+
+test('the label in the head of an open thread has a room that does not go by its words, so that the name over the card never wraps anew', () => {
+  assert.match(block('.head-end'), /flex: 0 0 \d+%;/)
+  assert.ok(STYLES.includes('.thread-head h3, .thread-head > .head-end { flex: 1 0 100%; }'), 'or a line of its own')
 })

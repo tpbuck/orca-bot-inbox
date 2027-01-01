@@ -1,7 +1,7 @@
 // Requests: one feature the person asked for, which bots split into smaller items, on either computer,
 // tied by the uid each item's "Part of request:" line names (see src/request-lines.ts).
 import type { Board, BotItem, ChecklistSteps, ClosedItem, ItemStatus, PartOf } from './protocol'
-import { asksForYou, isSnoozed, itemKey } from './items.ts'
+import { isSnoozed, itemKey, waitsForYou } from './items.ts'
 import { stageStep } from './request-lines.ts'
 import { factoryWords, type FactoryWords } from './factory.ts'
 
@@ -81,7 +81,7 @@ function requestRow(
   ]
   const self = open.filter((entry) => entry.uid === request.uid)
   const waiting = [...self, ...openChildren]
-    .filter((entry) => asksForYou(entry) && !isSnoozed(entry, now))
+    .filter((entry) => waitsForYou(entry) && !isSnoozed(entry, now))
     .sort((a, b) => a.createdAt - b.createdAt || a.number - b.number)
   return {
     uid: request.uid,

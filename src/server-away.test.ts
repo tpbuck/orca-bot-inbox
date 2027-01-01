@@ -380,17 +380,29 @@ for (const { bot, number, server } of [
       assert.deepEqual(nudges(), [])
     })
 
-test('after two hours asleep, a bot that has not replied is nudged once', async () => {
+test('after two hours asleep, a bot of the server that has not replied is nudged at its first read, one of this computer after half an hour awake', async () => {
   allAnswer()
   await start()
   await readAgain()
   await worker!.request('item.answer', { number: 11, bot: 'Weeder', server: 'NAS', answers: REPLY })
+  await worker!.request('item.answer', { number: 1, bot: HERE, server: null, answers: REPLY })
   ahead += 2 * HOUR
   await readAgain()
-  await until(() => nudges().length > 0, 'the nudge')
+  await until(() => nudges().length > 0, 'the nudge of the one on the server')
+  await new Promise((done) => setTimeout(done, 300))
+  assert.deepEqual(
+    nudges().map((line) => /--to bot:(.+?) --type/.exec(line)![1]),
+    ['Weeder']
+  )
+  for (let awake = 0; awake < 32; awake += 4) {
+    ahead += 4 * 60_000
+    await readAgain()
+  }
+  await until(() => nudges().length > 1, 'the nudge of the one here')
   await readAgain()
   await new Promise((done) => setTimeout(done, 300))
-  assert.equal(nudges().length, 1, nudges().join(' || '))
+  assert.equal(nudges().length, 2, nudges().join(' || '))
+  assert.ok(nudges()[1]!.includes(`bot:${HERE}`))
 })
 
 test('when the bot list fails and the server is silent too, its line gives the time its items were read', async () => {

@@ -255,8 +255,14 @@ export function findItem<T extends { bot: string; number: number }>(
   return numbered.find((item) => !servers[item.bot]) ?? (numbered.length === 1 ? numbered[0] : undefined)
 }
 
-/** What the panel lists and counts as yours to act on: a question for you. */
+/** It asks you a question. */
 export const asksForYou = (item: Pick<BotItem, 'status'>) => item.status === 'needs_you'
+
+/** Its bot is silent, and only you can wake it. */
+export const isSilent = (item: Pick<BotItem, 'stalled'>) => item.stalled?.yours === true
+
+/** What the panel lists and counts as yours to act on: a question for you, or a silent bot to nudge. */
+export const waitsForYou = (item: Pick<BotItem, 'status' | 'stalled'>) => asksForYou(item) || isSilent(item)
 
 /** What the item asks, as an answer names each question. */
 export const asksOf = (item: Pick<BotItem, 'asks' | 'question'>): string[] =>

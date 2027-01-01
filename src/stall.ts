@@ -21,6 +21,43 @@ export const AUTO_NUDGE_AFTER = NO_REPLY_AFTER
 /** How long an answer goes without a reply before the status line turns red and names it unread. */
 export const UNREAD_AFTER = 2 * HOUR
 
+/**
+ * Whether the silence of a stuck item's bot is the person's to act on. A missed wake-up is at once: nothing else wakes
+ * the bot. An answer with no reply is once `UNREAD_AFTER` went by, in which its bot was reminded with time left to react,
+ * or the reminder could not be sent (`unsent`). Once the person nudged, it is again after as long without a reaction.
+ * An item that is only quiet never is: what it waits for is not known. All of it is counted less the times its computer
+ * was `away`: the bot could not react then.
+ */
+export function isYours(
+  stall: Stall,
+  nudge: { at: number; auto?: true } | null,
+  unsent: boolean,
+  now: number,
+  away?: readonly Away[]
+): boolean {
+  const waited = (at: number) => waitedSince(at, now, away)
+  if (stall.kind === 'quiet') return false
+  if (nudge && !nudge.auto) return waited(nudge.at) >= UNREAD_AFTER
+  if (stall.kind === 'missed_wake') return waited(stall.at) >= STALL_AFTER.missedWake
+  if (waited(stall.at) < UNREAD_AFTER) return false
+  return nudge ? waited(nudge.at) >= UNREAD_AFTER - AUTO_NUDGE_AFTER : unsent
+}
+
+/** A time in which a computer slept, or answered nothing: none of its bots could react. */
+export type Away = { from: number; to: number }
+
+/** How long its bot had to react to what happened at that time: what went by, less the times its computer was `away`. */
+export function waitedSince(at: number, now: number, away: readonly Away[] = []): number {
+  let waited = 0
+  let from = at
+  for (const gap of [...away].sort((a, b) => a.from - b.from)) {
+    if (gap.from >= now) break
+    waited += Math.max(0, gap.from - from)
+    from = Math.max(from, gap.to)
+  }
+  return waited + Math.max(0, now - from)
+}
+
 type StallInput = Pick<BotItem, 'status' | 'activityAt' | 'progress' | 'yourAnswer'>
 
 /**
@@ -49,13 +86,25 @@ export function clock(at: number, now: number): string {
     : `${strings.dayLabel(at)} ${strings.time(at)}`
 }
 
+/** The same as short as it can be told: the clock today, the weekday within a week, else the date. */
+export function dayClock(at: number, now: number): string {
+  const strings = t()
+  if (new Date(at).toDateString() === new Date(now).toDateString()) return strings.time(at)
+  return Math.abs(now - at) < 6 * 24 * HOUR ? strings.weekday(at) : strings.shortDate(at)
+}
+
+/** How long nothing happened since, in hours, or in days past two of them. */
+export function quietFor(since: number, now: number): { count: number; unit: 'hour' | 'day' } {
+  const hours = Math.floor((now - since) / HOUR)
+  return hours < 48 ? { count: hours, unit: 'hour' } : { count: Math.floor(hours / 24), unit: 'day' }
+}
+
 /** The rule that caught the item, in plain words: "Missed its 8:24 AM wake-up". */
 export function stallLabel(stall: Stall, now: number): string {
   const strings = t().stall
   if (stall.kind === 'missed_wake') return strings.missedWake(clock(stall.at, now))
   if (stall.kind === 'no_reply') return strings.noReply(clock(stall.at, now))
-  const hours = Math.floor((now - stall.at) / HOUR)
-  return strings.quiet(hours < 48 ? { count: hours, unit: 'hour' } : { count: Math.floor(hours / 24), unit: 'day' })
+  return strings.quiet(quietFor(stall.at, now))
 }
 
 /** When the nudge left: "Nudged at 8:40 PM", or "Nudged automatically at 8:40 PM". */

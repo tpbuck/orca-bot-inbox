@@ -2,8 +2,8 @@ import { assert, test } from 'orca/testing'
 import { inLanguage, item, NOW, DAY } from '../test-fixtures'
 import { nameHue, parseColors, type Hue } from '../topic'
 import { draw, findAll, textOf, withClass, type Drawn } from './drawn'
-import { FactoryChecks, NamePill, SentReplies, Stage, StallLine, YouSaid } from './meta-view'
-import type { PrQuality } from '../protocol'
+import { FactoryChecks, NamePill, SentReplies, StallLine, WorkBadge, YouSaid } from './meta-view'
+import type { BotItem, PrQuality } from '../protocol'
 
 const pill = (name: string, more: { label?: string; colors?: Record<string, Hue> } = {}) =>
   draw(NamePill({ name, colors: {}, ...more }))[0] as Drawn
@@ -24,10 +24,11 @@ test('a name pill can say more than the name, in the colour of the name', () => 
   assert.ok(withClass(`hue-${nameHue('Seed Keeper', {})}`)(drawn))
 })
 
-test('a snoozed item says until when in place of its stage', () => {
-  const stage = (more = {}) => draw(Stage({ item: item({ number: 2, ...more }), quality: [], now: NOW }))
-  assert.equal(findAll(stage({ snoozedUntil: NOW + DAY }), withClass('snoozed')).length, 1)
-  assert.equal(textOf(stage()), 'Pas commencée')
+test('how far the work is stands in a quiet badge, and what the label of who has to act says is never in one too', () => {
+  const badge = (more = {}) => textOf(draw(WorkBadge({ item: item({ number: 2, ...more }), quality: [] })))
+  const { progress } = item({ number: 2 })
+  assert.equal(badge({ progress: { ...progress, workerRunning: true } }), 'En construction')
+  for (const more of [{}, { status: 'waiting' }, { snoozedUntil: NOW + DAY }]) assert.equal(badge(more), '')
 })
 
 const worse: PrQuality = {
@@ -50,15 +51,15 @@ const linked = (number: number, checks: 'failure' | 'success' | null = null) => 
   checks
 })
 
-test('an open item is named ready to merge only when its bot says so', async () => {
+test('a pull request its bot calls ready is said in the label of who has to act, and any other in the badge', async () => {
   await inLanguage('en', () => {
     const merge = { base: 'main', head: 'a1', mergeable: 'MERGEABLE' as const, changesRequested: false }
     const quality = [{ repo: 'example/garden-app', number: 42, state: 'none' as const, checks: [], merge }]
     const link = linked(42, 'success')
     const work = { url: link.url, state: link.state, checks: link.checks, changesRequested: false, link }
     const pr = { prs: [link], progress: { ...item({ number: 2 }).progress, prs: [work] } }
-    const stage = (more = {}) => textOf(draw(Stage({ item: item({ number: 2, ...pr, ...more }), quality, now: NOW })))
-    assert.equal(stage({ saidReady: ['example/garden-app#42'] }), 'Ready to merge')
+    const stage = (more = {}) => textOf(draw(WorkBadge({ item: item({ number: 2, ...pr, ...more }), quality })))
+    assert.equal(stage({ saidReady: ['example/garden-app#42'] }), '')
     assert.equal(stage(), 'Pull request open')
   })
 })
@@ -121,11 +122,11 @@ const answered = (noReply: boolean) => ({
   noReply
 })
 
+const silent = (stalled: BotItem['stalled']) => ({ bot: 'Seed Keeper', stalled })
 const stallLine = (props: Partial<Parameters<typeof StallLine>[0]> = {}) =>
   draw(
     StallLine({
-      stalled: { kind: 'quiet', at: NOW - 3 * 3_600_000, nudgedAt: null, autoNudged: false },
-      bot: 'Seed Keeper',
+      item: silent({ kind: 'quiet', at: NOW - 3 * 3_600_000, nudgedAt: null, autoNudged: false }),
       now: NOW,
       nudge: undefined,
       onNudge: () => undefined,
@@ -148,10 +149,22 @@ test('a nudged row says when, in place of the button, until the bot acts', () =>
   const at = new Date(NOW)
   at.setHours(8, 40, 0, 0)
   const line = stallLine({
-    stalled: { kind: 'missed_wake', at: at.getTime() - 3_600_000, nudgedAt: at.getTime(), autoNudged: false },
+    item: silent({ kind: 'missed_wake', at: at.getTime() - 3_600_000, nudgedAt: at.getTime(), autoNudged: false }),
     now: at.getTime() + 60_000
   })
   assert.equal(findAll(line, (node) => node.type === 'button').length, 0)
+  assert.equal(textOf(findAll(line, withClass('stall-nudged'))), 'Relancé à 08:40')
+})
+
+test('a bot still silent two hours after a nudge can be nudged again, with the time of the last one beside', () => {
+  const at = new Date(NOW)
+  at.setHours(8, 40, 0, 0)
+  const nudgedAt = at.getTime()
+  const line = stallLine({
+    item: silent({ kind: 'missed_wake', at: nudgedAt - 3_600_000, nudgedAt, autoNudged: false, yours: true }),
+    now: nudgedAt + 2 * 3_600_000
+  })
+  assert.equal(findAll(line, (node) => node.type === 'button').length, 1)
   assert.equal(textOf(findAll(line, withClass('stall-nudged'))), 'Relancé à 08:40')
 })
 
@@ -160,7 +173,7 @@ test('a row nudged automatically says so, and keeps its Nudge button for you to 
   at.setHours(20, 40, 0, 0)
   let nudged = 0
   const line = stallLine({
-    stalled: { kind: 'no_reply', at: at.getTime() - 1_800_000, nudgedAt: at.getTime(), autoNudged: true },
+    item: silent({ kind: 'no_reply', at: at.getTime() - 1_800_000, nudgedAt: at.getTime(), autoNudged: true }),
     now: at.getTime() + 60_000,
     onNudge: () => nudged++
   })

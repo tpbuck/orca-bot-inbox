@@ -143,6 +143,8 @@ export type Stalled = Stall & {
   nudgedAt: number | null
   /** That nudge was sent by the panel itself, for an answer with no reply. */
   autoNudged: boolean
+  /** Its bot stays silent (`isYours` in src/stall.ts): the item waits on the person, to nudge it. Left out when it does not. */
+  yours?: true
 }
 
 /**

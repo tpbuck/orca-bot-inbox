@@ -64,6 +64,10 @@ export type Panel = {
   point: (number: number, nth: number, off?: number) => Promise<void>
   /** The button pressed where the pointer is, whatever is under it by now; `count` as the browser counts a double press. */
   click: (count?: number) => Promise<void>
+  /** The pointer moved there, and left to rest. */
+  rest: (element: MountedNode) => Promise<void>
+  /** The item's bot is done with it, and says so. */
+  finish: (number: number) => Promise<void>
   /** A press of the pointer there, which moved there first unless what is there slid under it. */
   pressAt: (element: MountedNode, how?: { slid?: boolean; count?: number }) => Promise<void>
 }
@@ -87,6 +91,10 @@ export type World = {
   boardRead?: () => Promise<void> | undefined
   /** Why an answer is refused; null when it is taken. */
   refuses?: () => string | null
+  /** Why a nudge is refused; null when it leaves. */
+  nudgeRefused?: () => string | null
+  /** Until when a nudge takes to leave. */
+  nudgesTake?: () => Promise<void> | undefined
   /** Why a snooze fails, when it does. */
   snoozeFails?: string
   /** The bots still being read. */
@@ -117,6 +125,8 @@ export async function panel(
     mergeTakes,
     boardRead,
     refuses = () => null,
+    nudgeRefused = () => null,
+    nudgesTake,
     snoozeFails,
     reading = () => [],
     at,
@@ -174,7 +184,10 @@ export async function panel(
       const { number, bot, until } = input as { number: number; bot: string; until: number | null }
       items = items.map((one) => (one.number === number && one.bot === bot ? { ...one, snoozedUntil: until } : one))
     }
-    if (name === 'item.nudge') return { sent: true }
+    if (name === 'item.nudge') {
+      const reason = nudgeRefused()
+      return reason === null ? { sent: true } : { sent: false, reason }
+    }
     if (name === 'chat.open') return { opened: true }
     if (name === 'pr.merge') return merged
     if (name === 'item.picture') return picture
@@ -208,6 +221,7 @@ export async function panel(
         const output = answerTo(name, input)
         if (name === 'item.answer') await answersTake
         if (name === 'pr.merge') await mergeTakes
+        if (name === 'item.nudge') await nudgesTake?.()
         return { output }
       },
       'storage.get': ({ key }: { key: string }) => ({ value: stored.get(key) ?? null }),
@@ -231,6 +245,8 @@ export async function panel(
       removeEventListener: (type: string, listener: never) => void heard.get(`document ${type}`)?.delete(listener)
     },
     innerWidth: width,
+    // every element has a line of its own, far down for the last of them
+    innerHeight: 1_000_000,
     getComputedStyle: () => ({ paddingTop: '0px', paddingBottom: '0px' }),
     addEventListener: (type: string, listener: (event: never) => void) => listen(`window ${type}`, listener),
     removeEventListener: (type: string, listener: never) => void heard.get(`window ${type}`)?.delete(listener),
@@ -356,6 +372,20 @@ export async function panel(
         under(pointer.clientX, pointer.clientY)?.send('click', { detail: count })
         await settle()
       },
+      rest: async (element) => {
+        Object.assign(document, { elementFromPoint: () => element })
+        pointer.clientX += 50
+        await tell('document pointermove', { ...pointer, target: element })
+      },
+      finish: async (number) => {
+        items = items.filter((one) => one.number !== number)
+        const closed = { at: NOW, status: 'done' as const }
+        threads = threads.map((thread) => ({
+          ...thread,
+          items: thread.items.map((one) => (one.number === number ? { ...one, closed } : one))
+        }))
+        await tell('board.changed', null)
+      },
       pressAt: async (element, { slid = false, count = 1 } = {}) => {
         Object.assign(document, { elementFromPoint: () => element })
         if (!slid) pointer.clientX += 50
@@ -364,7 +394,9 @@ export async function panel(
         // what listens to the document hears the press before the element, and can keep it from it
         let kept = false
         const stop = { preventDefault: () => {}, stopPropagation: () => (kept = true) }
-        heard.get('document click')?.forEach((hear) => hear({ detail: count, target: element, ...stop } as never))
+        heard
+          .get('document click')
+          ?.forEach((hear) => hear({ ...pointer, detail: count, target: element, ...stop } as never))
         if (!kept) element.send('click', { detail: count })
         await settle()
       }

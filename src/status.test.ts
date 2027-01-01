@@ -115,7 +115,7 @@ test('an answer unread turns the line red and is named first, ahead of every oth
       number: 7,
       bot: 'Seed Keeper',
       status: 'waiting',
-      stalled: { kind: 'no_reply', at: now - 3 * 60 * MINUTE, nudgedAt: null, autoNudged: false }
+      stalled: { kind: 'no_reply', at: now - 3 * 60 * MINUTE, nudgedAt: null, autoNudged: false, yours: true }
     })
     const status = statusOf(
       [

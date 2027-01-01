@@ -152,3 +152,31 @@ test('a server slow from the start, whose bots were never read, is asked for the
   await reads.rest()
   assert.ok(freshSince(1))
 })
+
+test('a long run of bots read one after another is no gap, and a server that was away is one for its bots alone', async () => {
+  const { reads, state, now, wait } = setup({ answers: 1 })
+  await reads.read()
+  await reads.rest()
+  state.answers = 15
+  // the same bot is read again only once all the others were
+  for (let round = 0; round < 8; round++) {
+    await reads.read()
+    await reads.rest()
+  }
+  assert.deepEqual(reads.gaps(), [])
+  state.answers = null
+  for (const end = now() + 6 * 60_000; now() < end; await wait(20_000)) await reads.read()
+  await reads.rest()
+  state.answers = 1
+  const began = now()
+  await reads.read()
+  await reads.rest()
+  const [[, [gap]], ...others] = reads.gaps() as [[string, [{ from: number; to: number }]]]
+  assert.equal(others.length, 0, 'none for this computer, which ran on')
+  assert.ok(gap.to >= began && gap.to - gap.from > 5 * 60_000)
+  assert.deepEqual([reads.awayOf('Weeder'), reads.awayOf(LAPTOP)], [[gap], []])
+  // what was away is kept with what was read, for the next start
+  const again = setup({ answers: 1 })
+  await again.reads.restore(reads.copies(), now(), reads.gaps())
+  assert.deepEqual(again.reads.gaps(), reads.gaps())
+})

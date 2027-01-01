@@ -17,6 +17,8 @@ export class MountedNode {
   onkeydown = null
   oninput = null
   onchange = null
+  onpointerenter = null
+  onpointerleave = null
   constructor(
     readonly localName: string,
     /** A text node's words. */

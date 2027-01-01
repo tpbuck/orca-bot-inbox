@@ -11,6 +11,7 @@ const listed = (more: Partial<Listed> = {}): Listed => ({
   all: 170,
   kinds: [
     { kind: 'ready', count: 4 },
+    { kind: 'silent', count: 2 },
     { kind: 'lastHour', count: 0 },
     { kind: 'earlier', count: 7 },
     { kind: 'quiet', count: 9 },
@@ -74,22 +75,23 @@ test('a filter on turns the head into a bar with its count, its name and the way
     assert.match(says(list({ kind: 'ready' }, { hidden: asked.slice(0, 1) }, { fresh: 0 })), /hides 1 that needs you\./)
   }))
 
-test('a press puts one of the five on or off and leaves the others, and one that would show nothing is grey', () =>
+test('a press puts one of the six on or off and leaves the others, and one that would show nothing is grey', () =>
   inLanguage('en', () => {
     const picked: Filter[] = []
     const at = { kind: 'ready' as const, bot: 'Tool Shed' }
     const drawn = chips(list(at, {}, {}, (filter) => picked.push(filter)))
     assert.deepEqual(
-      drawn.slice(0, 5).map((chip) => [says([chip]).trim(), chip.props['aria-pressed'], withClass('none')(chip)]),
+      drawn.slice(0, 6).map((chip) => [says([chip]).trim(), chip.props['aria-pressed'], withClass('none')(chip)]),
       [
         ['Ready to merge4', true, false],
+        ['Silent bots2', false, false],
         ['Last hour0', false, true],
         ['Earlier today7', false, false],
         ['Quiet 5+ days9', false, false],
         ['Other questions20', false, false]
       ]
     )
-    for (const chip of drawn.slice(0, 2)) (chip.props.onClick as () => void)()
+    for (const chip of [drawn[0]!, drawn[2]!]) (chip.props.onClick as () => void)()
     assert.deepEqual(picked, [
       { ...NO_FILTER, bot: 'Tool Shed' },
       { ...NO_FILTER, bot: 'Tool Shed', kind: 'lastHour' }
@@ -100,7 +102,7 @@ test('the topic and the bot are menus, with their counts inside and what is pick
   inLanguage('en', () => {
     const picked: Filter[] = []
     const menus = (filter: Partial<Filter>) =>
-      chips(list(filter, {}, {}, (next) => picked.push(next))).slice(5) as [Drawn, Drawn]
+      chips(list(filter, {}, {}, (next) => picked.push(next))).slice(6) as [Drawn, Drawn]
     const face = (chip: Drawn) => textOf(findAll([chip], withClass('chip-label')))
     assert.deepEqual(menus({}).map(face), ['Any topic', 'Any bot'])
     assert.deepEqual(menus({ topic: 'Paths', bot: 'Tool Shed' }).map(face), ['Paths', 'Tool Shed'])
@@ -139,12 +141,13 @@ test('a row gives the bot once, the title, and when it moved, with its question 
       unsent: null,
       failed: null,
       room: null,
+      label: { who: 'you' as const, text: 'You: 2 questions', tip: '' },
       now: NOW,
       colors: {}
     }
     const text = (more = {}) => textOf(draw(ListLine({ ...props, ...more }))).replace(/\s+/g, ' ')
     assert.equal(text().match(/Weeder/g)!.length, 1)
-    assert.match(text(), /Paths.*1d.*Gravel\? · \+1 more question/)
+    assert.match(text(), /Paths.*You: 2 questions.*1d.*Gravel\? · \+1 more question/)
     // a picture on the question is said beside it, until the card shows it
     assert.match(text({ item: { ...one, pictures: 2 } }), /2 pictures with the question.*Gravel/)
     assert.ok(!text({ item: { ...one, pictures: 2 }, expanded: true }).includes('pictures with'))
@@ -154,11 +157,23 @@ test('a row gives the bot once, the title, and when it moved, with its question 
     assert.match(text({ failed: '#12: 1 check failed (lint)' }), /check failed.*Gravel/)
     assert.ok(!text({ failed: '#12: 1 check failed (lint)', expanded: true }).includes('check failed'))
     assert.ok(!text({ expanded: true }).includes('Gravel'))
-    // one that waits on something else says what
-    assert.match(text({ item: { ...quiet, waitsOn: 'the rain' }, group: 'waiting' }), /the rain/)
+    // what it waits for is in its label, once
+    const waits = { who: 'else' as const, text: 'Waits for: the rain', tip: '' }
+    const rain = text({ item: { ...quiet, waitsOn: 'the rain' }, group: 'waiting', label: waits })
+    assert.equal(rain.match(/the rain/g)!.length, 1)
     const stalled = { kind: 'quiet' as const, at: NOW - DAY, nudgedAt: null, autoNudged: false }
     assert.match(text({ item: { ...quiet, stalled }, group: 'stalled' }), /No activity/)
-    assert.match(text({ item: { ...quiet, snoozedUntil: NOW + DAY }, group: 'snoozed' }), /Snoozed until/)
+    const silent = {
+      kind: 'missed_wake' as const,
+      at: NOW - DAY,
+      nudgedAt: null,
+      autoNudged: false,
+      yours: true as const
+    }
+    assert.match(text({ item: { ...quiet, stalled: silent }, group: 'silent' }), /Missed its/)
+    const snoozed = { who: 'nobody' as const, text: 'Nobody: snoozed to Fri', tip: '' }
+    const asleep = text({ item: { ...quiet, snoozedUntil: NOW + DAY }, group: 'snoozed', label: snoozed })
+    assert.ok(asleep.includes('snoozed to Fri') && !asleep.includes('1d'), asleep)
     // an arrow says a press opens the row, and turns once it is open
     const arrows = (more = {}) =>
       findAll(draw(ListLine({ ...props, ...more })), withClass('chevron')).map((node) => node.props.class)
@@ -183,6 +198,7 @@ const readySaid = (count: number, unsettled: Listed['unsettled']) => {
     grey: withClass('none')(chips(off)[0]!),
     bar: textOf([bar!]),
     words: strips.map((one) => textOf(one)),
+    hover: strips[0]![0]!.props.title,
     strips: strips.map((one) => one.length),
     empty: textOf(findAll(drawn, (node) => node.type === 'strong')),
     room: [number!, bar!].map((one) => withClass('room')(one) && one.props['data-room'])
@@ -198,7 +214,8 @@ test('a count of what is ready to merge that is not known yet is no 0, and says 
       tip: 'checking 2, still reading bots',
       grey: false,
       bar: '… of 170',
-      words: ['To merge: checking 2, still reading bots', 'To merge: checking 2, still reading bots'],
+      words: ['checking 2 merges still reading bots ', 'checking 2 merges still reading bots '],
+      hover: 'checking 2 merges, still reading bots',
       empty: 'Still checking what can be merged'
     })
     assert.equal(readySaid(3, { unread: 1 }).chip, '3?')
@@ -226,7 +243,11 @@ test('the number of what is ready to merge has the same room whatever it says, s
         assert.ok(typeof room[0] === 'string' && room[0].length >= chip.length, chip)
       }
       const { chip, words, bar } = readySaid(0, { checking: 2 })
-      assert.ok(!/0/.test(chip) && !/(^|\D)0/.test(bar) && words[0]!.includes('2'))
-      assert.ok(language === 'en' || !/checking|merge/.test(words[0]!), words[0])
+      assert.ok(
+        !/0/.test(chip) &&
+          !/(^|\D)0/.test(bar) &&
+          words[0]!.startsWith(language === 'en' ? 'checking 2' : language === 'fr' ? '2 fusions' : '병합 2')
+      )
+      assert.ok(language === 'en' || !/checking|merges?/.test(words[0]!), words[0])
     })
 })
