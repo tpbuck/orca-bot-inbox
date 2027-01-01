@@ -109,6 +109,8 @@ export type World = {
   nudgeRefused?: () => string | null
   /** Until when a nudge takes to leave. */
   nudgesTake?: () => Promise<void> | undefined
+  /** Until when a snooze takes. */
+  snoozesTake?: () => Promise<void> | undefined
   /** Why a snooze fails, when it does. */
   snoozeFails?: string
   /** Whether the chat of an item, or its bot's Home Chat, is opened; the error when Orca gives one. */
@@ -161,6 +163,7 @@ export async function panel(
     refuses = () => null,
     nudgeRefused = () => null,
     nudgesTake,
+    snoozesTake,
     snoozeFails,
     chatOpens = () => true,
     chatsTake,
@@ -322,6 +325,7 @@ export async function panel(
         if (name === 'item.answer') await answersTake
         if (name === 'pr.merge') await mergeTakes
         if (name === 'item.nudge') await nudgesTake?.()
+        if (name === 'item.snooze') await snoozesTake?.()
         if (name === 'chat.open') await chatsTake?.()
         return { output }
       },

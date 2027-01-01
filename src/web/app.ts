@@ -58,7 +58,7 @@ import { newerOf, stillIn, type OpenFile } from './files-view'
 import { useAimedPresses, useAtHand, useOnePress, useSettledKeys } from './at-hand'
 import { headBottom, useSteadyCards } from './steady'
 import { useCutLabels } from './cut-labels'
-import { cut, named, ToldBar, type Undo } from './told-view'
+import { cut, KEPT, named, ToldBar, type Undo } from './told-view'
 import {
   GROUPS,
   MAX_THREADS,
@@ -411,6 +411,7 @@ function findIn(item: BotItem, { by, name, asked, caret }: InCard): HTMLElement 
   return found ?? null
 }
 
+const numberIn = (key: string) => key.slice(key.lastIndexOf('#') + 1)
 /** Every row that can be seen, top to bottom. */
 const drawnRows = () => [...document.querySelectorAll<HTMLButtonElement>('button.item[data-key]')]
 /** Whether the middle of it can be seen, under what stays at the top of the panel. */
@@ -461,9 +462,13 @@ export function App() {
   const lookAway = useRef(() => {})
   useNotesKeyboard()
   /** That the keyboard went on to another item by itself, in words, until the person goes on from there. */
-  const [keyboardWent, setKeyboardWent] = useState('')
-  const keyboard = useKeyboard(asked, (given) => setKeyboardWent(given ? wentOn(given) : ''))
-  const oneKey = useSettledKeys(keyboard.isGiven)
+  const [keyboardWent, setKeyboardWent] = useState<{ said: string; why: string } | null>(null)
+  const keyboard = useKeyboard(asked, (given) => {
+    setKeyboardWent(given && wentOn(given))
+    endTold(({ id }) => id === KEPT)
+  })
+  // a key that did nothing says why, in sight too, for as long as the next one would do nothing
+  const oneKey = useSettledKeys(keyboard.isGiven, () => keyboardWent && tell(KEPT, keyboardWent.why, true))
   /** A press or a key folds or opens a card by an answer or its Undo: twice, it does no more than once. */
   const onlyOnce = () => {
     onePress()
@@ -479,7 +484,10 @@ export function App() {
   const wentOn = ({ from, to }: { from: string; to: string }) => {
     const nameOf = (key: string) => names.current.get(key) ?? ''
     const isOver = !latest.current.board?.items.some((one) => itemKey(one) === from)
-    return t().panel.keyboardWent(isOver ? nameOf(from) : null, nameOf(to))
+    return {
+      said: t().panel.keyboardWent(isOver ? nameOf(from) : null, nameOf(to)),
+      why: t().told.keyKept(numberIn(from), numberIn(to), isOver)
+    }
   }
   const [, tick] = useState(0)
   useEffect(() => {
@@ -763,7 +771,7 @@ export function App() {
    * Says it of the item, in the place of what was said of it; `stays` until something else is. `onCard`: its open card
    * says it too.
    */
-  function tell(id: ItemKey | '', text: string, stays = false, undo?: Undo, onCard = false): void {
+  function tell(id: ItemKey | '' | typeof KEPT, text: string, stays = false, undo?: Undo, onCard = false): void {
     setTold((all) => {
       const own = all.findIndex((one) => one.id === id)
       const at = own >= 0 ? own : all.findIndex((one) => one.over)
@@ -1388,16 +1396,21 @@ export function App() {
       ? !card || itemKey(card) === itemKey(item)
       : listed!.groups.some(({ items }) => items.includes(item))
     const mayMove = keyboard.byItself()
-    if (focus.unfold === false && drawn) {
-      setTimeout(() => mayMove() && rowButton(item)?.focus(), 100)
-      return
+    // asked for by name, it takes keys as soon as the keyboard is there
+    const goTo = (scrolls: boolean) => {
+      keyboard.expect(itemKey(item))
+      setTimeout(() => {
+        keyboard.give(rowButton(item), mayMove, scrolls)
+        keyboard.expect(null)
+      }, 100)
     }
+    if (focus.unfold === false && drawn) return goTo(true)
+    goTo(false)
     if (isOpen(item)) sawCard(item)
     else void toggleItem(item)
     // what it is asked to unfold is among the details
     if (focus.open?.length) moveTo({ details: true })
     // with the head of its thread, which stands over it
-    focusSoon(() => rowButton(item), mayMove)
     setTimeout(() => {
       const row = document.getElementById(`item-${itemKey(item)}`)
       ;(row?.closest('.thread') ?? row)?.scrollIntoView({ block: 'start' })
@@ -1861,7 +1874,7 @@ export function App() {
     if (item && ((state && state !== 'sent') || onCard) && inSight(item)) return []
     const reply = item && state === 'pending' && !rowInSight(item) ? repliesOf(quick[id as ItemKey]!.answers) : null
     const takeBack = item && reply !== null ? { label: strings.undoLabel(reply), act: () => undoQuick(item) } : undo
-    return [{ id, number: id ? Number(id.slice(id.lastIndexOf('#') + 1)) : null, text, undo: takeBack ?? null }]
+    return [{ id, number: id.includes('#') ? Number(numberIn(id)) : null, text, undo: takeBack ?? null }]
   })
   const machineStalls = filtered ? [] : machineStallsOf(board)
   /** The rows of a group under its heading, which a filter for that group has said already. */
@@ -1930,7 +1943,7 @@ export function App() {
         ${asksAway ? html`<button class="asks-away" title=${asksAway} onClick=${() => showAway.current()}>${asksAway}</button>` : null}
         <${StatusLine} status=${status} open=${statusOpen} onToggle=${() => setStatusOpen(!statusOpen)} />
         <${ToldBar} told=${toldNow} />
-        <p class="visually-hidden keyboard-went" role="status" aria-live="polite">${keyboardWent}</p>
+        <p class="visually-hidden keyboard-went" role="status" aria-live="polite">${keyboardWent?.said}</p>
       </div>
       <div class="header-tools">
         <button

@@ -3,7 +3,7 @@
 // nothing else was pressed since. Every move that is not the press itself asks here first. A text field is stricter: it
 // gives the keyboard only to itself, drawn anew, and when it is gone the letters typed on do nothing.
 // The row of the list a key brought it to keeps its place until the person leaves it, so J and K go on beside it there.
-// One the panel gave it to is only where they go on from: what else a key does there waits for the person (at-hand.ts).
+// One it came to by itself is only where they go on from: what else a key does there waits for the person (at-hand.ts).
 import { useEffect, useLayoutEffect, useRef } from '../vendor/preact.mjs'
 import { itemKey } from '../items'
 import type { BotItem } from '../protocol'
@@ -65,6 +65,8 @@ const rowsNow = () => [...document.querySelectorAll<HTMLElement>(ROW)]
 const rowWith = (on: HTMLElement | null): HTMLElement | null =>
   on && (on.closest('.ev-body') ? document.querySelector<HTMLElement>(`${CARD} ${ROW}`) : keyRows(on).from)
 
+/** The item a key there acts on: none in the other parts of a thread's card. */
+const actsOn = (on: HTMLElement | null) => (on && keyRows(on).own?.getAttribute('data-key')) ?? null
 /** The item whose row or card that is in. */
 const itemWith = (on: HTMLElement | null) => rowWith(on)?.getAttribute('data-key') ?? null
 /** What orders a row among the others, as it is drawn: two rows that change places do not tell which of them moved. */
@@ -106,9 +108,11 @@ function hasLeft(
  * hand on the mouse leaves its row behind, and that one goes as it always did. `beside` gives the row that came after
  * or before one that went all the same, and `hasPlace` whether there is one.
  *
- * `onGiven` hears that the panel gave the keyboard to the row of another item, and with null that the person went on
- * since, by a key that goes from row to row or a press. `isGiven` says so until then, and `give` is for what a press
- * asked for and the panel does once that is drawn.
+ * `onGiven` hears that the keyboard came to another item by itself: the panel gave it to that row, or the row it is on
+ * went on to that item, as a pinned thread does. With null it hears that the person went on since, by a key that goes
+ * from row to row or a press. `isGiven` says so until then, and `give` is for what a press asked for and the panel does
+ * once that is drawn. `expect` names an item the person asked for, until null: the keyboard does not come to that one
+ * by itself.
  */
 export function useKeyboard(
   asked: { current: number },
@@ -120,18 +124,23 @@ export function useKeyboard(
   hasPlace: () => boolean
   beside: (step: number) => HTMLElement | null
   isGiven: () => boolean
-  give: (to: HTMLElement | null | undefined, mayMove: MayMove) => void
+  give: (to: HTMLElement | null | undefined, mayMove: MayMove, scrolls?: boolean) => void
+  expect: (item: string | null) => void
 } {
   /** The last thing the person used was the keyboard. */
   const byKey = useRef(false)
   /** What the panel put the keyboard on, for want of what had it. */
   const put = useRef<HTMLElement | null>(null)
   const place = useRef<Place | null>(null)
-  /** The row of another item that the panel gave the keyboard to, until the person goes on from it. */
+  /** The row of another item that the keyboard came to by itself, until the person goes on from it. */
   const given = useRef<HTMLElement | null>(null)
+  const expected = useRef<string | null>(null)
+  /** What is drawn now is what a key or a press just did. */
+  const byHand = useRef(false)
   const noteGiven = (from: string | null, to: HTMLElement | null) => {
-    const item = itemWith(to)
-    if (from === null || item === null || from === item) return
+    const item = actsOn(to)
+    if (item === null || item === expected.current) return confirm()
+    if (from === null || from === item) return
     given.current = rowWith(to)
     onGiven({ from, to: item })
   }
@@ -147,7 +156,12 @@ export function useKeyboard(
     if (!onNothing()) field.current = isTypedIn(holder()!) ? holder() : null
   }
   useEffect(() => {
+    const hand = () => {
+      byHand.current = true
+      setTimeout(() => void (byHand.current = false))
+    }
     const pressed = () => {
+      hand()
       presses.current++
       field.current = null
       byKey.current = false
@@ -155,6 +169,7 @@ export function useKeyboard(
       confirm()
     }
     const typed = (event: KeyboardEvent) => {
+      hand()
       byKey.current = true
       if (!STEPS.test(event.key)) place.current = null
       if (CONFIRMS.test(event.key) && !event.metaKey && !event.ctrlKey && !event.altKey) confirm()
@@ -168,10 +183,12 @@ export function useKeyboard(
     globalThis.addEventListener('focusin', look)
     globalThis.addEventListener('pointerdown', pressed, true)
     globalThis.addEventListener('keydown', typed, true)
+    document.addEventListener('click', hand, true)
     return () => {
       globalThis.removeEventListener('focusin', look)
       globalThis.removeEventListener('pointerdown', pressed, true)
       globalThis.removeEventListener('keydown', typed, true)
+      document.removeEventListener('click', hand, true)
     }
   }, [])
 
@@ -207,11 +224,14 @@ export function useKeyboard(
       // gone from under a key, it leaves the keyboard to the row beside it: it is to be seen where it is
       if (byKey.current && onNothing()) {
         give([...after, ...before].find((one) => one.isConnected))
-        noteGiven(had.item, put.current)
       }
     }
     if (onNothing()) goOn()
     if (isLeft) place.current!.on = onNothing() ? null : holder()
+    const now = onNothing() ? null : actsOn(holder())
+    if (now !== null && now !== had.item && !byHand.current) noteGiven(had.item, holder())
+    // gone with nothing beside it
+    else if (given.current && !given.current.isConnected) confirm()
   })
   /** What had the keyboard is gone, or was taken out of the page as it moved. */
   const goOn = () => {
@@ -255,9 +275,10 @@ export function useKeyboard(
       return [...first, ...second].find((one) => one.isConnected) ?? null
     },
     isGiven: () => !!given.current && rowWith(holder()) === given.current,
-    give: (to, mayMove) => {
+    expect: (item) => void (expected.current = item),
+    give: (to, mayMove, scrolls = false) => {
       if (!to || !mayMove()) return
-      to.focus({ preventScroll: true })
+      to.focus({ preventScroll: !scrolls })
       noteGiven(mayMove.from, to)
     }
   }

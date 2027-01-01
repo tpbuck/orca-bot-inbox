@@ -511,3 +511,28 @@ test(
     )
   )
 )
+
+for (const by of ['mouse', 'key'])
+  test(
+    `the row of a long card answered far down comes into view under the header as the card folds (${by})`,
+    opened(async (here) => {
+      const page = document.documentElement
+      const line = rowOf(here, 1).closest('li')!
+      const top = () => 300 - page.scrollTop
+      line.getBoundingClientRect = () => ({ ...here.root.getBoundingClientRect(), top: top(), bottom: top() + 30 })
+      // a stand-in element is lower with every test before this one
+      const header = here.root.all('.header')[0]!
+      header.getBoundingClientRect = () => ({ ...here.root.getBoundingClientRect(), top: 0, bottom: 50 })
+      page.scrollTop = 900
+      if (by === 'mouse') await mouse(here, replyIn(here, 'No'))
+      else {
+        replyIn(here, 'No').focus()
+        await here.key('2')
+      }
+      assert.equal(isOpen(here), false)
+      assert.equal(top(), 58, 'just under the header')
+      const at = page.scrollTop
+      await here.settle(LEAVES + SAID)
+      assert.equal(page.scrollTop, at, 'and nothing moves as the answer leaves')
+    })
+  )

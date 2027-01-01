@@ -39,8 +39,6 @@ export const unseen = (room: number, outOfSight: number): number => Math.max(0, 
 /** Where what stays in sight at the top of the panel ends: what is scrolled under it can't be seen. */
 export const headBottom = () => document.querySelector('.header')?.getBoundingClientRect().bottom ?? 0
 const topOf = (element: Element) => element.getBoundingClientRect().top
-/** It is a card that is open, or a thread with one. */
-const isUnfolded = (on: Element) => on.matches('.expanded') || on.querySelector('.expanded') !== null
 /** Where a card stands, and where its body does. */
 const placeOf = (card: Element) => {
   const body = card.querySelector(BODY)
@@ -124,7 +122,7 @@ export function useSteadyCards(asked: { current: number }): () => void {
     const pressedOn = () => {
       if (!held) return 0
       // its choices were on screen, its top was not: folded, all of it would be out of view
-      const isShut = held.on.matches('.qb.shut') || (before.inCard && !isUnfolded(held.on))
+      const isShut = held.on.matches('.qb.shut') || (before.inCard && !now)
       const top = isShut ? Math.max(held.top, headBottom() + EDGE_PX) : held.top
       return topOf(held.on) - top
     }

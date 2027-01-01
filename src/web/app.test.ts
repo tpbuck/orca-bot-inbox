@@ -4027,7 +4027,6 @@ for (const width of [380, 1087, 2880]) {
           }
           await press('Yes')
           await go(2)
-          await settle(500)
           await press('Yes')
           await go(3)
           assert.deepEqual(
