@@ -2,6 +2,7 @@
 import type { Brief } from './brief'
 import type { Hue } from './topic'
 import type { QuestionFile } from './files'
+import type { Note } from './notes'
 import type { Picture, PicturePart } from './pictures'
 import type { QuestionParts } from './question-parts'
 
@@ -415,6 +416,25 @@ export type Board = {
   quality: Record<string, PrQuality[]>
   /** The threads pinned to Focus, in their order. */
   threads: Thread[]
+  /** The notes sent on pictures, on their way or not known to have arrived, oldest first. */
+  sendings?: NoteSending[]
+}
+
+/**
+ * Notes that leave together, by themselves or with an answer. `waiting` until `at`, when they leave; then since `at`
+ * `sending`, `sent`, or `unknown` when it can't be told whether their bot got them. `refused` ones did not leave.
+ */
+export type NoteSending = ItemAt & {
+  id: string
+  question: Note['question']
+  /** The ids of the notes. */
+  notes: string[]
+  state: 'waiting' | 'sending' | 'sent' | 'unknown' | 'refused'
+  at: number
+  /** Why they were refused. */
+  reason?: string
+  /** They went with an answer. */
+  answer?: true
 }
 
 declare module 'orca' {

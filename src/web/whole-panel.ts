@@ -2,7 +2,7 @@
 // on the few document calls it makes (mounted.ts). What it asks the worker is kept in `asked`.
 import { assert, mockHost } from 'orca/testing'
 import { html, render } from '../vendor/preact.mjs'
-import type { Board, BotItem, ItemDetail, PrQuality, ThreadChange } from '../protocol'
+import type { Board, BotItem, ItemDetail, NoteSending, PrQuality, ThreadChange } from '../protocol'
 import { DAY, inLanguage, item } from '../test-fixtures'
 import { changeThreads, withItems } from '../focus'
 import { itemKey } from '../items'
@@ -105,6 +105,10 @@ export type World = {
   readAt?: number
   /** What a read of a picture gives. */
   picture?: unknown
+  /** What the worker tells of the notes it sent. */
+  sendings?: () => NoteSending[]
+  /** What the plugin's store fails to read. */
+  unreadable?: (key: string) => boolean
 }
 
 /** Mounts the panel on the items, with the threads those changes make, runs the check, and takes it down. */
@@ -131,7 +135,9 @@ export async function panel(
     reading = () => [],
     at,
     readAt,
-    picture = { state: 'waiting' }
+    picture = { state: 'waiting' },
+    sendings = () => [],
+    unreadable = () => false
   }: World = {}
 ): Promise<void> {
   let items = start
@@ -155,7 +161,8 @@ export async function panel(
     codeHealth: [],
     quality,
     threads,
-    closed: []
+    closed: [],
+    sendings: sendings()
   })
   const asked: Panel['asked'] = []
   const stored = new Map<string, unknown>(before)
@@ -224,7 +231,10 @@ export async function panel(
         if (name === 'item.nudge') await nudgesTake?.()
         return { output }
       },
-      'storage.get': ({ key }: { key: string }) => ({ value: stored.get(key) ?? null }),
+      'storage.get': ({ key }: { key: string }) => {
+        if (unreadable(key)) throw new Error('not read')
+        return { value: stored.get(key) ?? null }
+      },
       'storage.set': ({ key, value }: { key: string; value: unknown }) => (stored.set(key, value), { ok: true })
     }
   })

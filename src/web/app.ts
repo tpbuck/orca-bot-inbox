@@ -24,7 +24,6 @@ import {
   standingOf,
   startDraft,
   stayingOn,
-  stillWanted,
   unsentWords,
   within,
   type Answer,
@@ -42,6 +41,8 @@ import { closeConfirms, isMerging, nextMerge, requestMerge, type MergeEntry, typ
 import { prRef, readyCount, readyPrs, type MergeablePr } from '../merge'
 import { prKey } from '../quality'
 import { ViewSwitch, type Tab } from './nav-view'
+import { changedDrafts, mergedDrafts, stillKept, withoutNotes } from './draft-notes'
+import { useStoredNotes } from './stored-notes'
 import { Icon } from './icon'
 import { followBoard } from './live-updates'
 import { readNotice } from './read-notice'
@@ -447,24 +448,17 @@ export function App() {
   const [threadError, setThreadError] = useState<string | null>(null)
   // where the person is in the panel, and what they have begun to answer: read back when the page opens again
   const [place, setPlace, placeRead] = useStored<Place>(PLACE_KEY, NO_PLACE, placeFrom, mergedPlace)
-  const [drafts, setDrafts, draftsRead] = useStored<Drafts>(
-    DRAFTS_KEY,
-    NO_DRAFTS,
-    draftsFrom,
-    (stored, now) => ({ ...stored, ...now }),
-    within
+  const [drafts, setDrafts, draftsRead] = useStored<Drafts>(DRAFTS_KEY, NO_DRAFTS, draftsFrom, mergedDrafts, (all) =>
+    within(withoutNotes(all))
   )
+  const notesRead = useStoredNotes(drafts, setDrafts)
   const moveTo = (change: Partial<Place>) => setPlace((now) => ({ ...now, ...change }))
   const { editing } = place
   useEffect(() => {
-    if (board && draftsRead) setDrafts((all) => stillWanted(all, board))
-  }, [board, draftsRead])
+    if (board && draftsRead && notesRead) setDrafts((all) => stillKept(all, board))
+  }, [board, draftsRead, notesRead])
   const changeDraft = (item: BotItem, change: (draft: Draft | undefined) => Draft | null) =>
-    setDrafts((all) => {
-      const { [itemKey(item)]: before, ...others } = all
-      const draft = change(before)
-      return draft ? { ...others, [itemKey(item)]: draft } : others
-    })
+    setDrafts((all) => changedDrafts(all, itemKey(item), change, Date.now()))
   /** The item as its details may tell it: beside questions the bot no longer asks, nothing of the new ones. */
   const besideOf = (key: ItemKey): DetailState | undefined => {
     const state = details[key]
