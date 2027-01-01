@@ -160,7 +160,17 @@ export function PictureThumbs({
   </div>`
 }
 
-/** What the large view holds: its name and buttons, then the picture, fitted to the panel or at its own size. */
+/**
+ * Leaves the keyboard on the picture, where Space scrolls it, and not on the button just pressed, where Space presses
+ * that again; in the field of a note it stays.
+ */
+export function keyboardOnPicture({ target }: MouseEvent): void {
+  const dialog = (target as Element).closest<HTMLElement>('dialog')
+  if (!dialog || document.activeElement?.closest('.note-box')) return
+  ;(dialog.querySelector<HTMLElement>('.mark-layer.on') ?? dialog).focus({ preventScroll: true })
+}
+
+/** What the large view holds: its name and buttons, then the picture, at its own size or fitted to the panel. */
 export function LargePicture({
   pictures,
   index,
@@ -184,30 +194,45 @@ export function LargePicture({
   onStep: (by: number) => void
   onActual: () => void
   onClose: () => void
-  /** What else its head offers, what stands under that, the picture where it is more than that, and what stands under it. */
+  /** What else its head offers and says, the picture where it is more than that, and what stands beside its steps. */
   tool?: unknown
   hint?: unknown
   drawn?: unknown
   foot?: unknown
 }) {
   const strings = t().picture
-  const { name } = pictures[index]!
+  const { id, name } = pictures[index]!
   const several = pictures.length > 1
+  /** What a press does; the mouse leaves the keyboard on the picture, a key on the button. */
+  const pressed = (act: () => void) => ({
+    onMouseDown: (event: MouseEvent) => event.preventDefault(),
+    onClick: (event: MouseEvent) => {
+      act()
+      if (event.detail) keyboardOnPicture(event)
+    }
+  })
+  const step = (by: number, name: string, tip: string, arrow: string) =>
+    html`<button class="large-button" aria-label=${name} title=${tip} ...${pressed(() => onStep(by))}>${arrow}</button>`
   return html`<div class="large-head">
       <span class="large-name">${name}</span>
       ${several ? html` <span class="muted tabular" aria-live="polite">${strings.count(index + 1, pictures.length)}</span>` : null}
-      ${tool}
-      <button class="large-button" onClick=${onActual}>${actual ? strings.fit : strings.actual}</button>
+      ${hint}${tool}
+      <button class="large-button" ...${pressed(onActual)}>${actual ? strings.fit : strings.actual}</button>
       <button class="large-button" onClick=${onClose}>${strings.close}</button>
     </div>
-    ${hint}
-    <div class=${`large-stage${actual ? ' actual' : ''}`}>${drawn ?? html`<img src=${src} alt=${name} />`}</div>
-    ${foot}
+    <div key=${id} class=${`large-stage${actual ? ' actual' : ''}`}>
+      ${drawn ?? html`<img src=${src} alt=${name} />`}
+    </div>
     ${
-      several
-        ? html`<div class="large-step">
-            <button class="large-button" aria-label=${strings.previous} onClick=${() => onStep(-1)}>←</button>
-            <button class="large-button" aria-label=${strings.next} onClick=${() => onStep(1)}>→</button>
+      foot || several
+        ? html`<div class="large-foot">
+            ${foot}${
+              several
+                ? html`<div class="large-step">
+                    ${step(-1, strings.previous, strings.previousTip, '←')}${step(1, strings.next, strings.nextTip, '→')}
+                  </div>`
+                : null
+            }
           </div>`
         : null
     }`

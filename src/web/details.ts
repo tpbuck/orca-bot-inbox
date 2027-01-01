@@ -7,7 +7,10 @@ import { checklistSteps } from '../request-lines'
 const LONG_DESCRIPTION = 480
 
 export type DetailState =
-  { status: 'loading' } | { status: 'ready'; detail: ItemDetail } | { status: 'failed'; reason: string }
+  | { status: 'loading' }
+  /** `unread`: why it could not be read again since. */
+  | { status: 'ready'; detail: ItemDetail; unread?: string }
+  | { status: 'failed'; reason: string }
 /** Each read card's detail, by item key. */
 export type Details = Record<ItemKey, DetailState>
 
@@ -23,6 +26,15 @@ export function detailsAfterBoardRead(details: Details, items: BotItem[], open: 
 /** A card whose detail is being read shows loading, unless it already shows its content, kept until the read lands. */
 export function detailsReading(details: Details, key: ItemKey): Details {
   return details[key]?.status === 'ready' ? details : { ...details, [key]: { status: 'loading' } }
+}
+
+/**
+ * A card whose read failed keeps what it shows, with the field being typed in, and says why it may be out of date. An
+ * answer from it is safe: the worker reads the item again before it sends one.
+ */
+export function detailsUnread(details: Details, key: ItemKey, reason: string): Details {
+  const was = details[key]
+  return { ...details, [key]: was?.status === 'ready' ? { ...was, unread: reason } : { status: 'failed', reason } }
 }
 
 /**

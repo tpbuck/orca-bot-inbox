@@ -97,8 +97,12 @@ export type World = {
   details?: (number: number, bot: string) => Partial<ItemDetail>
   /** What a part of a file is answered with. */
   files?: (id: string) => PicturePart
+  /** Why the read of an item fails; null when it does not. */
+  itemUnread?: () => string | null
   /** Until when the reads of an item take. */
   itemsRead?: Promise<void>
+  /** The same, asked at each of them. */
+  itemReads?: () => Promise<void> | undefined
   /** Until when an answer takes to leave. */
   answersTake?: Promise<void>
   /** Until when a merge is under way. */
@@ -111,6 +115,8 @@ export type World = {
   nudgeRefused?: () => string | null
   /** Until when a nudge takes to leave. */
   nudgesTake?: () => Promise<void> | undefined
+  /** Until when a snooze takes. */
+  snoozesTake?: () => Promise<void> | undefined
   /** Why a snooze fails, when it does. */
   snoozeFails?: string
   /** Whether the chat of an item, or its bot's Home Chat, is opened; the error when Orca gives one. */
@@ -156,13 +162,16 @@ export async function panel(
     stored: before = [],
     details = () => ({}),
     files = () => ({ state: 'waiting' }),
+    itemUnread = () => null,
     itemsRead,
+    itemReads,
     answersTake,
     mergeTakes,
     boardRead,
     refuses = () => null,
     nudgeRefused = () => null,
     nudgesTake,
+    snoozesTake,
     snoozeFails,
     chatOpens = () => true,
     chatsTake,
@@ -325,12 +334,16 @@ export async function panel(
     results: {
       'plugin.request': async ({ name, input, timeoutMs }: { name: string; input: unknown; timeoutMs?: number }) => {
         if (name === 'item.show') await itemsRead
+        if (name === 'item.show') await itemReads?.()
+        const unread = name === 'item.show' ? itemUnread() : null
+        if (unread !== null) throw new Error(unread)
         if (name === 'board.load') await boardRead?.()
         if (name === 'item.snooze' && snoozeFails) throw new Error(snoozeFails)
         const output = await answerTo(name, input, timeoutMs)
         if (name === 'item.answer') await answersTake
         if (name === 'pr.merge') await mergeTakes
         if (name === 'item.nudge') await nudgesTake?.()
+        if (name === 'item.snooze') await snoozesTake?.()
         if (name === 'chat.open') await chatsTake?.()
         return { output }
       },

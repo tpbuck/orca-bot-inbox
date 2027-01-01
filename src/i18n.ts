@@ -324,6 +324,8 @@ const en = {
     close: 'Close',
     previous: 'Previous picture',
     next: 'Next picture',
+    previousTip: 'Previous picture (←). While the arrows scroll this picture, press this button, or Fit and then ←.',
+    nextTip: 'Next picture (→). While the arrows scroll this picture, press this button, or Fit and then →.',
     count: (at: number, total: number) => `${at} of ${total}`,
     actual: 'Actual size',
     fit: 'Fit',
@@ -602,7 +604,17 @@ const en = {
     `It is not known which computer ${bot ?? 'this item'} is on: nothing was sent. Refresh and try again`,
   notSentTo: (bot: string | null, server: string | null, reason: string) =>
     `Nothing was sent${bot ? ` to ${bot}` : ''}: ${server ?? 'this computer'} can't be reached (${reason}). Try again once it answers`,
+  /** Nothing was sent because its item could not be read whole, or not in time. */
+  notSentUnread: (bot: string | null, reason: string) =>
+    `Nothing was sent${bot ? ` to ${bot}` : ''}: ${reason}. Try again`,
+  /** Why an item with a long history is not shown, and nothing that needs it is sent. */
+  historyCut: (reason: string) => `only the older part of its history could be read (${reason})`,
+  samePageAgain: 'Orca gave the same page again',
+  tookTooLong: (seconds: number) => `it took longer than ${seconds} s`,
+  anotherItem: 'the rest is of another item',
+  newestLeftOut: 'Orca left out its newest events',
   asksSomethingElse: (bot: string) => `${bot} asks something else now: nothing was sent`,
+  notSnoozedAsksElse: (bot: string) => `${bot} asks something else now: nothing was snoozed`,
   toMerge: (count: number) => `${count} of them to merge`,
   /** Of the items that wait, how many more, or how many, may turn out to be ready to merge. */
   mayMerge: (count: number, more: boolean) => `checking whether ${count} ${more ? 'more' : 'of them'} can be merged`,
@@ -681,7 +693,10 @@ const en = {
     notAwake: (item: string, why: string) => `${item}: still snoozed: ${why}`,
     nudged: (item: string, bot: string) => `${item}: ${bot} was nudged`,
     notNudged: (item: string, why: string) => `${item}: not nudged: ${why}`,
-    chatNotOpened: (item: string, line: string) => `${item}: ${line}`
+    chatNotOpened: (item: string, line: string) => `${item}: ${line}`,
+    /** Why a key did nothing: the keyboard went from one number to the other by itself. */
+    keyKept: (from: string, now: string, isOver: boolean) =>
+      `${isOver ? `${from} was closed. You are on ${now} now` : `You are on ${now} now, not on ${from}`}: press J, Tab or click before you answer.`
   },
   /** Who has to act on an item or a thread, and what for: the label at the end of its row. */
   whose: {
@@ -936,6 +951,8 @@ const en = {
     sentTo: (bot: string) => `Sent to ${bot}, who picks the item back up.`,
     loadingItem: 'Loading the item',
     unreadableContent: (reason: string) => `Could not read the item: ${reason}`,
+    /** Under a card that shows what was read before. */
+    unreadAgain: (reason: string) => `This could not be read again and may be out of date: ${reason}`,
     botAsks: 'What the bot asks you',
     itemStands: 'Where the item stands',
     recommended: 'Suggested',
@@ -967,6 +984,8 @@ const en = {
     undo: 'Undo',
     undoTitle: (reply: string) => `Undo sending "${reply}" (4s)`,
     sendingNow: 'Sending',
+    keyboardWent: (over: string | null, now: string) =>
+      `${over === null ? '' : `${over} was closed. `}The keyboard is now on ${now}.`,
     sentHere: 'Sent',
     sentShort: (bot: string) => `Sent to ${bot}`,
     replyTip: (reply: string, bot: string) => `Reply "${reply}" to ${bot}`,
@@ -1222,6 +1241,10 @@ const fr: Strings = {
     close: 'Fermer',
     previous: 'Image précédente',
     next: 'Image suivante',
+    previousTip:
+      'Image précédente (←). Tant que les flèches font défiler cette image, appuie sur ce bouton, ou sur Ajuster puis ←.',
+    nextTip:
+      'Image suivante (→). Tant que les flèches font défiler cette image, appuie sur ce bouton, ou sur Ajuster puis →.',
     count: (at, total) => `${at} sur ${total}`,
     actual: 'Taille réelle',
     fit: 'Ajuster',
@@ -1488,7 +1511,14 @@ const fr: Strings = {
     `On ne sait pas sur quel ordinateur se trouve ${bot ?? 'cette carte'} : rien n'a été envoyé. Rafraîchis et réessaie`,
   notSentTo: (bot, server, reason) =>
     `Rien n'a été envoyé${bot ? ` à ${bot}` : ''} : ${server ?? 'cet ordinateur'} est injoignable (${reason}). Réessaie quand il répondra`,
+  notSentUnread: (bot, reason) => `Rien n'a été envoyé${bot ? ` à ${bot}` : ''} : ${reason}. Réessaie`,
+  historyCut: (reason) => `seule la partie ancienne de son historique a pu être lue (${reason})`,
+  samePageAgain: 'Orca a redonné la même page',
+  tookTooLong: (seconds) => `cela a pris plus de ${seconds} s`,
+  anotherItem: "la suite est celle d'un autre élément",
+  newestLeftOut: 'Orca a omis ses événements les plus récents',
   asksSomethingElse: (bot) => `${bot} demande autre chose maintenant : rien n'a été envoyé`,
+  notSnoozedAsksElse: (bot) => `${bot} demande autre chose maintenant : rien n'a été reporté`,
   toMerge: (count) => `dont ${count} à fusionner`,
   mayMerge: (count, more) => `${count} ${more ? 'de plus ' : ''}peut-être à fusionner, vérification en cours`,
   mergeUnread: (count) => `${count} peut-être à fusionner, vérification impossible`,
@@ -1561,7 +1591,9 @@ const fr: Strings = {
     notAwake: (item, why) => `${item} : toujours reportée : ${why}`,
     nudged: (item, bot) => `${item} : ${bot} a été relancé`,
     notNudged: (item, why) => `${item} : pas de relance : ${why}`,
-    chatNotOpened: (item, line) => `${item} : ${line}`
+    chatNotOpened: (item, line) => `${item} : ${line}`,
+    keyKept: (from, now, isOver) =>
+      `${isOver ? `${from} est close. Tu es sur ${now}` : `Tu es sur ${now}, plus sur ${from}`} : J, Tab ou un clic avant de répondre.`
   },
   whose: {
     leads: {
@@ -1810,6 +1842,7 @@ const fr: Strings = {
     sentTo: (bot) => `Envoyée à ${bot}, qui reprend la carte.`,
     loadingItem: 'Lecture de la carte',
     unreadableContent: (reason) => `Contenu illisible : ${reason}`,
+    unreadAgain: (reason) => `Ceci n'a pas pu être relu et n'est peut-être plus à jour : ${reason}`,
     botAsks: 'Ce que le bot te demande',
     itemStands: 'Où en est la carte',
     recommended: 'Suggérée',
@@ -1841,6 +1874,7 @@ const fr: Strings = {
     undo: 'Annuler',
     undoTitle: (reply) => `Annuler l'envoi de « ${reply} » (4 s)`,
     sendingNow: 'Envoi en cours',
+    keyboardWent: (over, now) => `${over === null ? '' : `${over} est close. `}Le clavier est maintenant sur ${now}.`,
     sentHere: 'Envoyée',
     sentShort: (bot) => `Envoyée à ${bot}`,
     replyTip: (reply, bot) => `Répondre « ${reply} » à ${bot}`,
@@ -2083,6 +2117,10 @@ const ko: Strings = {
     close: '닫기',
     previous: '이전 그림',
     next: '다음 그림',
+    previousTip:
+      '이전 그림 (←). 화살표 키가 이 그림을 스크롤하는 동안에는 이 버튼을 누르거나, 맞추기를 누른 다음 ←를 누르세요.',
+    nextTip:
+      '다음 그림 (→). 화살표 키가 이 그림을 스크롤하는 동안에는 이 버튼을 누르거나, 맞추기를 누른 다음 →를 누르세요.',
     count: (at, total) => `${total}개 중 ${at}번째`,
     actual: '실제 크기',
     fit: '맞추기',
@@ -2344,7 +2382,14 @@ const ko: Strings = {
     `${bot ?? '이 항목'}이(가) 어느 컴퓨터에 있는지 알 수 없어 아무것도 보내지 않았습니다. 새로 고친 뒤 다시 시도하세요.`,
   notSentTo: (bot, server, reason) =>
     `${server ?? '이 컴퓨터'}에 연결할 수 없어${bot ? ` ${bot}에게` : ''} 아무것도 보내지 않았습니다 (${reason}). 응답하면 다시 시도하세요.`,
+  notSentUnread: (bot, reason) => `${bot ? `${bot}에게 ` : ''}아무것도 보내지 않았습니다. ${reason}. 다시 시도하세요.`,
+  historyCut: (reason) => `이전 기록 일부만 읽었습니다 (${reason})`,
+  samePageAgain: 'Orca가 같은 페이지를 다시 보냈습니다',
+  tookTooLong: (seconds) => `${seconds}초가 넘게 걸렸습니다`,
+  anotherItem: '나머지는 다른 항목의 기록입니다',
+  newestLeftOut: 'Orca가 최신 기록을 빠뜨렸습니다',
   asksSomethingElse: (bot) => `${bot}에서 이제 다른 질문을 합니다. 아무것도 보내지 않았습니다.`,
+  notSnoozedAsksElse: (bot) => `${bot}에서 이제 다른 질문을 합니다. 아무것도 미루지 않았습니다.`,
   toMerge: (count) => `그중 병합할 항목 ${count}개`,
   mayMerge: (count, more) => `병합할 수 있는지 확인 중인 항목 ${more ? '추가 ' : ''}${count}개`,
   mergeUnread: (count) => `병합할 수 있는지 확인하지 못한 항목 ${count}개`,
@@ -2417,7 +2462,9 @@ const ko: Strings = {
     notAwake: (item, why) => `${item}: 아직 미뤄져 있습니다: ${why}`,
     nudged: (item, bot) => `${item}: ${bot}에게 재촉을 보냈습니다`,
     notNudged: (item, why) => `${item}: 재촉하지 못했습니다: ${why}`,
-    chatNotOpened: (item, line) => `${item}: ${line}`
+    chatNotOpened: (item, line) => `${item}: ${line}`,
+    keyKept: (from, now, isOver) =>
+      `${isOver ? `${from} 항목이 닫혔습니다. 지금은 ${now} 항목에 있습니다` : `지금은 ${from} 항목이 아니라 ${now} 항목에 있습니다`}. 답하기 전에 J나 Tab을 누르거나 클릭하세요.`
   },
   whose: {
     leads: { you: '내 차례: ', bot: '봇: ', else: '기다림: ', nobody: '할 일 없음: ', unknown: '알 수 없음: ' },
@@ -2636,6 +2683,7 @@ const ko: Strings = {
     sentTo: (bot) => `${bot}에게 답변을 보냈습니다. 봇이 항목을 이어서 처리합니다.`,
     loadingItem: '항목 읽는 중',
     unreadableContent: (reason) => `항목을 읽지 못했습니다 · ${reason}`,
+    unreadAgain: (reason) => `다시 읽지 못해 최신 내용이 아닐 수 있습니다 · ${reason}`,
     botAsks: '봇의 질문',
     itemStands: '항목 현황',
     recommended: '추천',
@@ -2666,6 +2714,8 @@ const ko: Strings = {
     undo: '취소',
     undoTitle: (reply) => `「${reply}」 전송 취소 (4초)`,
     sendingNow: '전송 중',
+    keyboardWent: (over, now) =>
+      `${over === null ? '' : `${over} 항목이 닫혔습니다. `}키보드가 이제 ${now} 항목에 있습니다.`,
     sentHere: '전송됨',
     sentShort: (bot) => `${bot}에게 전송됨`,
     replyTip: (reply, bot) => `${bot}에게 「${reply}」 답장하기`,
