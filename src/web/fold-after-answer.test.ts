@@ -417,25 +417,28 @@ test(
 )
 
 test(
-  'an answer refused because the bot asks something else: the card opens on what it asks now, with the words',
+  'an answer refused because the bot asks something else: the card says so, and has the words',
   inEnglish(async () => {
-    let question = 'Green?'
+    let now = { question: 'Green?', id: 'q1' }
     await opened(
       async (here) => {
         await own(here).focus()
         await here.type('Not before May', own(here))
         await here.key('Enter', own(here))
-        question = 'Red?'
+        now = { question: 'Red?', id: 'q1-2' }
         await here.settle(LEAVES)
         await here.pressAt(rowOf(here, 1))
         await here.settle(200)
-        assert.match(here.root.all('li.expanded')[0]!.text, /Red\?/)
+        assert.equal(here.root.all('li.expanded .replaced').length, 1)
         const typed = here.root.all('li.expanded textarea').map((one) => one.attributes.value ?? '')
         assert.ok([here.root.text, ...typed].some((one) => one.includes('Not before May')))
       },
       {
         refuses: () => 'It asks something else now.',
-        details: () => ({ decisions: [{ question, replies: [{ label: 'Yes', recommended: true }] }] })
+        details: () => ({
+          questionId: now.id,
+          decisions: [{ question: now.question, replies: [{ label: 'Yes', recommended: true }] }]
+        })
       }
     )()
   })

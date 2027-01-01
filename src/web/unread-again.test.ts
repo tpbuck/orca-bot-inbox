@@ -65,6 +65,9 @@ test(
         // as long as the worker may take, and not the 30 s Orca gives a request otherwise
         const { timeoutMs } = on.asked.find(({ name }) => name === 'item.answer')!
         assert.equal(timeoutMs, ANSWER_WAIT_MS)
+        // the card folded as it was answered
+        on.root.querySelector(`button.item[data-key="${BOT}#1"]`)!.press()
+        await on.settle()
         assert.match(words(on.root, '.note.error').join(' '), /asks something else/)
         assert.deepEqual(words(on.root, '.answered .ar'), ['After the rain'], 'kept, to send or change')
       },
@@ -240,6 +243,9 @@ test(
         await on.settle(5_000)
         assert.equal(sent(on.asked).length, 1)
         assert.deepEqual(lines(on.root), [])
+        // the card folded as it was answered
+        on.root.querySelector(`button.item[data-key="${BOT}#1"]`)!.press()
+        await on.settle()
         assert.match(words(on.root, '.note.error').join(' '), /asks something else/)
         assert.match(words(on.root, '.replaced').join(' '), /asks something else now/)
         await on.press('Show the new questions')
