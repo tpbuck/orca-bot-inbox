@@ -6,7 +6,7 @@ import { asksForYou, asOf, findItem, isSilent, isSnoozed, itemKey, waitsForYou, 
 import { t } from '../i18n'
 import type { QuestionFile } from '../files'
 import type { Board, BotItem, FocusRequest, PrQuality, ThreadChange } from '../protocol'
-import { detailsAfterBoardRead, detailsReading, type DetailState } from './details'
+import { detailsAfterBoardRead, detailsReading, detailsUnread, type DetailState } from './details'
 import { afterAnswer } from './answering'
 import { failedChecks } from '../factory'
 import { plainText } from '../detail'
@@ -87,6 +87,7 @@ import {
   type Choosing
 } from './focus-view'
 import { UNDO_MS, type Note } from '../notes'
+import { ANSWER_WAIT_MS } from '../time-limits'
 import { buildRequests } from '../request'
 import { RequestsList, type ItemRef } from './requests-view'
 import type { Hue } from '../topic'
@@ -816,15 +817,19 @@ export function App() {
       tell(key, `${cut(item.title)}: ${t().turn.notSent}: ${error}`)
     }
     try {
-      const answer = await orca.plugin.request('item.answer', {
-        number: item.number,
-        bot: item.bot,
-        server: item.server,
-        answers,
-        // Orca refuses a request holding an undefined value
-        ...(question === null ? {} : { asked: question }),
-        ...(marked.length ? { notes: marked.map(asSent) } : {})
-      })
+      const answer = await orca.plugin.request(
+        'item.answer',
+        {
+          number: item.number,
+          bot: item.bot,
+          server: item.server,
+          answers,
+          // Orca refuses a request holding an undefined value
+          ...(question === null ? {} : { asked: question }),
+          ...(marked.length ? { notes: marked.map(asSent) } : {})
+        },
+        { timeoutMs: ANSWER_WAIT_MS }
+      )
       holdCards()
       if (!answer.sent) return refused(answer.reason ?? t().panel.notSent)
       const ofNotes = answer.notes ?? { went: [], stayed: [] }
@@ -889,7 +894,8 @@ export function App() {
     changeDraft(item, (draft) => (begun(draft) ? draft : null))
     setOpenNote(null)
     setChatNote(null)
-    if (details[key]?.status !== 'ready') await readDetail(item)
+    const state = details[key]
+    if (state?.status !== 'ready' || state.unread !== undefined) await readDetail(item)
   }
   /** The card opened by a press, until what it asks is on screen. */
   const pressed = useRef<ItemKey | null>(null)
@@ -938,7 +944,7 @@ export function App() {
       setDetails((all) => ({ ...all, [key]: { status: 'ready', detail } }))
     } catch (failure) {
       const reason = failure instanceof Error ? failure.message : String(failure)
-      setDetails((all) => ({ ...all, [key]: { status: 'failed', reason } }))
+      setDetails((all) => detailsUnread(all, key, reason))
     }
   }
 

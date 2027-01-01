@@ -2,6 +2,7 @@
 // long history the event of its newest question, with its pictures and files, is on a later page.
 import { t } from '../i18n.ts'
 import type { RawShow } from '../detail.ts'
+import { COMMAND_MS } from '../time-limits.ts'
 import { cli, onServer, type Environment, type Runner } from './bot-reads.ts'
 
 /** What `orca bot item show` gives at once: some events, and while there are more the id of the last of them. */
@@ -22,15 +23,20 @@ export const readShow = (
 /** Only the older part of an item's history could be read. */
 export class HistoryCut extends Error {}
 
-/** The item as it is now with the oldest of its events, enough for its status and its question, and the way to the rest. */
-export async function readFirst(runner: Runner, number: number, environment: Environment) {
+/**
+ * The item as it is now with the oldest of its events, enough for its status and its question, and the way to the
+ * rest. All of it may take `withinMs`, where that is less than an item has anyway.
+ */
+export async function readFirst(runner: Runner, number: number, environment: Environment, withinMs = WHOLE_MS) {
   const startedAt = performance.now()
-  const first = await readShow(runner, number, environment)
+  const wholeMs = Math.min(withinMs, WHOLE_MS)
+  const first = await readShow(runner, number, environment, [], Math.min(wholeMs, COMMAND_MS))
   return {
     first,
     /**
      * The item with all of its events. Events are only ever added, so the item of the last page is the one they all
-     * belong to: it may ask something else than the first page said. Fails when any page can't be read.
+     * belong to: it may ask something else than the first page said. Fails when any page can't be read, and when they
+     * end before the last event the item names: Orca ends the history without a word after an event it does not know.
      */
     async whole(): Promise<RawShow> {
       let page = first
@@ -40,8 +46,8 @@ export async function readFirst(runner: Runner, number: number, environment: Env
         const after = String(page.nextCursor)
         if (asked.has(after)) throw new HistoryCut(t().historyCut(t().samePageAgain))
         asked.add(after)
-        const left = Math.floor(WHOLE_MS - (performance.now() - startedAt))
-        if (left <= 0) throw new HistoryCut(t().historyCut(t().tookTooLong(WHOLE_MS / 1000)))
+        const left = Math.floor(wholeMs - (performance.now() - startedAt))
+        if (left <= 0) throw new HistoryCut(t().historyCut(t().tookTooLong(Math.round(wholeMs / 1000))))
         try {
           page = await readShow(runner, number, environment, ['--after', after], left)
         } catch (error) {
@@ -50,6 +56,10 @@ export async function readFirst(runner: Runner, number: number, environment: Env
         if (!page.item || page.item.uid !== first.item?.uid) throw new HistoryCut(t().historyCut(t().anotherItem))
         events.push(...(page.events ?? []))
       }
+      const last = page.item?.lastEventId
+      // one that came since the item was looked up may follow it
+      if (typeof last === 'string' && last && !events.some(({ id }) => id === last))
+        throw new HistoryCut(t().historyCut(t().newestLeftOut))
       return page === first ? first : { item: page.item, events }
     }
   }

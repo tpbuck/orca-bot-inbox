@@ -65,6 +65,7 @@ import { closedSince, threadStore } from './server/threads.ts'
 import { changeThreads, needsYouNow, readyOn, unreadOf, unsettledOf, withItems } from './focus.ts'
 import { botReads, cli, listIn, loadClosed, onServer, type Environment, type Runner } from './server/bot-reads.ts'
 import { HistoryCut, readFirst, readShow, readWhole } from './server/item-history.ts'
+import { ANSWER_LEAVES_MS } from './time-limits.ts'
 import { savedBoard } from './server/saved-board.ts'
 import { noteMail, noteSender, notesTold } from './server/notes.ts'
 import { UNDO_MS, type Note } from './notes.ts'
@@ -254,6 +255,8 @@ const askedIn = (item: { question?: { decisions?: { question?: unknown }[] } | n
 const sameReplies = (a: readonly Answer[], b: readonly Answer[]) =>
   a.length === b.length && a.every((answer, at) => answer.question === b[at]!.question && answer.reply === b[at]!.reply)
 
+const answerLate = (bot: string | undefined) => t().notSentUnread(bot ?? null, t().tookTooLong(ANSWER_LEAVES_MS / 1000))
+
 /**
  * Sends the person's answer into the chat that owns the item, as Orca's mail between bots does: no
  * host or CLI call answers a question as the owner, so the bot reads it as a message and goes on.
@@ -265,7 +268,8 @@ const sameReplies = (a: readonly Answer[], b: readonly Answer[]) =>
  * A paired server that does not answer that read refuses it, by the name of `bot`: nothing is sent.
  * The notes of `marks` go in the same mail: `begin` is asked right before it leaves, and says whether they do. What they
  * tell of a picture needs the item's whole history, which is read once nothing refuses the answer: it is refused still
- * when that can't be read, or when the item asks something else by then.
+ * when that can't be read, or when the item asks something else by then. Past `leaveBy`, by the clock of
+ * `performance`, none leaves any more: the panel is about to say that it was not sent.
  */
 export async function answerItem(
   runner: Runner,
@@ -275,7 +279,8 @@ export async function answerItem(
   environment: Environment = null,
   asked?: string,
   bot?: string,
-  marks: { notes: readonly Note[]; begin: () => Promise<boolean> } | null = null
+  marks: { notes: readonly Note[]; begin: () => Promise<boolean> } | null = null,
+  leaveBy = performance.now() + ANSWER_LEAVES_MS
 ): Promise<
   { sent: true; question: string; bot: string; answers: Answer[]; open?: string[] } | { sent: false; reason: string }
 > {
@@ -286,9 +291,11 @@ export async function answerItem(
   // refused whole, with the words still on the card: an answer cut short may say something else
   if (given.some((answer) => answer.reply.length > MAX_REPLY))
     return { sent: false, reason: t().answerTooLong(MAX_REPLY) }
+  const left = () => Math.floor(leaveBy - performance.now())
+  if (left() <= 0) return { sent: false, reason: answerLate(bot) }
   let read: Awaited<ReturnType<typeof readFirst>>
   try {
-    read = await readFirst(runner, number, environment)
+    read = await readFirst(runner, number, environment, left())
   } catch (error) {
     if (environment === null) throw error
     return { sent: false, reason: t().notSentTo(bot ?? null, environment, reasonOf(error)) }
@@ -318,6 +325,7 @@ export async function answerItem(
         return t().asksSomethingElse(owner)
       told = notesTold(marks.notes, whole.events, Date.now())
     }
+    if (left() <= 0) return answerLate(owner)
     const body = bodyWith((await marks?.begin()) ? told : null)
     await mailBot(runner, { number, bot: owner }, t().answerSubject(number), body, environment)
     return null
@@ -1500,14 +1508,10 @@ export default function activate(orca: OrcaWorkerApi): void {
     await settingsRead
     return latest ?? read()
   })
-  async function answerFrom({
-    number,
-    answers,
-    bot,
-    server,
-    asked,
-    notes: marked
-  }: PluginRequests['item.answer']['input']): Promise<PluginRequests['item.answer']['output']> {
+  async function answerFrom(
+    { number, answers, bot, server, asked, notes: marked }: PluginRequests['item.answer']['input'],
+    leaveBy: number
+  ): Promise<PluginRequests['item.answer']['output']> {
     const sent = await answered()
     const environment = await where({ bot, server, number })
     const question = { id: asked ?? '', text: answers[0]?.question ?? '' }
@@ -1532,7 +1536,8 @@ export default function activate(orca: OrcaWorkerApi): void {
       environment,
       asked,
       bot,
-      marks?.notes.length ? marks : null
+      marks?.notes.length ? marks : null,
+      leaveBy
     ).catch(async (error: unknown) => {
       await marks?.end('unknown')
       // the card knows that its notes are in doubt before it hears that the answer failed
@@ -1571,7 +1576,20 @@ export default function activate(orca: OrcaWorkerApi): void {
     const key = leavingKey(request)
     // a page opened since the confirm does not know of the merge: its bot is to hear one thing
     if (key === mergeMade) return { sent: false, reason: t().merge.stillMerging }
-    return inItsTurn(key, () => answerFrom(request))
+    const leaveBy = performance.now() + ANSWER_LEAVES_MS
+    // what leaves before it may take longer than the panel waits: it is given up then, and does not leave in its turn
+    return new Promise((resolve, reject) => {
+      const late = { sent: false as const, reason: answerLate(request.bot) }
+      let isLate = false
+      const wait = setTimeout(() => {
+        isLate = true
+        resolve(late)
+      }, ANSWER_LEAVES_MS)
+      inItsTurn(key, async () => {
+        clearTimeout(wait)
+        return isLate ? late : answerFrom(request, leaveBy)
+      }).then(resolve, reject)
+    })
   })
   const notes = noteSender({
     store: orca.storage,

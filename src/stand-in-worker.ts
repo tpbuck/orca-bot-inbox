@@ -78,15 +78,18 @@ export const showsPage = (number: number, after: string | null, page: object, se
   answer(`show-${server}-${number}-${after ?? ''}`, page)
 /**
  * One item as `orca bot item show` gives it, on this computer or on the paired server given: the oldest 50 events
- * first, and while there are more the id of the last one, which `--after` goes on from. Each page has the item.
+ * first, and while there are more the id of the last one, which `--after` goes on from. Each page has the item, which
+ * names its last event.
  */
 export function showsItem(number: number, item: unknown, server = 'here', events: unknown[] = []): void {
+  const lastEventId = (events.at(-1) as { id?: string } | undefined)?.id
+  const whole = lastEventId === undefined ? item : { lastEventId, ...(item as object) }
   let after: string | null = null
   for (let from = 0; from === 0 || from < events.length; from += SHOWN_AT_ONCE) {
     const page = events.slice(from, from + SHOWN_AT_ONCE)
     const last = (page.at(-1) as { id: string } | undefined)?.id
     const more = from + SHOWN_AT_ONCE < events.length
-    showsPage(number, after, { item, events: page, ...(more ? { nextCursor: last } : {}) }, server)
+    showsPage(number, after, { item: whole, events: page, ...(more ? { nextCursor: last } : {}) }, server)
     after = last ?? null
   }
 }

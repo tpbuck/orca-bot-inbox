@@ -1,7 +1,7 @@
 // The pages of an item's history read as one, and never half of them as if they were all.
 import { assert, test } from 'orca/testing'
 import type { Runner } from './bot-reads'
-import { readWhole } from './item-history'
+import { HistoryCut, readWhole } from './item-history'
 import { inLanguage } from '../test-fixtures'
 
 const event = (at: number) => ({ id: `e${at}`, kind: 'commented', at })
@@ -101,6 +101,45 @@ test('half a history is never given as a whole one: it is said why the rest is m
     }
   }))
 
+test('a history that ends before the last event of its item is not whole, however its end came', () =>
+  inLanguage('en', async () => {
+    const now = item({ lastEventId: 'e120' })
+    const first = { item: now, events: events(1, 50) }
+    const second = { item: now, events: events(51, 100) }
+    const cases: [string, Record<string, Page>][] = [
+      ['an event Orca does not know', { '': { ...first, nextCursor: 'gone' }, gone: { item: now, events: [] } }],
+      ['no cursor on the first page', { '': first }],
+      ['no cursor on the second', { '': { ...first, nextCursor: 'e50' }, e50: second }],
+      ['a page of nothing', { '': { ...first, nextCursor: 'e50' }, e50: { item: now } }],
+      ['a number as cursor', { '': { ...first, nextCursor: 50 }, 50: { item: now, events: [] } }]
+    ]
+    for (const [what, of] of cases)
+      await assert.rejects(readWhole(pages(of).runner, 7, null), (error) => {
+        assert.ok(error instanceof HistoryCut, what)
+        const said = 'only the older part of its history could be read (Orca left out its newest events)'
+        assert.equal(error.message, said, what)
+        return true
+      })
+  }))
+
+test('a history is whole with the last event of its item, and with more that came since', async () => {
+  const first = { item: item({ lastEventId: 'e60' }), events: events(1, 50), nextCursor: 'e50' }
+  // an event came between the two pages, and one after Orca looked up the item
+  for (const lastEventId of ['e61', 'e60']) {
+    const { runner } = pages({ '': first, e50: { item: item({ lastEventId }), events: events(51, 61) } })
+    assert.equal((await readWhole(runner, 7, null)).events!.length, 61)
+  }
+  const { runner } = pages({ '': { item: item({ lastEventId: 'e3' }), events: events(1, 3) } })
+  assert.equal((await readWhole(runner, 7, null)).events!.length, 3)
+})
+
+test('of an item that does not name its last event, the end of the pages is the end of the history', async () => {
+  for (const lastEventId of [undefined, null, '', 7]) {
+    const { runner } = pages({ '': { item: item({ lastEventId }), events: events(1, 50) } })
+    assert.equal((await readWhole(runner, 7, null)).events!.length, 50)
+  }
+})
+
 test('a history whose pages never end, or come slowly, is given up within the time the panel waits', () =>
   inLanguage('en', async () => {
     let now = 0
@@ -120,7 +159,7 @@ test('a history whose pages never end, or come slowly, is given up within the ti
     )
     await assert.rejects(read, /older part of its history.*25 s/).finally(() => (performance.now = realNow))
     // the first has the time of any command, each other what is left
-    assert.deepEqual(limits, [undefined, 21_000, 17_000, 13_000, 9_000, 5_000, 1_000])
+    assert.deepEqual(limits, [20_000, 21_000, 17_000, 13_000, 9_000, 5_000, 1_000])
   }))
 
 test('it is said in each language', async () => {

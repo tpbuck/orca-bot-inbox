@@ -806,6 +806,7 @@ export function Detail({
             : null
       }
       ${openNote ? html`<p class="note error" role="status">${openNote}</p>` : null} ${mergedReply}
+      ${state?.status === 'ready' && state.unread !== undefined ? html`<p class="note error unread-again" role="status">${strings.unreadAgain(state.unread)}</p>` : null}
       ${/* under what was answered and its Undo, which leave in seconds */ openIndex === null && !inBoxes ? reasons : null}
     </section>
     <div class="acts">

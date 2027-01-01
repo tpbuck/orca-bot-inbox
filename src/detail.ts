@@ -28,6 +28,7 @@ export type RawShow = {
     uid?: unknown
     status?: unknown
     title?: unknown
+    lastEventId?: unknown
     owner?: { name?: unknown } | null
     description?: unknown
     links?: unknown

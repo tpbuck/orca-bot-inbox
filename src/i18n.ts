@@ -602,13 +602,15 @@ const en = {
     `It is not known which computer ${bot ?? 'this item'} is on: nothing was sent. Refresh and try again`,
   notSentTo: (bot: string | null, server: string | null, reason: string) =>
     `Nothing was sent${bot ? ` to ${bot}` : ''}: ${server ?? 'this computer'} can't be reached (${reason}). Try again once it answers`,
-  /** Nothing was sent because its item could not be read whole. */
-  notSentUnread: (bot: string, reason: string) => `Nothing was sent to ${bot}: ${reason}. Try again`,
+  /** Nothing was sent because its item could not be read whole, or not in time. */
+  notSentUnread: (bot: string | null, reason: string) =>
+    `Nothing was sent${bot ? ` to ${bot}` : ''}: ${reason}. Try again`,
   /** Why an item with a long history is not shown, and nothing that needs it is sent. */
   historyCut: (reason: string) => `only the older part of its history could be read (${reason})`,
   samePageAgain: 'Orca gave the same page again',
   tookTooLong: (seconds: number) => `it took longer than ${seconds} s`,
   anotherItem: 'the rest is of another item',
+  newestLeftOut: 'Orca left out its newest events',
   asksSomethingElse: (bot: string) => `${bot} asks something else now: nothing was sent`,
   toMerge: (count: number) => `${count} of them to merge`,
   /** Of the items that wait, how many more, or how many, may turn out to be ready to merge. */
@@ -942,6 +944,8 @@ const en = {
     sentTo: (bot: string) => `Sent to ${bot}, who picks the item back up.`,
     loadingItem: 'Loading the item',
     unreadableContent: (reason: string) => `Could not read the item: ${reason}`,
+    /** Under a card that shows what was read before. */
+    unreadAgain: (reason: string) => `This could not be read again and may be out of date: ${reason}`,
     botAsks: 'What the bot asks you',
     itemStands: 'Where the item stands',
     recommended: 'Suggested',
@@ -1494,11 +1498,12 @@ const fr: Strings = {
     `On ne sait pas sur quel ordinateur se trouve ${bot ?? 'cette carte'} : rien n'a été envoyé. Rafraîchis et réessaie`,
   notSentTo: (bot, server, reason) =>
     `Rien n'a été envoyé${bot ? ` à ${bot}` : ''} : ${server ?? 'cet ordinateur'} est injoignable (${reason}). Réessaie quand il répondra`,
-  notSentUnread: (bot, reason) => `Rien n'a été envoyé à ${bot} : ${reason}. Réessaie`,
+  notSentUnread: (bot, reason) => `Rien n'a été envoyé${bot ? ` à ${bot}` : ''} : ${reason}. Réessaie`,
   historyCut: (reason) => `seule la partie ancienne de son historique a pu être lue (${reason})`,
   samePageAgain: 'Orca a redonné la même page',
   tookTooLong: (seconds) => `cela a pris plus de ${seconds} s`,
   anotherItem: "la suite est celle d'un autre élément",
+  newestLeftOut: 'Orca a omis ses événements les plus récents',
   asksSomethingElse: (bot) => `${bot} demande autre chose maintenant : rien n'a été envoyé`,
   toMerge: (count) => `dont ${count} à fusionner`,
   mayMerge: (count, more) => `${count} ${more ? 'de plus ' : ''}peut-être à fusionner, vérification en cours`,
@@ -1819,6 +1824,7 @@ const fr: Strings = {
     sentTo: (bot) => `Envoyée à ${bot}, qui reprend la carte.`,
     loadingItem: 'Lecture de la carte',
     unreadableContent: (reason) => `Contenu illisible : ${reason}`,
+    unreadAgain: (reason) => `Ceci n'a pas pu être relu et n'est peut-être plus à jour : ${reason}`,
     botAsks: 'Ce que le bot te demande',
     itemStands: 'Où en est la carte',
     recommended: 'Suggérée',
@@ -2353,11 +2359,12 @@ const ko: Strings = {
     `${bot ?? '이 항목'}이(가) 어느 컴퓨터에 있는지 알 수 없어 아무것도 보내지 않았습니다. 새로 고친 뒤 다시 시도하세요.`,
   notSentTo: (bot, server, reason) =>
     `${server ?? '이 컴퓨터'}에 연결할 수 없어${bot ? ` ${bot}에게` : ''} 아무것도 보내지 않았습니다 (${reason}). 응답하면 다시 시도하세요.`,
-  notSentUnread: (bot, reason) => `${bot}에게 아무것도 보내지 않았습니다. ${reason}. 다시 시도하세요.`,
+  notSentUnread: (bot, reason) => `${bot ? `${bot}에게 ` : ''}아무것도 보내지 않았습니다. ${reason}. 다시 시도하세요.`,
   historyCut: (reason) => `이전 기록 일부만 읽었습니다 (${reason})`,
   samePageAgain: 'Orca가 같은 페이지를 다시 보냈습니다',
   tookTooLong: (seconds) => `${seconds}초가 넘게 걸렸습니다`,
   anotherItem: '나머지는 다른 항목의 기록입니다',
+  newestLeftOut: 'Orca가 최신 기록을 빠뜨렸습니다',
   asksSomethingElse: (bot) => `${bot}에서 이제 다른 질문을 합니다. 아무것도 보내지 않았습니다.`,
   toMerge: (count) => `그중 병합할 항목 ${count}개`,
   mayMerge: (count, more) => `병합할 수 있는지 확인 중인 항목 ${more ? '추가 ' : ''}${count}개`,
@@ -2649,6 +2656,7 @@ const ko: Strings = {
     sentTo: (bot) => `${bot}에게 답변을 보냈습니다. 봇이 항목을 이어서 처리합니다.`,
     loadingItem: '항목 읽는 중',
     unreadableContent: (reason) => `항목을 읽지 못했습니다 · ${reason}`,
+    unreadAgain: (reason) => `다시 읽지 못해 최신 내용이 아닐 수 있습니다 · ${reason}`,
     botAsks: '봇의 질문',
     itemStands: '항목 현황',
     recommended: '추천',

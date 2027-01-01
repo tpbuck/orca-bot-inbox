@@ -278,6 +278,53 @@ test('an answer whose notes need a history that breaks off is not sent, and its 
   assert.deepEqual(await sendings(), [])
 })
 
+test('a history that Orca ends too soon is not shown, nor told of with notes', async () => {
+  showsItem(7, row('e120'), 'here', history(120))
+  showsPage(7, null, { item: row('e120', { lastEventId: 'e120' }), events: history(120).slice(0, 50) })
+  await start(row('e120'))
+  await assert.rejects(show(), /only the older part of its history could be read \(Orca left out its newest events\)/)
+  const refused = await answer(120, notesOn(120))
+  assert.ok(!refused.sent)
+  assert.match(refused.reason!, /^Nothing was sent to Garden Builder: only the older part /)
+  assert.deepEqual(sentMail(), [])
+})
+
+test('answers to one or all of several questions are not sent, nor kept, when their notes need a history that breaks off', async () => {
+  const TWO = [ASK, 'Which fence?']
+  const asksTwo = row('e120', {
+    question: {
+      eventId: 'e120',
+      text: TWO.join(' '),
+      decisions: TWO.map((question) => ({ question, replies: [{ label: 'Left' }] }))
+    }
+  })
+  showsItem(7, asksTwo, 'here', history(120))
+  for (const asked of [TWO.slice(0, 1), TWO]) {
+    await start(asksTwo)
+    answersAs(FAILS)
+    const press = () =>
+      worker!.request('item.answer', {
+        ...AT,
+        asked: 'e120',
+        answers: asked.map((question) => ({ question, reply: 'Left' })),
+        notes: notesOn(120)
+      })
+    const refused = await press()
+    assert.ok(!refused.sent)
+    assert.match(refused.reason!, /^Nothing was sent to Garden Builder: only the older part .*Orca is busy.*Try again$/)
+    assert.deepEqual(sentMail(), [])
+    assert.deepEqual(await sendings(), [], 'its notes stay as they were')
+    const [shown] = (await worker!.request('board.latest')).items
+    assert.equal(shown!.yourAnswer, null)
+    // it was not taken for given: the same answers go once the history can be read
+    answersAs('')
+    assert.equal((await press()).sent, true)
+    assert.equal(sentMail().length, 1)
+    await stopWorker(worker)
+    worker = undefined
+  }
+})
+
 test('an answer without notes, and all that is refused, asks for one page however long the history is', async () => {
   const events = history(120)
   showsItem(7, row('e120'), 'here', events)
