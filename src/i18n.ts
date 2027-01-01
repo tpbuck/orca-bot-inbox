@@ -20,12 +20,17 @@ export type AnswerNotes = {
   open?: readonly string[]
   /** How many questions there are, when this message answers the last of them after an earlier one. */
   all?: number | null
+  /** The notes on its pictures that go with it, as `notesTold` in src/server/notes.ts words them. */
+  marks?: string | null
 }
+
+/** How the question stands that notes are about, as they leave: still asked, answered, replaced by another, or over. */
+export type NotesStand = 'open' | 'answered' | 'replaced' | 'over'
 
 /** The lines of a message that say what was answered, and what was not. */
 function answersTold(
   answers: readonly GivenAnswer[],
-  { replaces = null, open = [], all = null }: AnswerNotes,
+  { replaces = null, open = [], all = null, marks = null }: AnswerNotes,
   words: {
     question: string
     answer: string
@@ -34,6 +39,7 @@ function answersTold(
     open: string
     askAgain: string
     all: (count: number) => string
+    marks: string
   }
 ): string[] {
   const alone = answers.length === 1 && !open.length && all === null && answers[0]!.before === undefined
@@ -48,6 +54,7 @@ function answersTold(
     '',
     ...(replaces === null ? [] : [words.replaces(replaces), '']),
     ...(all === null ? [] : [words.all(all), '']),
+    ...(marks === null ? [] : [words.marks, marks, '']),
     ...(open.length ? [words.open, ...open.map((question) => `- ${question}`), '', words.askAgain, ''] : [])
   ]
 }
@@ -271,6 +278,8 @@ const en = {
     notSaidReady: (bot: string) => `Nothing was merged: ${bot} no longer says that it is ready to merge`,
     askedSince: (bot: string) => `Nothing was merged: ${bot} has asked something else since`,
     answeredFirst: (bot: string) => `Nothing was merged: your answer to ${bot} was sent, or is on its way`,
+    notesFirst: (bot: string) =>
+      `Nothing was merged: your notes to ${bot} were sent, or are on their way. Merge again once you see what it makes of them`,
     stillMerging: 'Nothing was sent: the merge you confirmed here is still under way',
     hasAnswered: (bot: string) => `Nothing was sent: your merge has answered this question, and ${bot} was told`,
     /** Why a merge pressed for one commit and base is not made: the pull request is another one by now. */
@@ -384,6 +393,37 @@ const en = {
     when: (day: number) => `${enDate(day, { weekday: 'short', month: 'short', day: 'numeric' })}, 9 AM`
   },
 
+  /** Notes put on the pictures of a question. */
+  notes: {
+    subject: (number: number) => `Notes on item ${number}`,
+    body: (number: number, title: string, question: string, stands: NotesStand, notes: string) =>
+      [
+        `Notes from your owner on item ${number} "${title}", sent from the Bot Inbox panel.`,
+        '',
+        {
+          open: `They are no answer, no approval and no merge. Your question is still open: ${question}`,
+          answered: `They are about your question: ${question}\nYour owner has sent its answer already, and these notes do not change it.`,
+          replaced: `They are about an earlier question of yours: ${question}\nYou have asked something else since. They do not answer that either: it is still open.`,
+          over: `They are about your question: ${question}\nThe item no longer asks it. They are no answer and no approval.`
+        }[stands],
+        '',
+        notes,
+        '',
+        stands === 'open' || stands === 'replaced'
+          ? 'Change the pictures as the notes say, attach the new versions and ask again on the item, which stays in Needs you. Never take the notes as a yes, and start nothing that waits for the answer.'
+          : `Take them into account in your work, then say on item ${number} what you changed, with orca bot item comment or set.`
+      ].join('\n'),
+    withAnswer: "Your owner's notes on the pictures, which go with the answer:",
+    on: (name: string, width: number, height: number, attached: string | null, newer: string | null) =>
+      `On ${newer === null ? '' : 'the earlier '}${name} (${width} x ${height} px${attached === null ? '' : `, attached ${attached}`}${newer === null ? '' : `; a newer one was attached ${newer}`}), places in px from its top left:`,
+    at: (x: number, y: number) => `at ${x}, ${y}`,
+    box: (x: number, y: number, width: number, height: number) => `box at ${x}, ${y}, ${width} wide, ${height} high`,
+    none: 'There is no note to send',
+    tooMany: 'These are too many notes to send at once. Nothing was sent',
+    alreadySent: 'These notes were sent, or are on their way',
+    notSaved: 'The notes could not be saved first. Nothing was sent, and the notes stay here',
+    gone: (bot: string) => `Nothing was sent: the item is closed, or no longer one of ${bot}. The notes stay here`
+  },
   cutAt: (count: number) => `cut off at ${count} items`,
   answerBody: (number: number, title: string, answers: readonly GivenAnswer[], notes: AnswerNotes = {}) =>
     [
@@ -397,7 +437,8 @@ const en = {
         open: 'Your owner has not decided these questions yet:',
         askAgain:
           'Do not act on them, and never take silence as a yes. Do what the answers above allow by themselves. In the same step ask the open questions again, word for word with the same choices, and leave the item in Needs you. Do not ask again what is answered.',
-        all: (count) => `With the answers sent earlier, all ${count} questions are answered.`
+        all: (count) => `With the answers sent earlier, all ${count} questions are answered.`,
+        marks: t().notes.withAnswer
       }),
       `Carry on accordingly, then reply in this chat or update item ${number} with orca bot item comment or set.`
     ].join('\n'),
@@ -1026,6 +1067,8 @@ const fr: Strings = {
     notSaidReady: (bot) => `Rien n'a été fusionné : ${bot} ne dit plus qu'elle est prête à fusionner`,
     askedSince: (bot) => `Rien n'a été fusionné : ${bot} a demandé autre chose depuis`,
     answeredFirst: (bot) => `Rien n'a été fusionné : ta réponse à ${bot} est envoyée ou en route`,
+    notesFirst: (bot) =>
+      `Rien n'a été fusionné : tes notes à ${bot} sont envoyées ou en route. Fusionne de nouveau quand tu auras vu ce qu'il en fait`,
     stillMerging: "Rien n'a été envoyé : la fusion que tu as confirmée ici est encore en cours",
     hasAnswered: (bot) => `Rien n'a été envoyé : ta fusion a répondu à cette question, et ${bot} en est averti`,
     changed: {
@@ -1137,6 +1180,36 @@ const fr: Strings = {
     when: (day) => `${frDate(day, { weekday: 'short', day: 'numeric', month: 'short' })}, 9 h`
   },
 
+  notes: {
+    subject: (number) => `Notes sur la carte ${number}`,
+    body: (number, title, question, stands, notes) =>
+      [
+        `Notes de ton propriétaire sur la carte ${number} « ${title} », envoyées depuis le panneau Bot Inbox.`,
+        '',
+        {
+          open: `Ce n'est ni une réponse, ni un accord, ni une fusion. Ta question reste ouverte : ${question}`,
+          answered: `Elles portent sur ta question : ${question}\nTon propriétaire y a déjà répondu, et ces notes n'y changent rien.`,
+          replaced: `Elles portent sur une de tes questions précédentes : ${question}\nTu as demandé autre chose depuis. Elles n'y répondent pas non plus : cette question reste ouverte.`,
+          over: `Elles portent sur ta question : ${question}\nLa carte ne la pose plus. Ce n'est ni une réponse, ni un accord.`
+        }[stands],
+        '',
+        notes,
+        '',
+        stands === 'open' || stands === 'replaced'
+          ? 'Modifie les images comme le disent les notes, joins les nouvelles versions et repose ta question sur la carte, qui reste en attente de réponse. Ne prends jamais les notes pour un oui, et ne commence rien qui attend la réponse.'
+          : `Tiens-en compte dans ton travail, puis dis sur la carte ${number} ce que tu as changé, avec orca bot item comment ou set.`
+      ].join('\n'),
+    withAnswer: 'Les notes de ton propriétaire sur les images, qui accompagnent la réponse :',
+    on: (name, width, height, attached, newer) =>
+      `Sur ${newer === null ? '' : "l'ancienne version de "}${name} (${width} x ${height} px${attached === null ? '' : `, jointe ${attached}`}${newer === null ? '' : ` ; une nouvelle a été jointe ${newer}`}), positions en px depuis le coin supérieur gauche :`,
+    at: (x, y) => `à ${x}, ${y}`,
+    box: (x, y, width, height) => `cadre à ${x}, ${y}, largeur ${width}, hauteur ${height}`,
+    none: "Il n'y a aucune note à envoyer",
+    tooMany: "Il y a trop de notes pour un seul envoi. Rien n'a été envoyé",
+    alreadySent: 'Ces notes sont envoyées ou en route',
+    notSaved: "Les notes n'ont pas pu être enregistrées d'abord. Rien n'a été envoyé, et les notes restent ici",
+    gone: (bot) => `Rien n'a été envoyé : la carte est fermée, ou n'est plus à ${bot}. Les notes restent ici`
+  },
   cutAt: (count) => `coupé à ${count} cartes`,
   answerBody: (number, title, answers, notes = {}) =>
     [
@@ -1150,7 +1223,8 @@ const fr: Strings = {
         open: "Ton propriétaire n'a pas encore tranché ces questions :",
         askAgain:
           "N'agis pas dessus, et ne prends jamais un silence pour un oui. Fais ce que les réponses ci-dessus permettent à elles seules. Dans la même étape, repose les questions ouvertes, mot pour mot et avec les mêmes choix, et laisse la carte en attente de réponse. Ne repose pas ce qui a sa réponse.",
-        all: (count) => `Avec les réponses déjà envoyées, les ${count} questions ont leur réponse.`
+        all: (count) => `Avec les réponses déjà envoyées, les ${count} questions ont leur réponse.`,
+        marks: t().notes.withAnswer
       }),
       `Continue en conséquence, puis réponds dans ce chat ou mets la carte ${number} à jour avec orca bot item comment ou set.`
     ].join('\n'),
@@ -1754,6 +1828,8 @@ const ko: Strings = {
     notSaidReady: (bot) => `아무것도 병합되지 않았습니다: ${bot}에서 더 이상 병합할 준비가 되었다고 하지 않습니다`,
     askedSince: (bot) => `아무것도 병합되지 않았습니다: 그 뒤에 ${bot}에서 다른 질문을 했습니다`,
     answeredFirst: (bot) => `아무것도 병합되지 않았습니다: ${bot}에게 보낸 답변이 전송되었거나 전송 중입니다`,
+    notesFirst: (bot) =>
+      `아무것도 병합되지 않았습니다: ${bot}에게 보낸 메모가 전송되었거나 전송 중입니다. 봇이 어떻게 반영했는지 본 뒤 다시 병합하세요`,
     stillMerging: '아무것도 보내지 않았습니다: 여기서 확인한 병합이 아직 진행 중입니다',
     hasAnswered: (bot) => `아무것도 보내지 않았습니다: 병합이 이미 이 질문의 답이 되었고 ${bot}에게도 전달되었습니다`,
     changed: {
@@ -1864,6 +1940,37 @@ const ko: Strings = {
     when: (day) => `${koDay(day)} 오전 9시`
   },
 
+  notes: {
+    subject: (number) => `항목 ${number}에 대한 메모`,
+    body: (number, title, question, stands, notes) =>
+      [
+        `항목 ${number} 「${title}」에 대한 소유자의 메모입니다. 봇 받은편지함 패널에서 보냈습니다.`,
+        '',
+        {
+          open: `답변도, 승인도, 병합도 아닙니다. 다음 질문은 아직 답변을 기다립니다: ${question}`,
+          answered: `다음 질문에 대한 메모입니다: ${question}\n소유자는 이미 답변을 보냈으며, 이 메모는 그 답변을 바꾸지 않습니다.`,
+          replaced: `이전 질문에 대한 메모입니다: ${question}\n그 뒤에 다른 질문을 했습니다. 이 메모는 그 질문에 대한 답변도 아니며, 그 질문은 아직 답변을 기다립니다.`,
+          over: `다음 질문에 대한 메모입니다: ${question}\n항목에서 더 이상 묻지 않는 질문입니다. 답변도 승인도 아닙니다.`
+        }[stands],
+        '',
+        notes,
+        '',
+        stands === 'open' || stands === 'replaced'
+          ? '메모대로 이미지를 고치고, 새 버전을 첨부한 뒤 항목에서 다시 질문하세요. 항목은 답변 필요 상태로 둡니다. 메모를 동의로 받아들이지 말고, 답변을 기다리는 일은 시작하지 마세요.'
+          : `작업에 반영한 뒤 orca bot item comment 또는 set 명령으로 ${number}번 항목에 무엇을 바꿨는지 남기세요.`
+      ].join('\n'),
+    withAnswer: '답변과 함께 보내는 이미지에 대한 소유자의 메모입니다:',
+    on: (name, width, height, attached, newer) =>
+      `${name}${newer === null ? '' : '의 이전 버전'} (${width} x ${height} px${attached === null ? '' : `, ${attached} 첨부`}${newer === null ? '' : `; 새 버전은 ${newer} 첨부`}), 위치는 왼쪽 위부터 px 단위:`,
+    at: (x, y) => `위치 ${x}, ${y}`,
+    box: (x, y, width, height) => `영역 ${x}, ${y}, 너비 ${width}, 높이 ${height}`,
+    none: '보낼 메모가 없습니다',
+    tooMany: '한 번에 보내기에는 메모가 너무 많습니다. 아무것도 보내지 않았습니다.',
+    alreadySent: '이미 보냈거나 전송 중인 메모입니다.',
+    notSaved: '메모를 먼저 저장하지 못했습니다. 아무것도 보내지 않았으며 메모는 여기에 남아 있습니다.',
+    gone: (bot) =>
+      `아무것도 보내지 않았습니다: 항목이 닫혔거나 더 이상 ${bot}의 항목이 아닙니다. 메모는 여기에 남아 있습니다.`
+  },
   cutAt: (count) => `${count}개까지만 표시`,
   answerBody: (number, title, answers, notes = {}) =>
     [
@@ -1877,7 +1984,8 @@ const ko: Strings = {
         open: '소유자가 아직 결정하지 않은 질문입니다:',
         askAgain:
           '이 질문에 대해서는 진행하지 말고, 침묵을 동의로 받아들이지 마세요. 위의 답변만으로 할 수 있는 일을 하세요. 같은 단계에서 남은 질문을 같은 문구와 같은 선택지로 다시 묻고, 항목을 답변 필요 상태로 두세요. 이미 답변한 질문은 다시 묻지 마세요.',
-        all: (count) => `앞서 보낸 답변과 함께 질문 ${count}개에 모두 답했습니다.`
+        all: (count) => `앞서 보낸 답변과 함께 질문 ${count}개에 모두 답했습니다.`,
+        marks: t().notes.withAnswer
       }),
       `답변에 따라 진행한 뒤 이 채팅에 회신하거나 orca bot item comment 또는 set 명령으로 ${number}번 항목을 업데이트하세요.`
     ].join('\n'),

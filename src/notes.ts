@@ -16,6 +16,9 @@ export type Note = {
   text: string
 }
 
+/** How long an answer or notes wait to be taken back. */
+export const UNDO_MS = 4_000
+
 export const MAX_NOTE = 1_000
 /** How many notes of one item may wait to be sent. */
 export const MAX_NOTES = 20

@@ -41,6 +41,9 @@ const str = (value: unknown): string | null => (typeof value === 'string' && val
  */
 export const LINK = /\[([^\]]+)\]\((?!\))((?:[^()]|\([^()]*\))*(?:\([^()]*)?)\)/
 
+/** Less the control characters that would break a bot's reading of a message, or pass for a new line of it. */
+export const clean = (text: string) => text.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '').trim()
+
 /** Markdown links keep their text only, in one-line places such as the history. */
 export function plainText(markdown: string): string {
   return markdown

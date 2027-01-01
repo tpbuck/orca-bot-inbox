@@ -230,6 +230,16 @@ export type ItemDetail = {
   uncounted: { number: number; why: 'place' | 'form' }[]
 }
 
+/** Notes a person sends by themselves. `id` is one press: sent twice, it is still one. */
+export type NoteRequest = ItemAt & {
+  id: string
+  question: Note['question']
+  notes: Note[]
+  /** The person sends those again of which it is not known whether they arrived. */
+  again?: boolean
+}
+export type NotesPressed = { taken: true; leavesAt: number } | { taken: false; reason: string }
+
 /** A computer whose factory watchdog writes a status file: this laptop, or the NAS (read over ssh). */
 export type Machine = 'laptop' | 'nas'
 
@@ -463,9 +473,21 @@ declare module 'orca' {
         answers: { question: string; reply: string }[]
         /** The question's event the answers are for: once the bot asks something else, nothing is sent. */
         asked?: string
+        /** The notes on its pictures that go in the same mail; those on their way by themselves are left out of it. */
+        notes?: Note[]
       }
       output: { sent: boolean; reason?: string }
     }
+    /**
+     * Sends notes on the pictures of a question to its bot, by themselves and no answer, once the time to take them back
+     * is over: the worker counts it, so a panel that closes holds nothing up. What becomes of them is in `sendings` of
+     * the board. `again` takes those of which it is not known whether they arrived.
+     */
+    'item.notes': { input: NoteRequest; output: NotesPressed }
+    /** Takes back notes that still wait. */
+    'item.notes.undo': { input: { id: string }; output: { undone: boolean } }
+    /** The person knows that notes in doubt arrived: that is all it changes, nothing is sent. */
+    'item.notes.arrived': { input: { id: string }; output: { settled: boolean } }
     /** Asks the bot of a stalled item, as mail on the item, to check where the work stands and pick it back up. */
     'item.nudge': { input: ItemAt; output: { sent: boolean; reason?: string } }
     /**

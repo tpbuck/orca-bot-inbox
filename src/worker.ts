@@ -1,8 +1,8 @@
 // The plugin's worker: reads every bot's open items through the `orca` CLI, since no host method
 // lists them, and keeps reading them while Orca runs, to count what waits on you in the status bar
 // and notify what newly does. It changes and closes nothing; it sends your answers and nudges as mail
-// to the bot, and stores the snoozes, those answers, those nudges, the commits the bots asked about and
-// the pinned threads.
+// to the bot, with your notes on its pictures, and stores the snoozes, those answers, those nudges, the notes on
+// their way, the commits the bots asked about and the pinned threads.
 import { randomUUID } from 'node:crypto'
 import type { PluginRequests } from 'orca'
 import type { OrcaWorkerApi } from 'orca/worker'
@@ -23,7 +23,7 @@ import {
 } from './items.ts'
 import { questionFiles, withFilesNamed, type AttachedFile } from './files.ts'
 import { askedFrom, askedNow, endedByQuestions, snoozeEnd, type AskedAtSnooze } from './server/snoozes.ts'
-import { MAX_REPLY, plainText, questionNames, toItemDetail, type RawShow } from './detail.ts'
+import { clean, MAX_REPLY, plainText, questionNames, toItemDetail, type RawShow } from './detail.ts'
 import { resolveLanguage, setLanguage, t, type AnswerNotes } from './i18n.ts'
 import type {
   Board,
@@ -65,6 +65,8 @@ import { closedSince, threadStore } from './server/threads.ts'
 import { changeThreads, needsYouNow, readyOn, unreadOf, unsettledOf, withItems } from './focus.ts'
 import { botReads, cli, loadClosed, onServer, type Environment, type Runner } from './server/bot-reads.ts'
 import { savedBoard } from './server/saved-board.ts'
+import { noteMail, noteSender, notesTold } from './server/notes.ts'
+import { UNDO_MS, type Note } from './notes.ts'
 
 // where the CLI is does not change while Orca runs: looked up once, on the first call
 let orcaPath: string | undefined
@@ -230,9 +232,6 @@ async function mailBot(
 /** One question of the item and the reply the person chose or wrote for it. */
 export type Answer = { question: string; reply: string }
 
-// control characters would break the bot's reading of the message, or pass for a new line of it
-const clean = (text: string) => text.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '').trim()
-
 /**
  * The message the bot reads in the item's chat: whose answer it is, to what, and what to do with it. `before` is
  * the reply one of several answers replaces.
@@ -266,6 +265,7 @@ const sameReplies = (a: readonly Answer[], b: readonly Answer[]) =>
  * answered: the message names those left `open`, and the answers returned are all those given so far. `asked` is the question the
  * replies are for, when the panel says it: a bot that asks something else since gets none of them.
  * A paired server that does not answer that read refuses it, by the name of `bot`: nothing is sent.
+ * The notes of `marks` go in the same mail: `begin` is told right before it leaves, and nothing is sent when that fails.
  */
 export async function answerItem(
   runner: Runner,
@@ -274,7 +274,8 @@ export async function answerItem(
   earlier: Pick<Answered[string], 'question' | 'at' | 'answers' | 'merged'> | null = null,
   environment: Environment = null,
   asked?: string,
-  bot?: string
+  bot?: string,
+  marks: { notes: readonly Note[]; begin: () => Promise<void> } | null = null
 ): Promise<
   { sent: true; question: string; bot: string; answers: Answer[]; open?: string[] } | { sent: false; reason: string }
 > {
@@ -292,10 +293,12 @@ export async function answerItem(
       owner?: { name?: unknown }
       question?: { eventId?: unknown; decisions?: { question?: unknown }[] } | null
     }
+    events?: RawShow['events']
   }
   let item: Shown['item']
+  let events: Shown['events']
   try {
-    ;({ item } = await cli<Shown>(runner, onServer(['bot', 'item', 'show', String(number)], environment)))
+    ;({ item, events } = await cli<Shown>(runner, onServer(['bot', 'item', 'show', String(number)], environment)))
   } catch (error) {
     if (environment === null) throw error
     return { sent: false, reason: t().notSentTo(bot ?? null, environment, reasonOf(error)) }
@@ -308,6 +311,11 @@ export async function answerItem(
   if (changes && earlier.merged) return { sent: false, reason: t().merge.hasAnswered(owner) }
   const title = typeof item.title === 'string' ? item.title : ''
   const asks = askedIn(item)
+  const told = marks?.notes.length ? notesTold(marks.notes, events, Date.now()) : null
+  const send = async (body: string) => {
+    await marks?.begin()
+    await mailBot(runner, { number, bot: owner }, t().answerSubject(number), body, environment)
+  }
   if (asks.length > 1) {
     // one answer that would reach no question of the item says the rest may not be meant for it either
     if (given.some((answer) => !asks.includes(answer.question)))
@@ -317,28 +325,17 @@ export async function answerItem(
     if (!fresh.length) return { sent: false, reason: t().alreadyAnswered(owner) }
     const replies = new Map([...before, ...given.map((answer) => [answer.question, answer.reply] as const)])
     const open = asks.filter((ask) => !replies.has(ask))
-    const told = fresh.map((answer) => {
+    const changed = fresh.map((answer) => {
       const was = before.get(answer.question)
       return was === undefined ? answer : { ...answer, before: was }
     })
-    await mailBot(
-      runner,
-      { number, bot: owner },
-      t().answerSubject(number),
-      answerBody(number, title, told, { open, all: !open.length && before.size ? asks.length : null }),
-      environment
-    )
+    const all = !open.length && before.size ? asks.length : null
+    await send(answerBody(number, title, changed, { open, all, marks: told }))
     const answered = asks.flatMap((ask) => (replies.has(ask) ? [{ question: ask, reply: replies.get(ask)! }] : []))
     return { sent: true, question, bot: owner, answers: answered, open }
   }
   if (changes && sameReplies(given, earlier.answers)) return { sent: false, reason: t().alreadyAnswered(owner) }
-  await mailBot(
-    runner,
-    { number, bot: owner },
-    t().answerSubject(number),
-    answerBody(number, title, given, { replaces: changes ? t().time(earlier.at) : null }),
-    environment
-  )
+  await send(answerBody(number, title, given, { replaces: changes ? t().time(earlier.at) : null, marks: told }))
   return { sent: true, question, bot: owner, answers: given }
 }
 
@@ -877,7 +874,8 @@ const fingerprint = (board: Board) =>
     board.codeHealth,
     board.quality,
     board.closed,
-    board.threads
+    board.threads,
+    board.sendings
   ])
 
 /** Shows this plugin's panel: no host method does, so the CLI opens it by the key Orca gave the plugin. */
@@ -1166,7 +1164,8 @@ export default function activate(orca: OrcaWorkerApi): void {
       quality: read,
       closed,
       // by the newest read, which may have come in since: an older one would reopen what closed after it
-      threads: await threadsOrNone((held) => withItems(held, latestRead!.items, now))
+      threads: await threadsOrNone((held) => withItems(held, latestRead!.items, now)),
+      sendings: notes.told()
     }
     latest = board
     const waiting = waitingOnYou(board, now)
@@ -1454,9 +1453,16 @@ export default function activate(orca: OrcaWorkerApi): void {
     answers,
     bot,
     server,
-    asked
+    asked,
+    notes: marked
   }: PluginRequests['item.answer']['input']): Promise<{ sent: boolean; reason?: string }> {
     const sent = await answered()
+    const environment = await where({ bot, server, number })
+    const question = { id: asked ?? '', text: answers[0]?.question ?? '' }
+    const marks =
+      marked?.length && bot
+        ? await notes.withAnswer({ id: randomUUID(), number, bot, server: environment, question, notes: marked })
+        : null
     // anything the bot writes on the item from the moment the answer leaves is its reply
     const at = Date.now()
     const result = await answerItem(
@@ -1465,11 +1471,18 @@ export default function activate(orca: OrcaWorkerApi): void {
       answers,
       // an answer sent without its bot matches no earlier answer
       (bot ? sent[itemKey({ bot, number })] : undefined) ?? null,
-      await where({ bot, server, number }),
+      environment,
       asked,
-      bot
-    )
+      bot,
+      marks?.notes.length ? marks : null
+    ).catch(async (error: unknown) => {
+      await marks?.end('unknown')
+      // the card knows that its notes are in doubt before it hears that the answer failed
+      if (marks?.notes.length && latestRead) await publish().catch(log)
+      throw error
+    })
     if (!result.sent) return result
+    await marks?.end('sent')
     if (result.question) {
       const { question, bot: itemBot, answers: replies, open } = result
       const entry = { question, at, bot: itemBot, answers: replies, ...(open?.length ? { open } : {}) }
@@ -1485,11 +1498,9 @@ export default function activate(orca: OrcaWorkerApi): void {
   const leavingKey = ({ bot, number }: { bot?: string; number: number }) => `${bot ?? ''}#${number}`
   /** The item whose merge is being made: nothing holds it any more. */
   let mergeMade: string | null = null
-  orca.panels.handle('item.answer', async (request) => {
-    const key = leavingKey(request)
-    // a page opened since the confirm does not know of the merge: its bot is to hear one thing
-    if (key === mergeMade) return { sent: false, reason: t().merge.stillMerging }
-    const next = (answersLeaving.get(key) ?? Promise.resolve()).then(() => answerFrom(request))
+  /** What is sent on an item leaves after what was sent on it before. */
+  function inItsTurn<T>(key: string, send: () => Promise<T>): Promise<T> {
+    const next = (answersLeaving.get(key) ?? Promise.resolve()).then(send)
     const settled = next
       .catch(() => undefined)
       .then(() => {
@@ -1497,7 +1508,36 @@ export default function activate(orca: OrcaWorkerApi): void {
       })
     answersLeaving.set(key, settled)
     return next
+  }
+  orca.panels.handle('item.answer', async (request) => {
+    const key = leavingKey(request)
+    // a page opened since the confirm does not know of the merge: its bot is to hear one thing
+    if (key === mergeMade) return { sent: false, reason: t().merge.stillMerging }
+    return inItsTurn(key, () => answerFrom(request))
   })
+  const notes = noteSender({
+    store: orca.storage,
+    undoMs: UNDO_MS,
+    inTurn: (item, run) => inItsTurn(leavingKey(item), run),
+    blocked: (item) => (leavingKey(item) === mergeMade ? t().merge.stillMerging : null),
+    async prepare(sending, given) {
+      const { number, bot, server = null } = sending
+      let raw: RawShow
+      try {
+        raw = await readShow(orcaCli, number, server)
+      } catch (error) {
+        return { refused: t().notSentTo(bot, server, reasonOf(error)) }
+      }
+      const mail = noteMail(raw, sending, given, (await answered())[itemKey(sending)] ?? null, Date.now())
+      return 'refused' in mail ? mail : { send: () => mailBot(orcaCli, sending, mail.subject, mail.body, server) }
+    },
+    changed: publishAgain,
+    log: (line) => orca.log(line)
+  })
+  void settingsRead.then(() => notes.start()).catch(log)
+  orca.panels.handle('item.notes', async (request) => notes.press({ ...request, server: await where(request) }))
+  orca.panels.handle('item.notes.undo', ({ id }) => notes.undo(id))
+  orca.panels.handle('item.notes.arrived', ({ id }) => notes.arrived(id))
   orca.panels.handle('item.nudge', ({ number, bot }) => {
     const shown = latest?.items.find((row) => row.number === number && row.bot === bot)?.stalled?.nudgedAt ?? null
     return nudgeInTurn(() => nudgeFrom(number, bot, shown))
@@ -1531,7 +1571,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   }
   // one merge at a time: the second of two merged together knows of the first, and both are kept
   let merging: Promise<unknown> = Promise.resolve()
-  async function mergeFrom({ number, bot, server, asked, repo, pr, head, base }: MergeRequest) {
+  async function mergeFrom({ number, bot, server, asked, repo, pr, head, base }: MergeRequest, pressedAt: number) {
     const environment = await where({ bot, server, number })
     const shown = latestRead?.items.find((row) => row.number === number && row.bot === bot) ?? null
     let item = shown
@@ -1546,9 +1586,10 @@ export default function activate(orca: OrcaWorkerApi): void {
         const now = await itemNow({ number, bot, server: environment })
         const alone = { ...latestRead!, items: now ? [now] : [] }
         const [asking] = withAnswers(alone, await answered(), Date.now()).items
-        const reason =
-          answersLeaving.has(leavingKey({ bot, number })) ||
-          (asking && (asking.answeredAt !== null || isWordOver(asking, { repo, number: pr })))
+        const reason = notes.leftSince({ bot, number }, pressedAt)
+          ? t().merge.notesFirst(bot)
+          : answersLeaving.has(leavingKey({ bot, number })) ||
+              (asking && (asking.answeredAt !== null || isWordOver(asking, { repo, number: pr })))
             ? t().merge.answeredFirst(bot)
             : !asking || !saidReadyPrs(asking).some((one) => prKey(one) === prKey({ repo, number: pr }))
               ? t().merge.notSaidReady(bot)
@@ -1619,7 +1660,8 @@ export default function activate(orca: OrcaWorkerApi): void {
       : { merged: true as const, told: false, answered: false, reason: result.reason }
   }
   orca.panels.handle('pr.merge', (request) => {
-    const next = merging.then(() => mergeFrom(request)).finally(() => (mergeMade = null))
+    const pressedAt = Date.now()
+    const next = merging.then(() => mergeFrom(request, pressedAt)).finally(() => (mergeMade = null))
     merging = next.catch(() => undefined)
     return next
   })

@@ -81,6 +81,7 @@ import {
   inParts,
   type Choosing
 } from './focus-view'
+import { UNDO_MS } from '../notes'
 import { buildRequests } from '../request'
 import { RequestsList, type ItemRef } from './requests-view'
 import type { Hue } from '../topic'
@@ -94,7 +95,6 @@ const TAB_KEY = 'tab'
 const DRAFTS_KEY = 'drafts'
 const PLACE_KEY = 'place'
 /** How long an answer can still be taken back. */
-const UNDO_MS = 4_000
 /** How long a thread's card says an answer was sent before it goes on to the thread's next question. */
 const SENT_SHOWN_MS = 5_000
 /** Several calls to GitHub, a message, and maybe another merge before this one: the longest Orca waits. */
