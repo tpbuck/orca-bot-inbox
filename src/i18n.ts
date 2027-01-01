@@ -626,8 +626,9 @@ const en = {
   turn: {
     pinned: 'Pinned threads',
     newItems: (count: number) => `${count} new ${plural(count, 'item', 'items')}`,
-    /** Asked by threads whose rows are out of sight: the first by name. */
-    asksAway: (count: number, name: string) => `New question: ${name}${count > 1 ? `, and ${count - 1} more` : ''}`,
+    /** Asked by threads whose rows are out of sight: the first by number and title. */
+    asksAway: (count: number, number: number, title: string) =>
+      `${number} asks${count > 1 ? `, and ${count - 1} more` : ''}: ${title}`,
     close: 'Close',
     fold: 'Fold',
     notSent: 'Answered, not sent',
@@ -1369,7 +1370,7 @@ const fr: Strings = {
   turn: {
     pinned: 'Fils épinglés',
     newItems: (count) => `${count} ${plural(count, 'nouvelle carte', 'nouvelles cartes')}`,
-    asksAway: (count, name) => `Nouvelle question : ${name}${count > 1 ? `, et ${count - 1} de plus` : ''}`,
+    asksAway: (count, number, title) => `${number} demande${count > 1 ? `, et ${count - 1} de plus` : ''} : ${title}`,
     close: 'Fermer',
     fold: 'Replier',
     notSent: 'Répondu, pas envoyé',
@@ -2072,7 +2073,7 @@ const ko: Strings = {
   turn: {
     pinned: '고정된 스레드',
     newItems: (count) => `새 항목 ${count}개`,
-    asksAway: (count, name) => `새 질문: ${name}${count > 1 ? ` 외 ${count - 1}개` : ''}`,
+    asksAway: (count, number, title) => `${number} 새 질문${count > 1 ? ` 외 ${count - 1}개` : ''}: ${title}`,
     close: '닫기',
     fold: '접기',
     notSent: '답변함, 보내지 않음',

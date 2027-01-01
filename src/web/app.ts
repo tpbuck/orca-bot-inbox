@@ -1249,9 +1249,9 @@ export function App() {
             const row = fresh && document.querySelector(`.thread[data-thread="${view.id}"]`)?.getBoundingClientRect()
             if (!row) return []
             const middle = (row.top + row.bottom) / 2
-            return middle < headBottom() || middle > globalThis.innerHeight ? [named(fresh)] : []
+            return middle < headBottom() || middle > globalThis.innerHeight ? [fresh] : []
           })
-    setAsksAway(away.length ? t().turn.asksAway(away.length, away[0]!) : null)
+    setAsksAway(away.length ? t().turn.asksAway(away.length, away[0]!.number, away[0]!.title) : null)
   }
   useEffect(() => lookAway.current())
   useEffect(() => {

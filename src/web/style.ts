@@ -63,7 +63,7 @@ main { padding: 10px 8px 16px; display: flex; flex-direction: column; gap: 12px;
 html { --head: 50px; scroll-padding-top: var(--head); }
 .header:has(> .status-place) { position: sticky; top: 0; z-index: 7; flex-wrap: nowrap; margin: -10px 0 -4px; padding-block: 10px 4px; background: var(--surface); }
 /* plain words: nothing to press comes where the status line was */
-.asks-away { flex: 0 1 auto; max-width: 60%; padding: 0 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--waiting-ink); }
+.asks-away { flex: none; box-sizing: border-box; max-width: 75%; padding: 0 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--waiting-ink); }
 .status-place { position: relative; flex: 1 1 0; display: flex; align-items: center; min-width: 0; min-height: 28px; }
 .icon-button { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border: 0; border-radius: 6px; background: transparent; color: var(--muted-fg); cursor: pointer; }
 .icon-button:hover { background: var(--hover); color: var(--fg); }

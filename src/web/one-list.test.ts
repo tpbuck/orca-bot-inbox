@@ -116,7 +116,7 @@ for (const width of [380, 1585])
           await on.change([ask(1), ask(2, working), ask(3, working)])
           assert.deepEqual(line(), [], 'one that was read is not news')
           await on.change([ask(1), ask(2, working), ask(3, { createdAt: NOW, questionId: 'q3b' })])
-          assert.deepEqual(line(), ['New question: 3, Item 3'])
+          assert.deepEqual(line(), ['3 asks: Item 3'])
           row(3).away = false
           await on.fire('window scroll', {})
           assert.deepEqual(line(), [])
