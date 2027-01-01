@@ -245,6 +245,8 @@ export async function panel(
       removeEventListener: (type: string, listener: never) => void heard.get(`document ${type}`)?.delete(listener)
     },
     innerWidth: width,
+    // every element has a line of its own, far down for the last of them
+    innerHeight: 1_000_000,
     getComputedStyle: () => ({ paddingTop: '0px', paddingBottom: '0px' }),
     addEventListener: (type: string, listener: (event: never) => void) => listen(`window ${type}`, listener),
     removeEventListener: (type: string, listener: never) => void heard.get(`window ${type}`)?.delete(listener),
@@ -392,7 +394,7 @@ export async function panel(
         // what listens to the document hears the press before the element, and can keep it from it
         let kept = false
         const stop = { preventDefault: () => {}, stopPropagation: () => (kept = true) }
-        heard.get('document click')?.forEach((hear) => hear({ detail: count, target: element, ...stop } as never))
+        heard.get('document click')?.forEach((hear) => hear({ ...pointer, detail: count, target: element, ...stop } as never))
         if (!kept) element.send('click', { detail: count })
         await settle()
       }

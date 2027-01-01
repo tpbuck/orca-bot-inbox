@@ -428,3 +428,140 @@ test(
     })
   )
 )
+
+for (const width of [380, 1087])
+  test(
+    `the open card stays where it is as the head of its thread grows over it, at ${width} px`,
+    inEnglish(() =>
+      panel(
+        [ask(1), ask(2, working)],
+        two(1, 2),
+        async (on) => {
+          const body = on.root.all('li.expanded .detail')[0]!
+          const label = () => words(on.root, '.thread-head .whose')[0]!
+          const short = label()
+          // the name over it wraps to one more line once the label beside it is longer
+          const top = () => 300 + (label() === short ? 0 : 46) - document.documentElement.scrollTop
+          body.getBoundingClientRect = () => ({
+            left: 0,
+            top: top(),
+            width: 100,
+            height: 10,
+            right: 100,
+            bottom: top()
+          })
+          await on.change([ask(1), ask(2)])
+          assert.notEqual(label(), short)
+          assert.equal(top(), 300)
+          await on.change([ask(1), ask(2, working)])
+          assert.equal(top(), 300)
+        },
+        {},
+        {},
+        { width, opened: 1 }
+      )
+    )
+  )
+
+test(
+  'a press that takes the keyboard from a field of the threads moves no row before it is let go',
+  inEnglish(() =>
+    panel([ask(1), ask(2, working), ask(3, working), ask(4)], [pin(1), pin(2), pin(3)], async (on) => {
+      await openItem(on, 2)
+      await on.press('Edit thread Item 2')
+      Object.assign(document, { activeElement: on.root.all('.edit-name input')[0]! })
+      await on.change([ask(1, working), ask(2, working), ask(3), ask(4)])
+      const target = on.root.all('.items-list button.item')[0]!
+      await on.fire('document pointerdown', { clientX: 5, clientY: 5, target })
+      Object.assign(document, { activeElement: null })
+      await on.fire('document focusout', {})
+      await on.settle()
+      await on.change([ask(1, working), ask(2), ask(3), ask(4)])
+      assert.deepEqual(order(on), [1, 2, 3], 'the button is still down')
+      await on.fire('document pointerup', {})
+      await on.settle()
+      assert.deepEqual(order(on), [2, 3, 1])
+    })
+  )
+)
+
+for (const width of [380, 1585])
+  test(
+    `a question of another item of the open thread is named only while that item and the head are out of sight, at ${width} px`,
+    inEnglish(() =>
+      panel(
+        [ask(1), ask(2, working)],
+        two(1, 2),
+        async (on) => {
+          const line = () => words(on.root, '.header .asks-away')
+          const head = on.root.all('.thread-head')[0]!
+          const own = () => on.root.all('.thread-items li').find((row) => row.text.includes('Item 2'))!
+          const look = async (headAway: boolean, ownAway: boolean) => {
+            head.away = headAway
+            own().away = ownAway
+            await on.fire('window scroll', {})
+            return line()
+          }
+          await on.change([ask(1), ask(2, { createdAt: NOW, questionId: 'q2b' })])
+          assert.deepEqual(await look(true, true), ['2 asks: Item 2'])
+          on.root.all('.threads .thread')[0]!.away = false
+          assert.deepEqual(await look(true, false), [], 'its own line is in sight')
+          assert.deepEqual(await look(false, true), [], 'the head says it')
+        },
+        {},
+        {},
+        { width, opened: 1 }
+      )
+    )
+  )
+
+test(
+  'a press on the line that names a question brings its row into view, and opens and closes nothing',
+  inEnglish(() =>
+    panel(
+      [ask(1), ask(2, working), ask(3, working)],
+      [...two(1, 2), pin(3)],
+      async (on) => {
+        const shown: string[] = []
+        const watch = (row: MountedNode) => {
+          row.scrollIntoView = () => void shown.push(words(row, '.line-name, .item-link')[0]!)
+          row.away = true
+        }
+        const line = () => on.root.all('.header button.asks-away')[0]!
+        watch(on.root.all('.threads .thread')[1]!)
+        await on.change([ask(1), ask(2, working), ask(3, { createdAt: NOW, questionId: 'q3b' })])
+        await on.pressAt(line())
+        assert.deepEqual([shown, open(on)], [['Item 3'], [1]])
+        on.root.all('.thread-head')[0]!.away = true
+        watch(on.root.all('.thread-items li').find((row) => row.text.includes('Item 2'))!)
+        await on.change([ask(1), ask(2, { createdAt: NOW, questionId: 'q2b' }), ask(3, working)])
+        await on.pressAt(line())
+        assert.deepEqual([shown, open(on)], [['Item 3', 'Item 2'], [1]])
+        assert.equal(on.asked.filter((one) => /answer|snooze|nudge|merge/.test(one.name)).length, 0)
+      },
+      {},
+      {},
+      { opened: 1 }
+    )
+  )
+)
+
+test(
+  'each line of what was just done starts with the number of its item, apart from words that may be cut',
+  inEnglish(() =>
+    panel([ask(11), ask(12), ask(13)], [], async (on) => {
+      for (const number of [11, 12, 13]) {
+        const row = on.root.all('.items-list li').find((one) => one.attributes.id === `item-${BOT}#${number}`)!
+        await on.pressAt(row.all('.line-acts .icon-button').find((one) => /nooze/.test(one.attributes['aria-label']!))!)
+      }
+      const lines = on.root.all('.announce')
+      assert.deepEqual(
+        lines.map((one) => one.all('.number')[0]?.text.replace(/\D/g, '')),
+        ['11', '12', '13']
+      )
+      assert.match(lines[1]!.all('.said')[0]!.text, /^Item 12: snoozed until /)
+      assert.match(lines[1]!.attributes.title!, /^12, Item 12: snoozed until /)
+      assert.match(lines[1]!.all('button')[0]!.attributes['aria-label']!, /12, Item 12/)
+    })
+  )
+)

@@ -6,6 +6,7 @@ import { asksForYou, isSnoozed, itemKey } from '../items'
 import { t } from '../i18n'
 import type { BotItem, FocusRequest, ItemDetail, PrQuality } from '../protocol'
 import { MAX_REPLY, plainText } from '../detail'
+import { askedOn } from './at-hand'
 import { readyPrs, saysMerged, type MergeablePr } from '../merge'
 import type { Hue } from '../topic'
 import type { DetailState } from './details'
@@ -357,7 +358,9 @@ export function Detail({
     ></textarea>`
   const useOwn = (index: number) =>
     draft.typed[textAt(index)]?.trim()
-      ? html`<button class="small-button" disabled=${resting} onClick=${() => holdOwn(index)}>${turn.useThis}</button>`
+      ? html`<button class="small-button" data-answers="own" disabled=${resting} onClick=${() => holdOwn(index)}>
+          ${turn.useThis}
+        </button>`
       : null
   // a digit answers the open question in view that has the keyboard, in the order its replies are listed, or ticks
   // one of several; the next digit writes your own
@@ -397,22 +400,34 @@ export function Detail({
     quick === 'pending'
       ? html`<p class="pending">
           <span>${leaves}</span>
-          <button class="answer" onClick=${undo} aria-label=${strings.undoLabel(pendingLabel)}>${strings.undo}</button>
+          <button class="answer" data-answers="undo" onClick=${undo} aria-label=${strings.undoLabel(pendingLabel)}>
+            ${strings.undo}
+          </button>
         </p>`
       : quick === 'sending'
         ? html`<p class="pending">${strings.sending}</p>`
         : failed && canAnswer && !picking && reopened < 0 && !replaced && held.length
-          ? html`<button class="answer" disabled=${resting} onClick=${() => onAnswer(held, draft.question)}>
+          ? html`<button
+              class="answer"
+              data-answers="again"
+              disabled=${resting}
+              onClick=${() => onAnswer(held, draft.question)}
+            >
               ${strings.sendAgain}
             </button>`
           : unsent
             ? // the panel closed while they were leaving: they never leave by themselves
               html`<p class="pending" role="status">
                 <span>${turn.closedBefore(held.length)}</span>
-                <button class="answer" disabled=${resting} onClick=${() => (sentHere ? changeSent() : leave(draft))}>
+                <button
+                  class="answer"
+                  data-answers="send"
+                  disabled=${resting}
+                  onClick=${() => (sentHere ? changeSent() : leave(draft))}
+                >
                   ${turn.send(held.length)}
                 </button>
-                ${sentHere ? html`<button class="small-button" onClick=${() => onDraft(unsentWords(draft, sentHere.answers, now))}>${turn.keepAnswer}</button>` : null}
+                ${sentHere ? html`<button class="small-button" data-answers="keep" onClick=${() => onDraft(unsentWords(draft, sentHere.answers, now))}>${turn.keepAnswer}</button>` : null}
               </p>`
             : null
   const actions = submit && !inBoxes ? html`<div class="actions">${submit}</div>` : null
@@ -461,6 +476,7 @@ export function Detail({
     !openAsk.replies.some((reply) => saysMerged(plainText(reply.label)))
       ? html`<button
           class="nudge merged-reply"
+          data-answers="merged"
           disabled=${resting}
           title=${t().merge.iMergedTip(plainText(openAsk.question))}
           onClick=${() => hold(openIndex!, t().merge.iMerged)}
@@ -505,6 +521,7 @@ export function Detail({
         canAnswer || quick === 'pending'
           ? html`<button
               class="small-button"
+              data-answers=${`change ${question}`}
               aria-label=${turn.changeAnswerTo(question)}
               onClick=${() => change(index)}
             >
@@ -526,7 +543,7 @@ export function Detail({
             const label = plainText(option.label)
             const picked = pickedAt(index).includes(label)
             return html`<li key=${label}>
-              <label class=${`reply${picked ? ' picked' : ''}`}>
+              <label class=${`reply${picked ? ' picked' : ''}`} data-answers=${`${index} ${label}`}>
                 <input
                   type="checkbox"
                   checked=${picked}
@@ -548,6 +565,7 @@ export function Detail({
       <div class="actions">
         <button
           class="answer send-picks"
+          data-answers=${`${index} picks`}
           disabled=${!reply || replaced || resting || reply === sentReply(index)}
           onClick=${() => (sentHere ? changeSent : hold)(index, reply)}
         >
@@ -578,6 +596,7 @@ export function Detail({
                     return html`<li>
                       <button
                         class=${`reply${chosen ? ' chosen' : ''}${filled ? ' recommended' : ''}`}
+                        data-answers=${`${index} ${label}`}
                         aria-pressed=${chosen}
                         disabled=${resting}
                         aria-keyshortcuts=${String(at + 1)}
@@ -612,6 +631,7 @@ export function Detail({
           ? html`<p class="keep">
               <button
                 class="small-button"
+                data-answers="keep"
                 disabled=${resting}
                 onClick=${() => {
                   // the answer stays as it was, whatever was ticked or written meanwhile
@@ -702,7 +722,7 @@ export function Detail({
           return null
         })
 
-  return html`<div class="detail" ref=${rootRef}>
+  return html`<div class="detail" ref=${rootRef} data-asked=${askedOn(itemKey(item), draft.question, asks)}>
     <p class="visually-hidden" role="status" aria-live="polite">
       ${quick === 'pending' ? leaves : quick === 'sent' ? strings.sentTo(item.bot) : ''}
     </p>

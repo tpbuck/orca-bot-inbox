@@ -174,7 +174,14 @@ export function SentReplies({
             ? html`<div class="reply static mine">
                 ${inner}<span class="sent-at">${t().panel.sentAt(clock(at, now))}</span>
               </div>`
-            : html`<button class="reply dim" disabled=${disabled} onClick=${() => onPick(label)}>${inner}</button>`
+            : html`<button
+                class="reply dim"
+                data-answers=${`sent ${label}`}
+                disabled=${disabled}
+                onClick=${() => onPick(label)}
+              >
+                ${inner}
+              </button>`
         }
       </li>`
     })}

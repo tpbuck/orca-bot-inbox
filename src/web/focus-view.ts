@@ -167,7 +167,11 @@ export function ItemList({
   const row = (one: ThreadEntry) => {
     const open = itemKey(one) === here
     const opens = one.item !== null && !open
-    return html`<li key=${itemKey(one)} class=${open ? 'here' : one.state === 'closed' ? 'over' : ''}>
+    return html`<li
+      key=${itemKey(one)}
+      data-entry=${itemKey(one)}
+      class=${open ? 'here' : one.state === 'closed' ? 'over' : ''}
+    >
       <${ItemNumber} number=${one.number} />
       ${severalBots ? html`<${NamePill} name=${one.bot} colors=${colors} />` : null}
       ${opens ? html`<${OpenItem} item=${one} onOpenItem=${onOpenItem} />` : html`<span class="item-name">${one.title}</span>`}

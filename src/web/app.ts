@@ -48,7 +48,7 @@ import { isFresh as isFreshAsk, markSeen as markRead, seenFrom, type Seen } from
 import { useKeyboard } from './keyboard'
 import { isTypedIn, keyRows } from './keys'
 import { stillIn } from './files-view'
-import { useAtHand } from './at-hand'
+import { useAnswersAtHand, useAtHand } from './at-hand'
 import { headBottom, useSteadyCards } from './steady'
 import { cut, named, ToldBar, type Undo } from './told-view'
 import {
@@ -362,6 +362,13 @@ const rowButton = (item: BotItem) =>
 
 /** Every row that can be seen, top to bottom. */
 const drawnRows = () => [...document.querySelectorAll<HTMLButtonElement>('button.item[data-key]')]
+/** Whether the middle of it can be seen, under what stays at the top of the panel. */
+const isInView = (element: Element) => {
+  const over = headBottom()
+  const { top, bottom } = element.getBoundingClientRect()
+  const middle = (top + bottom) / 2
+  return middle >= over && middle <= globalThis.innerHeight
+}
 /** Where the keyboard goes in the list: its first row, else the list itself. */
 const listStart = () =>
   document.querySelector<HTMLElement>('.items-list .item') ?? document.querySelector<HTMLElement>('.items-list')
@@ -371,14 +378,19 @@ export function App() {
   const asked = useRef(0)
   /** The pointer rests on the pinned threads. */
   const pointerOn = useRef(false)
+  /** A button of the mouse, or a finger, is down anywhere: what it is pressed on must not move before it is let go. */
+  const pressing = useRef(false)
   /** The threads in the order they were last drawn; none while that was made from a board not read in full. */
   const drawnOrder = useRef<string[]>([])
   /** They were drawn in the order before, for a hand that was on them. */
   const orderHeld = useRef(false)
   const holdCards = useSteadyCards(asked)
   const atHand = useAtHand()
+  useAnswersAtHand()
   /** The new questions of threads out of sight beside an open card, in words. */
   const [asksAway, setAsksAway] = useState<string | null>(null)
+  /** Brings the first of them into view. */
+  const showAway = useRef(() => {})
   const lookAway = useRef(() => {})
   const keyboard = useKeyboard(asked)
   const [board, setBoard] = useState<Board | null>(null)
@@ -651,7 +663,7 @@ export function App() {
     setAnswering((list) => [...list, key])
     setQuick((all) => ({ ...all, [key]: { state: 'pending', answers, question, board: item.questionId } }))
     // an open card says it itself while it is in sight
-    tell(key, t().told.leaves(cut(repliesOf(answers)), named(item)), true)
+    tell(key, t().told.leaves(cut(repliesOf(answers)), cut(item.title)), true)
     timers.current[key] = setTimeout(() => void deliver(item, key, answers, question), UNDO_MS)
     return true
   }
@@ -698,7 +710,7 @@ export function App() {
     stopAnswering(item)
     holdCards()
     if (inSight(item)) endTold(({ id }) => id === key)
-    else tell(key, t().told.takenBack(cut(repliesOf(quick[key]?.answers ?? [])), named(item)))
+    else tell(key, t().told.takenBack(cut(repliesOf(quick[key]?.answers ?? [])), cut(item.title)))
     if (key in beforeQuick.current) setDraft(item, beforeQuick.current[key]!)
     delete beforeQuick.current[key]
     setQuick((all) => {
@@ -722,7 +734,7 @@ export function App() {
     const hadFocus = at >= 0 && rows[at]!.closest('li')?.contains(document.activeElement)
     const refused = (error: string) => {
       setState(key, { error })
-      tell(key, `${named(item)}: ${t().turn.notSent}: ${error}`)
+      tell(key, `${cut(item.title)}: ${t().turn.notSent}: ${error}`)
     }
     try {
       const answer = await orca.plugin.request('item.answer', {
@@ -742,7 +754,7 @@ export function App() {
           ? leftAfter(draft, answers, Date.now())
           : unsentWords(draft, answers, Date.now())
       )
-      tell(key, t().told.sent(cut(repliesOf(answers)), named(item), item.bot))
+      tell(key, t().told.sent(cut(repliesOf(answers)), cut(item.title), item.bot))
       goOnLater(item)
       // with questions left open the card stays: what is next is on it
       if (latest.current.leavesOpen(key, question, answers)) {
@@ -868,13 +880,13 @@ export function App() {
     setNudge('sending')
     const refused = (error: string) => {
       setNudge({ error })
-      tell(key, t().told.notNudged(named(item), error))
+      tell(key, t().told.notNudged(cut(item.title), error))
     }
     try {
       const { number, bot, server } = item
       const answer = await orca.plugin.request('item.nudge', { number, bot, server })
       if (!answer.sent) return refused(answer.reason ?? t().stall.notNudged)
-      tell(key, t().told.nudged(named(item), bot))
+      tell(key, t().told.nudged(cut(item.title), bot))
       // its button goes
       if (onButton) focusSoon(() => rowButton(item), mayMove)
     } catch (failure) {
@@ -964,11 +976,11 @@ export function App() {
     try {
       setBoard(await orca.plugin.request('item.snooze', { number: item.number, bot: item.bot, until }))
       // set aside, it leaves its group: fold it rather than keep it there
-      if (until === null) return tell(key, t().told.awake(named(item)))
+      if (until === null) return tell(key, t().told.awake(cut(item.title)))
       fold(key)
       // an answer still leaving keeps its place, and its Undo
       if (isLeaving(item)) return
-      tell(key, t().told.snoozed(named(item), t().dayLabel(until)), false, {
+      tell(key, t().told.snoozed(cut(item.title), t().dayLabel(until)), false, {
         label: t().told.undoSnooze(named(item)),
         act: () => {
           const mayMove = keyboard.afterPress()
@@ -979,7 +991,7 @@ export function App() {
       const why = failure instanceof Error ? failure.message : String(failure)
       if (latest.current.openKey === key) setOpenNote({ key, text: why })
       // folded, nothing else would say it
-      else tell(key, (until === null ? t().told.notAwake : t().told.notSnoozed)(named(item), why))
+      else tell(key, (until === null ? t().told.notAwake : t().told.notSnoozed)(cut(item.title), why))
     }
   }
 
@@ -1226,12 +1238,12 @@ export function App() {
   </button>`
 
   /**
-   * While a hand is on the threads each row keeps its place, whatever it comes to say: the pointer rests on them, or a
-   * field of theirs has the keyboard. An open card alone does not hold them: it stays where it is on screen (steady.ts).
+   * While a hand is on the threads each row keeps its place, whatever it comes to say: the pointer rests on them, a
+   * field of theirs has the keyboard, or something is being pressed. An open card alone does not hold them: it stays where it is on screen (steady.ts).
    */
   const handOnThreads = (): boolean => {
     const on = document.activeElement as HTMLElement | null
-    return pointerOn.current || (!!on?.closest('.threads') && isTypedIn(on))
+    return pointerOn.current || pressing.current || (!!on?.closest('.threads') && isTypedIn(on))
   }
   /** The threads may take their places again: a hand went. */
   const letGo = () => tick((count) => count + 1)
@@ -1246,12 +1258,19 @@ export function App() {
         ? []
         : threads.flatMap((view) => {
             const fresh = view.entries.find(({ item }) => item && itemKey(item) !== openKey && isFresh(item))?.item
-            const row = fresh && document.querySelector(`.thread[data-thread="${view.id}"]`)?.getBoundingClientRect()
-            if (!row) return []
-            const middle = (row.top + row.bottom) / 2
-            return middle < headBottom() || middle > globalThis.innerHeight ? [fresh] : []
+            const thread = document.querySelector<HTMLElement>(`.thread[data-thread="${view.id}"]`)
+            if (!fresh || !thread) return []
+            // in the open thread its line is among the items, and the head over the card says the question too
+            const own = thread.querySelector<HTMLElement>(`[data-entry="${CSS.escape(itemKey(fresh))}"]`)
+            const says = own ? [own, thread.querySelector('.thread-head')] : [thread]
+            return says.some((one) => one && isInView(one)) ? [] : [{ fresh, row: own ?? thread }]
           })
-    setAsksAway(away.length ? t().turn.asksAway(away.length, away[0]!.number, away[0]!.title) : null)
+    const [first] = away
+    setAsksAway(first ? t().turn.asksAway(away.length, first.fresh.number, first.fresh.title) : null)
+    showAway.current = () => {
+      first?.row.scrollIntoView({ block: 'center' })
+      first?.row.querySelector<HTMLElement>('.item, .item-link')?.focus({ preventScroll: true })
+    }
   }
   useEffect(() => lookAway.current())
   useEffect(() => {
@@ -1260,10 +1279,24 @@ export function App() {
     return () => globalThis.removeEventListener('scroll', look)
   }, [])
   useEffect(() => {
-    // by then the keyboard is where it went, which may be another field of theirs
+    // by then the keyboard is where it went, which may be another field of theirs, and a press has done what it does
     const left = () => setTimeout(() => orderHeld.current && letGo())
+    const down = () => void (pressing.current = true)
+    const up = () =>
+      setTimeout(() => {
+        pressing.current = false
+        if (orderHeld.current) letGo()
+      })
     document.addEventListener('focusout', left)
-    return () => document.removeEventListener('focusout', left)
+    document.addEventListener('pointerdown', down)
+    document.addEventListener('pointerup', up)
+    document.addEventListener('pointercancel', up)
+    return () => {
+      document.removeEventListener('focusout', left)
+      document.removeEventListener('pointerdown', down)
+      document.removeEventListener('pointerup', up)
+      document.removeEventListener('pointercancel', up)
+    }
   }, [])
 
   if (!board || !listed || !status) {
@@ -1567,7 +1600,7 @@ export function App() {
     if (item && state && state !== 'sent' && inSight(item)) return []
     const reply = item && state === 'pending' && !rowInSight(item) ? repliesOf(quick[id as ItemKey]!.answers) : null
     const takeBack = item && reply !== null ? { label: strings.undoLabel(reply), act: () => undoQuick(item) } : undo
-    return [{ id, text, undo: takeBack ?? null }]
+    return [{ id, number: id ? Number(id.slice(id.lastIndexOf('#') + 1)) : null, text, undo: takeBack ?? null }]
   })
   const machineStalls = filtered ? [] : machineStallsOf(board)
   /** The rows of a group under its heading, which a filter for that group has said already. */
@@ -1633,7 +1666,7 @@ export function App() {
         onPick=${switchTab}
       />
       <div class="status-place">
-        ${asksAway ? html`<span class="asks-away" title=${asksAway}>${asksAway}</span>` : null}
+        ${asksAway ? html`<button class="asks-away" title=${asksAway} onClick=${() => showAway.current()}>${asksAway}</button>` : null}
         <${StatusLine} status=${status} open=${statusOpen} onToggle=${() => setStatusOpen(!statusOpen)} />
         <${ToldBar} told=${toldNow} />
       </div>

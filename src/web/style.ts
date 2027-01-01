@@ -62,8 +62,8 @@ main { padding: 10px 8px 16px; display: flex; flex-direction: column; gap: 12px;
 /* it stays in sight as the page scrolls, with the place of what was just done in it: a bar of its own would lie over a row */
 html { --head: 50px; scroll-padding-top: var(--head); }
 .header:has(> .status-place) { position: sticky; top: 0; z-index: 7; flex-wrap: nowrap; margin: -10px 0 -4px; padding-block: 10px 4px; background: var(--surface); }
-/* plain words: nothing to press comes where the status line was */
-.asks-away { flex: none; box-sizing: border-box; max-width: 75%; padding: 0 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--waiting-ink); }
+/* a press on it brings the row it names into view, and the card that is open stays open */
+.asks-away { flex: none; box-sizing: border-box; max-width: 75%; min-height: 24px; padding: 0 6px; border: 0; border-radius: 6px; background: none; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--waiting-ink); }
 .status-place { position: relative; flex: 1 1 0; display: flex; align-items: center; min-width: 0; min-height: 28px; }
 .icon-button { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border: 0; border-radius: 6px; background: transparent; color: var(--muted-fg); cursor: pointer; }
 .icon-button:hover { background: var(--hover); color: var(--fg); }
@@ -479,6 +479,8 @@ a:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; border-ra
 .announce { position: absolute; top: 0; bottom: 0; box-sizing: border-box; display: flex; align-items: center; gap: 8px; margin: 0; padding: 0 8px 0 3px; overflow: hidden; border: 1px solid var(--input); border-radius: 8px; background: var(--surface); font-size: 12px; color: var(--sent-ink); }
 .announce .small-button { order: -1; flex: none; height: 20px; }
 .announce .said:only-child { padding-left: 6px; }
+.announce .number { flex: none; font-weight: 600; }
+.announce .number:first-child { padding-left: 6px; }
 .said { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 kbd { font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px; border: 1px solid var(--border); border-radius: 3px; color: inherit; opacity: .6; }
 .keys { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: -4px 4px 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--muted); font-size: 11.5px; }
@@ -686,6 +688,9 @@ li:hover:not([data-at-hand]) > :is(.row-undo:not(.gone), .line-acts) { cursor: d
 li:hover:not([data-at-hand]) :is(.line-acts, .rows > li, .row-end) > .nudge:not(:focus-visible), li:hover:not([data-at-hand]) > .line > .clear:not(:focus-visible) { opacity: .35; cursor: default; }
 li:hover:not([data-at-hand]) > .row-undo:not(.gone, :focus-visible), li:hover:not([data-at-hand]) > .line-acts > .icon-button:not(:focus-visible) { opacity: .35; cursor: default; }
 li:hover:not([data-at-hand]) > .line-acts > .icon-button:not(:focus-visible)::after { display: none; }
+/* a button that answers and slid under the pointer, or came to mean something else there: it takes no press either, and shows the one it did not take */
+[data-answers]:hover:not([data-at-hand], :focus-visible, :disabled) { opacity: .35; cursor: default; }
+[data-answers][data-refused]:hover:not([data-at-hand]) { opacity: .5; outline: 2px dashed var(--ring); outline-offset: -2px; cursor: not-allowed; }
 .row-undo.gone { border-color: transparent; color: var(--sent-ink); cursor: default; }
 .row-undo.gone:hover { background: var(--surface); }
 .icon-button.send { position: relative; color: var(--fg); }

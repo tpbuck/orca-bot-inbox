@@ -3726,7 +3726,7 @@ for (const width of [380, 1087, 2880]) {
             await settle(200)
             assert.deepEqual(openCards(root), [2])
             assert.match(root.all('.thread-items .here')[0]!.text, /Item 2/)
-            assert.match(told(root)[0]!, /^"Yes" to 1, Item 1, leaves in a few seconds ?Undo$/)
+            assert.match(told(root)[0]!, /^item 1 "Yes" to Item 1, leaves in a few seconds ?Undo$/)
             assert.ok(button('Undo sending Yes'))
             if (undone) await press('Undo sending Yes')
             await settle(4_500)
@@ -3734,7 +3734,7 @@ for (const width of [380, 1087, 2880]) {
             assert.equal(root.all('.told button').length, 0)
             assert.match(
               told(root)[0]!,
-              undone ? /^"Yes" to 1, Item 1, was taken back$/ : /^"Yes" to 1, Item 1, was sent to Garden Builder/
+              undone ? /^item 1 "Yes" to Item 1, was taken back$/ : /^item 1 "Yes" to Item 1, was sent to Garden Builder/
             )
             assert.deepEqual(
               sent(asked),
@@ -3990,7 +3990,7 @@ for (const width of [380, 1087, 2880])
           assert.deepEqual(bar(), [], 'its own card says it')
           await choose(on, /^\s*Quiet 5\+ days/)
           assert.deepEqual(rowsIn(root), [4])
-          assert.match(bar()[0]!, /^"Yes" to 2, Item 2, leaves in a few seconds ?Undo$/)
+          assert.match(bar()[0]!, /^item 2 "Yes" to Item 2, leaves in a few seconds ?Undo$/)
           await press('Undo sending Yes')
           assert.deepEqual(bar(), [])
           await choose(on, /^\s*Show all/)
@@ -4028,13 +4028,13 @@ for (const width of [380, 1087, 2880]) {
           await press('Yes')
           await go(3)
           assert.deepEqual(
-            told(root).map((line) => line.replace(/^"Yes" to |, leaves.*seconds ?/g, ' ').trim()),
-            ['1, Item 1 Undo', '2, Item 2 Undo']
+            told(root).map((line) => line.replace(/"Yes" to |, leaves.*seconds/g, '').trim()),
+            ['item 1 Item 1Undo', 'item 2 Item 2Undo']
           )
           await settle(1_500)
           assert.equal(sent(asked).length, 1)
-          assert.match(told(root)[0]!, /^"Yes" to 1, Item 1, was sent to Garden Builder/)
-          assert.match(told(root)[1]!, /^"Yes" to 2, Item 2.*Undo$/, 'in the place it had')
+          assert.match(told(root)[0]!, /^item 1 "Yes" to Item 1, was sent to Garden Builder/)
+          assert.match(told(root)[1]!, /^item 2 "Yes" to Item 2.*Undo$/, 'in the place it had')
           await settle(3_500)
           assert.equal(sent(asked).length, 2)
           assert.equal(root.all('.told button').length, 0)
@@ -4135,7 +4135,7 @@ for (const width of [380, 1087, 2880]) {
           undo.press()
           await settle(4_500)
           assert.deepEqual(sent(asked), [])
-          assert.match(told(root)[0]!, /^"Yes" to \d, Item \d, was taken back$/)
+          assert.match(told(root)[0]!, /^item \d "Yes" to Item \d, was taken back$/)
           assert.ok(!lineOf(root, 2).includes('not sent'), 'nothing is left of it')
           await press('Reply Yes to Garden Builder')
           await settle(4_100)
@@ -4496,15 +4496,15 @@ test(
       const { root, press, point, click, settle } = on
       await point(4, 1)
       await click()
-      assert.match(told(root)[0]!, /^4, Item 4: snoozed until .* ?Undo$/)
+      assert.match(told(root)[0]!, /^item 4 Item 4: snoozed until .* ?Undo$/)
       await press('Undo snoozing 4, Item 4')
       assert.deepEqual(didTo(on), ['snooze 4', 'wake 4'])
       assert.ok(rowsIn(root).includes(4))
-      assert.deepEqual(told(root), ['4, Item 4: no longer snoozed'])
+      assert.deepEqual(told(root), ['item 4 Item 4: no longer snoozed'])
       await point(5, 1)
       await click()
       await settle(4_200)
-      assert.match(told(root).at(-1)!, /^5, Item 5: snoozed until/)
+      assert.match(told(root).at(-1)!, /^item 5 Item 5: snoozed until/)
       assert.equal(root.all('.told button').length, 0)
       await settle(3_000)
       assert.deepEqual(told(root), [])
@@ -4520,13 +4520,13 @@ test(
       [],
       async (on) => {
         const { root, press, settle } = on
-        const hose = '3, Fix the hose by the pond before the fir…'
+        const hose = 'Fix the hose by the pond before the fir…'
         await on.point(3, 0)
         await on.click()
-        assert.match(told(root)[0]!, /^"Yes" to 3, Fix the hose/)
-        assert.ok(told(root)[0]!.startsWith(`"Yes" to ${hose}, leaves in a few seconds`), told(root)[0])
+        assert.match(told(root)[0]!, /^item 3 "Yes" to Fix the hose/)
+        assert.ok(told(root)[0]!.startsWith(`item 3 "Yes" to ${hose}, leaves in a few seconds`), told(root)[0])
         await settle(4_500)
-        assert.ok(told(root)[0]!.startsWith(`${hose}: Answered, not sent: the NAS is away`), told(root)[0])
+        assert.ok(told(root)[0]!.startsWith(`item 3 ${hose}: Answered, not sent: the NAS is away`), told(root)[0])
         await press('Pin Item 1 as a new thread')
         await pressItem(on, 2)
         await press('Add to a thread')
@@ -4824,8 +4824,8 @@ test(
       await point(6, 1)
       await click()
       await press('Undo snoozing 4, Item 4')
-      assert.match(told(root)[0]!, /^4, Item 4: no longer snoozed$/)
-      assert.match(told(root)[1]!, /^6, Item 6: snoozed until .* ?Undo$/)
+      assert.match(told(root)[0]!, /^item 4 Item 4: no longer snoozed$/)
+      assert.match(told(root)[1]!, /^item 6 Item 6: snoozed until .* ?Undo$/)
     })
   )
 )
@@ -5160,7 +5160,7 @@ test(
         const { root, point, click, key } = on
         await point(4, 1)
         await click()
-        assert.deepEqual(told(root), ['4, Item 4: not snoozed: The bot is locked'])
+        assert.deepEqual(told(root), ['item 4 Item 4: not snoozed: The bot is locked'])
         root.all('li.expanded .item')[0]!.focus()
         await key('r')
         assert.match(root.all('li.expanded')[0]!.text, /The bot is locked/)

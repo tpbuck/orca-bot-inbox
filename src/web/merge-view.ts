@@ -149,14 +149,20 @@ export function MergeButtons({
       const ref = prRef(pr)
       const state = stateOf(pr)
       const isReady = readyKeys.has(prKey(pr))
+      /** What a press does to it, as it is now (at-hand.ts). */
+      const step = (does: MergeStep, { head, base } = pr) => `${does} ${ref} ${head} ${base}`
       if (state === 'confirming') {
         const seen = entryOf(pr)!.pr
         return html`<p class="merge-line merge-confirm">
           <span
             >${strings.confirm(ref, seen.base)}${pr.title ? html`<span class="merge-what">${pr.title}</span>` : null}</span
           >
-          <button class="merge-button" onClick=${() => onConfirm(seen)}>${strings.yes}</button>
-          <button class="link" onClick=${() => onCancel(seen)}>${strings.cancel}</button>
+          <button class="merge-button" data-answers=${step('confirm', seen)} onClick=${() => onConfirm(seen)}>
+            ${strings.yes}
+          </button>
+          <button class="link" data-answers=${step('cancel', seen)} onClick=${() => onCancel(seen)}>
+            ${strings.cancel}
+          </button>
         </p>`
       }
       if (state === 'merging') return html`<p class="merge-line muted" aria-busy="true">${strings.merging(ref)}</p>`
@@ -169,7 +175,9 @@ export function MergeButtons({
           <p class="merge-error" role="alert">
             ${strings.changed.since(ref)} ${state.changed} ${strings.changed.nothing}
           </p>
-          <button class="small-button" onClick=${() => onLook(pr)}>${strings.changed.look}</button>
+          <button class="small-button" data-answers=${step('look')} onClick=${() => onLook(pr)}>
+            ${strings.changed.look}
+          </button>
         </div>`
       return html`<div class="merge-line">
         ${
@@ -181,7 +189,12 @@ export function MergeButtons({
         }
         ${
           isReady
-            ? html`<button class="merge-button" title=${strings.tip(ref, pr.base)} onClick=${() => onAsk(pr)}>
+            ? html`<button
+                  class="merge-button"
+                  data-answers=${step('ask')}
+                  title=${strings.tip(ref, pr.base)}
+                  onClick=${() => onAsk(pr)}
+                >
                   <${Icon} name="prMerged" size=${14} />${strings.button(ref)}</button
                 ><span class="merge-facts"
                   >${pr.title ? html`<span class="merge-title">${pr.title}</span>` : null}<span class="muted"

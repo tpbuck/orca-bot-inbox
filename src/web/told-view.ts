@@ -3,17 +3,20 @@
 // few seconds after: a press meant for Undo that comes too late lands on words, not on what is under them.
 import { html } from '../vendor/preact.mjs'
 import { t } from '../i18n'
+import { ItemNumber } from './meta-view'
 
 /** The most of a title, and of a reply, the bar has room for. */
 const LONGEST = 40
 export const cut = (words: string) => (words.length > LONGEST ? `${words.slice(0, LONGEST - 1).trimEnd()}…` : words)
-/** The item as the bar names it. */
+/** The item as it is named where its number is not said apart. */
 export const named = ({ number, title }: { number: number; title: string }) => `${number}, ${cut(title)}`
 
 export type Undo = { label: string; act: () => void }
 export type Told = {
   /** The item it is about, by key; empty for anything else. */
   id: string
+  /** Its number, which is never cut; null for anything else. */
+  number: number | null
   text: string
   /** What takes it back, while that can be done here: the row or the card of an answer has its own in sight. */
   undo: Undo | null
@@ -28,9 +31,14 @@ const placeOf = (at: number, count: number) => {
 export function ToldBar({ told }: { told: readonly Told[] }) {
   return html`<div class="told" role="status" aria-live="polite">
     ${told.map(
-      ({ id, text, undo }, at) =>
-        html`<p key=${id} class="announce" style=${placeOf(at, told.length)} title=${text}>
-          <span class="said">${text}</span>${
+      ({ id, number, text, undo }, at) =>
+        html`<p
+          key=${id}
+          class="announce"
+          style=${placeOf(at, told.length)}
+          title=${number === null ? text : `${number}, ${text}`}
+        >
+          ${number === null ? null : html`<${ItemNumber} number=${number} /> `}<span class="said">${text}</span>${
             undo
               ? html`<button class="small-button" aria-label=${undo.label} onClick=${undo.act}>
                   ${t().panel.undo}

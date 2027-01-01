@@ -1,12 +1,15 @@
-// Keeps the open card where it is on screen while what stands over it comes, goes or changes height by itself: an
+// Keeps the open card where it is on screen while what stands over it comes, goes or changes height by itself, the head
+// of its own thread too: an
 // answer that left moves its row and sends its thread to the bots, and a press on its way to a reply must not land on
 // the one beside it. A row pressed open stays under the pointer too, whatever card folds over it, and a question
 // box stays where it is as it folds, or comes into view when its top was over the panel.
 import { useEffect, useLayoutEffect, useRef } from '../vendor/preact.mjs'
 
 const CARD = '.left li.expanded'
-/** What a press is in: a thread, or a row of the list. */
-const ROWS = '.qb, .thread, .pile-rows > li'
+/** What of a card is read and pressed: its head over it may grow by itself. */
+const BODY = '.detail'
+/** What a press is in, the nearest first: a question box, the card under its head, a thread, or a row of the list. */
+const PRESSED_IN = ['.qb', BODY, '.thread, .pile-rows > li']
 /** How far under the header a box that folded out of view is put. */
 const EDGE_PX = 8
 /** For how long what is drawn after a press or a key counts as done by it. */
@@ -35,6 +38,11 @@ export const unseen = (room: number, outOfSight: number): number => Math.max(0, 
 /** Where what stays in sight at the top of the panel ends: what is scrolled under it can't be seen. */
 export const headBottom = () => document.querySelector('.header')?.getBoundingClientRect().bottom ?? 0
 const topOf = (element: Element) => element.getBoundingClientRect().top
+/** Where a card stands, and where its body does. */
+const placeOf = (card: Element) => {
+  const body = card.querySelector(BODY)
+  return { card: topOf(card), body: body && topOf(body) }
+}
 type Added = { side: 'paddingTop' | 'paddingBottom'; own: number; px: number }
 
 /**
@@ -81,26 +89,35 @@ export function useSteadyCards(asked: { current: number }): () => void {
   // read while the panel is still drawn as it was: what was pressed, else the open card
   const byHand = Date.now() - pressed.current.at < BY_HAND_MS
   const card = document.querySelector<HTMLElement>(CARD)
-  const held = byHand ? pressed.current.on?.closest<HTMLElement>(ROWS) : (card?.closest('.thread') ?? card)
+  const places = byHand
+    ? PRESSED_IN.map((part) => pressed.current.on?.closest(part))
+    : [card?.closest('.thread') ?? card]
   const before = {
-    held,
+    places: places.flatMap((on) => (on ? [{ on, top: topOf(on) }] : [])),
     id: card?.id,
-    top: held ? topOf(held) : 0,
-    cardTop: card ? topOf(card) : 0,
+    place: card && placeOf(card),
     width: globalThis.innerWidth
   }
   useLayoutEffect(() => {
     const now = document.querySelector<HTMLElement>(CARD)
-    const { id, cardTop, width } = before
-    // its choices were on screen, its top was not: folded, all of it would be out of view
-    const top = before.held?.matches('.qb.shut') ? Math.max(before.top, headBottom() + EDGE_PX) : before.top
+    const { id, place, width } = before
     const left = document.querySelector<HTMLElement>('.left')
-    if (!before.held || !left || width !== globalThis.innerWidth || (!byHand && now?.id !== id)) return
+    if (!before.places.length || !left || width !== globalThis.innerWidth || (!byHand && now?.id !== id)) return
+    const held = before.places.find(({ on }) => left.contains(on))
+    /** How far the open card went by itself, its body where it had one. */
+    const went = () => {
+      const to = placeOf(now!)
+      return to.body !== null && place!.body !== null ? to.body - place!.body : to.card - place!.card
+    }
+    const pressedOn = () => {
+      if (!held) return 0
+      // its choices were on screen, its top was not: folded, all of it would be out of view
+      const top = held.on.matches('.qb.shut') ? Math.max(held.top, headBottom() + EDGE_PX) : held.top
+      return topOf(held.on) - top
+    }
     // an open card that went to another place by itself, into a thread or out of it, is held as it was
-    const moved = !asked.current && now !== card && now?.id === id && (!byHand || !before.held.isConnected)
-    const held = moved ? now : before.held
-    if (!held || !left.contains(held)) return
-    const by = topOf(held) - (moved ? cardTop : top)
+    const moved = !asked.current && now !== card && now?.id === id && (!byHand || !held)
+    const by = now && place && (moved || (!byHand && now === card)) ? went() : pressedOn()
     if (Math.abs(by) < 1) return
     const page = document.documentElement
     const to = takeUp(by, {

@@ -356,6 +356,7 @@ export function Questions({
         return html`<li key=${label}>
           <button
             class=${`reply${on ? ' chosen' : ''}`}
+            data-answers=${`${index} ${label}`}
             role=${several ? 'checkbox' : 'radio'}
             aria-checked=${on}
             aria-keyshortcuts=${String(at + 1)}
@@ -476,6 +477,7 @@ export function Questions({
                         waiting || draft.held[name] === undefined
                           ? html`<button
                               class="small-button done"
+                              data-answers=${`${index} done`}
                               onClick=${(event: MouseEvent) => byHand(() => done(index, byKey(event)))(event)}
                             >
                               ${strings.done}
@@ -484,7 +486,11 @@ export function Questions({
                       }
                       ${
                         (was === undefined ? draft.held[name] !== undefined || ticks(index).length : changed)
-                          ? html`<button class="act" onClick=${atHand(() => clear(index))}>
+                          ? html`<button
+                              class="act"
+                              data-answers=${`${index} clear`}
+                              onClick=${atHand(() => clear(index))}
+                            >
                               ${was === undefined ? strings.leaveOpen : t().turn.keepAnswer}
                             </button>`
                           : null
@@ -515,6 +521,7 @@ export function Questions({
               ? null
               : html`<button
                   class="answer undo"
+                  data-answers="undo"
                   aria-label=${t().panel.undoLabel(leaving.map((one) => one.reply).join(', '))}
                   onClick=${atHand(onUndo)}
                 >
@@ -534,7 +541,12 @@ export function Questions({
         </p>
         ${
           toSend.length || left
-            ? html`<button class="answer send" disabled=${!toSend.length || replaced || resting} onClick=${send}>
+            ? html`<button
+                class="answer send"
+                data-answers="send"
+                disabled=${!toSend.length || replaced || resting}
+                onClick=${send}
+              >
                 ${toSend.length ? strings.send(toSend.length, toSend.length + left) : strings.sendNone}
               </button>`
             : null
