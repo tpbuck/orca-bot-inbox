@@ -186,7 +186,7 @@ for (const question of ['Merge PR 43?', 'Did you merge seed-api 43?', 'Did you m
     await staysOpen(await merge())
   })
 
-test('two pull requests, merged at the same moment: the second one answers, for both', async () => {
+test('two pull requests, merged at the same moment: the one that is told last answers, for both', async () => {
   await start(
     row({
       asks: [{ question: 'May both parts go live?', replies: ['I merged both'] }],
@@ -195,12 +195,25 @@ test('two pull requests, merged at the same moment: the second one answers, for 
   )
   const results = await Promise.all([merge(42), merge(43)])
   assert.deepEqual(
-    results.map((one) => one.merged && one.answered),
-    [false, true]
+    results.map(({ merged }) => merged),
+    [true, true]
+  )
+  // GitHub may be done with either of them first
+  const answering = results.flatMap((one, at) => (one.merged && one.answered ? [[42, 43][at]!] : []))
+  assert.equal(answering.length, 1, 'one of them answers')
+  const mail = sentMail()
+  assert.deepEqual(
+    mail.map((one) => [Number(/pull\/(\d+) from/.exec(one)?.[1]), /Answer: I merged both/.test(one)]),
+    [
+      [answering[0] === 42 ? 43 : 42, false],
+      [answering[0], true]
+    ],
+    'the bot is told of both, and the answer comes with the last'
   )
   const item = await shown()
   assert.equal(item.status, 'waiting')
-  assert.deepEqual(item.merged, ['example/garden-app#42', 'example/garden-app#43'])
+  assert.deepEqual(item.yourAnswer?.answers, [{ question: 'May both parts go live?', reply: 'I merged both' }])
+  assert.deepEqual([...item.merged].sort(), ['example/garden-app#42', 'example/garden-app#43'])
 })
 
 /** Merges, with `change` made while GitHub is merging: too late to hold it. */
