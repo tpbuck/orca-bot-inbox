@@ -19,8 +19,18 @@ import { cut } from './told-view'
 
 type Point = { x: number; y: number }
 type Size = { w: number; h: number }
-/** Where the picture is drawn in its stage, how many px it has itself, and the room there is around it. */
-type Drawn = { left: number; top: number; width: number; height: number; own: Size; stage: Size & { seen: number } }
+/**
+ * Where the picture is drawn in its stage, how many px it has itself, and the room there is around it: `seen` is the part
+ * of that which is in sight, as far as it is scrolled.
+ */
+type Drawn = {
+  left: number
+  top: number
+  width: number
+  height: number
+  own: Size
+  stage: Size & { seen: Point & Size }
+}
 /** What the keys of the whole picture do on the layer; `escape` says whether there was anything to end. */
 type LayerKeys = { escape: () => boolean; arrow: (event: KeyboardEvent) => void }
 
@@ -70,6 +80,16 @@ function outOf(from: number, long: number, nth: number, room: number): number {
   if (fits(after)) return after
   const isSeen = from + long >= 0 && from <= room
   return isSeen ? within(from + before, room - NUMBER_PX) - from : before
+}
+/** What a number is drawn in beside its digits, its edge and that of its area with it, and the width of a digit. */
+const AROUND_PX = 12
+const DIGIT_PX = 8
+/** Where a number starts beside its place: around its corner, moved inside where that would be over the edge of the stage. */
+function numberAt({ x, y }: Point, number: number | null, { left, top, stage }: Drawn): Point {
+  const wide = Math.max(NUMBER_PX, AROUND_PX + DIGIT_PX * String(number ?? '+').length) + 2
+  const inside = (at: number, before: number, room: number, long: number) =>
+    Math.min(Math.max(-OUT_PX, -before - at), room - before - long - at)
+  return { x: inside(x, left, stage.w, wide), y: inside(y, top, stage.h, NUMBER_PX + 2) }
 }
 /** So much of a mark stays in sight on a page that is narrower now. */
 const IN_SIGHT_PX = 12
@@ -186,6 +206,17 @@ export function MarkLayer({
   const from = useRef<Point | null>(null)
   const [drag, setDrag] = useState<Place | null>(null)
   const scroll: Point = page?.view ?? STILL
+  const { seen } = drawn.stage
+  /** The middle of what is seen of the picture, or of the page. */
+  const middle: Point = {
+    x: drawn.width <= seen.w ? own.w / 2 : within((seen.x + seen.w / 2 - drawn.left) / scale.x, own.w),
+    y: drawn.height <= seen.h ? own.h / 2 : within((seen.y + seen.h / 2 - drawn.top) / scale.y, own.h)
+  }
+  /** Whether that point is where it can be seen, to a px. */
+  const isSeen = (at: Point) => {
+    const [x, y] = [drawn.left + at.x * scale.x - seen.x, drawn.top + at.y * scale.y - seen.y]
+    return x >= -1 && y >= -1 && x <= seen.w + 1 && y <= seen.h + 1
+  }
   /** Where the cross of the keyboard is in what is seen, and the place where the box it draws began. */
   const [cross, setCross] = useState<(Point & { from: Point | null }) | null>(null)
   const notes = here.notes.filter((note) => note.file.id === file.id)
@@ -272,9 +303,10 @@ export function MarkLayer({
     },
     arrow: (event) => {
       const arrow = ARROWS[event.key]!
-      const now = cross ?? { x: own.w / 2, y: own.h / 2, from: null }
-      // the first key only shows where it is
-      const by = cross ? { x: (arrow.x * STEP_PX) / scale.x, y: (arrow.y * STEP_PX) / scale.y } : STILL
+      const isShown = cross !== null && isSeen(cross)
+      const now = isShown ? cross : { ...middle, from: cross?.from ?? null }
+      // the first key only shows where it is, and so does the first after it was scrolled away
+      const by = isShown ? { x: (arrow.x * STEP_PX) / scale.x, y: (arrow.y * STEP_PX) / scale.y } : STILL
       const moved = { x: within(now.x + by.x, own.w), y: within(now.y + by.y, own.h) }
       // at the edge of what is seen a page goes on under it
       if (page && by.x + by.y && moved.x === now.x && moved.y === now.y)
@@ -303,6 +335,12 @@ export function MarkLayer({
     event.stopPropagation()
     begin(cross.from ? placeFrom(cross.from, placeOf(cross), scale) : placeOf(cross))
   }
+  // the picture is drawn at its other size: the place of the note that is open stays in sight
+  useLayoutEffect(() => {
+    if (page || !shown || isSeen(shown.place)) return
+    const { x, y } = shown.place
+    layer.current!.parentElement!.scrollTo(drawn.left + x * scale.x - seen.w / 2, drawn.top + y * scale.y - seen.h / 3)
+  }, [scale.x])
   const crossed = useRef<HTMLSpanElement | null>(null)
   useEffect(() => crossed.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' }), [cross])
   return html`<div
@@ -368,11 +406,13 @@ export function MarkLayer({
       const isOther = changed.has(note.id) && !isElsewhere(note, own)
       const at = drawnAt(note, own)
       const nth = isOther ? beside(note) : 0
+      const around = { x: at.x * scale.x, y: at.y * scale.y }
+      const inside = page ? null : numberAt(around, number, drawn)
       const out = `--left:${px(outOf(at.x - scroll.x, at.w ?? 0, nth % IN_ROW, own.w))}px;--top:${px(outOf(at.y - scroll.y, at.h ?? 0, Math.floor(nth / IN_ROW), own.h))}px`
       return html`<button
         key=${note.id}
         class=${`note-pin${note.place.w === undefined ? '' : ' box'}${isOpen ? ' open' : ''}${isGone ? ' gone' : ''}${isElsewhere(note, own) ? ' elsewhere' : ''}${isOther ? ' changed' : ''}`}
-        style=${`${style(at)}${isOther ? `;${out}` : ''}`}
+        style=${`${style(at)}${isOther ? `;${out}` : inside ? `;--left:${inside.x}px;--top:${inside.y}px` : ''}`}
         aria-label=${number === null ? strings.empty : `${strings.note(number)}: ${note.text}`}
         aria-expanded=${isOpen}
         data-aimed=${page ? `open ${note.id}` : undefined}
@@ -425,7 +465,8 @@ function focusAfter(layer: HTMLElement, at: number, byKey: boolean): void {
     (at < 0 ? null : (pins[at] ?? pins.at(-1))) ??
     (byKey ? dialog?.querySelector<HTMLElement>('[data-notes-do="send"]') : null) ??
     (layer.matches('.on') ? layer : dialog?.querySelector<HTMLElement>('.mark-toggle'))
-  next?.focus({ preventScroll: true })
+  // a key goes on with it where it is, a press leaves the picture as it stands
+  next?.focus({ preventScroll: !byKey || !next.matches('.note-pin') })
 }
 
 /** The note of a place, at that place: its words, and what ends or removes it. One that was sent is only read. */
@@ -459,7 +500,6 @@ function NoteBox({
   useLayoutEffect(() => setTall(box.current!.offsetHeight))
   useEffect(() => {
     ;(field.current ?? box.current!.querySelector('button'))?.focus({ preventScroll: true })
-    box.current!.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   }, [])
   const own = here.notes.filter(
     (one) => isSameQuestion(one.question, note.question) && standOf(one, here.sendings).is === 'unsent'
@@ -468,14 +508,14 @@ function NoteBox({
   const what = claim && claimText(claim)
   const isMoved = isElsewhere(note, drawn.own)
   const [x, y, h] = [note.place.x - scroll.x, note.place.y - scroll.y, note.place.h ?? 0]
-  // in the room of the stage: a picture may be narrower than any words
-  const { stage } = drawn
-  const width = Math.min(280, stage.seen - 12)
-  const left = Math.max(6 - drawn.left, Math.min(x * scale.x - 14, stage.w - drawn.left - width - 6))
+  // in what is seen of the stage: a picture may be narrower than any words, and its place may be scrolled away
+  const { seen } = drawn.stage
+  const width = Math.min(280, seen.w - 12)
+  const [west, north] = [seen.x - drawn.left, seen.y - drawn.top]
+  const left = Math.max(west + 6, Math.min(x * scale.x - 14, west + seen.w - width - 6))
   const under = (y + h) * scale.y + 18
-  const free = drawn.top + under + tall < stage.h ? under : Math.max(6 - drawn.top, y * scale.y - tall - 18)
-  // the place may be scrolled away: the note is not
-  const top = note.file.page ? Math.max(6, Math.min(free, stage.h - tall - 6)) : free
+  const free = under + tall < north + seen.h ? under : y * scale.y - tall - 18
+  const top = Math.max(north + 6, Math.min(free, north + seen.h - tall - 6))
   // of the notes on this picture, which stand here in the order of their places on the layer
   const at = here.notes.filter(({ file }) => file.id === note.file.id).findIndex(({ id }) => id === note.id)
   const name = number === null ? strings.yours : strings.note(number)
@@ -544,7 +584,7 @@ function NoteBox({
   </div>`
 }
 
-/** The picture with the layer over it, which follows it as it is fitted or the panel changes its size. */
+/** The picture with the layer over it, which follows it as it is fitted or scrolled, or the panel changes its size. */
 function MarkedPicture({ src, name, ...layer }: { src: string; name: string } & Record<string, unknown>) {
   const image = useRef<HTMLImageElement | null>(null)
   const [drawn, setDrawn] = useState<Drawn | null>(null)
@@ -557,7 +597,7 @@ function MarkedPicture({ src, name, ...layer }: { src: string; name: string } & 
     const left = at.left - around.left + stage.scrollLeft
     const top = at.top - around.top + stage.scrollTop
     const room = {
-      seen: stage.clientWidth,
+      seen: { x: stage.scrollLeft, y: stage.scrollTop, w: stage.clientWidth, h: stage.clientHeight },
       w: Math.max(stage.clientWidth, left + at.width),
       h: Math.max(stage.clientHeight, top + at.height)
     }
@@ -566,9 +606,14 @@ function MarkedPicture({ src, name, ...layer }: { src: string; name: string } & 
   }
   useEffect(() => {
     const seen = new ResizeObserver(measure)
+    const stage = image.current!.parentElement!
     seen.observe(image.current!)
-    seen.observe(image.current!.parentElement!)
-    return () => seen.disconnect()
+    seen.observe(stage)
+    stage.addEventListener('scroll', measure)
+    return () => {
+      seen.disconnect()
+      stage.removeEventListener('scroll', measure)
+    }
   }, [])
   return html`<img ref=${image} src=${src} alt=${name} onLoad=${measure} />
     ${drawn ? html`<${MarkLayer} drawn=${drawn} ...${layer} />` : null}`
@@ -581,6 +626,29 @@ export type Large = {
   id: string
   /** Null for one that no question has: it is only looked at. */
   question: Note['question'] | null
+}
+
+/** How far a key scrolls a picture larger than the panel: in px, or in times what is seen of it. */
+const SCROLLS: Record<string, Point & { pages?: true }> = {
+  ArrowLeft: { x: -60, y: 0 },
+  ArrowRight: { x: 60, y: 0 },
+  ArrowUp: { x: 0, y: -60 },
+  ArrowDown: { x: 0, y: 60 },
+  ...Object.fromEntries(Object.entries(PAGES).map(([key, y]) => [key, { x: 0, y, pages: true }]))
+}
+/** Whether the key was for the scroll: where there is nothing to scroll that way it is for what else it does. */
+function scrollByKey(event: KeyboardEvent): boolean {
+  const target = event.target as HTMLElement
+  const stage = (event.currentTarget as HTMLElement).querySelector('.large-stage')
+  const by = SCROLLS[event.key === ' ' && event.shiftKey ? 'PageUp' : event.key]
+  // Space presses the button it is on
+  if (!stage || !by || (event.key === ' ' && target.closest('button'))) return false
+  if (by.x ? stage.scrollWidth <= stage.clientWidth : stage.scrollHeight <= stage.clientHeight) return false
+  // with another key it is a shortcut, of the browser or of nobody
+  if (event.metaKey || event.ctrlKey || event.altKey) return true
+  event.preventDefault()
+  stage.scrollBy(by.x, by.pages ? by.y * stage.clientHeight * 0.9 : by.y)
+  return true
 }
 
 /** All that was sent as one group, however many sendings it took: a line for each would cover the picture. */
@@ -743,7 +811,7 @@ export function LargePictures({
 }) {
   const { item, pictures, id, question } = large
   const { states } = usePictures(item, pictures)
-  const [actual, setActual] = useState(false)
+  const [actual, setActual] = useState(true)
   const [marking, setMarking] = useState(false)
   const state = states[id]
   const src = srcOf(state)
@@ -751,7 +819,7 @@ export function LargePictures({
   const index = seen.findIndex((picture) => picture.id === id)
   const { name, at } = seen[index]!
   const change = (next: Large) => {
-    setActual(false)
+    setActual(true)
     onChange(next)
   }
   const step = (by: number) => change({ ...large, id: stepPicture(pictures, states, id, by) })
@@ -768,7 +836,8 @@ export function LargePictures({
     keeps=${marks.isMarked ? '.large' : 'img, .large-button, .mark-layer, .large-says, .notes-bar'}
     onClosed=${onClosed}
     onKey=${(event: KeyboardEvent) => {
-      if (marks.onKey(event) || actual || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return
+      if (marks.onKey(event) || (actual && scrollByKey(event))) return
+      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
       event.preventDefault()
       step(event.key === 'ArrowLeft' ? -1 : 1)
     }}

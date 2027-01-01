@@ -159,11 +159,17 @@ export class MountedNode {
   private get outOfSight(): boolean {
     return this.away || !!this.parentNode?.outOfSight
   }
-  /** Where the element is: a line of its own, which `elementAt` finds again, or far above the page. */
+  /**
+   * Where the element is: a line of its own, which `elementAt` finds again, or far above the page. What is in the stage
+   * of a large picture goes with its scroll.
+   */
   getBoundingClientRect() {
-    const top = this.outOfSight ? -10_000 : (this.line ??= (lines.push(this) - 1) * 10)
+    const stage = this.closest('.large-stage')
+    const by = stage && stage !== this ? stage : { scrollLeft: 0, scrollTop: 0 }
+    const top = (this.outOfSight ? -10_000 : (this.line ??= (lines.push(this) - 1) * 10)) - by.scrollTop
+    const left = 0 - by.scrollLeft
     const [width, height] = this.localName === 'img' ? [this.offsetWidth, this.offsetHeight] : [100, 10]
-    return { left: 0, top, width, height, right: width, bottom: top + height }
+    return { left, top, width, height, right: left + width, bottom: top + height }
   }
   private line: number | undefined
   /** Every element is drawn this large, and every picture has this many px of its own. */
@@ -175,6 +181,18 @@ export class MountedNode {
   clientHeight = 300
   scrollLeft = 0
   scrollTop = 0
+  /** All it holds fits in it, unless a test says otherwise. */
+  scrollWidth = 400
+  scrollHeight = 300
+  /** Scrolls it, no further than what it holds goes, and tells so. */
+  scrollTo(x: number, y: number) {
+    this.scrollLeft = Math.min(Math.max(x, 0), this.scrollWidth - this.clientWidth)
+    this.scrollTop = Math.min(Math.max(y, 0), this.scrollHeight - this.clientHeight)
+    this.send('scroll')
+  }
+  scrollBy(x: number, y: number) {
+    this.scrollTo(this.scrollLeft + x, this.scrollTop + y)
+  }
   naturalWidth = 800
   naturalHeight = 600
   get parentElement(): MountedNode | null {

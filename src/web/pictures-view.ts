@@ -160,7 +160,7 @@ export function PictureThumbs({
   </div>`
 }
 
-/** What the large view holds: its name and buttons, then the picture, fitted to the panel or at its own size. */
+/** What the large view holds: its name and buttons, then the picture, at its own size or fitted to the panel. */
 export function LargePicture({
   pictures,
   index,
@@ -191,7 +191,7 @@ export function LargePicture({
   foot?: unknown
 }) {
   const strings = t().picture
-  const { name } = pictures[index]!
+  const { id, name } = pictures[index]!
   const several = pictures.length > 1
   return html`<div class="large-head">
       <span class="large-name">${name}</span>
@@ -201,7 +201,9 @@ export function LargePicture({
       <button class="large-button" onClick=${onClose}>${strings.close}</button>
     </div>
     ${hint}
-    <div class=${`large-stage${actual ? ' actual' : ''}`}>${drawn ?? html`<img src=${src} alt=${name} />`}</div>
+    <div key=${id} class=${`large-stage${actual ? ' actual' : ''}`}>
+      ${drawn ?? html`<img src=${src} alt=${name} />`}
+    </div>
     ${foot}
     ${
       several

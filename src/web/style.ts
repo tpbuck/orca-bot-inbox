@@ -225,6 +225,9 @@ li.expanded .item .title { font-size: 13px; font-weight: 600; }
 .large-stage { flex: 1; min-height: 0; display: flex; overflow: auto; }
 .large-stage img { max-width: 100%; max-height: 100%; margin: auto; object-fit: contain; }
 .large-stage.actual img { max-width: none; max-height: none; }
+/* a picture scrolls both ways: the bar under it is as thin as the one beside it, and nothing is drawn where they meet */
+.large-stage::-webkit-scrollbar { height: 10px; }
+.large-stage::-webkit-scrollbar-corner { background: transparent; }
 /* an opened file: a text in a column wide enough to read, a page in all the room there is */
 .large-text { box-sizing: border-box; width: 100%; max-width: 820px; height: max-content; margin: 0 auto; padding: 4px 8px 24px; }
 pre.large-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; line-height: 1.5; }
@@ -242,9 +245,9 @@ html:has(dialog.large[open]) { overflow: hidden; }
 .mark-layer.on { pointer-events: auto; cursor: crosshair; touch-action: none; box-shadow: 0 0 0 2px #e0356f; }
 .mark-layer:focus { outline: none; }
 .mark-layer.on:focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
-.note-pin { position: absolute; padding: 0; border: 0; background: none; color: #fff; cursor: pointer; pointer-events: auto; }
+.note-pin { position: absolute; scroll-margin: 16px; padding: 0; border: 0; background: none; color: #fff; cursor: pointer; pointer-events: auto; }
 .note-pin b, .mark-n { flex: none; display: inline-grid; place-items: center; box-sizing: border-box; min-width: 22px; height: 22px; padding: 0 3px; border: 2px solid #fff; border-radius: 11px; background: #c81e5b; color: #fff; font-size: 11.5px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
-.note-pin b { position: absolute; left: -11px; top: -11px; box-shadow: 0 1px 4px rgb(0 0 0 / .45); pointer-events: auto; }
+.note-pin b { position: absolute; left: var(--left, -11px); top: var(--top, -11px); box-shadow: 0 1px 4px rgb(0 0 0 / .45); pointer-events: auto; }
 .note-pin.box { box-sizing: border-box; border: 2px solid #c81e5b; border-radius: 3px; background: rgb(200 30 91 / .08); box-shadow: 0 0 0 1px #fff; pointer-events: none; }
 .note-pin.open b, .note-pin:focus-visible b { outline: 3px solid rgb(200 30 91 / .5); }
 .note-pin:focus-visible { outline: none; }
@@ -253,10 +256,10 @@ html:has(dialog.large[open]) { overflow: hidden; }
 .note-pin.elsewhere.box { border-style: dashed; }
 .note-pin.elsewhere b { border-style: dashed; border-color: #18181b; }
 /* the page shows something else there now: a press on the place is for that, so the number stands out of it */
-.note-pin.changed b { left: var(--left); top: var(--top); border-style: dashed; border-color: #18181b; }
+.note-pin.changed b { border-style: dashed; border-color: #18181b; }
 .note-pin.changed.box { border-style: dashed; background: none; }
 .note-pin.changed:not(.box)::before { content: ''; position: absolute; left: -6px; top: -6px; width: 12px; height: 12px; box-sizing: border-box; border: 2px dashed #c81e5b; border-radius: 50%; box-shadow: 0 0 0 1px #fff; pointer-events: none; }
-.mark-cross { position: absolute; width: 0; height: 0; pointer-events: none; }
+.mark-cross { position: absolute; width: 0; height: 0; scroll-margin: 16px; pointer-events: none; }
 .mark-cross::before, .mark-cross::after { content: ''; position: absolute; background: #c81e5b; box-shadow: 0 0 0 1px #fff; }
 .mark-cross::before { left: -12px; top: -1px; width: 24px; height: 2px; }
 .mark-cross::after { left: -1px; top: -12px; width: 2px; height: 24px; }
