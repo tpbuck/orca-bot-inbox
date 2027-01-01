@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import type { Board } from './protocol'
 import { changeThreads, threadView } from './focus'
 import { inLanguage } from './test-fixtures'
-import { ghCalls, listBots, listItems, LOGS_GH, showsItem, startWorker, stopWorker } from './stand-in-worker'
+import { answersAs, ghCalls, listBots, listItems, LOGS_GH, showsItem, startWorker, stopWorker } from './stand-in-worker'
 import { draw, findAll, textOf, withClass } from './web/drawn'
 import { lineParts } from './web/focus-view'
 import { NO_FILTER, listOf } from './web/list'
@@ -78,7 +78,7 @@ const plain = (text: string) => text.replace(/\s+/g, ' ').trim()
 /** Every place that gives the number of what is ready to merge, in words, all from one board. */
 async function said() {
   const board: Board = await worker!.request('board.latest')
-  let places!: { chip: string; bar: string; empty: string; thread: string[]; tooltip: string }
+  let places!: { chip: string; words: string; bar: string; empty: string; thread: string[]; tooltip: string }
   await inLanguage('en', () => {
     const now = Date.now()
     const filter = { ...NO_FILTER, kind: 'ready' as const }
@@ -95,6 +95,7 @@ async function said() {
     const view = threadView(threads[0]!, { ...board, threads })
     places = {
       chip: plain(textOf([findAll(drawn, withClass('chip'))[0]!])),
+      words: plain(textOf(findAll(drawn, withClass('to-merge')))),
       bar: plain(textOf(findAll(findAll(drawn, withClass('filter-bar')), (node) => node.type === 'b'))),
       empty: plain(textOf(findAll(drawn, withClass('empty')))),
       thread: lineParts(view, { leaving: false, draft: undefined, fresh: () => false }, now).map(({ text }) => text),
@@ -118,14 +119,16 @@ const views = () =>
     .filter((call) => call.startsWith('pr view'))
     .map((call) => Number(call.split(' ')[2]))
 const CHECKING: Said = {
-  chip: 'Ready to mergechecking 2',
-  bar: 'checking 2',
+  chip: 'Ready to merge…',
+  words: 'To merge: checking 2',
+  bar: '… of 3',
   empty: 'Still checking what can be mergedThe filter stays on until you clear it.',
-  thread: ['3 questions', 'Checking 2 merges'],
+  thread: ['3 questions', 'Checking merge'],
   tooltip: 'Bot Inbox: 3 items need you, checking whether 2 of them can be merged'
 }
 const TWO_READY: Said = {
   chip: 'Ready to merge2',
+  words: '',
   bar: '2 of 3',
   empty: '',
   thread: ['3 questions', 'Ready to merge'],
@@ -138,24 +141,26 @@ test('until GitHub was asked, every place says it is still checking, and none sa
   assert.deepEqual(await until(({ tooltip }) => tooltip.includes('need you'), 'a count'), CHECKING)
   // one is known: its number shows, and that there is more to come
   release(1)
-  assert.deepEqual(await until(({ chip }) => !chip.startsWith(CHECKING.chip), 'the first known'), {
-    chip: 'Ready to merge1, checking 1 more',
-    bar: '1 of 3, checking 1 more',
+  assert.deepEqual(await until(({ chip }) => chip !== CHECKING.chip, 'the first known'), {
+    chip: 'Ready to merge1…',
+    words: 'To merge: checking 1 more',
+    bar: '1… of 3',
     empty: '',
-    thread: ['3 questions', 'Ready to merge', 'Checking 1 more merge'],
+    thread: ['3 questions', 'Ready to merge 1…'],
     tooltip: 'Bot Inbox: 3 items need you, 1 of them to merge, checking whether 1 more can be merged'
   })
   release(2)
-  assert.deepEqual(await until(({ chip }) => !chip.includes('checking'), 'both known'), TWO_READY)
+  assert.deepEqual(await until(({ chip }) => !chip.includes('…'), 'both known'), TWO_READY)
 })
 
 test('a first read that fails says so: it is neither checking for good nor a 0', async () => {
   await start([row(1), row(2, false)], gh(1))
-  assert.deepEqual(await until(({ chip }) => !chip.includes('checking'), 'the read ended'), {
-    chip: "Ready to mergecouldn't check 1",
-    bar: "couldn't check 1",
+  assert.deepEqual(await until(({ chip }) => !chip.includes('…'), 'the read ended'), {
+    chip: 'Ready to merge?',
+    words: "To merge: couldn't check 1",
+    bar: '? of 2',
     empty: 'Could not check what can be mergedIt is tried again every few minutes.',
-    thread: ['2 questions', "Couldn't check the merge"],
+    thread: ['2 questions', "Couldn't check merge"],
     tooltip: 'Bot Inbox: 2 items need you, could not check whether 1 of them can be merged'
   })
 })
@@ -163,12 +168,13 @@ test('a first read that fails says so: it is neither checking for good nor a 0',
 test('one ready, one still read and one that failed are each said', async () => {
   hold(3)
   await start([row(1), row(2), row(3)], gh(2))
-  const now = await until(({ chip }) => chip.includes('1,') && chip.includes("couldn't"), 'two of three known')
+  const now = await until(({ words }) => words.includes('1 more') && words.includes("couldn't"), 'two of three known')
   assert.deepEqual(now, {
-    chip: "Ready to merge1, checking 1 more, couldn't check 1",
-    bar: "1 of 3, checking 1 more, couldn't check 1",
+    chip: 'Ready to merge1…',
+    words: "To merge: checking 1 more, couldn't check 1",
+    bar: '1… of 3',
     empty: '',
-    thread: ['3 questions', 'Ready to merge', 'Checking 1 more merge', "Couldn't check the merge"],
+    thread: ['3 questions', 'Ready to merge 1…'],
     tooltip:
       'Bot Inbox: 3 items need you, 1 of them to merge, checking whether 1 more can be merged, could not check whether 1 of them can be merged'
   })
@@ -179,6 +185,7 @@ test('when no bot calls a pull request ready, the 0 shows at once, whatever GitH
   await start([row(1, false), row(2, false)])
   assert.deepEqual(await until(({ tooltip }) => tooltip.includes('need you'), 'a count'), {
     chip: 'Ready to merge0',
+    words: '',
     bar: '0 of 2',
     empty: 'Nothing matches Ready to mergeThe filter stays on until you clear it.',
     thread: ['2 questions'],
@@ -195,10 +202,11 @@ test('after a restart what was ready is checked again, not shown from before', a
   hold(1, 2)
   const board = await start(items, gh(), storage)
   assert.ok(Object.values(board.quality).every(([one]) => one!.state === 'reading'))
-  assert.deepEqual(await said(), CHECKING)
+  assert.equal((await said()).chip, 'Ready to merge…')
+  assert.deepEqual(await until(({ words }) => !words.includes('bots'), 'the bots read'), CHECKING)
   release(1)
   release(2)
-  assert.deepEqual(await until(({ chip }) => !chip.includes('checking'), 'both known'), TWO_READY)
+  assert.deepEqual(await until(({ chip }) => !chip.includes('…'), 'both known'), TWO_READY)
 })
 
 test('a bot that cannot be read leaves no pull request of its items checking for good', async () => {
@@ -211,8 +219,70 @@ test('a bot that cannot be read leaves no pull request of its items checking for
   // its items are those saved before, and which commit it asked about is not known
   listItems(BOT, null)
   worker = await startWorker({ gh: gh(), storage, settings: { language: 'en' } } as never)
-  assert.equal((await said()).chip, 'Ready to mergechecking 1')
-  await until(({ chip }) => chip === "Ready to mergecouldn't check 1", 'the bot given up')
+  assert.equal((await said()).chip, 'Ready to merge…')
+  const { words } = await until(({ chip }) => chip === 'Ready to merge?', 'the bot given up')
+  assert.equal(words, "To merge: couldn't check 1, couldn't read all bots")
+})
+
+/** Stops the worker and starts it again on what it stored, less what `drop` names, with `first` run before each command. */
+async function restarts(first: string, change: () => void, drop?: string): Promise<void> {
+  const storage = JSON.parse(JSON.stringify(worker!.host.data().storage))
+  if (drop) delete storage[drop]
+  await stopWorker(worker)
+  answersAs(first)
+  change()
+  worker = await startWorker({ gh: gh(), storage, settings: { language: 'en' } } as never)
+  await worker.request('board.load')
+}
+const reads = (bot: string, body: string) => `case "$*" in *"item list"*"${bot}"*) ${body} ;; esac`
+
+test('until its bots are read, a board kept from before never says 0: what they asked since may be ready', async () => {
+  await start([row(1, false), row(2, false)])
+  await until(({ chip }) => chip === 'Ready to merge0', 'none ready')
+  await restarts(reads(BOT, 'sleep 0.6'), () => listItems(BOT, [row(1), row(2, false)]))
+  assert.deepEqual(await until(({ tooltip }) => tooltip.includes('need you'), 'a count'), {
+    chip: 'Ready to merge…',
+    words: 'To merge: still reading bots',
+    bar: '… of 2',
+    empty: 'Still checking what can be mergedThe filter stays on until you clear it.',
+    thread: ['2 questions'],
+    tooltip: 'Bot Inbox: 2 items need you, still reading bots'
+  })
+  const seen = new Set<string>()
+  await until(({ chip }) => (seen.add(chip), chip === 'Ready to merge1'), 'ready once its bot was read')
+  assert.deepEqual([...seen], ['Ready to merge…', 'Ready to merge1'])
+})
+
+test('a bot that cannot be read is said beside the number, and no longer as being checked', async () => {
+  await start([row(1, false), row(2, false)])
+  await until(({ chip }) => chip === 'Ready to merge0', 'none ready')
+  await restarts('', () => listItems(BOT, null))
+  assert.equal((await said()).words, 'To merge: still reading bots')
+  assert.deepEqual(await until(({ words }) => !words.includes('still'), 'the bot given up'), {
+    chip: 'Ready to merge?',
+    words: "To merge: couldn't read all bots",
+    bar: '? of 2',
+    empty: 'Not all bots could be readIt is tried again every few minutes.',
+    thread: ['2 questions'],
+    tooltip: `Bot Inbox: 2 items need you\n${BOT} unreadable`
+  })
+})
+
+test('a pull request read before its bot is still being checked, not one that could not be', async () => {
+  const other = 'Seed Keeper'
+  await start([row(1), row(2, false, other)])
+  await until(({ chip }) => chip === 'Ready to merge1', 'ready')
+  // which commit it was asked about is not known, and is once its slower bot is read
+  await restarts(reads(BOT, 'sleep 1'), () => undefined, 'askedCommits')
+  const seen = new Set<string>()
+  let readBefore = false
+  await until(({ chip, words }) => {
+    seen.add(words)
+    readBefore ||= views().length > 0 && words.includes('still')
+    return chip === 'Ready to merge1'
+  }, 'ready')
+  assert.ok(readBefore, 'GitHub answered before the bot did')
+  assert.ok(![...seen].some((words) => words.includes("couldn't")), [...seen].join(' | '))
 })
 
 test('GitHub is asked first about the pull requests a bot calls ready', async () => {

@@ -51,7 +51,7 @@ import { isWordOver, mergeAnswer, prRef, saidReadyPrs, type Settled, type Unsett
 import { questionPictures, type AttachedPicture, type PicturePart } from './pictures.ts'
 import { fileReader, pictureReader } from './server/pictures.ts'
 import { closedSince, threadStore } from './server/threads.ts'
-import { changeThreads, needsYouNow, readyOn, unsettledOf, withItems } from './focus.ts'
+import { changeThreads, needsYouNow, readyOn, unreadOf, unsettledOf, withItems } from './focus.ts'
 import { botReads, cli, loadClosed, onServer, type Environment, type Runner } from './server/bot-reads.ts'
 import { savedBoard } from './server/saved-board.ts'
 
@@ -735,8 +735,8 @@ export function attentionLine(
   unread: readonly string[] = [],
   /** How many of them have a pull request to merge. */
   ready = 0,
-  /** How many of the others may yet have one. */
-  { checking = 0, unread: unchecked = 0 }: Unsettled = {}
+  /** How many of the others may yet have one, and whether bots not read may ask for more. */
+  { checking = 0, unread: unchecked = 0, reading, away }: Unsettled = {}
 ): {
   text: string
   tone: 'neutral' | 'warning'
@@ -748,7 +748,10 @@ export function attentionLine(
   const merges = [
     ready ? t().toMerge(ready) : null,
     checking ? t().mayMerge(checking, ready > 0) : null,
-    unchecked ? t().mergeUnread(unchecked) : null
+    unchecked ? t().mergeUnread(unchecked) : null,
+    reading ? t().merge.count.reading : null,
+    // those of a computer that answers are named below
+    away && !unread.length ? t().merge.count.away : null
   ].filter((part) => part !== null)
   const more = `${merges.map((part) => `, ${part}`).join('')}${unread.length ? `\n${t().unreadable(unread)}` : ''}`
   return {
@@ -1063,7 +1066,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     await orca.host
       .call('statusBar.update', {
         id: STATUS_ITEM,
-        ...attentionLine(yours, failed, ready, unsettledOf(yours, board))
+        ...attentionLine(yours, failed, ready, { ...unsettledOf(yours, board), ...unreadOf(board) })
       })
       .catch(() => undefined)
     const note = notificationOf(arrivals(known, waiting))

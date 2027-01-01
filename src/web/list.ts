@@ -7,6 +7,7 @@ import {
   groupOf,
   needsYouNow,
   restOf,
+  unreadOf,
   unsettledOf,
   type FilterKind,
   type GroupKind
@@ -86,13 +87,24 @@ export function listOf(
     (by.bot === null || item.bot === by.bot) &&
     (by.group === null || members(by.group.id).includes(item.bot))
   const live = { ...board, loadedAt: now }
-  /** Of the items, how many may yet be ready to merge, for a filter on that: each stands in another group until then. */
+  /** The bots whose items a filter takes in; null for all. */
+  const takesIn = ({ bot, group }: Filter) =>
+    bot === null && group === null
+      ? null
+      : (name: string) => (bot === null || name === bot) && (group === null || members(group.id).includes(name))
+  /**
+   * Of the items, how many may yet be ready to merge, for a filter on that: each stands in another group until then.
+   * Of what is not pinned, bots not read may ask for more.
+   */
   const unsettledIn = (items: readonly BotItem[], by: Filter): Unsettled =>
     by.kind === 'ready'
-      ? unsettledOf(
-          items.filter((item) => fits(item, { ...by, kind: null })),
-          live
-        )
+      ? {
+          ...unsettledOf(
+            items.filter((item) => fits(item, { ...by, kind: null })),
+            live
+          ),
+          ...(items === rest ? unreadOf(board, takesIn(by)) : {})
+        }
       : {}
   const count = (by: Partial<Filter>) => {
     const narrowed = { ...filter, ...by }

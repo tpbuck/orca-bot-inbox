@@ -533,6 +533,8 @@ kbd { font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px;
 /* under the name rather than in its place when both do not fit */
 .thread:not(.open) .item, .thread > .line { flex-wrap: wrap; }
 .line-state { margin-left: auto; display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 0 10px; font-size: 12px; color: var(--muted-fg); }
+.line-state .room { justify-items: end; }
+.line-state .room::after { padding-left: 17px; }
 .line-state .need { color: var(--waiting-ink); }
 .thread .detail { max-width: none; margin-top: 12px; padding: 0; }
 .thread .stallbar { margin: 8px 0 0; padding: 0; font-size: 12px; }
@@ -618,6 +620,11 @@ kbd { font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px;
 .list-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; padding: 11px 14px 0; font-size: 12px; }
 .list-head b { font-size: 13px; }
 .list-pinned { margin-left: auto; }
+/* it takes the room of the longest it may come to say, line by line in data-room: nothing beside it moves as it changes */
+.room { display: inline-grid; white-space: pre; }
+.room::after { content: attr(data-room); height: 0; overflow: hidden; visibility: hidden; }
+/* what the line leaves, cut where it ends */
+.to-merge { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 400; color: var(--muted-fg); }
 /* the list goes with the page: that a filter is on, and what it hides, stay in sight */
 .filter-on { position: sticky; top: 0; z-index: 3; padding-bottom: 7px; background: var(--surface); border-radius: 9px 9px 0 0; }
 .filter-on + .filters { padding-top: 2px; }
@@ -626,12 +633,11 @@ kbd { font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px;
 .filter-bar button { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 26px; padding: 2px 11px; border: 1px solid color-mix(in srgb, var(--surface) 50%, transparent); border-radius: 7px; background: none; color: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; }
 .filter-bar button:hover { background: color-mix(in srgb, var(--surface) 14%, transparent); }
 .filter-bar button:focus-visible { outline: 2px solid var(--surface); outline-offset: -4px; }
-.filter-hides { margin: 0; padding: 7px 14px 0; font-size: 12px; color: var(--muted-fg); }
+.filter-hides { display: flex; align-items: baseline; gap: 0 8px; margin: 0; padding: 7px 14px 0; font-size: 12px; color: var(--muted-fg); }
 .filter-hides.need { color: var(--waiting-ink); }
 .filters { display: flex; flex-wrap: wrap; gap: 6px; padding: 9px 12px; }
 .chip { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; min-height: 24px; padding: 2px 9px; border: 1px solid var(--input); border-radius: 999px; background: none; color: var(--fg); font-size: 12px; text-align: left; cursor: pointer; }
 .chip:hover { background: var(--hover); }
-button.chip { flex-wrap: wrap; row-gap: 0; }
 .chip .n { color: var(--muted-fg); }
 .chip.none { border-color: var(--border); color: var(--muted-fg); }
 .chip[aria-pressed="true"], .chip.on { background: var(--fg); border-color: var(--fg); color: var(--surface); font-weight: 600; }
@@ -651,6 +657,7 @@ button.chip { flex-wrap: wrap; row-gap: 0; }
 .pile-rows > li { position: relative; }
 .pile-rows > .part { padding: 14px 8px 2px; font-size: 11px; font-weight: 600; color: var(--muted-fg); }
 .pile-rows > .part span { margin-left: 3px; font-weight: 400; }
+.pile-rows > .part:not(:has(button)) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pile-rows > .part:first-child { padding-top: 4px; }
 .pile-rows .snoozed-head { margin-left: -6px; font-weight: 400; }
 .pile-rows .item { display: grid; grid-template-columns: 7px auto minmax(0, 1fr) auto 12px; gap: 1px 9px; align-items: baseline; padding: 7px 8px; }

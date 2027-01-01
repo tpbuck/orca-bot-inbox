@@ -14,6 +14,7 @@ import {
   ThreadCard,
   ThreadChooser,
   ThreadHead,
+  ThreadLine,
   ThreadNote,
   lineParts
 } from './focus-view'
@@ -145,6 +146,67 @@ test('a line says Ready to merge in green beside what is asked, and never in its
       ['need: New question', 'go: Ready to merge']
     )
     assert.deepEqual(line([merging, bin]), ['need: 2 questions', 'go: Ready to merge'])
+  }))
+
+test('a line keeps the same room for its merges whatever is known of them', async () => {
+  const repo = 'example/garden-app'
+  const merging = (one: BotItem) => ({
+    ...one,
+    prs: [{ repo, number: one.number, url: '', title: null, state: 'open' as const, checks: null }],
+    saidReady: [`${repo}#${one.number}`]
+  })
+  const merge = { base: 'main', head: 'abc', mergeable: 'MERGEABLE' as const, changesRequested: false }
+  const known = { state: 'none' as const, checks: [], merge }
+  const failed = { ...known, checks: [{ name: 'test', state: 'fail' as const }] }
+  const states = {
+    ready: known,
+    no: failed,
+    checking: { state: 'reading' as const },
+    unread: { state: 'failed' as const, reason: 'offline' }
+  }
+  type State = keyof typeof states
+  const last = (...of: State[]) => {
+    const items = [merging(beds), merging(bin)].slice(0, of.length)
+    const quality = Object.fromEntries(
+      items.map((one, at) => [itemKey(one), [{ repo, number: one.number, ...states[of[at]!] }]])
+    )
+    const thread = threadOf(...items)
+    const view = threadView(thread, board(items, [thread], { quality }))
+    return lineParts(view, { leaving: false, draft: undefined, fresh: () => false }, NOW).at(-1)!
+  }
+  await inLanguage('en', () => {
+    const said = (...of: State[]) => last(...of).text
+    assert.equal(said('ready'), 'Ready to merge')
+    assert.equal(said('checking'), 'Checking merge')
+    assert.equal(said('unread'), "Couldn't check merge")
+    assert.equal(said('no'), 'Not ready yet')
+    assert.equal(said('ready', 'ready'), 'Ready to merge')
+    assert.equal(said('ready', 'checking'), 'Ready to merge 1…')
+    assert.equal(said('ready', 'unread'), 'Ready to merge 1?')
+    assert.equal(said('no', 'checking'), 'Checking merge')
+    assert.equal(last('ready', 'unread').title, "1, couldn't check 1")
+  })
+  const all = Object.keys(states) as State[]
+  for (const language of ['en', 'fr', 'ko'] as const)
+    await inLanguage(language, () => {
+      for (const sets of [all.map((one) => [one]), all.flatMap((one) => all.map((two) => [one, two]))]) {
+        const parts = sets.map((of) => last(...of))
+        assert.equal(new Set(parts.map(({ room }) => room)).size, 1)
+        for (const { text, room } of parts) assert.ok(room!.split('\n').includes(text), text)
+      }
+    })
+})
+
+test('the merge of a thread stays on one line with its icon, in the room kept for all it may say', () =>
+  inLanguage('en', () => {
+    const thread = threadOf(beds)
+    const view = threadView(thread, board([beds], [thread]))
+    const part = { text: 'Ready to merge', tone: 'go' as const, room: 'Ready to merge\nChecking merge' }
+    const drawn = draw(ThreadLine({ view, item: beds, room: null, parts: [part], colors: {} }))
+    const [room] = findAll(drawn, withClass('room'))
+    const [go] = findAll(room!.children, withClass('go'))
+    assert.equal(room!.children.length, 1, 'each more would be a line of its own')
+    assert.ok(textOf([go!]).includes('Ready to merge') && go!.children.length === 2)
   }))
 
 test('in the list of its items one says Ready to merge, read or not, unless it is snoozed', () =>

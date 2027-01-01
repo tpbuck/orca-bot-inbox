@@ -292,5 +292,39 @@ test('what is not known yet to be ready is said by the ready filter as each othe
     { name: 'Tool Shed', count: 0, checking: 1 }
   ])
   assert.deepEqual(list({}, on).unsettled, {})
+  // GitHub did not decide in time
+  const undecided = { ...merge, mergeable: 'UNKNOWN' as const }
+  const late = { 'Seed Keeper#2': [{ ...quality['Seed Keeper#2'][0]!, merge: undecided }] }
+  assert.deepEqual(ready(list({ bot: 'Seed Keeper' }, board([items[1]!], { quality: late }))), {
+    kind: 'ready',
+    count: 0,
+    unread: 1
+  })
   assert.deepEqual(list({ kind: 'questions' }, on).groups[0]!.kind, 'questions')
+})
+
+test('a bot not read leaves what is ready open for the filters that take it in, and for no other', () => {
+  const groups = [
+    { id: 'g1', name: 'Shed Group', members: ['Tool Shed'] },
+    { id: 'g2', name: 'Seed Group', members: ['Seed Keeper'] }
+  ]
+  const ready = (filter: Partial<Filter>, on: Board) => list(filter, on).kinds[0]
+  const reading = board(ITEMS, { groups, reading: ['Seed Keeper'] })
+  assert.deepEqual(ready({}, reading), { kind: 'ready', count: 0, reading: true })
+  assert.deepEqual(ready({ bot: 'Tool Shed' }, reading), { kind: 'ready', count: 0 })
+  assert.deepEqual(ready({ bot: 'Seed Keeper' }, reading), { kind: 'ready', count: 0, reading: true })
+  assert.deepEqual(ready({ group: groups[0]! }, reading), { kind: 'ready', count: 0 })
+  assert.deepEqual(ready({ group: groups[1]! }, reading), { kind: 'ready', count: 0, reading: true })
+  const away = board(ITEMS, { groups, failures: [{ bot: 'Seed Keeper', reason: 'offline' }] })
+  assert.deepEqual(ready({}, away), { kind: 'ready', count: 0, away: true })
+  assert.deepEqual(ready({ bot: 'Tool Shed' }, away), { kind: 'ready', count: 0 })
+  // a computer that does not answer, whose bots are not known
+  const unreached = [{ server: 'Greenhouse', bots: [], whole: true, at: null, reason: 'offline' }]
+  assert.deepEqual(ready({}, board(ITEMS, { groups, unreached })), { kind: 'ready', count: 0, away: true })
+  assert.deepEqual(ready({ bot: 'Tool Shed' }, board(ITEMS, { groups, unreached })), { kind: 'ready', count: 0 })
+  assert.ok(
+    list({}, reading)
+      .kinds.slice(1)
+      .every((one) => !('reading' in one))
+  )
 })

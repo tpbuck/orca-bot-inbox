@@ -245,7 +245,9 @@ const en = {
     /** Of the items counted as ready to merge, those whose number is not known yet. */
     count: {
       checking: (count: number, more: boolean) => `checking ${count}${more ? ' more' : ''}`,
-      unread: (count: number) => `couldn't check ${count}`
+      unread: (count: number) => `couldn't check ${count}`,
+      reading: 'still reading bots',
+      away: "couldn't read all bots"
     },
     section: 'Merge',
     button: (pr: string) => `Merge ${pr}`,
@@ -589,12 +591,10 @@ const en = {
     begun: 'Answer begun',
     notSent: 'Answered, not sent',
     notRead: (time: string) => `Answered at ${time}, not read yet`,
-    /** How many more of a thread's items, or how many, may turn out to be ready to merge. */
-    mergeChecking: (count: number, more: boolean) =>
-      more
-        ? `Checking ${count} more ${plural(count, 'merge', 'merges')}`
-        : plural(count, 'Checking the merge', `Checking ${count} merges`),
-    mergeUnread: (count: number) => plural(count, "Couldn't check the merge", `Couldn't check ${count} merges`),
+    /** Of a thread that asks for merges with none to make now: they are read, could not be, or GitHub does not agree. */
+    mergeChecking: 'Checking merge',
+    mergeUnread: "Couldn't check merge",
+    mergeNo: 'Not ready yet',
     ready: 'Ready to merge',
     leaving: 'Leaves in a few seconds',
     working: 'Working',
@@ -667,7 +667,7 @@ const en = {
     },
     filters: 'Filters',
     anyTopic: 'Any topic',
-    of: (shown: number, all: number) => `${shown} of ${all}`,
+    of: (shown: number | string, all: number) => `${shown} of ${all}`,
     showAll: (all: number) => `Show all ${all}`,
     hides: (count: number, fresh: number) =>
       `This filter hides ${count} that ${plural(count, 'needs', 'need')} you${fresh ? (count === 1 ? ', a new one' : `, ${fresh} of them new`) : ''}.`,
@@ -676,6 +676,9 @@ const en = {
     staysOn: 'The filter stays on until you clear it.',
     stillChecking: 'Still checking what can be merged',
     notChecked: 'Could not check what can be merged',
+    notAllRead: 'Not all bots could be read',
+    /** What is not known yet of the number ready to merge. */
+    toMerge: (words: string) => `To merge: ${words}`,
     triedAgain: 'It is tried again every few minutes.',
     /** `count`: how many of them are ready to merge, or may be, in words. */
     pinnedMaybe: (count: string) => `In your pinned threads: ${count}.`,
@@ -957,7 +960,9 @@ const fr: Strings = {
   merge: {
     count: {
       checking: (count, more) => `${count} ${more ? 'de plus ' : ''}en vérification`,
-      unread: (count) => `${count} non ${plural(count, 'vérifiée', 'vérifiées')}`
+      unread: (count) => `${count} non ${plural(count, 'vérifiée', 'vérifiées')}`,
+      reading: 'lecture des bots en cours',
+      away: 'bots pas tous lus'
     },
     section: 'Fusion',
     button: (pr) => `Fusionner ${pr}`,
@@ -1291,11 +1296,9 @@ const fr: Strings = {
     begun: 'Réponse commencée',
     notSent: 'Répondu, pas envoyé',
     notRead: (time) => `Répondu à ${time}, pas encore lu`,
-    mergeChecking: (count, more) =>
-      more
-        ? `${count} ${plural(count, 'autre fusion', 'autres fusions')} en vérification`
-        : plural(count, 'Fusion en vérification', `${count} fusions en vérification`),
-    mergeUnread: (count) => plural(count, 'Fusion non vérifiée', `${count} fusions non vérifiées`),
+    mergeChecking: 'Vérification de la fusion',
+    mergeUnread: 'Fusion non vérifiée',
+    mergeNo: 'Pas encore prête',
     ready: 'Prête à fusionner',
     leaving: 'Part dans quelques secondes',
     working: 'Au travail',
@@ -1378,6 +1381,8 @@ const fr: Strings = {
     staysOn: "Le filtre reste actif jusqu'à ce que tu l'enlèves.",
     stillChecking: 'Vérification en cours de ce qui peut être fusionné',
     notChecked: 'Impossible de vérifier ce qui peut être fusionné',
+    notAllRead: "Les bots n'ont pas tous pu être lus",
+    toMerge: (words) => `À fusionner : ${words}`,
     triedAgain: 'Nouvel essai toutes les quelques minutes.',
     pinnedMaybe: (count) => `Dans tes fils épinglés : ${count}.`,
     pinnedToo: (count) => `${count} de plus dans tes fils épinglés.`,
@@ -1644,7 +1649,9 @@ const ko: Strings = {
   merge: {
     count: {
       checking: (count, more) => `${count}개 ${more ? '추가 ' : ''}확인 중`,
-      unread: (count) => `${count}개 확인 못 함`
+      unread: (count) => `${count}개 확인 못 함`,
+      reading: '봇 읽는 중',
+      away: '읽지 못한 봇 있음'
     },
     section: '병합',
     button: (pr) => `${pr} 병합`,
@@ -1958,9 +1965,9 @@ const ko: Strings = {
     begun: '답변 작성 중',
     notSent: '답변함, 보내지 않음',
     notRead: (time) => `${time}에 답변함, 아직 읽지 않음`,
-    mergeChecking: (count, more) =>
-      more ? `병합 ${count}건 추가 확인 중` : plural(count, '병합 가능 여부 확인 중', `병합 ${count}건 확인 중`),
-    mergeUnread: (count) => plural(count, '병합 가능 여부 확인 못 함', `병합 ${count}건 확인 못 함`),
+    mergeChecking: '병합 확인 중',
+    mergeUnread: '병합 확인 못 함',
+    mergeNo: '아직 준비 안 됨',
     ready: '병합 가능',
     leaving: '몇 초 뒤 전송',
     working: '작업 중',
@@ -2033,6 +2040,8 @@ const ko: Strings = {
     staysOn: '필터는 직접 해제할 때까지 유지됩니다.',
     stillChecking: '병합할 수 있는 항목을 확인하는 중입니다',
     notChecked: '병합할 수 있는 항목을 확인하지 못했습니다',
+    notAllRead: '일부 봇을 읽지 못했습니다',
+    toMerge: (words) => `병합: ${words}`,
     triedAgain: '몇 분마다 다시 시도합니다.',
     pinnedMaybe: (count) => `고정된 스레드: ${count}.`,
     pinnedToo: (count) => `고정된 스레드에 ${count}개가 더 있습니다.`,

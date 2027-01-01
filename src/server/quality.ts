@@ -261,11 +261,15 @@ export function qualityReader(
   }
 
   /** Reads those due, one at a time: each is a call to GitHub or a few, and no card waits on them. */
-  async function readDue(prs: readonly PrToRead[], before: () => Promise<unknown>): Promise<boolean> {
+  async function readDue(
+    prs: readonly PrToRead[],
+    before: () => Promise<unknown>,
+    only: (pr: PrToRead) => boolean = () => true
+  ): Promise<boolean> {
     let changed = false
     for (const pr of prs) {
       await before()
-      if (isDue(pr, false) && (await readOne(pr))) changed = true
+      if (only(pr) && isDue(pr, false) && (await readOne(pr))) changed = true
     }
     return changed
   }
@@ -297,7 +301,7 @@ export function qualityReader(
     },
     /**
      * Reads what is due, `unfolded` for a card open now, ahead of the list; of a list, those of `first` before any
-     * other. True when something changed.
+     * other, and ahead of a pass under way when nothing is known of them yet. True when something changed.
      */
     async refresh(
       prs: readonly PrToRead[],
@@ -307,9 +311,11 @@ export function qualityReader(
         return (await Promise.all(prs.filter((pr) => isDue(pr, true)).map((pr) => readOne(pr)))).includes(true)
       // at once: a pass that waits its turn would forget what was read ahead of it since
       const forgot = forgetOthers(prs)
-      const urgent = ahead.then(() => readDue(first, async () => undefined))
+      // only a first read: those that failed are due again within minutes, and many that hang would hold up all others
+      const unknown = (pr: PrToRead) => results.get(prKey(pr)) === undefined || stale.has(prKey(pr))
+      const urgent = ahead.then(() => readDue(first, async () => undefined, unknown))
       ahead = urgent.catch(() => undefined)
-      const next = queue.then(() => readList(prs))
+      const next = queue.then(() => readList([...first, ...prs]))
       queue = next.catch(() => undefined)
       return [forgot, await urgent, await next].includes(true)
     }

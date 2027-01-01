@@ -649,3 +649,62 @@ test('what is to be read first goes ahead of the list, also of one being read, a
   assert.ok(order.indexOf('pr view 4') <= 1, order.join(', '))
   assert.equal(open(reader.lastRead(d))?.state, 'none')
 })
+
+test('of those to be read again the ones to be read first go first, also after a read of them failed', async () => {
+  let now = 0
+  let away = true
+  const calls: number[] = []
+  const [a, b, c] = [1, 2, 3].map((number) => ({ repo: PR.repo, number, mergeOnly: true as const }))
+  const reader = qualityReader(
+    async (args) => {
+      calls.push(Number(args[2]))
+      if (away) throw new Error('offline')
+      return JSON.stringify({ headRefOid: HEAD, isDraft: false, state: 'OPEN' })
+    },
+    600_000,
+    () => now
+  )
+  await reader.refresh([a!, b!, c!], { first: [c!] })
+  away = false
+  now = 5 * 60_000
+  await reader.refresh([a!, b!, c!], { first: [c!] })
+  assert.deepEqual(calls, [3, 1, 2, 3, 1, 2])
+})
+
+test('however many of those to be read first hang, the others are read, and those first are tried again', async () => {
+  let now = 0
+  const pr = (number: number) => ({ repo: PR.repo, number, mergeOnly: true as const })
+  const first = Array.from({ length: 12 }, (_, at) => pr(at + 1))
+  const others = Array.from({ length: 6 }, (_, at) => pr(at + 21))
+  const prs = [...others, ...first]
+  const calls: number[] = []
+  let refreshed = 0
+  const reader = qualityReader(
+    async (args) => {
+      const number = Number(args[2])
+      calls.push(number)
+      // each hangs for as long as a call may take; the bots are read every 45 seconds meanwhile
+      now += number < 20 ? 20_000 : 1_000
+      while (now - refreshed >= 45_000 && now < 20 * 60_000) {
+        refreshed += 45_000
+        void reader.refresh(prs, { first })
+      }
+      if (number < 20) throw new Error('timed out')
+      return JSON.stringify({ headRefOid: HEAD, isDraft: false, state: 'OPEN' })
+    },
+    600_000,
+    () => now
+  )
+  await reader.refresh(prs, { first })
+  assert.deepEqual(
+    calls.slice(0, 12),
+    first.map(({ number }) => number),
+    'those first are'
+  )
+  const thirdTry = calls.findIndex((number, at) => calls.slice(0, at).filter((one) => one === number).length === 2)
+  const before = calls.slice(0, thirdTry < 0 ? undefined : thirdTry)
+  for (const { number } of others)
+    assert.ok(before.includes(number), `${number} is read before any is tried a third time`)
+  await reader.refresh(prs, { first })
+  assert.ok(calls.filter((number) => number === 1).length > 1, 'and the first again')
+})
