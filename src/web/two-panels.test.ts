@@ -1,5 +1,6 @@
 // The panel open twice, such as in two windows, on one store: what is typed, sent or removed in one holds in the other.
 import { assert, test } from 'orca/testing'
+import { ANSWER_WAIT_MS } from '../time-limits'
 import type { Draft } from './drafts'
 import { MountedNode } from './mounted'
 import {
@@ -210,6 +211,79 @@ test(
     assert.match(b.text, /Sending…/)
     await on.pass(10_000)
     assert.match(b.text, /Your answer has not been sent/)
+  })
+)
+
+test(
+  'an answer that takes as long as it may to leave is not offered by the other panel meanwhile',
+  inEnglish(async () => {
+    let left = () => {}
+    const answersTake = new Promise<void>((done) => (left = done))
+    await panel(
+      [ask(1), ask(2)],
+      [],
+      async (on) => {
+        const { root: b } = await on.beside()
+        await openIn(on, b)
+        await on.type('half a sentence')
+        await on.press('Use this answer')
+        await on.settle(LEAVES)
+        assert.equal(sent(on.asked).length, 1)
+        await on.pass(ANSWER_WAIT_MS - 2_000)
+        assert.match(b.text, /Sending…/)
+        left()
+        await on.settle()
+        assert.ok(!/Sending…/.test(b.text))
+        assert.deepEqual(typedIn(on), [])
+      },
+      {},
+      {},
+      { opened: 1, answersTake }
+    )
+  })
+)
+
+test(
+  'a card that can’t be read again shows the new question another panel answers as the one of now',
+  inEnglish(async () => {
+    const anew = { question: 'And the gate?', questionId: 'q2' }
+    let isBusy = false
+    await panel(
+      [ask(1), ask(2)],
+      [],
+      async (on) => {
+        const { root: b, asleep } = await on.beside()
+        await openIn(on, b)
+        assert.match(b.text, /Of the first question/)
+        asleep(true)
+        await on.change([ask(1, anew)])
+        // read by the first panel, and by then not for the other
+        isBusy = true
+        asleep(false)
+        await on.change([ask(1, anew)])
+        assert.match(b.text, /Ask 1\?/)
+        assert.equal(words(b, '.unread-again').length, 1)
+        await on.type('By the hedge')
+        assert.match(b.text, /And the gate\?/)
+        assert.equal(inField(b), 'By the hedge')
+        assert.deepEqual([b.all('.replaced').length, b.all('.unread-again').length], [0, 1], 'nothing leads back')
+        assert.ok(!/Of the first question/.test(b.text), 'nor is the old explanation read as of the new one')
+        await press(on, b, 'Use this answer')
+        await on.settle(LEAVES)
+        const [one] = sent(on.asked) as { asked: string; answers: unknown }[]
+        assert.deepEqual(one && [one.asked, one.answers], [
+          'q2',
+          [{ question: 'And the gate?', reply: 'By the hedge' }]
+        ])
+      },
+      {},
+      {},
+      {
+        opened: 1,
+        itemUnread: () => (isBusy ? 'Orca is busy' : null),
+        details: () => ({ explanation: 'Of the first question.' })
+      }
+    )
   })
 )
 

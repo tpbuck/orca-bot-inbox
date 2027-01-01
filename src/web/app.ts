@@ -17,6 +17,7 @@ import {
   begun,
   carried,
   detailFor,
+  detailWith,
   lastWins,
   leftAfter,
   progressOf,
@@ -95,7 +96,7 @@ import { askOf, machineStallsOf, snoozeChoices, statusView, waitsOnYou, standing
 const REFRESH_EVERY_MS = 3 * 60_000
 /** For how long another open panel takes an answer to be on its way: past the time to take it back, and once it leaves. */
 const LATE_MS = 3_000
-const LEAVING_MS = 30_000
+const LEAVING_MS = ANSWER_WAIT_MS + LATE_MS
 /** How long after its item could not be read again an open card waits for the next list: as often as the worker reads one. */
 const UNREAD_AGAIN_MS = 45_000
 /** How often the counts and ages follow the clock while nothing is read. */
@@ -540,8 +541,10 @@ export function App() {
   const besideOf = (key: ItemKey): DetailState | undefined => {
     const state = details[key]
     if (state?.status !== 'ready') return state
-    const { asks, replaced } = asksOn(drafts[key], state.detail)
-    return { ...state, detail: detailFor(state.detail, asks, replaced) }
+    const questionId = board?.items.find((item) => itemKey(item) === key)?.questionId ?? null
+    const detail = detailWith(state.detail, drafts[key], questionId)
+    const { asks, replaced } = asksOn(drafts[key], detail)
+    return { ...state, detail: detailFor(detail, asks, replaced) }
   }
   const setDraft = (item: BotItem, draft: Draft | null) => changeDraft(item, () => draft)
 

@@ -232,7 +232,11 @@ function partOf(detail: ItemDetail, asks: Asks, ask: Asks[number]): QuestionPart
  * said of themselves alone: what explains the new ones would be read as theirs.
  */
 export function detailFor(detail: ItemDetail, asks: Asks, replaced: boolean): ItemDetail {
-  if (!replaced || (asks.length < 2 && detail.decisions.length < 2)) return detail
+  return replaced && (asks.length > 1 || detail.decisions.length > 1) ? onlyOf(detail, asks) : detail
+}
+
+/** The item with no more than what is said of those questions themselves. */
+function onlyOf(detail: ItemDetail, asks: Asks): ItemDetail {
   const parts = asks.map((ask) => (asks.length > 1 ? partOf(detail, asks, ask) : null))
   const isTheirs = ({ id }: { id: string }) =>
     parts.some((part) => part && (part.pictures.includes(id) || part.files.includes(id)))
@@ -246,6 +250,15 @@ export function detailFor(detail: ItemDetail, asks: Asks, replaced: boolean): It
     pictures: detail.pictures.filter(isTheirs),
     files: { ...detail.files, attached: detail.files.attached.filter(isTheirs), names: [] }
   }
+}
+
+/**
+ * The item on a card that could not be read again, or not yet, when another open panel was: an answer begun there on
+ * the question of now, `questionId`, brings that question here, without what the card knew of the one before.
+ */
+export function detailWith(detail: ItemDetail, draft: Draft | undefined, questionId: string | null): ItemDetail {
+  if (!draft?.asks.length || draft.question !== questionId || detail.questionId === questionId) return detail
+  return { ...onlyOf(detail, draft.asks), questionId }
 }
 
 const offers = (asks: Asks, question: string, reply: string) =>
