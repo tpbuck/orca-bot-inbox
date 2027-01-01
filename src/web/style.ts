@@ -280,6 +280,7 @@ pre.large-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px
 .qb-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
 .act.more { align-self: flex-start; }
 .send-bar { position: sticky; bottom: 8px; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; min-height: 58px; box-sizing: border-box; padding: 10px 13px; border: 1px solid var(--input); border-radius: 10px; background: var(--muted); font-size: 13px; }
+.send-bar.stale { border-color: color-mix(in srgb, var(--needs) 60%, transparent); }
 .send-bar p { flex: 1 1 200px; margin: 0; overflow-wrap: anywhere; }
 .send-bar b { font-weight: 600; }
 .send-bar p > span { display: block; color: var(--muted-fg); font-size: 12px; }

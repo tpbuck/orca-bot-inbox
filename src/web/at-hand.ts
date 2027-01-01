@@ -166,8 +166,8 @@ const DIGIT = /^[1-9]$/
 /** The item's row or card that a key acts on: the one the keyboard is in, or with the keyboard on nothing the open one. */
 function keyedRow(): Element | null {
   const on = document.activeElement
-  const row = on?.closest('li')
-  if (row) return row.getAttribute('id')?.startsWith('item-') ? row : null
+  // each reply, and each item of a thread's list, stands in an `li` of its own
+  if (on?.closest('li')) return on.closest('li[id^="item-"]')
   return on?.closest('button, a, summary, [tabindex]') ? null : document.querySelector('li.expanded')
 }
 /** What a key there is about: the item, the question its bot asks, and what its open card asks. */
@@ -180,58 +180,93 @@ const aboutKeys = (): (string | null)[] => {
   ]
 }
 
+/** A card that opens, or is read, has become nothing else. */
+const isOther = (before: readonly (string | null)[], now: readonly (string | null)[]) =>
+  now.some((one, at) => one !== null && (before[at] ?? one) !== one)
+
 /**
  * Keeps the keys that act from a row or a card for a moment once it went by itself from one item or question to
  * another: nobody can have read it yet. The row shows a key it did not take. What the person changed themselves, by a
- * key or a press, takes the next key at once. Runs after the keyboard was put back where it was (keyboard.ts).
+ * key or a press, takes the next key at once, unless the key brought other questions to the card: it was meant for the
+ * ones before, and may be pressed twice. A key held down never acts again. Runs after the keyboard was put back where it was (keyboard.ts).
  */
 export function useSettledKeys(): void {
   const about = useRef<(string | null)[]>([])
-  const byHand = useRef(false)
+  /** What the person is doing something with just now. */
+  const byHand = useRef<'key' | 'pointer' | null>(null)
+  /** The wait is for the questions a key brought. */
+  const byKey = useRef(false)
   const settling = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const refused = useRef<Element | null>(null)
   const settled = () => {
     clearTimeout(settling.current)
     settling.current = undefined
+    byKey.current = false
     refused.current?.removeAttribute(KEY_REFUSED)
     refused.current = null
   }
   const look = () => {
     const [before, now] = [about.current, aboutKeys()]
     about.current = now
-    // a card that opens, or is read, has become nothing else
-    if (!now.some((one, at) => one !== null && (before[at] ?? one) !== one)) return
+    if (!isOther(before, now)) return
     settled()
-    if (!byHand.current) settling.current = setTimeout(settled, SETTLE_MS)
+    const isSwapped = before[0] === now[0] && before[2] !== null && now[2] !== null && before[2] !== now[2]
+    byKey.current = byHand.current === 'key' && isSwapped
+    if (!byHand.current || byKey.current) settling.current = setTimeout(settled, SETTLE_MS)
   }
   useLayoutEffect(look)
   useEffect(() => {
-    const hand = () => {
-      byHand.current = true
+    const hand = (by: 'key' | 'pointer') => {
+      byHand.current = by
       // by then a key or a press has moved the keyboard, and drawn what it changed here
       setTimeout(() => {
         look()
-        byHand.current = false
+        byHand.current = null
       })
     }
+    const pointed = () => hand('pointer')
+    // a key on a button is a click without a count
+    const clicked = (event: MouseEvent) => {
+      if (event.detail) pointed()
+    }
+    const refuse = (event: KeyboardEvent, row: Element | null) => {
+      event.preventDefault()
+      event.stopPropagation()
+      if (settling.current === undefined) return
+      row?.setAttribute(KEY_REFUSED, '')
+      refused.current = row
+    }
+    /** What Space was pressed on: a button hears of it once the key is let go. */
+    let space: (string | null)[] | null = null
     const pressed = (event: KeyboardEvent) => {
       const acts = ACTS.test(event.key) && !event.metaKey && !event.ctrlKey && !event.altKey
-      const row = settling.current !== undefined && acts && !isTypedIn(event.target as HTMLElement) ? keyedRow() : null
+      const waits = settling.current !== undefined || event.repeat
+      // Enter in a field gives an answer too: it is the one key there that may come twice
+      const twice = event.key === 'Enter' && !event.isComposing && (byKey.current || event.repeat)
+      const row = waits && acts && (twice || !isTypedIn(event.target as HTMLElement)) ? keyedRow() : null
+      if (event.key === ' ' && !event.repeat) space = aboutKeys()
       // with the keyboard on nothing only a digit acts
       if (row && (row.contains(document.activeElement) || DIGIT.test(event.key))) {
-        event.preventDefault()
-        event.stopPropagation()
-        row.setAttribute(KEY_REFUSED, '')
-        refused.current = row
-      } else hand()
+        refuse(event, row)
+      } else hand('key')
+    }
+    const letGo = (event: KeyboardEvent) => {
+      if (event.key !== ' ') return
+      if (space && !isTypedIn(event.target as HTMLElement) && isOther(space, aboutKeys())) refuse(event, keyedRow())
+      else hand('key')
+      space = null
     }
     globalThis.addEventListener('keydown', pressed, true)
-    globalThis.addEventListener('pointerdown', hand, true)
+    globalThis.addEventListener('keyup', letGo, true)
+    globalThis.addEventListener('pointerdown', pointed, true)
+    document.addEventListener('click', clicked, true)
     document.addEventListener('focusin', look)
     return () => {
       settled()
       globalThis.removeEventListener('keydown', pressed, true)
-      globalThis.removeEventListener('pointerdown', hand, true)
+      globalThis.removeEventListener('keyup', letGo, true)
+      globalThis.removeEventListener('pointerdown', pointed, true)
+      document.removeEventListener('click', clicked, true)
       document.removeEventListener('focusin', look)
     }
   }, [])

@@ -44,8 +44,8 @@ export type Panel = {
   /** The button with the label, or the words. */
   button: (label: string) => MountedNode | undefined
   press: (label: string) => Promise<void>
-  /** A key pressed on the element, as the page hears it once nothing around the element stopped it. */
-  key: (key: string, on?: MountedNode) => Promise<void>
+  /** A key pressed on the element, as the page hears it once nothing around the element stopped it; `repeat` while it is held. */
+  key: (key: string, on?: MountedNode, repeat?: boolean) => Promise<void>
   cards: () => MountedNode[]
   /** Lets what was asked, drawn and timed so far happen, and `ms` more pass. */
   settle: (ms?: number) => Promise<void>
@@ -310,8 +310,8 @@ export async function panel(
         found.press()
         await settle()
       },
-      key: async (key, on = document.activeElement as unknown as MountedNode) => {
-        const fields = { key, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, repeat: false }
+      key: async (key, on = document.activeElement as unknown as MountedNode, repeat = false) => {
+        const fields = { key, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, repeat }
         const event = { ...fields, target: on, defaultPrevented: false, preventDefault: () => {} }
         event.preventDefault = () => void (event.defaultPrevented = true)
         // what listens on the window hears it first, and can keep it from all others

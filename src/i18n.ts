@@ -661,6 +661,8 @@ const en = {
     stillFit: (count: number, of: number) => `${count} of your ${of} answers still ${plural(count, 'fits', 'fit')}.`,
     wordsMove: 'What you wrote moves to the answer field of the new question.',
     movedHere: 'You wrote this for an earlier question. It is not sent until you use it.',
+    ownUnsent: (words: string) =>
+      `Your own words were not sent: “${words}”. They move to the answer field of the next question.`,
     aboutNew: 'This is about the new questions.',
     showNew: 'Show the new questions',
     snoozeUntil: 'Snooze until…',
@@ -1405,6 +1407,8 @@ const fr: Strings = {
     stillFit: (count, of) => `${count} de tes ${of} réponses ${plural(count, 'convient', 'conviennent')} encore.`,
     wordsMove: 'Ce que tu as écrit passe dans le champ de réponse de la nouvelle question.',
     movedHere: "Tu as écrit ceci pour une question précédente. Rien ne part tant que tu ne l'utilises pas.",
+    ownUnsent: (words) =>
+      `Tes propres mots n'ont pas été envoyés : « ${words} ». Ils iront dans le champ de réponse de la prochaine question.`,
     aboutNew: 'Ceci concerne les nouvelles questions.',
     showNew: 'Voir les nouvelles questions',
     snoozeUntil: "Reporter jusqu'à…",
@@ -2108,6 +2112,7 @@ const ko: Strings = {
     stillFit: (count, of) => `답변 ${of}개 중 ${count}개는 그대로 쓸 수 있습니다.`,
     wordsMove: '직접 쓴 내용은 새 질문의 답변란으로 옮겨집니다.',
     movedHere: '이전 질문에 쓴 내용입니다. 사용하기 전에는 전송되지 않습니다.',
+    ownUnsent: (words) => `직접 쓴 내용은 보내지 않았습니다: “${words}”. 다음 질문의 답변 입력란으로 옮겨집니다.`,
     aboutNew: '새 질문에 관한 내용입니다.',
     showNew: '새 질문 보기',
     snoozeUntil: '나중에…',

@@ -104,6 +104,7 @@ test('a merge from the card answers the question that asked for it: it leaves Ne
   const item = await shown()
   assert.equal(item.status, 'waiting')
   assert.deepEqual(item.yourAnswer?.answers, [{ question: 'May the bed map go live?', reply: 'Yes, I merged it' }])
+  assert.equal(item.yourAnswer?.merged, true, 'the card is to offer no change of it')
   assert.deepEqual(item.merged, ['example/garden-app#42'])
   const mail = sentMail()
   assert.equal(mail.length, 1)
@@ -118,6 +119,7 @@ test('it stays answered over a refresh and a restart, until the bot asks somethi
   await stopWorker(worker)
   const after = await start(row({ prs: { 42: 'merged' } }), { storage: JSON.parse(JSON.stringify(storage)) })
   assert.equal(after.items[0]!.status, 'waiting')
+  assert.equal(after.items[0]!.yourAnswer?.merged, true)
   assert.deepEqual(after.items[0]!.merged, ['example/garden-app#42'])
   const later = Date.now() + 20_000
   const realNow = Date.now

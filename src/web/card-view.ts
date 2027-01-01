@@ -215,6 +215,8 @@ export function Detail({
   const canAnswer = item.status === 'needs_you' && asks.length > 0 && !given && !inBoxes
   // your answer its bot has not read: marked among the replies, where another pick changes it
   const sentHere = item.answeredAt !== null && !given && !inBoxes ? item.yourAnswer : null
+  // a merge gave it: no other answer can take it back
+  const isMerged = !!sentHere?.merged
   // what left to these very questions: the board may not say so yet of the answer that just did
   const isSentBefore = replaced && item.yourAnswer?.asked === draft.question
   const isTheirs =
@@ -486,7 +488,9 @@ export function Detail({
           ${t().merge.iMerged}
         </button>`
       : null
+  const ownUnsent = isMerged ? looseWords(draft, []).join('\n') : ''
   const begunOn = inBoxes ? repliesIn(draft, asks) : held
+  const replacedText = (isSentBefore ? turn.replacedSince : turn.replaced)(item.bot)
   const goesOn = replaced ? carried(draft, detail.questionId, detail.decisions, now) : null
   const fits = goesOn ? (inBoxes ? repliesIn(goesOn, detail.decisions) : answersOf(goesOn)).length : 0
   const label = asksNow || evidence.beside ? evidenceLabel(item, inBoxes ? wholeOf(shown) : shown) : null
@@ -671,7 +675,7 @@ export function Detail({
         sent=${sentInBoxes}
         leaving=${(quick === 'pending' || quick === 'sending') && answers ? answers : []}
         sending=${quick === 'sending'}
-        replaced=${replaced}
+        replaced=${replaced ? replacedText : null}
         resting=${resting}
         plain=${(reply: string) => readyPrs(item, quality).length > 0 && saysMerged(reply)}
         here=${evidence.beside ? { beside: true, onGo: evidence.onQuestion } : { beside: false }}
@@ -701,7 +705,7 @@ export function Detail({
                       sent=${sentReply(index)}
                       at=${sentHere.at}
                       now=${now}
-                      disabled=${resting}
+                      disabled=${resting || isMerged}
                       onPick=${(reply: string) => changeSent(index, reply)}
                     />`
               }
@@ -736,21 +740,22 @@ export function Detail({
         replaced
           ? html`<div class="replaced" role="status">
               <p>
-                ${(isSentBefore ? turn.replacedSince : turn.replaced)(item.bot)}${begunOn.length ? ` ${turn.stillFit(fits, begunOn.length)}` : null}${looseWords(draft, detail.decisions).length ? ` ${turn.wordsMove}` : null}
+                ${replacedText}${begunOn.length ? ` ${turn.stillFit(fits, begunOn.length)}` : null}${looseWords(draft, detail.decisions).length ? ` ${turn.wordsMove}` : null}
               </p>
               <button class="small-button" onClick=${() => goOn(draft)}>${turn.showNew}</button>
             </div>`
           : null
       }
       ${asksNow ? questions : item.waitsOn ? html`<p class="q waits"><${LinkedText} text=${item.waitsOn} /></p>` : null}
-      ${sentHere && asks.some((ask) => !isSeveral(ask)) ? html`<p class="muted small">${strings.changeAnswer}</p>` : null}
+      ${ownUnsent ? html`<p class="muted small own-unsent">${turn.ownUnsent(ownUnsent)}</p>` : null}
+      ${sentHere && !isMerged && asks.some((ask) => !isSeveral(ask)) ? html`<p class="muted small">${strings.changeAnswer}</p>` : null}
       ${shown.moreDecisions && !inBoxes ? html`<p class="muted small">${strings.moreQuestions(shown.moreDecisions)}</p>` : null}
       ${actions}
       ${
         quick === 'sent'
           ? html`<p class="sent"><${Icon} name="check" size=${12} />${strings.sentTo(item.bot)}</p>`
           : failed
-            ? html`<p class="note error" role="alert">${failed}</p>`
+            ? html`<p class="note error" role="alert">${isMerged ? t().merge.hasAnswered(item.bot) : failed}</p>`
             : null
       }
       ${openNote ? html`<p class="note error" role="status">${openNote}</p>` : null} ${mergedReply}

@@ -3,7 +3,21 @@
 import { assert, test } from 'orca/testing'
 import type { ItemDetail } from '../protocol'
 import type { MountedNode } from './mounted'
-import { ask, inEnglish, openFirst, panel, pin, REPLIES, sent, THREE, three, words, type Panel } from './whole-panel'
+import {
+  ask,
+  inEnglish,
+  isOff,
+  openFirst,
+  panel,
+  partly,
+  pin,
+  REPLIES,
+  sent,
+  THREE,
+  three,
+  words,
+  type Panel
+} from './whole-panel'
 
 const focused = () => document.activeElement as unknown as MountedNode
 const field = ({ root }: Panel) => root.all('li.expanded .own')[0]!
@@ -74,6 +88,21 @@ test(
     field(on).focus()
     await write(on, 'Afte')
     await asksNext()
+    await on.type('', field(on))
+    assert.ok(isReplaced(on))
+    await write(on, 'Not yet')
+    assert.deepEqual([question(on), wrote(on)], ['Green?', 'Not yet'])
+  })
+)
+
+test(
+  'nor does clearing them when the keyboard was elsewhere as the question was replaced',
+  writing(async (on, asksNext) => {
+    field(on).focus()
+    await write(on, 'Afte')
+    on.root.all('.threads button.item')[0]!.focus()
+    await asksNext()
+    field(on).focus()
     await on.type('', field(on))
     assert.ok(isReplaced(on))
     await write(on, 'Not yet')
@@ -161,3 +190,37 @@ test(
     )
   })
 )
+
+for (const given of [false, true])
+  test(
+    `the bar that sends ${given ? 'the rest of ' : ''}several questions says that they were replaced, as the notice may be out of sight`,
+    inEnglish(() => {
+      let decisions: ItemDetail['decisions'] = THREE
+      const sentBefore = given ? partly([['Snap to the grid?', 'Yes']]) : {}
+      return panel(
+        [three(sentBefore)],
+        [pin(1)],
+        async (on) => {
+          const bar = () => words(on.root, '.send-bar')[0]!
+          await openFirst(on)
+          assert.ok(!/asks something else/.test(bar()))
+          on.root.all('.qb')[2]!.all('.own')[0]!.focus()
+          decisions = [{ question: 'Red?', replies: REPLIES }]
+          await on.change([ask(1, { question: 'Red?', questionId: 'q2', yourAnswer: three(sentBefore).yourAnswer })])
+          await on.settle()
+          assert.match(
+            bar(),
+            given ? /since your last answer was not sent/ : /asks something else now\. Nothing was sent/
+          )
+          await write(on, 'Beans')
+          assert.match(bar(), /asks something else now/)
+          assert.ok(isOff(on.root.all('.send-bar .send')[0]!))
+          await on.press('Show the new questions')
+          assert.equal(on.root.all('.send-bar').length, 0)
+        },
+        {},
+        {},
+        { details: () => ({ decisions }) }
+      )
+    })
+  )
