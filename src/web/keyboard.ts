@@ -2,10 +2,11 @@
 // answer that left, a bot's change) moves it only from nothing, or from where it was when that began, and only while
 // nothing else was pressed since. Every move that is not the press itself asks here first. A text field is stricter: it
 // gives the keyboard only to itself, drawn anew, and when it is gone the letters typed on do nothing.
+// The row of the list a key brought it to keeps its place until the person leaves it, so J and K go on beside it there.
 import { useEffect, useLayoutEffect, useRef } from '../vendor/preact.mjs'
 import { itemKey } from '../items'
 import type { BotItem } from '../protocol'
-import { isTypedIn } from './keys'
+import { isTypedIn, keyRows } from './keys'
 
 const CARD = 'li.expanded'
 /** The keys that give the panel its keys back once a field is gone, as a press does: they are no part of a sentence. */
@@ -56,12 +57,48 @@ const drawnNow = (field: HTMLElement) =>
 
 type MayMove = () => boolean
 
+const ROW = 'button.item[data-key]'
+const rowsNow = () => [...document.querySelectorAll<HTMLElement>(ROW)]
+/** The row the keyboard is in: with its card, the other parts of its thread, and the details beside it. */
+const rowWith = (on: HTMLElement | null): HTMLElement | null =>
+  on && (on.closest('.ev-body') ? document.querySelector<HTMLElement>(`${CARD} ${ROW}`) : keyRows(on).from)
+
+/** For how long after the keyboard was given to another row J and K are still for the place of the one before. */
+const PLACE_MS = 600
+/** Where a row stood that went while the keyboard was in it: what came after and before it there. */
+type Place = { on: HTMLElement | null; after: HTMLElement[]; before: HTMLElement[]; until: number }
+
+/**
+ * Whether that row left its place: it is gone, or stands on the other side of one it stood beside, while the others
+ * are in the order they were.
+ */
+function hasLeft(row: HTMLElement, before: readonly HTMLElement[], now: readonly HTMLElement[]): boolean {
+  if (!now.includes(row)) return true
+  const [was, is] = [before.filter((one) => now.includes(one)), now.filter((one) => before.includes(one))]
+  const others = (all: HTMLElement[]) => all.filter((one) => one !== row)
+  return was.indexOf(row) !== is.indexOf(row) && others(was).every((one, at) => one === others(is)[at])
+}
+
 /**
  * Asked as something begins, each gives whether its end may still move the keyboard: `afterPress` for what a press asks
  * for, `byItself` for all else, which never goes on from a text field, not even one that went. `asked` counts the
  * changes a press asked for that are not drawn yet: what they take away does not go on by itself.
+ *
+ * `keptRow` names the item whose row is to keep its place: the one the keyboard is in, when a key brought it there. A
+ * hand on the mouse leaves its row behind, and that one goes as it always did. `beside` gives the row that came after
+ * or before one that went all the same.
  */
-export function useKeyboard(asked: { current: number }): { afterPress: () => MayMove; byItself: () => MayMove } {
+export function useKeyboard(asked: { current: number }): {
+  afterPress: () => MayMove
+  byItself: () => MayMove
+  keptRow: () => string | null
+  beside: (step: number) => HTMLElement | null
+} {
+  /** The last thing the person used was the keyboard. */
+  const byKey = useRef(false)
+  /** What the panel put the keyboard on, for want of what had it. */
+  const put = useRef<HTMLElement | null>(null)
+  const place = useRef<Place | null>(null)
   const presses = useRef(0)
   /** The text field the keyboard is in, or was in when the field went, until the person goes on elsewhere. */
   const field = useRef<HTMLElement | null>(null)
@@ -72,8 +109,12 @@ export function useKeyboard(asked: { current: number }): { afterPress: () => May
     const pressed = () => {
       presses.current++
       field.current = null
+      byKey.current = false
+      place.current = null
     }
     const typed = (event: KeyboardEvent) => {
+      byKey.current = true
+      if (!/^[jk]$/i.test(event.key)) place.current = null
       look()
       if (!field.current || !onNothing()) return
       if (GOES_ON.includes(event.key)) return void (field.current = null)
@@ -100,10 +141,31 @@ export function useKeyboard(asked: { current: number }): { afterPress: () => May
     card,
     id: card?.getAttribute('id'),
     typing: isTypedIn(on),
+    row: rowWith(on),
+    rows: rowsNow(),
     caret: { selectionStart: on.selectionStart, selectionEnd: on.selectionEnd }
   }
+  const give = (to: HTMLElement | null | undefined) => {
+    put.current = to ?? null
+    to?.focus({ preventScroll: true })
+  }
   useLayoutEffect(() => {
-    if (!had || !onNothing()) return
+    if (!had) return
+    const { row, rows } = had
+    const isLeft = !asked.current && !had.typing && row && !place.current && hasLeft(row, rows, rowsNow())
+    if (isLeft) {
+      const at = rows.indexOf(row)
+      const [after, before] = [rows.slice(at + 1), rows.slice(0, at).reverse()]
+      place.current = { on: null, after, before, until: byKey.current ? Date.now() + PLACE_MS : Infinity }
+      // gone from under a key, it leaves the keyboard to the row beside it: it is to be seen where it is
+      if (byKey.current && onNothing()) give([...after, ...before].find((one) => one.isConnected))
+    }
+    if (onNothing()) goOn()
+    if (isLeft) place.current!.on = onNothing() ? null : holder()
+  })
+  /** What had the keyboard is gone, or was taken out of the page as it moved. */
+  const goOn = () => {
+    if (!had) return
     if (had.typing) {
       const again = had.on.isConnected ? had.on : drawnNow(had.on)
       again?.focus({ preventScroll: true })
@@ -112,15 +174,31 @@ export function useKeyboard(asked: { current: number }): { afterPress: () => May
     }
     if (had.on.isConnected) return had.on.focus({ preventScroll: true })
     const now = document.querySelector<HTMLElement>(CARD)
-    if (asked.current || !had.card || had.card.isConnected || now?.getAttribute('id') !== had.id) return
+    if (asked.current) return
+    // a button of the row or its card went: the row is there still
+    if (had.row?.isConnected) return give(had.row)
+    if (!had.card || had.card.isConnected || now?.getAttribute('id') !== had.id) return
     now!.querySelector<HTMLElement>('button.item')?.focus({ preventScroll: true })
-  })
+  }
 
   const since = (typingToo: boolean): MayMove => {
     look()
     const [from, count, typedIn] = [holder(), presses.current, field.current]
     if (!typingToo && typedIn) return () => false
-    return () => count === presses.current && (onNothing() ? isSame(field.current, typedIn) : isSame(holder(), from))
+    return () =>
+      count === presses.current &&
+      (onNothing() ? isSame(field.current, typedIn) : isSame(holder(), from) || holder() === put.current)
   }
-  return { afterPress: () => since(true), byItself: () => since(false) }
+  return {
+    afterPress: () => since(true),
+    byItself: () => since(false),
+    keptRow: () => (byKey.current && !onNothing() ? (rowWith(holder())?.getAttribute('data-key') ?? null) : null),
+    beside: (step) => {
+      const was = place.current
+      place.current = null
+      if (!was || Date.now() > was.until || was.on !== (onNothing() ? null : holder())) return null
+      const [first, second] = step > 0 ? [was.after, was.before] : [was.before, was.after]
+      return [...first, ...second].find((one) => one.isConnected) ?? null
+    }
+  }
 }

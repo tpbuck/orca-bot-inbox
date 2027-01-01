@@ -521,7 +521,27 @@ export function App() {
   const spots = useRef(new Map<ItemKey, Spot>())
   const spotOf = (item: BotItem): Spot => ({ kind: groupOf(item, board!, Date.now()), at: item.activityAt })
   const held = new Map([...spots.current].filter(([key]) => answering.includes(key)))
-  const listed = live && listOf(live, place.filter, now, listItem && { key: itemKey(listItem), spot: place.spot }, held)
+  /** Where each row of the list was last drawn. */
+  const drawnSpots = useRef(new Map<ItemKey, Spot>())
+  /** The row the keyboard is in belongs elsewhere by now: it goes there once the person leaves it. */
+  const rowHeld = useRef(false)
+  const keptKey = keyboard.keptRow() as ItemKey | null
+  const keptSpot = keptKey && drawnSpots.current.get(keptKey)
+  if (keptKey && keptSpot) held.set(keptKey, keptSpot)
+  const keptItem = keptSpot && board?.items.find((item) => itemKey(item) === keptKey)
+  rowHeld.current =
+    !!keptItem && (keptSpot.at !== keptItem.activityAt || keptSpot.kind !== groupOf(keptItem, live!, now))
+  const openSpot = listItem && (place.spot ?? held.get(itemKey(listItem)) ?? null)
+  const listed = live && listOf(live, place.filter, now, listItem && { key: itemKey(listItem), spot: openSpot }, held)
+  drawnSpots.current = new Map(
+    listed?.groups.flatMap(({ kind, items }) =>
+      items.map((item) => {
+        const key = itemKey(item)
+        const at = (item === listItem ? openSpot : held.get(key))?.at ?? item.activityAt
+        return [key, { kind, at }] as const
+      })
+    )
+  )
   const [details, setDetails] = useState<Record<ItemKey, DetailState>>({})
   const [openNote, setOpenNote] = useState<{ key: ItemKey; text: string } | null>(null)
 
@@ -716,7 +736,7 @@ export function App() {
     // from its row it was not opened: it is seen once the answer has left
     if (isOpen(item)) sawQuestion(item, question)
     stopAnswering(item)
-    if (!threadOf(key)) spots.current.set(key, isOpen(item) && place.spot ? place.spot : spotOf(item))
+    if (!threadOf(key)) spots.current.set(key, (isOpen(item) ? place.spot : null) ?? held.get(key) ?? spotOf(item))
     delete beforeQuick.current[key]
     setAnswering((list) => [...list, key])
     setQuick((all) => ({ ...all, [key]: { state: 'pending', answers, question, board: item.questionId } }))
@@ -797,11 +817,9 @@ export function App() {
     holdCards()
     setState(key, 'sending')
     notes.withAnswer.leaves(key)
-    // the card is about to leave its group: the keyboard goes on with the next one
     const rows = drawnRows()
     const mayMove = keyboard.byItself()
     const at = rows.findIndex((row) => row.dataset.key === itemKey(item))
-    const hadFocus = at >= 0 && rows[at]!.closest('li')?.contains(document.activeElement)
     const refused = (error: string) => {
       notes.withAnswer.stays(key)
       setState(key, { error })
@@ -840,19 +858,11 @@ export function App() {
         return
       }
       const wasOpen = goOnAfter(item)
-      if (rows[at]?.closest('.thread')) {
-        // the keyboard goes on with the first thread of yours, once the board says whose turn each is
-        await wasOpen
-        if (hadFocus) focusSoon(nextOfYours, mayMove)
-        return
-      }
-      // the list keeps its place: once the card has folded, the row after it is in view, with the keyboard if it had it
-      const next = rows[at + 1] ?? rows[at - 1]
-      const goesOn = mayMove()
-      if (hadFocus && goesOn) next?.focus({ preventScroll: true })
+      // the keyboard stays on its row, which keeps its place until it is left. Once the card has folded, the row after
+      // it is in view, and so is its own
       const open = latest.current.openKey
-      if (goesOn && (hadFocus || wasOpen) && (open === null || open === key))
-        setTimeout(() => next?.scrollIntoView({ block: 'nearest' }))
+      if (wasOpen && !rows[at]?.closest('.thread') && mayMove() && (open === null || open === key))
+        setTimeout(() => [rows[at + 1], rows[at]].forEach((row) => row?.scrollIntoView({ block: 'nearest' })))
     } catch (failure) {
       refused(failure instanceof Error ? failure.message : String(failure))
     }
@@ -865,7 +875,6 @@ export function App() {
     fold(itemKey(item))
     return refresh()
   }
-  const nextOfYours = () => document.querySelector<HTMLElement>('.yours .item') ?? listStart()
 
   async function toggleItem(item: BotItem): Promise<void> {
     const key = itemKey(item)
@@ -1329,7 +1338,9 @@ export function App() {
       const { board: current, openKey: shown } = latest.current
       const item = own ? current?.items.find((one) => itemKey(one) === own.dataset.key) : undefined
       const move = (step: number) => {
-        const next = rows[at < 0 ? (step > 0 ? 0 : rows.length - 1) : Math.max(0, Math.min(rows.length - 1, at + step))]
+        const next =
+          keyboard.beside(step) ??
+          rows[at < 0 ? (step > 0 ? 0 : rows.length - 1) : Math.max(0, Math.min(rows.length - 1, at + step))]
         if (!next) return
         next.focus()
         next.scrollIntoView({ block: 'nearest' })
@@ -1343,7 +1354,7 @@ export function App() {
       else if (!item) return
       else if (key === 'ArrowRight' && itemKey(item) !== shown) void toggleItem(item)
       else if ((key === 'ArrowLeft' || key === 'Escape') && itemKey(item) === shown) void toggleItem(item)
-      else if (key === 'r' && (waitsForYou(item) || readyRefs(item).length))
+      else if (key === 'r' && !isSnoozed(item, Date.now()) && (waitsForYou(item) || readyRefs(item).length))
         void snooze(item, snoozeChoices(Date.now())[0]!.until)
       else if (key === 'c' && item.chatId) void openChat(item)
       else return
@@ -1367,11 +1378,12 @@ export function App() {
 
   /**
    * While a hand is on the threads each row keeps its place, whatever it comes to say: the pointer rests on them, a
-   * field of theirs has the keyboard, or something is being pressed. An open card alone does not hold them: it stays where it is on screen (steady.ts).
+   * field of theirs has the keyboard, a key brought it there, or something is being pressed. An open card alone does not hold them: it stays where it is on screen (steady.ts).
    */
   const handOnThreads = (): boolean => {
     const on = document.activeElement as HTMLElement | null
-    return pointerOn.current || pressing.current || (!!on?.closest('.threads') && isTypedIn(on))
+    const inThreads = !!on?.closest('.threads') && (isTypedIn(on) || keyboard.keptRow() !== null)
+    return pointerOn.current || pressing.current || inThreads
   }
   /** The threads may take their places again: a hand went. */
   const letGo = () => tick((count) => count + 1)
@@ -1408,7 +1420,7 @@ export function App() {
   }, [])
   useEffect(() => {
     // by then the keyboard is where it went, which may be another field of theirs, and a press has done what it does
-    const left = () => setTimeout(() => orderHeld.current && letGo())
+    const left = () => setTimeout(() => (orderHeld.current || rowHeld.current) && letGo())
     const down = () => void (pressing.current = true)
     const up = () =>
       setTimeout(() => {
