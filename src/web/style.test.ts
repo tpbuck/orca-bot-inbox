@@ -272,3 +272,13 @@ test('the arrows under a picture stand in its centre, whatever the notes beside 
     /flex-shrink: 1; white-space: normal;/
   )
 })
+
+test('which picture of how many it is stands right after its name, marked or not, and a long name gives way to it', () => {
+  assert.match(block('.large-name:has(+ .tabular)'), /max-width: max-content;/)
+  assert.match(block('.large-name + .tabular'), /flex: none; margin-right: auto;/)
+  // the line over the picture, which comes with the marking, asks the same of a name that stood there without it
+  assert.match(
+    STYLES,
+    /\n {2}\.large-head:has\(\.large-says\) \.large-name, \.large-name:has\(\+ \.tabular\) \{ flex: 0 1 auto; max-width: 30%; \}/
+  )
+})
