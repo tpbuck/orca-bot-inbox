@@ -125,6 +125,8 @@ html { --head: 50px; scroll-padding-top: var(--head); }
 /* one line of whole parts: one without room wraps to a line that is not shown */
 .whose-said { display: flex; flex-wrap: wrap; min-width: 0; max-width: 100%; height: 20px; overflow: hidden; }
 .whose-part { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+.whose-part[data-left-out] { display: none; }
+.whose-more[data-more]::after { content: '…'; padding-left: 4px; }
 .whose.you .whose-said { padding: 0 9px; border-radius: 999px; background: var(--needs); color: #18181b; font-weight: 600; }
 .whose .room { min-width: 0; grid-template-columns: minmax(0, max-content); justify-items: end; }
 .whose .room::after { padding: 0 9px; font-weight: 600; }

@@ -382,7 +382,8 @@ test('the time a server was away is not counted for its bots, and is for those o
   await until(async () => (await worker!.request('board.latest')).unreached.length === 1, 'found not to answer')
   await later(3 * HOUR)
   assert.deepEqual(titles(), ['Garden Builder is silent: nudge it'])
-  assert.deepEqual(await counts(), all(1), 'the one on the server is not counted either')
+  // the `+`: a computer that does not answer may hold more
+  assert.deepEqual(await counts(), { ...all(1), bar: 'Bots 1+' }, 'the one on the server is not counted')
   serverAway(null)
   // the round that found it away may still be under way: the next one reads it
   await until(async () => !(await asleep(1_000)).unreached.length, 'answering again')

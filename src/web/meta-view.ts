@@ -59,7 +59,8 @@ export function WorkBadge({ item, quality }: { item: BotItem; quality: readonly 
 
 /**
  * Who has to act and what for, at the end of a row: a filled label when it is the person, plain words when it is not.
- * Where room is short, whole parts go from its end, so that what is left is not misread; the pointer has all of it.
+ * Where room is short, whole parts go, so that what is left is not misread, and `…` says so (cut-labels.ts); the
+ * pointer has all of it.
  * It keeps the room of the longest it may come to say by itself, so that nothing beside it moves.
  */
 export function Whose({ label, pictures = 0 }: { label: TurnLabel; pictures?: number }) {
@@ -67,7 +68,9 @@ export function Whose({ label, pictures = 0 }: { label: TurnLabel; pictures?: nu
   const [first, ...rest] = label.who === 'else' ? [label.text] : label.text.split(', ')
   const said = html`<span class="whose-said"
     ><span class="whose-part">${first}</span
-    >${rest.map((part) => html`<span class="whose-part">, ${part}</span>`)}</span
+    >${rest.map((part) => html`<span class=${`whose-part${part === label.stays ? ' stays' : ''}`}>, ${part}</span>`)}${
+      rest.length ? html`<span class="whose-more"></span>` : null
+    }</span
   >`
   return html`<span class=${`whose ${label.who}`} title=${label.tip}
     ><${PictureMark} count=${pictures} />${

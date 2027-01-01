@@ -50,6 +50,7 @@ import { isTypedIn, keyRows } from './keys'
 import { stillIn } from './files-view'
 import { useAimedPresses, useAtHand } from './at-hand'
 import { headBottom, useSteadyCards } from './steady'
+import { useCutLabels } from './cut-labels'
 import { cut, named, ToldBar, type Undo } from './told-view'
 import {
   GROUPS,
@@ -387,6 +388,7 @@ export function App() {
   const holdCards = useSteadyCards(asked)
   const atHand = useAtHand()
   useAimedPresses()
+  useCutLabels()
   /** The new questions of threads out of sight beside an open card, in words. */
   const [asksAway, setAsksAway] = useState<string | null>(null)
   /** Brings the first of them into view. */

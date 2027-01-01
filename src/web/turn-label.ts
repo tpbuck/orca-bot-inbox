@@ -22,6 +22,8 @@ export type TurnLabel = {
   tip: string
   /** All it may come to say by itself, a line each: it keeps the room of the longest, so that nothing beside it moves. */
   room?: string
+  /** The part of its text that is left out last where room is short. */
+  stays?: string
   /** What else there is to know of a thread, which asks nothing of anybody. */
   more?: string[]
 }
@@ -192,9 +194,10 @@ function yourLabel(view: ThreadView, heldOf: (item: BotItem) => Held, now: numbe
     : others.length
       ? strings.more(sum(others))
       : null
-  return own
+  const all = own
     ? { ...own, text: join(own.text, ofOthers, toNudge) }
     : questions(sum(asking), fresh(asking), view.merges, toNudge)
+  return toNudge ? { ...all, stays: toNudge } : all
 }
 
 /** The label of a thread: what it asks of the person, else that of the item that matters most. Its tip has every item. */
