@@ -64,6 +64,7 @@ import {
   MAX_THREADS,
   groupOf,
   inTurn,
+  isYourTurn,
   itemOnCard,
   mergesOf,
   needsYouNow,
@@ -112,6 +113,7 @@ export function Row({
   item,
   thread = null,
   group = null,
+  order,
   acts = null,
   room,
   now,
@@ -147,6 +149,8 @@ export function Row({
   thread?: ThreadView | null
   /** The group of the list this row is in. */
   group?: GroupKind | null
+  /** What orders this row among the others, as it is drawn now. */
+  order?: string | undefined
   /** What takes an answer back; on an open card also what changes its thread, or pins the item. */
   acts?: unknown
   /** The group whose room the item was raised in, by name. */
@@ -193,6 +197,7 @@ export function Row({
       class="item"
       data-key=${itemKey(item)}
       data-asks=${item.questionId ?? undefined}
+      data-order=${order}
       data-aimed=${thread ? undefined : 'open'}
       aria-expanded=${expanded}
       title=${`${item.number} ${item.title}${ask ? `\n${ask}` : ''}`}
@@ -271,6 +276,8 @@ type RowActions = {
   chatNote: (item: BotItem) => string | null
   foldsOpen: { key: ItemKey; open: FocusRequest['open']; seq: number } | null
   onToggle: (item: BotItem) => void
+  /** What orders a row among the others, as it is drawn now (keyboard.ts). */
+  order: (item: BotItem, thread: ThreadView | null) => string | undefined
   /** Makes a press act only on what the pointer was moved on (at-hand.ts). */
   atHand: ReturnType<typeof useAtHand>
   onOpenChat: (item: BotItem) => void
@@ -304,6 +311,7 @@ function rowOf(
     item=${item}
     thread=${thread}
     group=${group}
+    order=${actions.order(item, thread)}
     acts=${actions.acts(item, thread)}
     room=${roomNameOf(item, board)}
     colors=${board.colors}
@@ -416,6 +424,8 @@ export function App() {
   const drawnOrder = useRef<string[]>([])
   /** They were drawn in the order before, for a hand that was on them. */
   const orderHeld = useRef(false)
+  /** Whose turn each thread was as it took its place in that order. */
+  const drawnTurns = useRef(new Map<string, string>())
   // before the open card is held: what it leaves out changes how high a row is
   useCutLabels()
   const holdCards = useSteadyCards(asked)
@@ -427,12 +437,22 @@ export function App() {
   const showAway = useRef(() => {})
   const lookAway = useRef(() => {})
   useNotesKeyboard()
-  const keyboard = useKeyboard(asked)
-  useSettledKeys()
+  /** That the keyboard went on to another item by itself, in words, until the person goes on from there. */
+  const [keyboardWent, setKeyboardWent] = useState('')
+  const keyboard = useKeyboard(asked, (given) => setKeyboardWent(given ? wentOn(given) : ''))
+  useSettledKeys(keyboard.isGiven)
   const [board, setBoard] = useState<Board | null>(null)
   // time goes by between two reads, and a saved board may be days old: what counts by age or snooze goes by the clock
   const now = Date.now()
   const live = board && { ...board, loadedAt: now }
+  /** What each item was last called: one that closed is still to be named. */
+  const names = useRef(new Map<string, string>())
+  for (const item of board?.items ?? []) names.current.set(itemKey(item), `${item.number}, ${item.title}`)
+  const wentOn = ({ from, to }: { from: string; to: string }) => {
+    const nameOf = (key: string) => names.current.get(key) ?? ''
+    const isOver = !latest.current.board?.items.some((one) => itemKey(one) === from)
+    return t().panel.keyboardWent(isOver ? nameOf(from) : null, nameOf(to))
+  }
   const [, tick] = useState(0)
   useEffect(() => {
     const timer = setInterval(() => tick((count) => count + 1), CLOCK_EVERY_MS)
@@ -540,13 +560,12 @@ export function App() {
   const keptItem = keptSpot && board?.items.find((item) => itemKey(item) === keptKey)
   rowHeld.current =
     !!keptItem && (keptSpot.at !== keptItem.activityAt || keptSpot.kind !== groupOf(keptItem, live!, now))
-  const openSpot = listItem && (place.spot ?? held.get(itemKey(listItem)) ?? null)
-  const listed = live && listOf(live, place.filter, now, listItem && { key: itemKey(listItem), spot: openSpot }, held)
+  const listed = live && listOf(live, place.filter, now, listItem && { key: itemKey(listItem), spot: place.spot }, held)
   drawnSpots.current = new Map(
     listed?.groups.flatMap(({ kind, items }) =>
       items.map((item) => {
         const key = itemKey(item)
-        const at = (item === listItem ? openSpot : held.get(key))?.at ?? item.activityAt
+        const at = (item === listItem ? place.spot : held.get(key))?.at ?? item.activityAt
         return [key, { kind, at }] as const
       })
     )
@@ -1119,7 +1138,7 @@ export function App() {
 
   /** The element once the change it follows is drawn, with the keyboard if it may still move, the panel staying where it is. */
   const focusSoon = (find: () => HTMLElement | null | undefined, mayMove = keyboard.afterPress(), after = 100) =>
-    setTimeout(() => mayMove() && find()?.focus({ preventScroll: true }), after)
+    setTimeout(() => keyboard.give(find(), mayMove), after)
   const inCard = (thread: string, part: string) =>
     document.querySelector<HTMLElement>(`[data-thread="${CSS.escape(thread)}"] ${part}`)
   /** Changes the pinned threads, as the worker keeps them; the board with them, or null when it failed. */
@@ -1372,8 +1391,9 @@ export function App() {
       }
       const key = event.key.length === 1 ? event.key.toLowerCase() : event.key
       // arrows scroll the panel as usual until a card has the focus; J and K start from the top
-      if (key === 'j' || (key === 'ArrowDown' && at >= 0)) move(1)
-      else if (key === 'k' || (key === 'ArrowUp' && at >= 0)) move(-1)
+      const onRow = at >= 0 || keyboard.hasPlace()
+      if (key === 'j' || (key === 'ArrowDown' && onRow)) move(1)
+      else if (key === 'k' || (key === 'ArrowUp' && onRow)) move(-1)
       else if (key === '?') setKeysShown((shown) => !shown)
       else if (key === 'Escape' && keysShown) setKeysShown(false)
       else if (!item) return
@@ -1456,7 +1476,8 @@ export function App() {
     const up = () =>
       setTimeout(() => {
         pressing.current = false
-        if (orderHeld.current || rowHeld.current) letGo()
+        // drawn while it was pressed, a row that was left is held by this too
+        if (orderHeld.current) letGo()
       })
     const moved = ({ buttons }: PointerEvent) => void (buttons === 0 && pressing.current && up())
     document.addEventListener('focusout', left)
@@ -1641,6 +1662,11 @@ export function App() {
       }`
   }
   const actions: RowActions = {
+    order: (item, thread) => {
+      if (thread) return drawnTurns.current.get(thread.id)
+      const spot = drawnSpots.current.get(itemKey(item))
+      return spot && `${spot.kind} ${spot.at}`
+    },
     isOpen,
     atHand,
     labelOf,
@@ -1757,6 +1783,7 @@ export function App() {
   orderHeld.current = handOnThreads()
   const inOrder = inTurn(threads, orderHeld.current && drawnOrder.current.length ? drawnOrder.current : null)
   drawnOrder.current = board.reading?.length ? [] : inOrder.map((view) => view.id)
+  if (!orderHeld.current) drawnTurns.current = new Map(threads.map((view) => [view.id, String(isYourTurn(view))]))
   const { filter } = place
   const list = t().list
   const filtered = isOn(filter)
@@ -1852,6 +1879,7 @@ export function App() {
         ${asksAway ? html`<button class="asks-away" title=${asksAway} onClick=${() => showAway.current()}>${asksAway}</button>` : null}
         <${StatusLine} status=${status} open=${statusOpen} onToggle=${() => setStatusOpen(!statusOpen)} />
         <${ToldBar} told=${toldNow} />
+        <p class="visually-hidden keyboard-went" role="status" aria-live="polite">${keyboardWent}</p>
       </div>
       <div class="header-tools">
         <button
