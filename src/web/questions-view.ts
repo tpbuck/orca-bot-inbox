@@ -17,7 +17,7 @@ import { Icon } from './icon'
 import { answerField } from './keyboard'
 import { hasKeys, inView, isTypedIn } from './keys'
 import { InlineOrTable } from './markdown-view'
-import { SmallPictures } from './pictures-view'
+import { QuestionPictures, SmallPictures } from './pictures-view'
 
 /** The replies a question lists before it points to the chat for the rest. */
 export const MAX_REPLIES = 5
@@ -287,9 +287,10 @@ export function Questions({
     }
   </div>`
 
+  const picturesOf = (part: QuestionPart) => detail.pictures.filter(({ id }) => part.pictures.includes(id))
   const explained = (part: QuestionPart, index: number) => {
     const brief = briefOf(part)
-    const pictures = detail.pictures.filter(({ id }) => part.pictures.includes(id))
+    const pictures = picturesOf(part)
     const files = detail.files.attached.filter(({ id }) => part.files.includes(id))
     return html`<${BriefWhy} brief=${brief} />
       <div class="why-first">
@@ -314,6 +315,7 @@ export function Questions({
   /** What can wait of the question: a way to it beside the card, else opened under its choices. */
   const later = (part: QuestionPart, index: number) => {
     const open = laterOpen.includes(names[index]!)
+    const pictures = picturesOf(part)
     if (here.beside)
       return html`<button class="act more" onClick=${() => here.onGo(index)}>${strings.toDetails(index + 1)} →</button>`
     return html`<button
@@ -323,7 +325,14 @@ export function Questions({
       >
         <span class="chevron"><${Icon} name="chevron" size=${12} /></span>${strings.toDetails(index + 1)}
       </button>
-      ${open ? html`<div class="later"><${PartLater} item=${item} detail=${detail} part=${part} onFile=${onFile} /></div>` : null}`
+      ${
+        open
+          ? html`<div class="later">
+              ${pictures.length ? html`<${QuestionPictures} item=${item} pictures=${pictures} />` : null}
+              <${PartLater} item=${item} detail=${detail} part=${part} onFile=${onFile} />
+            </div>`
+          : null
+      }`
   }
 
   const ownInput = (index: number) => {
