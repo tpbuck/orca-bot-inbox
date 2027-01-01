@@ -120,38 +120,82 @@ test('an answer that waited for its turn leaves only while the panel waits, howe
     })
 })
 
-test('an answer held up by notes that leave before it is given up before the panel does, and never leaves after', async () => {
+const AT = { number: 7, bot: BOT, server: null }
+const answer = (reply: string) =>
+  worker!.request('item.answer', { ...AT, asked: 'e1', answers: [{ question: ASK, reply }] })
+const LATE = {
+  sent: false,
+  reason: `Nothing was sent to ${BOT}: it took longer than ${ANSWER_LEAVES_MS / 1000} s. Try again`
+}
+const pause = (ms: number) => new Promise((done) => setTimeout(done, ms))
+/** The worker, whose mail leaves only once what this gives is called. */
+async function startHeld(): Promise<() => void> {
   listBots([{ name: BOT }])
   listItems(BOT, [row])
   showsItem(7, row, 'here', [event(1)])
   worker = await startWorker({ settings: { language: 'en' }, soonLeft: true })
   await readThrough(worker)
-  const { setTimeout: wait } = globalThis
-  // the time an answer has is over at once
-  globalThis.setTimeout = ((run: () => void, ms?: number) =>
-    wait(run, ms === ANSWER_LEAVES_MS ? 50 : ms)) as typeof setTimeout
-  const pause = (ms: number) => new Promise((done) => wait(done, ms))
-  const at = { number: 7, bot: BOT, server: null }
   const hold = join(process.env.HOME!, 'hold')
   writeFileSync(hold, '')
   answersAs('case "$*" in "orchestration send"*) while [ -f hold ]; do sleep 0.05; done ;; esac')
-  await worker.request('item.notes', { ...at, id: 's1', question: note.question, notes: [note] })
-  const stateNow = async () => (await worker!.request('board.latest')).sendings?.[0]?.state
-  for (let tries = 0; tries < 400 && (await stateNow()) !== 'sending'; tries++) await pause(25)
-  const answer = (reply: string) =>
-    worker!.request('item.answer', { ...at, asked: 'e1', answers: [{ question: ASK, reply }] })
-  assert.deepEqual(await answer('Left'), {
-    sent: false,
-    reason: `Nothing was sent to ${BOT}: it took longer than ${ANSWER_LEAVES_MS / 1000} s. Try again`
-  })
-  assert.equal(await stateNow(), 'sending', 'it did not wait for the notes')
-  globalThis.setTimeout = wait
+  return () => rmSync(hold)
+}
+/** The time an answer has is over this soon; gives what puts the real time back. */
+function leavesWithin(soon: number): () => void {
+  const { setTimeout: wait } = globalThis
+  globalThis.setTimeout = ((run: () => void, ms?: number) =>
+    wait(run, ms === ANSWER_LEAVES_MS ? soon : ms)) as typeof setTimeout
+  return () => (globalThis.setTimeout = wait)
+}
+const notesNow = async () => (await worker!.request('board.latest')).sendings?.[0]?.state
+/** A note whose mail is on its way, and held up. */
+async function noteLeaving(): Promise<void> {
+  await worker!.request('item.notes', { ...AT, id: 's1', question: note.question, notes: [note] })
+  for (let tries = 0; tries < 400 && (await notesNow()) !== 'sending'; tries++) await pause(25)
+  assert.equal(await notesNow(), 'sending')
+}
+
+test('an answer held up by notes that leave before it is given up before the panel does, and never leaves after', async () => {
+  const letGo = await startHeld()
+  await noteLeaving()
+  const inFull = leavesWithin(50)
+  assert.deepEqual(await answer('Left'), LATE)
+  assert.equal(await notesNow(), 'sending', 'it did not wait for the notes')
+  inFull()
   // the mail of the notes goes on; the next answer leaves after whatever was to leave before it
-  rmSync(hold)
+  letGo()
   assert.equal((await answer('Right')).sent, true)
   const mails = sentMail()
   assert.equal(mails.length, 2)
   assert.match(mails[0]!, /Wider here/)
   assert.match(mails[1]!, /Right/)
   assert.ok(!mails[1]!.includes('Left'))
+})
+
+test('an answer whose turn came in time is not given up while its mail leaves', async () => {
+  const letGo = await startHeld()
+  const inFull = leavesWithin(300)
+  const sending = answer('Left')
+  await pause(900)
+  letGo()
+  assert.equal((await sending).sent, true)
+  inFull()
+  assert.equal(sentMail().length, 1)
+})
+
+test('the time an answer has is counted from its press, not from its turn', async () => {
+  const letGo = await startHeld()
+  await noteLeaving()
+  const sending = answer('Left')
+  await pause(50)
+  const { now: realNow } = performance
+  // the computer is busy: its turn comes before the timer could give it up
+  performance.now = () => realNow.call(performance) + ANSWER_LEAVES_MS
+  try {
+    letGo()
+    assert.deepEqual(await sending, LATE)
+  } finally {
+    performance.now = realNow
+  }
+  assert.equal(sentMail().length, 1, 'only the one of the notes')
 })

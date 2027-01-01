@@ -121,3 +121,214 @@ test(
     )
   )
 )
+
+const ANEW = { question: 'And the fence?', questionId: 'q1b' }
+const snoozes = ({ asked }: Panel) => asked.filter(({ name }) => name === 'item.snooze').map(({ input }) => input)
+
+test(
+  'a card that missed a new question is read again with the next list: it asks the new one then',
+  inEnglish(async () => {
+    let unread: string | null = null
+    await panel(
+      [ask(1)],
+      [],
+      async (on) => {
+        unread = BUSY
+        await on.change([ask(1, ANEW)])
+        assert.deepEqual(words(on.root, '.detail .q'), ['Ask 1?'])
+        unread = null
+        await on.change([ask(1, ANEW)])
+        assert.deepEqual(lines(on.root), [])
+        assert.deepEqual(words(on.root, '.detail .q'), ['And the fence?'])
+      },
+      {},
+      undefined,
+      { opened: 1, itemUnread: () => unread }
+    )
+  })
+)
+
+test(
+  'words typed for the old question stay on the card once the new one could be read',
+  inEnglish(async () => {
+    let unread: string | null = null
+    await panel(
+      [ask(1)],
+      [],
+      async (on) => {
+        field(on).focus()
+        await on.type('After the rain')
+        unread = BUSY
+        await on.change([ask(1, ANEW)])
+        unread = null
+        await on.change([ask(1, ANEW)])
+        assert.deepEqual(lines(on.root), [])
+        assert.equal(field(on).attributes.value, 'After the rain')
+        assert.match(words(on.root, '.replaced').join(' '), /asks something else now/)
+      },
+      {},
+      undefined,
+      { opened: 1, itemUnread: () => unread }
+    )
+  })
+)
+
+test(
+  'a card that can’t be read is tried once with each list, however often the board is sent again',
+  inEnglish(async () => {
+    let unread: string | null = null
+    await panel(
+      [ask(1)],
+      [],
+      async (on) => {
+        unread = BUSY
+        await on.change([ask(1, ANEW)])
+        const before = shows(on)
+        for (let times = 0; times < 4; times++) await on.change([ask(1, ANEW)])
+        await on.settle(5_000)
+        assert.equal(shows(on), before)
+      },
+      {},
+      undefined,
+      // every board tells of the same read of the bots
+      { opened: 1, itemUnread: () => unread, readAt: Date.now() }
+    )
+  })
+)
+
+test(
+  'an item is read once at a time: what is asked for meanwhile is one read after it',
+  inEnglish(async () => {
+    let goOn = () => {}
+    let takes: Promise<void> | undefined
+    await panel(
+      [ask(1)],
+      [],
+      async (on) => {
+        const before = shows(on)
+        takes = new Promise((done) => (goOn = done))
+        let underWay = 0
+        for (const questionId of ['q1b', 'q1c', 'q1d']) {
+          await on.change([ask(1, { ...ANEW, questionId })])
+          underWay = Math.max(underWay, shows(on) - before)
+        }
+        assert.equal(underWay, 0, 'the first is still waited for')
+        takes = undefined
+        goOn()
+        await on.settle(200)
+        assert.equal(shows(on), before + 2)
+      },
+      {},
+      undefined,
+      { opened: 1, itemReads: () => takes }
+    )
+  })
+)
+
+test(
+  'a card whose answer was refused, as its bot asks something else, is read again at once',
+  inEnglish(async () => {
+    let unread: string | null = null
+    await panel(
+      [ask(1)],
+      [],
+      async (on) => {
+        unread = BUSY
+        await on.change([ask(1, ANEW)])
+        unread = null
+        await on.press('Yes')
+        await on.settle(5_000)
+        assert.equal(sent(on.asked).length, 1)
+        assert.deepEqual(lines(on.root), [])
+        assert.match(words(on.root, '.note.error').join(' '), /asks something else/)
+        assert.match(words(on.root, '.replaced').join(' '), /asks something else now/)
+        await on.press('Show the new questions')
+        assert.deepEqual(words(on.root, '.detail .q'), ['And the fence?'])
+      },
+      {},
+      undefined,
+      {
+        opened: 1,
+        itemUnread: () => unread,
+        refuses: () => `${BOT} asks something else now: nothing was sent`,
+        readAt: Date.now()
+      }
+    )
+  })
+)
+
+const tomorrow = async (on: Panel) => {
+  await on.press('Snooze until…')
+  on.root.all('.menu button')[0]!.press()
+  await on.settle()
+}
+test(
+  'a snooze from a card that shows an older question than the bot asks is refused, and the card read again',
+  inEnglish(async () => {
+    let unread: string | null = null
+    await panel(
+      [ask(1)],
+      [],
+      async (on) => {
+        unread = BUSY
+        await on.change([ask(1, ANEW)])
+        unread = null
+        await tomorrow(on)
+        assert.deepEqual(snoozes(on), [])
+        assert.match(
+          words(on.root, '.note.error').join(' '),
+          new RegExp(`${BOT} asks something else now: nothing was snoozed`)
+        )
+        await on.settle()
+        assert.deepEqual(words(on.root, '.detail .q'), ['And the fence?'])
+        await tomorrow(on)
+        assert.deepEqual(
+          snoozes(on).map((one) => (one as { asked: string }).asked),
+          ['q1b']
+        )
+      },
+      {},
+      undefined,
+      { opened: 1, itemUnread: () => unread, readAt: Date.now() }
+    )
+  })
+)
+
+test(
+  'a snooze beside words for the question before is refused too: the new one is not on the card yet',
+  inEnglish(() =>
+    panel(
+      [ask(1)],
+      [],
+      async (on) => {
+        field(on).focus()
+        await on.type('After the rain')
+        await on.change([ask(1, ANEW)])
+        assert.equal(words(on.root, '.replaced').length, 1)
+        await tomorrow(on)
+        assert.deepEqual(snoozes(on), [])
+        assert.equal(field(on).attributes.value, 'After the rain')
+        await on.press('Show the new questions')
+        await tomorrow(on)
+        assert.equal(snoozes(on).length, 1)
+      },
+      {},
+      undefined,
+      { opened: 1 }
+    )
+  )
+)
+
+test(
+  'a snooze from the row is of the question the row names',
+  inEnglish(() =>
+    panel([ask(1), ask(2)], [], async (on) => {
+      await on.change([ask(1, ANEW), ask(2)])
+      await on.press('Snooze until tomorrow, 9 AM')
+      assert.deepEqual(
+        snoozes(on).map((one) => (one as { asked: string }).asked),
+        ['q1b']
+      )
+    })
+  )
+)

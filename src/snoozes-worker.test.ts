@@ -182,3 +182,41 @@ test('snoozing again after a new question holds, and a computer that does not an
   assert.equal((await later()).items[0]!.snoozedUntil, START + 3 * DAY)
   assert.equal(bar(), 'Bots 0')
 })
+
+/** A snooze of the question with that event, as the card or the row it was pressed on shows it. */
+const snoozeOf = (asked: string | null, until: number | null = START + 3 * DAY) =>
+  worker!.request('item.snooze', { number: 7, bot: BOT, until, asked })
+
+test('a snooze of another question than the item asks sets nothing aside', async () => {
+  listBots([{ name: BOT }])
+  nowIs(asks({ event: 'ask-2', words: 'Which size?' }))
+  await start()
+  for (const asked of ['ask-1', null])
+    await assert.rejects(snoozeOf(asked), /^Error: Garden Builder asks something else now: nothing was snoozed$/)
+  const board = await worker!.request('board.latest')
+  assert.equal(board.items[0]!.snoozedUntil, null)
+  assert.deepEqual(stored('snoozes'), {})
+  assert.equal((await snoozeOf('ask-2')).items[0]!.snoozedUntil, START + 3 * DAY)
+  // brought back, whatever was asked then
+  assert.equal((await snoozeOf('ask-1', null)).items[0]!.snoozedUntil, null)
+})
+
+test('a snooze of a question the card knows before the list does holds', async () => {
+  listBots([{ name: BOT }])
+  nowIs(asks())
+  await start()
+  nowIs(asks({ event: 'ask-2', words: 'Which size?' }))
+  const board = await snoozeOf('ask-2')
+  assert.equal(board.items[0]!.questionId, 'ask-2')
+  assert.equal(board.items[0]!.snoozedUntil, START + 3 * DAY)
+  assert.equal((await later()).items[0]!.snoozedUntil, START + 3 * DAY)
+})
+
+test('a question asked since the list was read is not set aside by a snooze of the one before', async () => {
+  listBots([{ name: BOT }])
+  nowIs(asks())
+  await start()
+  nowIs(asks({ event: 'ask-2', words: 'Which size?' }))
+  await snoozeOf('ask-1')
+  assert.equal((await later()).items[0]!.snoozedUntil, null)
+})

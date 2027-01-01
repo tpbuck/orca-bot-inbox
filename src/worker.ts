@@ -1750,9 +1750,17 @@ export default function activate(orca: OrcaWorkerApi): void {
     merging = next.catch(() => undefined)
     return next
   })
-  orca.panels.handle('item.snooze', async ({ number, bot, until }) => {
-    const now = Date.now()
+  orca.panels.handle('item.snooze', async ({ number, bot, until, asked: about }) => {
     const key = itemKey({ bot, number })
+    /** The item asks something the person did not have on screen: that must not be set aside. */
+    const asksElse = () => {
+      const question = latest?.items.find((item) => itemKey(item) === key)?.questionId ?? null
+      return until !== null && about !== undefined && question !== null && question !== about
+    }
+    // a card may know of a question before the list does
+    if (asksElse()) await read()
+    if (asksElse()) throw new Error(t().notSnoozedAsksElse(bot))
+    const now = Date.now()
     // as the panel shows it: a question that came since is a new one
     const shownAs = latest?.items.find((item) => itemKey(item) === key)
     const listed = latestRead?.items.find((item) => itemKey(item) === key)

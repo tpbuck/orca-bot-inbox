@@ -612,6 +612,7 @@ const en = {
   anotherItem: 'the rest is of another item',
   newestLeftOut: 'Orca left out its newest events',
   asksSomethingElse: (bot: string) => `${bot} asks something else now: nothing was sent`,
+  notSnoozedAsksElse: (bot: string) => `${bot} asks something else now: nothing was snoozed`,
   toMerge: (count: number) => `${count} of them to merge`,
   /** Of the items that wait, how many more, or how many, may turn out to be ready to merge. */
   mayMerge: (count: number, more: boolean) => `checking whether ${count} ${more ? 'more' : 'of them'} can be merged`,
@@ -1505,6 +1506,7 @@ const fr: Strings = {
   anotherItem: "la suite est celle d'un autre élément",
   newestLeftOut: 'Orca a omis ses événements les plus récents',
   asksSomethingElse: (bot) => `${bot} demande autre chose maintenant : rien n'a été envoyé`,
+  notSnoozedAsksElse: (bot) => `${bot} demande autre chose maintenant : rien n'a été reporté`,
   toMerge: (count) => `dont ${count} à fusionner`,
   mayMerge: (count, more) => `${count} ${more ? 'de plus ' : ''}peut-être à fusionner, vérification en cours`,
   mergeUnread: (count) => `${count} peut-être à fusionner, vérification impossible`,
@@ -2366,6 +2368,7 @@ const ko: Strings = {
   anotherItem: '나머지는 다른 항목의 기록입니다',
   newestLeftOut: 'Orca가 최신 기록을 빠뜨렸습니다',
   asksSomethingElse: (bot) => `${bot}에서 이제 다른 질문을 합니다. 아무것도 보내지 않았습니다.`,
+  notSnoozedAsksElse: (bot) => `${bot}에서 이제 다른 질문을 합니다. 아무것도 미루지 않았습니다.`,
   toMerge: (count) => `그중 병합할 항목 ${count}개`,
   mayMerge: (count, more) => `병합할 수 있는지 확인 중인 항목 ${more ? '추가 ' : ''}${count}개`,
   mergeUnread: (count) => `병합할 수 있는지 확인하지 못한 항목 ${count}개`,

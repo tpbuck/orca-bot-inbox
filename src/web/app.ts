@@ -569,7 +569,7 @@ export function App() {
       // an open card keeps its detail while it is read again; the others are read when they open
       const shown = latest.current.openKey
       setDetails((all) => detailsAfterBoardRead(all, next.items, shown))
-      for (const item of next.items) if (itemKey(item) === shown) void readDetail(item)
+      for (const item of next.items) if (itemKey(item) === shown) void readDetail(item, next)
       setError(null)
     } catch (failure) {
       if (attempt < FIRST_READ_RETRIES) {
@@ -831,7 +831,12 @@ export function App() {
         { timeoutMs: ANSWER_WAIT_MS }
       )
       holdCards()
-      if (!answer.sent) return refused(answer.reason ?? t().panel.notSent)
+      if (!answer.sent) {
+        refused(answer.reason ?? t().panel.notSent)
+        // the bot may ask something else by now, which the card is to show
+        if (latest.current.openKey === key) void readDetail(item)
+        return
+      }
       const ofNotes = answer.notes ?? { went: [], stayed: [] }
       notes.withAnswer.left(key, ofNotes)
       setState(key, 'sent')
@@ -902,6 +907,11 @@ export function App() {
   // a card found open is read as one just opened, and one whose bot asks something else is read again. That question
   // is seen once the person does something with it: the card may have been left open with nobody there
   const readFor = useRef<Record<ItemKey, string | null>>({})
+  /** The items being read, each with the one to read right after, where that was asked for meanwhile. */
+  const reading = useRef<Record<ItemKey, { next: BotItem | null }>>({})
+  /** With which read of its bot each item was last read: one that can't be read is tried once with each. */
+  const readWith = useRef<Record<ItemKey, number | undefined>>({})
+  const listedAt = (item: BotItem, of: Board | null) => of?.readAt?.[item.bot] ?? of?.loadedAt
   useEffect(() => {
     for (const item of board?.items ?? []) {
       const key = itemKey(item)
@@ -911,9 +921,11 @@ export function App() {
       const state = details[key]
       const stale =
         state?.status === 'ready' &&
-        item.questionId !== null &&
-        state.detail.questionId !== item.questionId &&
-        readFor.current[key] !== item.questionId
+        (state.unread === undefined
+          ? item.questionId !== null &&
+            state.detail.questionId !== item.questionId &&
+            readFor.current[key] !== item.questionId
+          : !reading.current[key] && readWith.current[key] !== listedAt(item, board))
       if (state && !stale) {
         if (pressed.current !== key || state.status === 'loading') continue
         pressed.current = null
@@ -925,8 +937,17 @@ export function App() {
     }
   }, [board, details, openKey])
 
-  async function readDetail(item: BotItem): Promise<void> {
+  /** Reads what the item's card shows; one read at a time for an item, and one more after it when asked meanwhile. */
+  async function readDetail(item: BotItem, listed: Board | null = latest.current.board): Promise<void> {
     const key = itemKey(item)
+    const underWay = reading.current[key]
+    if (underWay) {
+      underWay.next = item
+      return
+    }
+    const own: { next: BotItem | null } = { next: null }
+    reading.current[key] = own
+    readWith.current[key] = listedAt(item, listed)
     setDetails((all) => detailsReading(all, key))
     try {
       const detail = await orca.plugin.request('item.show', {
@@ -944,8 +965,12 @@ export function App() {
       setDetails((all) => ({ ...all, [key]: { status: 'ready', detail } }))
     } catch (failure) {
       const reason = failure instanceof Error ? failure.message : String(failure)
+      // not read for what it asks now: that is tried again with the next list
+      delete readFor.current[key]
       setDetails((all) => detailsUnread(all, key, reason))
     }
+    delete reading.current[key]
+    if (own.next) await readDetail(own.next)
   }
 
   async function openChat(item: BotItem): Promise<void> {
@@ -1087,10 +1112,24 @@ export function App() {
   async function snooze(item: BotItem, until: number | null): Promise<void> {
     const key = itemKey(item)
     const before = board?.snoozedHere.includes(key) ? item.snoozedUntil : null
+    const state = details[key]
+    const onCard = isOpen(item) && state?.status === 'ready' ? asksOn(drafts[key], state.detail) : null
+    // what it is about: the question on the open card, else the one its row names
+    const asked = onCard ? onCard.question : item.questionId
+    if (
+      until !== null &&
+      item.questionId !== null &&
+      asked !== item.questionId &&
+      (onCard?.replaced || (state?.status === 'ready' && state.unread !== undefined))
+    ) {
+      // the question of now is not on the card: set aside, it would not have been seen
+      setOpenNote({ key, text: t().notSnoozedAsksElse(item.bot) })
+      return readDetail(item)
+    }
     // from its row it was not opened: a new question is still new when it comes back
     if (until !== null && isOpen(item)) sawCard(item)
     try {
-      setBoard(await orca.plugin.request('item.snooze', { number: item.number, bot: item.bot, until }))
+      setBoard(await orca.plugin.request('item.snooze', { number: item.number, bot: item.bot, until, asked }))
       // set aside, it leaves its group: fold it rather than keep it there
       if (until === null) return tell(key, t().told.awake(cut(item.title)))
       fold(key)

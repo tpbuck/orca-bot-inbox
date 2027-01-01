@@ -99,6 +99,8 @@ export type World = {
   itemUnread?: () => string | null
   /** Until when the reads of an item take. */
   itemsRead?: Promise<void>
+  /** The same, asked at each of them. */
+  itemReads?: () => Promise<void> | undefined
   /** Until when an answer takes to leave. */
   answersTake?: Promise<void>
   /** Until when a merge is under way. */
@@ -158,6 +160,7 @@ export async function panel(
     files = () => ({ state: 'waiting' }),
     itemUnread = () => null,
     itemsRead,
+    itemReads,
     answersTake,
     mergeTakes,
     boardRead,
@@ -319,6 +322,7 @@ export async function panel(
     results: {
       'plugin.request': async ({ name, input, timeoutMs }: { name: string; input: unknown; timeoutMs?: number }) => {
         if (name === 'item.show') await itemsRead
+        if (name === 'item.show') await itemReads?.()
         const unread = name === 'item.show' ? itemUnread() : null
         if (unread !== null) throw new Error(unread)
         if (name === 'board.load') await boardRead?.()
