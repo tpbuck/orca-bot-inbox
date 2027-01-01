@@ -500,3 +500,25 @@ export const part = (fields: Partial<QuestionPart> = {}): QuestionPart => ({
   files: [],
   ...fields
 })
+
+/** An item whose pull request can be merged from its card, and what GitHub says of that one. */
+export const toMerge = (number: number, fields: Partial<BotItem> = {}) => {
+  const pr = { repo: 'example/garden-app', number: 42 }
+  return {
+    item: ask(number, {
+      prs: [{ ...pr, url: 'https://github.com/example/garden-app/pull/42', title: null, state: 'open', checks: null }],
+      saidReady: ['example/garden-app#42'],
+      ...fields
+    }),
+    quality: {
+      [`${BOT}#${number}`]: [
+        {
+          ...pr,
+          state: 'none' as const,
+          checks: [],
+          merge: { base: 'main', head: 'abc', mergeable: 'MERGEABLE' as const, changesRequested: false }
+        }
+      ]
+    }
+  }
+}

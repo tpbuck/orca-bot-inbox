@@ -347,6 +347,20 @@ for (const held of [false, true])
   )
 
 test(
+  'Enter held for longer than any key waits does not send words to a new question that has only a field',
+  replaced([{ question: 'Which red?', replies: [] }], async (on, asksNext) => {
+    await inField(on, asksNext)
+    await on.type('After the rain', field(on))
+    await twice(on, 'Enter', () => field(on), true)
+    await on.settle(A_MOMENT)
+    await strike(on, 'Enter', true)
+    await on.settle(LEAVES)
+    assert.equal(asksNow(on), 'Which red?')
+    assert.deepEqual(repliesSent(on.asked), [])
+  })
+)
+
+test(
   'Enter pressed twice does not send words to a new question that has only a field',
   replaced([{ question: 'Which red?', replies: [] }], async (on, asksNext) => {
     await inField(on, asksNext)
