@@ -821,7 +821,7 @@ li:hover:not([data-at-hand]) > .line-acts > .icon-button:not(:focus-visible)::af
 [data-aimed][data-refused]:hover:not([data-at-hand]) { opacity: .5; outline: 2px dashed var(--ring); outline-offset: -2px; cursor: not-allowed; }
 /* a row stays readable under the pointer, and shows a key that came too soon for what it is about now */
 .item[data-aimed][data-refused]:hover:not([data-at-hand]) { opacity: 1; }
-[data-key-refused] { outline: 2px dashed var(--ring); outline-offset: -2px; }
+[data-key-refused], [data-too-soon] { outline: 2px dashed var(--ring); outline-offset: -2px; }
 .row-undo.gone { border-color: transparent; color: var(--sent-ink); cursor: default; }
 .row-undo.gone:hover { background: var(--surface); }
 .icon-button.send { position: relative; color: var(--fg); }

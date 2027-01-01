@@ -6,6 +6,7 @@
 // top or the end goes again once nobody needs it.
 import { useEffect, useLayoutEffect, useRef } from '../vendor/preact.mjs'
 import { keyRows } from './keys'
+import { TREMBLE_PX } from './at-hand'
 import { isTypedIn } from './keys'
 import type { Room } from './layout'
 import { isListScroll, listScroller, scrollerTop, listViewTop } from './sides'
@@ -21,17 +22,26 @@ const EDGE_PX = 8
 const BY_HAND_MS = 100
 /** For how long the hand has to be still before added room goes, and a press after that is no longer one on its way. */
 const STILL_MS = 600
-/** What says that the hand is not still, or that it left the left side. */
-const STIRS = [
-  ...['pointermove', 'pointerout', 'pointerdown', 'pointerup', 'pointercancel', 'wheel'],
-  ...['keydown', 'keyup', 'focusin', 'focusout']
-]
-/** Whether the person is on the left side: the pointer rests there, or they type there. Nothing there may move then. */
-const isOnLeft = () => {
+/** What only a hand does: where the keyboard is changes with what is drawn too, and is no sign of one. */
+const ACTS = ['pointerdown', 'pointerup', 'pointercancel', 'wheel', 'keydown', 'keyup']
+/** A browser says these too when only what is under the pointer changed. */
+const MOVES = ['pointermove', 'pointerout']
+/** These take an answer back, for a few seconds only. */
+const UNDO = '.row-undo, [data-aimed^="undo"]'
+/**
+ * Whether nothing on the left side may move: the pointer rests there, the person types there, or an answer can be taken
+ * back there, for which the time runs out.
+ */
+const isNeeded = () => {
   const on = document.activeElement as HTMLElement | null
   const types = document.hasFocus() && !!on?.closest('.left-side') && isTypedIn(on)
-  return types || !!document.querySelector('.left-side:hover')
+  return (
+    types || !!document.querySelector('.left-side:hover') || !!document.querySelector('.left-side')?.querySelector(UNDO)
+  )
 }
+/** On what a press shows that it came too soon. */
+const TOO_SOON = 'data-too-soon'
+const BUTTONS = 'button, a, label, summary, select, textarea'
 
 /**
  * How a card that moved by that many px is put back: the page is scrolled along, and where that is at its start, a gap
@@ -191,34 +201,62 @@ export function useSteadyCards(asked: { current: number }, room: Room): () => vo
     clearTimeout(untilStill.current)
     untilStill.current = setTimeout(() => {
       untilStill.current = undefined
-      if (!isHeld.current && !isOnLeft()) closeRoom()
+      if (!isHeld.current && !isNeeded()) closeRoom()
     }, STILL_MS)
   }
   useEffect(() => {
-    const stirred = (event: Event) => {
-      const { buttons } = event as PointerEvent
+    const at = { x: NaN, y: NaN }
+    const acted = ({ buttons }: Event & { buttons?: number }) => {
       if (buttons !== undefined) isHeld.current = buttons > 0
       closeOnceStill()
+    }
+    const stirred = (event: Event) => {
+      const { clientX: x, clientY: y } = event as PointerEvent
+      if (x === at.x && y === at.y) return
+      Object.assign(at, { x, y })
+      acted(event)
     }
     const hidden = () => {
       if (document.visibilityState === 'hidden') closeRoom()
     }
-    // aimed at what stood there before the room went
+    /** Whether the button went down before the person can have seen that the room went, and what it was kept from. */
+    let isTooSoon = false
+    let kept: { on: Element | null; x: number; y: number } | null = null
+    const unmark = () => {
+      kept?.on?.removeAttribute(TOO_SOON)
+      kept = null
+    }
+    const down = ({ target }: PointerEvent) => {
+      unmark()
+      const on = target as Element
+      isTooSoon = untilAimed.current !== undefined && !!on.closest('.left-side') && !on.closest(UNDO)
+    }
     const pressed = (event: MouseEvent) => {
-      if (!untilAimed.current || !event.detail || !(event.target as Element).closest('.left-side')) return
+      // a key on a button is a click without a count
+      if (!isTooSoon || !event.detail) return
       event.preventDefault()
       event.stopPropagation()
+      kept = { on: (event.target as Element).closest(BUTTONS), x: event.clientX, y: event.clientY }
+      kept.on?.setAttribute(TOO_SOON, '')
     }
-    STIRS.forEach((type) => document.addEventListener(type, stirred, { passive: true, capture: true }))
-    globalThis.addEventListener('blur', closeOnceStill)
+    const wentOn = ({ clientX, clientY }: PointerEvent) => {
+      if (kept && Math.hypot(clientX - kept.x, clientY - kept.y) > TREMBLE_PX) unmark()
+    }
+    const early = { passive: true, capture: true }
+    ACTS.forEach((type) => document.addEventListener(type, acted, early))
+    MOVES.forEach((type) => document.addEventListener(type, stirred, early))
     document.addEventListener('visibilitychange', hidden)
+    document.addEventListener('pointerdown', down, true)
+    document.addEventListener('pointermove', wentOn)
     document.addEventListener('click', pressed, true)
     return () => {
       clearTimeout(untilStill.current)
       clearTimeout(untilAimed.current)
-      STIRS.forEach((type) => document.removeEventListener(type, stirred, true))
-      globalThis.removeEventListener('blur', closeOnceStill)
+      ACTS.forEach((type) => document.removeEventListener(type, acted, true))
+      MOVES.forEach((type) => document.removeEventListener(type, stirred, true))
       document.removeEventListener('visibilitychange', hidden)
+      document.removeEventListener('pointerdown', down, true)
+      document.removeEventListener('pointermove', wentOn)
       document.removeEventListener('click', pressed, true)
     }
   }, [])
@@ -237,11 +275,17 @@ export function useSteadyCards(asked: { current: number }, room: Room): () => vo
   }
   useLayoutEffect(() => {
     const was = last.current
+    const roomNow = () => [...added.current.values()].reduce((all, { px }) => all + px, 0)
+    const had = roomNow()
     last.current = { room, width: globalThis.innerWidth, place: null }
     hold(was.room === room ? null : was)
     last.current.place = placeInView()
-    // an open card may be read: it moves only after the person did something
-    const isRead = document.hasFocus() && !!document.querySelector(CARD)
+    // an open card may be read, wherever the keyboard is: it moves only after the person did something since
+    const isRead = !!document.querySelector(CARD)
+    if (isRead && !byHand && roomNow() > had) {
+      clearTimeout(untilStill.current)
+      untilStill.current = undefined
+    }
     if (added.current.size && !untilStill.current && !isRead) closeOnceStill()
   })
   const hold = (other: { place: PlaceInView | null } | null) => {

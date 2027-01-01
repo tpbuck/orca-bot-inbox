@@ -7,7 +7,7 @@ import { isTypedIn } from './keys'
 import { isListScroll } from './sides'
 
 /** A hand on the mouse trembles by this many px: it has not moved to the row that slid under the pointer. */
-const TREMBLE_PX = 4
+export const TREMBLE_PX = 4
 const MARK = 'data-at-hand'
 /** What only opens an item: brought under the pointer by the wheel, it takes a press too. An answer does not. */
 const OPENS = '.item'

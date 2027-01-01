@@ -52,8 +52,10 @@ const withRoom = (width: number, check: (room: Room) => Promise<void>, { scrolle
           await on.change([ask(1), ask(2, { title: 'Moved up' })])
           assert.equal(top(), was, 'it stands where it stood')
           assert.equal(above(), WENT - scrolled)
+          // a hand that moves is elsewhere each time
+          let moves = 0
           const hear = (event: string, fields: object = {}) =>
-            void on.fire(event, { buttons: 0, target: root, ...fields })
+            void on.fire(event, { buttons: 0, target: root, clientX: ++moves, clientY: 0, ...fields })
           await check({ on, above, top, page, details: root.all('.side')[0] ?? root, row, hear })
         },
         {},
@@ -127,30 +129,72 @@ test(
     await on.settle(LONG)
     assert.equal(above(), WENT)
     Object.assign(document, { activeElement: null })
-    hear('document focusout', { target: row })
+    hear('document keyup', { target: details, key: 'Tab' })
     await on.settle(LONG)
     assert.equal(above(), 0)
   })
 )
 
 test(
-  'a field of the left side holds no room while the person is in another window',
-  withRoom(1_390, async ({ on, above, row, hear }) => {
+  'a field of the left side holds no room while the keyboard is in another window',
+  withRoom(1_390, async ({ on, above, row, details, hear }) => {
     row.all('.own')[0]!.focus()
     Object.assign(document, { hasFocus: () => false })
-    hear('window blur')
+    hear('document pointermove', { target: details })
     await on.settle(LONG)
     assert.equal(above(), 0)
   })
 )
 
 test(
-  'with the person in another window the room goes by itself after what was drawn',
+  'an open card stays where it is read while the keyboard is outside the panel, as in the chat beside it',
   withRoom(1_390, async ({ on, above }) => {
     Object.assign(document, { hasFocus: () => false })
     await on.change([ask(1), ask(2, { title: 'Moved up again' })])
     await on.settle(LONG)
-    assert.equal(above(), 0)
+    assert.equal(above(), WENT)
+  })
+)
+
+for (const [what, event, fields] of [
+  ['a row with the keyboard goes', 'focusout', {}],
+  ['the keyboard is given to another row', 'focusin', {}],
+  ['something else comes under a resting pointer', 'pointermove', { clientX: 5, clientY: 5 }],
+  ['what the pointer rests on goes', 'pointerout', { clientX: 5, clientY: 5 }]
+] as const)
+  test(
+    `an open card stays where it is read as ${what} by itself: that is nothing the person did`,
+    withRoom(1_390, async ({ on, above, row, details, hear }) => {
+      // where the pointer came to rest, which the room stood for
+      MountedNode.hovered = row
+      hear('document pointermove', { target: details, clientX: 5, clientY: 5 })
+      await on.settle(LONG)
+      MountedNode.hovered = null
+      hear(`document ${event}`, { target: details, ...fields })
+      await on.settle(LONG)
+      assert.equal(above(), WENT)
+      hear('document pointermove', { target: details, clientX: 6, clientY: 5 })
+      await on.settle(LONG)
+      assert.equal(above(), 0)
+    })
+  )
+
+test(
+  'what was done before a change does not take the room that came with it',
+  withRoom(1_390, async ({ on, above, top, row, details, hear }) => {
+    MountedNode.hovered = row
+    hear('document pointermove', { target: details })
+    await on.settle(LONG)
+    hear('document pointermove', { target: details })
+    MountedNode.hovered = null
+    const was = top()
+    const title = 'Moved up twice'
+    const further = () => was - (row.text.includes(title) ? WENT : 0) + above() - WENT
+    const at = () => ({ top: further(), bottom: further() + 10, left: 0, right: 9, width: 9, height: 10 })
+    for (const part of [row, ...row.all('.detail')]) part.getBoundingClientRect = at
+    await on.change([ask(1), ask(2, { title })])
+    await on.settle(LONG)
+    assert.equal(above(), 2 * WENT)
   })
 )
 
@@ -191,26 +235,87 @@ test(
   )
 )
 
-test(
-  'a press on its way as the room went acts on nothing; one after that, or by a key, does',
-  withRoom(1_390, async ({ on, above, row, details, hear }) => {
-    // no button for an aimed press alone: those are kept from it by at-hand.ts too
-    const target = row.all('.detail')[0]!
-    const acts = (fields: object = {}, to = target) => {
-      let isKept = false
-      const keep = () => void (isKept = true)
-      hear('document click', { target: to, detail: 1, preventDefault: keep, stopPropagation: keep, ...fields })
-      return !isKept
-    }
-    await on.rest(target)
+/** The room goes as the pointer rests elsewhere; `press` is one of the mouse on that element, and says whether it acts. */
+const once = (check: (room: Room & { press: (on: MountedNode) => { letGo: () => boolean } }) => Promise<void>) =>
+  withRoom(1_390, async (room) => {
+    const { on, above, details, hear } = room
     await on.rest(details)
     for (let tries = 0; above() && tries < 200; tries++) await new Promise((next) => setTimeout(next, 2))
-    assert.ok(!acts(), 'it was aimed at what stood there')
-    assert.ok(acts({ detail: 0 }), 'a key acts where the keyboard is')
-    assert.ok(acts({}, details), 'nothing moved there')
-    await on.settle(LONG)
-    await on.rest(target)
-    assert.ok(acts())
+    const press = (target: MountedNode) => {
+      hear('document pointerdown', { target, buttons: 1, clientX: 50, clientY: 50 })
+      return {
+        letGo: () => {
+          let isKept = false
+          const keep = () => void (isKept = true)
+          const at = { target, detail: 1, clientX: 50, clientY: 50, preventDefault: keep, stopPropagation: keep }
+          hear('document pointerup', at)
+          hear('document click', at)
+          return !isKept
+        }
+      }
+    }
+    await check({ ...room, press })
     await on.settle()
+  })
+
+test(
+  'a press on its way as the room went acts on nothing and shows it; one after that, or by a key, does act',
+  once(async ({ on, row, details, hear, press }) => {
+    // no button for an aimed press alone: those are kept from it by at-hand.ts too
+    const target = row.all('.detail')[0]!
+    const button = row.all('.detail button')[0]!
+    button.removeAttribute('data-aimed')
+    const isShown = () => button.getAttribute('data-too-soon') !== null
+    assert.ok(!press(target).letGo(), 'it was aimed at what stood there')
+    assert.ok(!press(button).letGo())
+    assert.ok(isShown(), 'the one it did not act on shows it')
+    hear('document pointermove', { target: button, clientX: 52, clientY: 50 })
+    assert.ok(isShown(), 'a hand on the mouse trembles')
+    hear('document pointermove', { target: button, clientX: 60, clientY: 50 })
+    assert.ok(!isShown())
+    let isKept = false
+    hear('document click', { target, detail: 0, preventDefault: () => (isKept = true), stopPropagation: () => {} })
+    assert.ok(!isKept, 'a key acts where the keyboard is')
+    assert.ok(press(details).letGo(), 'nothing moved there')
+    await on.settle(LONG)
+    assert.ok(press(target).letGo())
+  })
+)
+
+test(
+  'a press counts from when the button went down: held until the wait is over it still acts on nothing',
+  once(async ({ on, row, press }) => {
+    const held = press(row.all('.detail')[0]!)
+    await on.settle(LONG)
+    assert.ok(!held.letGo())
+    assert.ok(press(row.all('.detail')[0]!).letGo(), 'the next one does')
+  })
+)
+
+test(
+  'an answer can be taken back at any time: no room goes while Undo shows, and a press on Undo always acts',
+  once(async ({ row, hear, press }) => {
+    const undo = row.all('.detail button')[0]!
+    undo.setAttribute('data-aimed', 'undo')
+    // the pointer was moved on it
+    Object.assign(document, { elementFromPoint: () => undo })
+    hear('document pointermove', { target: undo, clientX: 50, clientY: 50 })
+    assert.ok(press(undo).letGo())
+  })
+)
+
+test(
+  'the room stays while an answer can be taken back, so that Undo stays where it is',
+  withRoom(1_390, async ({ on, above, row, details, hear }) => {
+    const undo = row.all('.detail button')[0]!
+    const was = undo.attributes['data-aimed']!
+    undo.setAttribute('data-aimed', 'undo')
+    hear('document pointermove', { target: details })
+    await on.settle(LONG)
+    assert.equal(above(), WENT)
+    undo.setAttribute('data-aimed', was)
+    hear('document pointermove', { target: details })
+    await on.settle(LONG)
+    assert.equal(above(), 0)
   })
 )
