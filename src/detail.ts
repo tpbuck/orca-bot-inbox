@@ -187,7 +187,7 @@ export function toItemDetail(given: RawShow, on: string | null = null): ItemDeta
   const briefSource = askedText ? prose : explanation
 
   const attached = questionFiles(given).map(({ id, name, type }) => ({ id, name, type }))
-  const pictures = questionPictures(raw).map(({ id, name }) => ({ id, name }))
+  const pictures = questionPictures(raw).map(({ id, name, at }) => ({ id, name, ...(at === undefined ? {} : { at }) }))
   const split = briefSource ? questionParts(briefSource, decisions.length, pictures, attached) : null
   const named = filesIn([given.item?.question?.text, given.item?.description, shown?.data?.text])
 

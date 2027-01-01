@@ -7,7 +7,6 @@ import type { BotItem, ItemAt } from '../protocol'
 import type { Picture, PicturePart } from '../pictures'
 import { t } from '../i18n'
 import { Icon } from './icon'
-import { LargeDialog } from './large-dialog'
 
 /** Why a file does not show: as the worker says it, or a request that failed. */
 export type Why = 'waiting' | 'unreachable' | Extract<PicturePart, { state: 'unshown' }>['reason'] | 'failed'
@@ -18,7 +17,7 @@ type States = Record<string, PictureState | undefined>
 /** What a later try may change; the others stay as they are. */
 const RETRIED: readonly unknown[] = ['waiting', 'unreachable', 'failed']
 export const mayRetry = (state: unknown) => RETRIED.includes(state)
-const srcOf = (state: PictureState | undefined) => (typeof state === 'object' ? state.src : null)
+export const srcOf = (state: PictureState | undefined) => (typeof state === 'object' ? state.src : null)
 
 export type ReadPart = (input: ItemAt & { id: string; part: number }) => Promise<PicturePart>
 
@@ -169,17 +168,27 @@ export function LargePicture({
   actual,
   onStep,
   onActual,
-  onClose
+  onClose,
+  tool = null,
+  hint = null,
+  drawn,
+  foot = null
 }: {
   /** The pictures that can be seen. */
   pictures: readonly Picture[]
   index: number
-  src: string
+  /** Null while it is not read, or can't be. */
+  src: string | null
   /** Drawn at its own size, scrolled, instead of fitted. */
   actual: boolean
   onStep: (by: number) => void
   onActual: () => void
   onClose: () => void
+  /** What else its head offers, what stands under that, the picture where it is more than that, and what stands under it. */
+  tool?: unknown
+  hint?: unknown
+  drawn?: unknown
+  foot?: unknown
 }) {
   const strings = t().picture
   const { name } = pictures[index]!
@@ -187,10 +196,13 @@ export function LargePicture({
   return html`<div class="large-head">
       <span class="large-name">${name}</span>
       ${several ? html` <span class="muted tabular" aria-live="polite">${strings.count(index + 1, pictures.length)}</span>` : null}
+      ${tool}
       <button class="large-button" onClick=${onActual}>${actual ? strings.fit : strings.actual}</button>
       <button class="large-button" onClick=${onClose}>${strings.close}</button>
     </div>
-    <div class=${`large-stage${actual ? ' actual' : ''}`}><img src=${src} alt=${name} /></div>
+    ${hint}
+    <div class=${`large-stage${actual ? ' actual' : ''}`}>${drawn ?? html`<img src=${src} alt=${name} />`}</div>
+    ${foot}
     ${
       several
         ? html`<div class="large-step">
@@ -213,9 +225,9 @@ type Shelf = {
 /** The pictures of each open card, read once for the small ones and the evidence, and let go with the card. */
 const shelves = new Map<ItemKey, Shelf>()
 
-type PicturesOf = Pick<BotItem, 'number' | 'bot' | 'server'>
+export type PicturesOf = Pick<BotItem, 'number' | 'bot' | 'server'>
 
-function usePictures(item: PicturesOf, pictures: readonly Picture[]) {
+export function usePictures(item: PicturesOf, pictures: readonly Picture[]) {
   const key = itemKey(item)
   const [, count] = useState(0)
   const shelf: Shelf = shelves.get(key) ?? { states: {}, asked: new Set(), current: null, shown: new Set() }
@@ -298,53 +310,24 @@ export function SmallPictures({
   </div>`
 }
 
-/** The question's pictures among its evidence, and the one opened large over the panel. */
-export function QuestionPictures({ item, pictures }: { item: PicturesOf; pictures: readonly Picture[] }) {
+/** The question's pictures among its evidence; a press on one opens it large over the panel, which holds it. */
+export function QuestionPictures({
+  item,
+  pictures,
+  onLarge
+}: {
+  item: PicturesOf
+  pictures: readonly Picture[]
+  onLarge: (pictures: readonly Picture[], id: string) => void
+}) {
   const { states, current, pick, read, setState } = usePictures(item, pictures)
-  const [openId, setOpenId] = useState<string | null>(null)
-  const [actual, setActual] = useState(false)
-  const seen = pictures.filter((picture) => srcOf(states[picture.id]))
-  const index = seen.findIndex((picture) => picture.id === openId)
-  const src = index < 0 ? null : srcOf(states[seen[index]!.id])
-  const step = (by: number) => {
-    if (openId) setOpenId(stepPicture(pictures, states, openId, by))
-    setActual(false)
-  }
   return html`<${PictureThumbs}
-      pictures=${pictures}
-      states=${states}
-      current=${current}
-      onPick=${pick}
-      onOpen=${(id: string) => {
-        setActual(false)
-        setOpenId(id)
-      }}
-      onRetry=${read}
-      onBroken=${(id: string) => setState(id, 'broken')}
-    />
-    ${
-      src
-        ? html`<${LargeDialog}
-            label=${seen[index]!.name}
-            keeps="img, .large-button"
-            onClosed=${() => setOpenId(null)}
-            onKey=${(event: KeyboardEvent) => {
-              if (actual || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return
-              event.preventDefault()
-              step(event.key === 'ArrowLeft' ? -1 : 1)
-            }}
-          >
-            ${(close: () => void) =>
-              html`<${LargePicture}
-                pictures=${seen}
-                index=${index}
-                src=${src}
-                actual=${actual}
-                onStep=${step}
-                onActual=${() => setActual(!actual)}
-                onClose=${close}
-              />`}
-          <//>`
-        : null
-    }`
+    pictures=${pictures}
+    states=${states}
+    current=${current}
+    onPick=${pick}
+    onOpen=${(id: string) => onLarge(pictures, id)}
+    onRetry=${read}
+    onBroken=${(id: string) => setState(id, 'broken')}
+  />`
 }

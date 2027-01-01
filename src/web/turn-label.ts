@@ -8,6 +8,7 @@ import { clock, dayClock, quietFor } from '../stall'
 import { t } from '../i18n'
 import { isAnswering, standingOf, type Draft } from './drafts'
 import type { NudgeState } from './meta-view'
+import type { NotesLeft } from './notes-state'
 import { standingLabel } from './view'
 
 /** How a time is said: in full for the tip, as short as it can be told on a row. */
@@ -35,6 +36,8 @@ export type Held = {
   /** That an answer to it was refused, and why. */
   unsent: string | null
   draft: Draft | undefined
+  /** The notes on its pictures that wait on the person. */
+  notes: NotesLeft
   /** It asks something not read here yet. */
   fresh: boolean
   merges: Merges
@@ -115,6 +118,29 @@ function stalledLabel(
   return kind === 'no_reply' ? say('bot', strings.noReply(time(at))) : say('unknown', strings.quiet(quietFor(at, now)))
 }
 
+/** The notes that are not sent, or may not have arrived, in words; null when there are none. */
+const notesText = (all: readonly NotesLeft[]): string | null => {
+  const sum = (of: keyof NotesLeft) => all.reduce((count, one) => count + one[of], 0)
+  const [unsent, unknown] = [sum('unsent'), sum('unknown')]
+  return join(unsent ? t().marks.onRow(unsent) : null, unknown ? t().marks.doubtOnRow(unknown) : null) || null
+}
+const withNotes = (label: TurnLabel, words: string | null): TurnLabel =>
+  words === null
+    ? label
+    : {
+        ...label,
+        text: join(label.text, words),
+        tip: join(label.tip, words),
+        ...(label.room === undefined
+          ? {}
+          : {
+              room: label.room
+                .split('\n')
+                .map((line) => join(line, words))
+                .join('\n')
+            })
+      }
+
 /** The label of an item, with its times in full in the tip. */
 export const itemLabel = (item: BotItem, held: Held, now: number): TurnLabel => ({
   ...labelWith(item, held, now, dayClock),
@@ -122,6 +148,23 @@ export const itemLabel = (item: BotItem, held: Held, now: number): TurnLabel => 
 })
 
 function labelWith(item: BotItem, held: Held, now: number, clock: Clock): TurnLabel {
+  const words = notesText([held.notes])
+  // begun like an answer, they say more of a question than that it is one
+  const isAll =
+    words !== null &&
+    asksForYou(item) &&
+    !held.leaving &&
+    !isSnoozed(item, now) &&
+    held.readAt === null &&
+    !held.fresh &&
+    !held.merges.said &&
+    questionsIn(item) === 1 &&
+    answerLabel(item, held) === null
+  return isAll ? say('you', words) : withNotes(labelLess(item, held, now, clock), words)
+}
+
+/** The label of an item, less what is said of its notes. */
+function labelLess(item: BotItem, held: Held, now: number, clock: Clock): TurnLabel {
   const strings = t().whose
   const { leaving, fresh, merges, readAt, nudge } = held
   if (leaving) return say('bot', strings.leaving)
@@ -197,7 +240,7 @@ function yourLabel(view: ThreadView, heldOf: (item: BotItem) => Held, now: numbe
   const all = own
     ? { ...own, text: join(own.text, ofOthers, toNudge) }
     : questions(sum(asking), fresh(asking), view.merges, toNudge)
-  return toNudge ? { ...all, stays: toNudge } : all
+  return withNotes(toNudge ? { ...all, stays: toNudge } : all, notesText(mine.map((item) => heldOf(item).notes)))
 }
 
 /** The label of a thread: what it asks of the person, else that of the item that matters most. Its tip has every item. */

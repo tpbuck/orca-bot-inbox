@@ -1,4 +1,5 @@
 import type { BotItem } from './protocol'
+import type { NotesHere } from './web/notes-view'
 import { language, setLanguage, type Language } from './i18n'
 
 // the assertions are written in French, whatever language the machine running them speaks
@@ -54,3 +55,24 @@ export function item(fields: Partial<BotItem> & Pick<BotItem, 'number'>): BotIte
     ...fields
   }
 }
+
+/** The notes of an item that has none, as its views get them, or those given. */
+export const noNotes = (fields: Partial<NotesHere> = {}): NotesHere => ({
+  item: { number: 1, bot: 'Cofounder', server: null },
+  notes: [],
+  sendings: [],
+  state: 'saved',
+  why: {},
+  said: null,
+  asks: null,
+  closed: false,
+  editing: null,
+  onEdit: () => undefined,
+  onPut: () => undefined,
+  onRemove: () => undefined,
+  onSend: () => undefined,
+  onUndo: () => undefined,
+  onArrived: () => undefined,
+  onLarge: () => undefined,
+  ...fields
+})

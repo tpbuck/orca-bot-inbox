@@ -1,7 +1,7 @@
 import { assert, test } from 'orca/testing'
 import { html } from '../vendor/preact.mjs'
 import type { Board, BotItem, Thread } from '../protocol'
-import { DAY, NOW, inLanguage, item } from '../test-fixtures'
+import { DAY, NOW, inLanguage, item, noNotes } from '../test-fixtures'
 import { changeThreads, mergesOf, threadView } from '../focus'
 import { itemKey } from '../items'
 import { draw, findAll, textOf, withClass, type Drawn } from './drawn'
@@ -64,6 +64,7 @@ const held = (one: BotItem, on: Board, fields: Partial<Held> = {}): Held => ({
   leaving: false,
   unsent: null,
   draft: undefined,
+  notes: { unsent: 0, unknown: 0 },
   fresh: false,
   merges: mergesOf([one], on),
   readAt: null,
@@ -541,6 +542,7 @@ function drawnThread(
     onUndo: no,
     onNudge: no,
     draft: undefined,
+    notes: noNotes(),
     onDraft: no,
     evidence: { beside: false, open: false, onToggle: no },
     ...row

@@ -17,6 +17,11 @@ export class MountedNode {
   onkeydown = null
   oninput = null
   onchange = null
+  onload = null
+  onpointerdown = null
+  onpointermove = null
+  onpointerup = null
+  onpointercancel = null
   onpointerenter = null
   onpointerleave = null
   constructor(
@@ -146,6 +151,17 @@ export class MountedNode {
     return { left: 0, top, width: 100, height: 10, right: 100, bottom: top + 10 }
   }
   private line: number | undefined
+  /** Every element is drawn this large, and every picture has this many px of its own. */
+  offsetLeft = 0
+  offsetTop = 0
+  offsetWidth = 400
+  offsetHeight = 300
+  naturalWidth = 800
+  naturalHeight = 600
+  get parentElement(): MountedNode | null {
+    return this.parentNode
+  }
+  setPointerCapture() {}
   select() {}
   scrollIntoView() {}
   /** A `dialog`, open over the page with the keyboard on its first button until `close`, which tells it closed. */

@@ -14,7 +14,7 @@ const linesOf = (text: string) => clean(withoutHidden(text.replace(/\r\n?|[\u008
 
 /**
  * The notes as their bot reads them: under the question they are about, then by picture, in the order and with the
- * numbers they have on screen. `about` gives the line over those of a question.
+ * numbers they have under that question on screen. `about` gives the line over those of a question.
  */
 export function notesTold(
   notes: readonly Note[],
@@ -25,7 +25,7 @@ export function notesTold(
   const words = t().notes
   const groups = (own: readonly Note[], by: (note: Note) => string) =>
     [...new Set(own.map(by))].map((value) => own.filter((note) => by(note) === value))
-  const onPicture = (own: readonly Note[]) => {
+  const onPicture = (own: readonly Note[], all: readonly Note[]) => {
     const { file, size } = own[0]!
     const { at, newer } = attachedAt(events, file)
     const said = (time: number | null) => (time === null ? null : clock(time, now))
@@ -35,7 +35,7 @@ export function notesTold(
         const { x, y, w, h } = note.place
         const where = w && h ? words.box(px(x), px(y), px(w), px(h)) : words.at(px(x), px(y))
         // indented, so that no line of a note reads as the next one
-        return `${notes.indexOf(note) + 1}. ${where}\n   ${linesOf(note.text).replace(/\n/g, '\n   ')}`
+        return `${all.indexOf(note) + 1}. ${where}\n   ${linesOf(note.text).replace(/\n/g, '\n   ')}`
       })
     ].join('\n')
   }
@@ -43,7 +43,7 @@ export function notesTold(
     .map(
       (own) =>
         `${about(own[0]!.question)}\n${groups(own, ({ file }) => file.id)
-          .map(onPicture)
+          .map((some) => onPicture(some, own))
           .join('\n\n')}`
     )
     .join('\n\n')

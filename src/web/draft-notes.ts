@@ -17,7 +17,7 @@ export const unsentNotes = (draft: Draft | undefined): DraftNote[] =>
 const toSend = (notes: readonly DraftNote[]) => notes.filter(({ sent }) => sent === undefined)
 
 /** Room for one more note, however long it gets and whatever its letters take. */
-export const hasRoom = (draft: Draft | undefined): boolean => {
+export const hasRoom = (draft: Pick<Draft, 'notes'> | undefined): boolean => {
   const notes = toSend(draft?.notes ?? [])
   const last = notes.at(-1)
   return !last || fits([...notes, { ...last, text: ROOM_FOR }])

@@ -5,6 +5,7 @@ import { html, useState } from '../vendor/preact.mjs'
 import type { BotItem, FocusRequest, ItemDetail, LinkedPr, PrQuality } from '../protocol'
 import { briefParts, type Brief } from '../brief'
 import { plainText } from '../detail'
+import type { Note } from '../notes'
 import { language, t } from '../i18n'
 import type { QuestionPart } from '../question-parts'
 import { descriptionOpensFirst, type DetailState } from './details'
@@ -12,10 +13,12 @@ import { BriefFirst, BriefLater, BriefScope, BriefWhy } from './brief-view'
 import type { QuestionFile } from '../files'
 import type { Hue } from '../topic'
 import { FileBeside, QuestionFiles, TextWithFiles, withoutFileLines, type OpenBeside } from './files-view'
+import { asked } from './drafts'
 import { HistoryEvent } from './history-view'
 import { Icon } from './icon'
 import { Markdown } from './markdown-view'
 import { FactoryChecks, ItemNumber, NamePill } from './meta-view'
+import type { NotesHere } from './notes-view'
 import { QuestionPictures } from './pictures-view'
 import { prSummary } from './view'
 
@@ -185,15 +188,26 @@ type LaterProps = {
   quality: PrQuality[]
   folds?: FocusRequest['open']
   onFile: OpenBeside
+  onLarge: NotesHere['onLarge']
 }
 
-const Pictures = ({ item, detail }: Pick<LaterProps, 'item' | 'detail'>) =>
+/** The question the pictures of an item are marked for where none of its questions names them: the first it asks. */
+export const questionOf = (detail: ItemDetail, at = 0): Note['question'] | null =>
+  detail.questionId !== null && detail.decisions[at]
+    ? { id: detail.questionId, text: asked(detail.decisions[at]) }
+    : null
+
+const Pictures = ({ item, detail, onLarge }: Pick<LaterProps, 'item' | 'detail' | 'onLarge'>) =>
   detail.pictures.length
     ? html`<section class="ev-pictures">
         <h3 class="brief-h">
           ${t().turn.pictures(detail.pictures.length)}<span class="muted ev-hint">${t().turn.enlarge}</span>
         </h3>
-        <${QuestionPictures} item=${item} pictures=${detail.pictures} />
+        <${QuestionPictures}
+          item=${item}
+          pictures=${detail.pictures}
+          onLarge=${(all: ItemDetail['pictures'], id: string) => onLarge(all, id, questionOf(detail))}
+        />
       </section>`
     : null
 
@@ -271,7 +285,8 @@ function QuestionDetails({
   part,
   item,
   detail,
-  onFile
+  onFile,
+  onLarge
 }: {
   at: number
   ask: string
@@ -279,6 +294,7 @@ function QuestionDetails({
   item: BotItem
   detail: ItemDetail
   onFile: OpenBeside
+  onLarge: NotesHere['onLarge']
 }) {
   const { later } = briefParts(briefOf(part))
   const pictures = detail.pictures.filter(({ id }) => part.pictures.includes(id))
@@ -287,7 +303,15 @@ function QuestionDetails({
     <h3 class="of-question-h"><${QuestionNumber} at=${at} /><span>${ask}</span></h3>
     <div class="of-question-body">
       ${nothing ? html`<p class="muted">${t().several.noDetails}</p>` : null}
-      ${pictures.length ? html`<${QuestionPictures} item=${item} pictures=${pictures} />` : null}
+      ${
+        pictures.length
+          ? html`<${QuestionPictures}
+              item=${item}
+              pictures=${pictures}
+              onLarge=${(all: ItemDetail['pictures'], id: string) => onLarge(all, id, questionOf(detail, at))}
+            />`
+          : null
+      }
       <${PartLater} item=${item} detail=${detail} part=${part} onFile=${onFile} />
     </div>
   </section>`
@@ -336,6 +360,7 @@ export function DetailsBeside({
                 item=${item}
                 detail=${detail}
                 onFile=${props.onFile}
+                onLarge=${props.onLarge}
               />`
           )}
           ${
@@ -343,22 +368,22 @@ export function DetailsBeside({
               ? null
               : html`<section class="of-question whole">
                   <h3 class="of-question-h">${t().several.whole}</h3>
-                  <${Pictures} key=${`pictures ${detail.questionId}`} item=${item} detail=${whole} /><${Rest}
-                    key=${`rest ${detail.questionId}`}
+                  <${Pictures}
+                    key=${`pictures ${detail.questionId}`}
                     item=${item}
                     detail=${whole}
-                    ...${props}
-                  />
+                    onLarge=${props.onLarge}
+                  /><${Rest} key=${`rest ${detail.questionId}`} item=${item} detail=${whole} ...${props} />
                 </section>`
           }`
         : evidenceLabel(item, detail) === null
           ? html`<p class="muted">${t().turn.noDetails}</p>`
-          : html`<${Pictures} key=${`pictures ${detail.questionId}`} item=${item} detail=${detail} /><${Rest}
-                key=${`rest ${detail.questionId}`}
+          : html`<${Pictures}
+                key=${`pictures ${detail.questionId}`}
                 item=${item}
                 detail=${detail}
-                ...${props}
-              />`
+                onLarge=${props.onLarge}
+              /><${Rest} key=${`rest ${detail.questionId}`} item=${item} detail=${detail} ...${props} />`
   return html`<section class="evidence" aria-label=${t().turn.details}>
     <div class="ev-head">
       <${ItemNumber} number=${item.number} /><${NamePill}

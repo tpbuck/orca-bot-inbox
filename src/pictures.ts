@@ -2,8 +2,8 @@
 // `orca bot item show --json`. A picture's path is on the computer that holds the item, its name is
 // whatever the bot called the file: both are untrusted.
 
-/** One picture of the question, as its card names it. */
-export type Picture = { id: string; name: string }
+/** One picture of the question, as its card names it, and when it was attached: two of one name are told apart by that. */
+export type Picture = { id: string; name: string; at?: number }
 
 /** A picture with where its file is; the panel never gets the path. */
 export type AttachedPicture = Picture & {
@@ -60,7 +60,15 @@ function picturesOf(event: RawEvent): AttachedPicture[] {
     const { path, name, bytes } = image
     const size = typeof bytes === 'number' && Number.isSafeInteger(bytes) && bytes > 0 ? bytes : null
     const shown = label(typeof name === 'string' ? name : '') || label(path.split(/[\\/]/).pop()!)
-    return [{ id: `${String(event.id)}-${index}`, name: shown, bytes: size, path }]
+    return [
+      {
+        id: `${String(event.id)}-${index}`,
+        name: shown,
+        bytes: size,
+        path,
+        ...(typeof event.at === 'number' ? { at: event.at } : {})
+      }
+    ]
   })
 }
 

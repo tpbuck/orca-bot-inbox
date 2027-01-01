@@ -62,6 +62,7 @@ const held = (one: BotItem, board: Board, fields: Partial<Held> = {}): Held => (
   leaving: false,
   unsent: null,
   draft: undefined,
+  notes: { unsent: 0, unknown: 0 },
   fresh: false,
   merges: mergesOf([one], board),
   readAt: null,

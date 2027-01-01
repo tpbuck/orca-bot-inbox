@@ -52,7 +52,11 @@ test(
       },
       {},
       {},
-      { opened: 1, stored: before }
+      {
+        opened: 1,
+        stored: before,
+        notesWithAnswer: (ids) => ({ went: [], stayed: ids.map((id) => ({ id, reason: 'Not saved first' })) })
+      }
     )
   )
 )

@@ -9,7 +9,7 @@ export type Note = {
   /** The question whose picture was marked, by its event and its words: a note never goes to another one by itself. */
   question: { id: string; text: string }
   /** The picture as it was attached then: one attached anew under the same name has another id. */
-  file: { id: string; name: string }
+  file: { id: string; name: string; at?: number }
   place: Place
   /** The picture's own size. */
   size: { w: number; h: number }
@@ -44,6 +44,7 @@ export function isNote(value: unknown): value is Note {
     isText(one.question.text) &&
     isText(one.file?.id) &&
     isText(one.file.name) &&
+    isOptional(one.file.at) &&
     isSize(one.place?.x) &&
     isSize(one.place.y) &&
     isOptional(one.place.w) &&

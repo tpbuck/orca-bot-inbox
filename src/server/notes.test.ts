@@ -440,7 +440,7 @@ test(
     const body = 'body' in mail ? mail.body : ''
     assert.match(
       body,
-      /"Path\?", which your owner has answered already[^]*\n1\. at[^]*Words a\n3\. at[^]*Words c\n\nAbout your question "Fence\?", which is still open:\nOn "beds\.png"[^]*\n2\. at[^]*Words b/
+      /"Path\?", which your owner has answered already[^]*\n1\. at[^]*Words a\n2\. at[^]*Words c\n\nAbout your question "Fence\?", which is still open:\nOn "beds\.png"[^]*\n1\. at[^]*Words b/
     )
   })
 )

@@ -228,6 +228,56 @@ li.expanded .item .title { font-size: 13px; font-weight: 600; }
 .large-text { box-sizing: border-box; width: 100%; max-width: 820px; height: max-content; margin: 0 auto; padding: 4px 8px 24px; }
 pre.large-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; line-height: 1.5; }
 .large-page { flex: 1; min-height: 0; width: 100%; border: 1px solid var(--border); background: #fff; color-scheme: light; }
+.large-stage { position: relative; }
+.large-why { margin: auto; padding: 24px 12px; font-size: 12.5px; text-align: center; }
+/* marks on a picture have one colour in both themes, with a white edge: they stand on the picture, not on the panel */
+.mark-layer { position: absolute; pointer-events: none; }
+.mark-layer.on { pointer-events: auto; cursor: crosshair; touch-action: none; box-shadow: 0 0 0 2px #e0356f; }
+.mark-layer:focus { outline: none; }
+.mark-layer.on:focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
+.note-pin { position: absolute; padding: 0; border: 0; background: none; color: #fff; cursor: pointer; pointer-events: auto; }
+.note-pin b, .mark-n { flex: none; display: inline-grid; place-items: center; box-sizing: border-box; min-width: 22px; height: 22px; padding: 0 3px; border: 2px solid #fff; border-radius: 11px; background: #c81e5b; color: #fff; font-size: 11.5px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+.note-pin b { position: absolute; left: -11px; top: -11px; box-shadow: 0 1px 4px rgb(0 0 0 / .45); pointer-events: auto; }
+.note-pin.box { box-sizing: border-box; border: 2px solid #c81e5b; border-radius: 3px; background: rgb(200 30 91 / .08); box-shadow: 0 0 0 1px #fff; pointer-events: none; }
+.note-pin.open b, .note-pin:focus-visible b { outline: 3px solid rgb(200 30 91 / .5); }
+.note-pin:focus-visible { outline: none; }
+.note-pin.gone b, .mark-n.gone { background: #6b6b73; }
+.note-pin.gone.box { border-color: #6b6b73; }
+.mark-cross { position: absolute; width: 0; height: 0; pointer-events: none; }
+.mark-cross::before, .mark-cross::after { content: ''; position: absolute; background: #c81e5b; box-shadow: 0 0 0 1px #fff; }
+.mark-cross::before { left: -12px; top: -1px; width: 24px; height: 2px; }
+.mark-cross::after { left: -1px; top: -12px; width: 2px; height: 24px; }
+.note-box { position: absolute; z-index: 3; box-sizing: border-box; padding: 9px 10px; border: 1px solid var(--input); border-radius: 8px; background: var(--surface); color: var(--fg); box-shadow: 0 8px 24px rgb(0 0 0 / .4); cursor: default; pointer-events: auto; }
+.note-box p { margin: 0; display: flex; align-items: center; gap: 8px; font-size: 12px; }
+.note-at span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.note-box .note-said { display: block; max-height: 140px; margin: 7px 0; overflow: auto; overflow-wrap: anywhere; white-space: pre-wrap; }
+.note-box textarea { box-sizing: border-box; width: 100%; max-height: 140px; margin: 7px 0; padding: 6px 8px; border: 1px solid var(--input); border-radius: 6px; background: transparent; color: var(--fg); font: inherit; font-size: 12.5px; resize: none; field-sizing: content; }
+.note-box textarea:focus { outline: 2px solid var(--ring); outline-offset: 0; }
+.mark-toggle.on, .mark-toggle.on:hover { background: #c81e5b; border-color: #c81e5b; color: #fff; }
+.mark-toggle:disabled { opacity: .55; cursor: default; }
+.mark-hint { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; margin: 0; font-size: 11.5px; line-height: 1.4; overflow-wrap: anywhere; }
+.notes-bar { flex: none; max-height: 30%; overflow: auto; padding: 2px; font-size: 12px; }
+.notes-bar p { margin: 0 0 4px; }
+.notes-bar-part { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.notes-bar-part + .notes-bar-part { margin-top: 6px; }
+.notes { margin: 8px 0; padding: 7px 10px; border: 1px solid var(--border); border-left: 3px solid #c81e5b; border-radius: 6px; font-size: 12.5px; }
+.notes.old { border-left-color: #6b6b73; }
+.notes p { margin: 0; }
+.notes p.error { margin-bottom: 6px; }
+.notes ol { list-style: none; display: grid; gap: 7px; max-height: 300px; margin: 7px 0; padding: 0; overflow: auto; }
+.notes li { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
+.notes li > div { flex: 1; min-width: 0; display: grid; gap: 1px; }
+.note-where { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.note-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }
+.note-row-acts { flex: none; display: flex; gap: 12px; }
+.notes-go { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.small-button.notes-now { background: #c81e5b; border-color: #c81e5b; color: #fff; font-weight: 600; }
+.small-button.notes-now:hover { background: #a8164a; }
+.closed-notes { margin: 0 4px; font-size: 12px; }
+.closed-notes-head { display: flex; align-items: center; gap: 6px; width: 100%; padding: 3px 4px; border: 0; border-radius: 5px; background: transparent; color: var(--muted-fg); font: inherit; text-align: left; cursor: pointer; }
+.closed-notes-head:hover { background: var(--hover); color: var(--fg); }
+.closed-notes-head:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+.closed-notes-item { margin: 6px 4px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .large-note { max-width: 60%; text-align: right; }
 /* the replies in one frame under the question: the recommended one filled green under white words, unless a merge is the press to make */
 .replies { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; border: 1px solid var(--input); border-radius: 9px; overflow: hidden; background: var(--surface); }

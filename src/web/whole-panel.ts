@@ -2,7 +2,17 @@
 // on the few document calls it makes (mounted.ts). What it asks the worker is kept in `asked`.
 import { assert, mockHost } from 'orca/testing'
 import { html, render } from '../vendor/preact.mjs'
-import type { Board, BotItem, ItemDetail, NoteSending, PrQuality, ThreadChange } from '../protocol'
+import type {
+  Board,
+  BotItem,
+  ItemDetail,
+  NoteRequest,
+  NotesPressed,
+  NoteSending,
+  NotesWithAnswer,
+  PrQuality,
+  ThreadChange
+} from '../protocol'
 import { DAY, inLanguage, item } from '../test-fixtures'
 import { changeThreads, withItems } from '../focus'
 import { itemKey } from '../items'
@@ -60,6 +70,8 @@ export type Panel = {
   type: (words: string, field?: MountedNode) => Promise<void>
   /** Time goes by with the panel open and the board not read again. */
   pass: (ms: number) => Promise<void>
+  /** What was pressed of notes and not taken back goes on to that state, with why, and the panel is told. */
+  notesBecome: (state: NoteSending['state'], reason?: string) => Promise<void>
   /** The pointer moved over a row of the list, on its nth button, `off` px from the middle of it. */
   point: (number: number, nth: number, off?: number) => Promise<void>
   /** The button pressed where the pointer is, whatever is under it by now; `count` as the browser counts a double press. */
@@ -107,6 +119,12 @@ export type World = {
   picture?: unknown
   /** What the worker tells of the notes it sent. */
   sendings?: () => NoteSending[]
+  /** What a press of notes is answered with, when it is not just taken. */
+  notesPressed?: (request: NoteRequest) => NotesPressed | Promise<NotesPressed>
+  /** What taking them back comes to, when they are not just taken back. */
+  notesUndone?: () => { undone: boolean; reason?: string }
+  /** What became of the notes of an answer, when all went. */
+  notesWithAnswer?: (notes: string[]) => NotesWithAnswer
   /** What the plugin's store fails to read; of the key `*`, that it can't name its keys. */
   unreadable?: (key: string) => boolean
   /** What it fails to write. */
@@ -143,6 +161,9 @@ export async function panel(
     readAt,
     picture = { state: 'waiting' },
     sendings = () => [],
+    notesPressed,
+    notesUndone = () => ({ undone: true }),
+    notesWithAnswer = (went) => ({ went, stayed: [] }),
     unreadable = () => false,
     unwritable = () => false,
     blank = () => false,
@@ -154,6 +175,8 @@ export async function panel(
   const apply = (change: ThreadChange) => {
     threads = withItems(changeThreads(threads, change, items, NOW, `t${asked.length}-${threads.length}`), items, NOW)
   }
+  /** The notes this panel sent, as the worker tells of them. */
+  let onTheirWay: NoteSending[] = []
   const board = (): Board => ({
     loadedAt: readAt ?? Date.now(),
     failures: [],
@@ -171,7 +194,7 @@ export async function panel(
     quality,
     threads,
     closed: [],
-    sendings: sendings()
+    sendings: [...sendings(), ...onTheirWay]
   })
   const asked: Panel['asked'] = []
   const stored = new Map<string, unknown>(before)
@@ -196,7 +219,35 @@ export async function panel(
     if (name === 'thread.change') apply(input as ThreadChange)
     if (name === 'item.answer') {
       const reason = refuses()
-      return reason === null ? { sent: true } : { sent: false, reason }
+      const { notes, ...at } = input as { number: number; bot: string; notes?: NoteRequest['notes'] }
+      if (reason !== null || !notes) return reason === null ? { sent: true } : { sent: false, reason }
+      const told = notesWithAnswer(notes.map(({ id }) => id))
+      const { number, bot } = at
+      const { question } = notes[0]!
+      const id = `answer-${asked.length}`
+      onTheirWay.push({ id, number, bot, question, notes: told.went, state: 'sent', at: Date.now(), answer: true })
+      return { sent: true, notes: told }
+    }
+    if (name === 'item.notes') {
+      const { id, number, bot, question, notes } = input as NoteRequest
+      const take = (answer: NotesPressed) => {
+        if (!answer.taken) return answer
+        const went = notes.map((one) => one.id).filter((one) => !answer.stayed.some((other) => other.id === one))
+        onTheirWay = onTheirWay.filter((one) => !one.notes.some((other) => went.includes(other)))
+        onTheirWay.push({ id, number, bot, question, notes: went, state: 'waiting', at: answer.leavesAt })
+        return answer
+      }
+      const answer = notesPressed?.(input as NoteRequest) ?? { taken: true, leavesAt: Date.now() + 4_000, stayed: [] }
+      return answer instanceof Promise ? answer.then(take) : take(answer)
+    }
+    if (name === 'item.notes.undo') {
+      const answer = notesUndone()
+      if (answer.undone) onTheirWay = onTheirWay.filter(({ id }) => id !== (input as { id: string }).id)
+      return answer
+    }
+    if (name === 'item.notes.arrived') {
+      onTheirWay = onTheirWay.map((one) => (one.id === (input as { id: string }).id ? { ...one, state: 'sent' } : one))
+      return { settled: true }
     }
     if (name === 'item.snooze') {
       const { number, bot, until } = input as { number: number; bot: string; until: number | null }
@@ -236,7 +287,7 @@ export async function panel(
         if (name === 'item.show') await itemsRead
         if (name === 'board.load') await boardRead?.()
         if (name === 'item.snooze' && snoozeFails) throw new Error(snoozeFails)
-        const output = answerTo(name, input)
+        const output = await answerTo(name, input)
         if (name === 'item.answer') await answersTake
         if (name === 'pr.merge') await mergeTakes
         if (name === 'item.nudge') await nudgesTake?.()
@@ -415,6 +466,14 @@ export async function panel(
         ahead += ms
         ticks.forEach((tick) => tick())
         await settle()
+      },
+      notesBecome: async (state, reason) => {
+        onTheirWay = onTheirWay.map((one) =>
+          one.state === 'waiting' || one.state === 'sending'
+            ? { ...one, state, at: Date.now(), ...(reason === undefined ? {} : { reason }) }
+            : one
+        )
+        await tell('board.changed', null)
       },
       point: async (number, nth, off = 0) => {
         Object.assign(document, { elementFromPoint: under })

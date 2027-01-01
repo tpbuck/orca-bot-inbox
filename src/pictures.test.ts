@@ -31,8 +31,8 @@ test('the pictures on the comment that asks the current question are its picture
     moved('e2', 0, 'in_progress', 'needs_you')
   ]
   assert.deepEqual(questionPictures({ item: { status: 'needs_you', question: { eventId: 'e1' } }, events }), [
-    { id: 'e1-0', name: 'beds.png', bytes: 2048, path: picture('beds.png').path },
-    { id: 'e1-1', name: 'paths.webp', bytes: 2048, path: picture('paths.webp').path }
+    { id: 'e1-0', name: 'beds.png', bytes: 2048, path: picture('beds.png').path, at: T0 },
+    { id: 'e1-1', name: 'paths.webp', bytes: 2048, path: picture('paths.webp').path, at: T0 }
   ])
 })
 
