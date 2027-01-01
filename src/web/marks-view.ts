@@ -53,6 +53,15 @@ const placeFrom = (a: Point, b: Point, scale: Point): Place =>
 
 /** The page is as wide as it was for the note no more: what it was put on may stand elsewhere. */
 const isElsewhere = ({ file, size }: DraftNote, { w }: Size) => !!file.page && Math.abs(size.w - w) > 1
+/** So much of a mark stays in sight on a page that is narrower now. */
+const IN_SIGHT_PX = 12
+/** Where its mark is drawn: at the edge of the page, where its place would be out of sight on one narrower now. */
+const drawnAt = (note: DraftNote, own: Size): Place => {
+  const { place } = note
+  if (!isElsewhere(note, own)) return place
+  const x = Math.min(place.x, own.w - IN_SIGHT_PX)
+  return place.w === undefined ? { ...place, x } : { ...place, x, w: Math.min(place.w, own.w - x) }
+}
 
 /** Whether the item takes one more note, however long it gets. */
 const roomFor = ({ all }: NotesHere) => hasRoom({ notes: [...all] })
@@ -257,7 +266,7 @@ export function MarkLayer({
       return html`<button
         key=${note.id}
         class=${`note-pin${note.place.w === undefined ? '' : ' box'}${isOpen ? ' open' : ''}${isGone ? ' gone' : ''}${isElsewhere(note, own) ? ' elsewhere' : ''}`}
-        style=${style(note.place)}
+        style=${style(drawnAt(note, own))}
         aria-label=${number === null ? strings.empty : `${strings.note(number)}: ${note.text}`}
         aria-expanded=${isOpen}
         title=${note.text}

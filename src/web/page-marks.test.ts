@@ -349,6 +349,26 @@ test(
   )
 )
 
+test(
+  'a mark made on a wider page than this stands at its edge, not out of sight',
+  marking(
+    async (on) => {
+      const styles = inOpen(on, 'button.note-pin').map((one) => one.attributes.style ?? one.style.cssText!)
+      assert.match(styles[0]!, /left:388px;top:20px$/)
+      assert.match(styles[1]!, /left:350px;top:20px;width:50px;height:30px/)
+    },
+    {
+      start: false,
+      stored: [
+        holds(
+          note('a', { place: { x: 900, y: 20 }, size: { w: 1_200, h: 300 } }),
+          note('b', { place: { x: 350, y: 20, w: 200, h: 30 }, size: { w: 1_200, h: 300 } })
+        )
+      ]
+    }
+  )
+)
+
 const AGAIN = { questionId: 'q1b', question: 'And now?' }
 
 test(
