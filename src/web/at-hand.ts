@@ -75,12 +75,15 @@ export function useAtHand(rows = 'li'): (act: () => void) => (event: MouseEvent)
   }
 }
 
-/** A button that answers, or takes an answer back: its attribute says which one it is, `ASKED` around it to what. */
-const ANSWERS = '[data-answers]'
+/**
+ * A button for an aimed press alone: one that answers, or takes an answer back. Its attribute says which one it is,
+ * `ASKED` around it to what.
+ */
+const AIMED = '[data-aimed]'
 const ASKED = 'data-asked'
 const REFUSED = 'data-refused'
-const aboutAnswer = (button: Element): About => ({
-  item: button.getAttribute('data-answers'),
+const aboutAimed = (button: Element): About => ({
+  item: button.getAttribute('data-aimed'),
   asks: button.closest(`[${ASKED}]`)?.getAttribute(ASKED) ?? null
 })
 
@@ -89,12 +92,12 @@ export const askedOn = (item: string, question: string | null, asks: ItemDetail[
   JSON.stringify([item, question, ...asks.map((ask) => [ask.question, ...ask.replies.map(({ label }) => label)])])
 
 /**
- * Keeps a press from every button of a card that answers unless the pointer was moved on that very button, while it
+ * Keeps a press from every such button unless the pointer was moved on that very button, while it
  * answered the same: one that slid under a resting pointer, or came to mean something else there, would send an answer
  * nobody gave. The one refused is marked until the pointer moves. Keys and typing go on as usual.
  */
-export function useAnswersAtHand(): void {
-  const isAtHand = useHand(ANSWERS, aboutAnswer)
+export function useAimedPresses(): void {
+  const isAtHand = useHand(AIMED, aboutAimed)
   const latest = useRef(isAtHand)
   latest.current = isAtHand
   useEffect(() => {
@@ -106,7 +109,7 @@ export function useAnswersAtHand(): void {
     }
     // before any button hears of it
     const pressed = (event: MouseEvent) => {
-      const button = (event.target as Element).closest(ANSWERS)
+      const button = (event.target as Element).closest(AIMED)
       if (!button || !event.detail || latest.current(button)) return
       event.preventDefault()
       event.stopPropagation()

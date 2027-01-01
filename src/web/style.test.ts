@@ -177,3 +177,8 @@ test('no rule meant for something else reaches a question box by the name of its
   assert.ok(states.length >= 3, states.join())
   for (const state of states) assert.ok(!new RegExp(`(^|[,}]) *\\.${state} *[,{]`, 'm').test(STYLES), `.${state}`)
 })
+
+test('the label in the head of an open thread has a room that does not go by its words, so that the name over the card never wraps anew', () => {
+  assert.match(block('.head-end'), /flex: 0 0 \d+%;/)
+  assert.ok(STYLES.includes('.thread-head h3, .thread-head > .head-end { flex: 1 0 100%; }'), 'or a line of its own')
+})

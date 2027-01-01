@@ -358,7 +358,7 @@ export function Detail({
     ></textarea>`
   const useOwn = (index: number) =>
     draft.typed[textAt(index)]?.trim()
-      ? html`<button class="small-button" data-answers="own" disabled=${resting} onClick=${() => holdOwn(index)}>
+      ? html`<button class="small-button" data-aimed="own" disabled=${resting} onClick=${() => holdOwn(index)}>
           ${turn.useThis}
         </button>`
       : null
@@ -400,7 +400,7 @@ export function Detail({
     quick === 'pending'
       ? html`<p class="pending">
           <span>${leaves}</span>
-          <button class="answer" data-answers="undo" onClick=${undo} aria-label=${strings.undoLabel(pendingLabel)}>
+          <button class="answer" data-aimed="undo" onClick=${undo} aria-label=${strings.undoLabel(pendingLabel)}>
             ${strings.undo}
           </button>
         </p>`
@@ -409,7 +409,7 @@ export function Detail({
         : failed && canAnswer && !picking && reopened < 0 && !replaced && held.length
           ? html`<button
               class="answer"
-              data-answers="again"
+              data-aimed="again"
               disabled=${resting}
               onClick=${() => onAnswer(held, draft.question)}
             >
@@ -421,13 +421,13 @@ export function Detail({
                 <span>${turn.closedBefore(held.length)}</span>
                 <button
                   class="answer"
-                  data-answers="send"
+                  data-aimed="send"
                   disabled=${resting}
                   onClick=${() => (sentHere ? changeSent() : leave(draft))}
                 >
                   ${turn.send(held.length)}
                 </button>
-                ${sentHere ? html`<button class="small-button" data-answers="keep" onClick=${() => onDraft(unsentWords(draft, sentHere.answers, now))}>${turn.keepAnswer}</button>` : null}
+                ${sentHere ? html`<button class="small-button" data-aimed="keep" onClick=${() => onDraft(unsentWords(draft, sentHere.answers, now))}>${turn.keepAnswer}</button>` : null}
               </p>`
             : null
   const actions = submit && !inBoxes ? html`<div class="actions">${submit}</div>` : null
@@ -476,7 +476,7 @@ export function Detail({
     !openAsk.replies.some((reply) => saysMerged(plainText(reply.label)))
       ? html`<button
           class="nudge merged-reply"
-          data-answers="merged"
+          data-aimed="merged"
           disabled=${resting}
           title=${t().merge.iMergedTip(plainText(openAsk.question))}
           onClick=${() => hold(openIndex!, t().merge.iMerged)}
@@ -521,7 +521,7 @@ export function Detail({
         canAnswer || quick === 'pending'
           ? html`<button
               class="small-button"
-              data-answers=${`change ${question}`}
+              data-aimed=${`change ${question}`}
               aria-label=${turn.changeAnswerTo(question)}
               onClick=${() => change(index)}
             >
@@ -543,7 +543,7 @@ export function Detail({
             const label = plainText(option.label)
             const picked = pickedAt(index).includes(label)
             return html`<li key=${label}>
-              <label class=${`reply${picked ? ' picked' : ''}`} data-answers=${`${index} ${label}`}>
+              <label class=${`reply${picked ? ' picked' : ''}`} data-aimed=${`${index} ${label}`}>
                 <input
                   type="checkbox"
                   checked=${picked}
@@ -565,7 +565,7 @@ export function Detail({
       <div class="actions">
         <button
           class="answer send-picks"
-          data-answers=${`${index} picks`}
+          data-aimed=${`${index} picks`}
           disabled=${!reply || replaced || resting || reply === sentReply(index)}
           onClick=${() => (sentHere ? changeSent : hold)(index, reply)}
         >
@@ -596,7 +596,7 @@ export function Detail({
                     return html`<li>
                       <button
                         class=${`reply${chosen ? ' chosen' : ''}${filled ? ' recommended' : ''}`}
-                        data-answers=${`${index} ${label}`}
+                        data-aimed=${`${index} ${label}`}
                         aria-pressed=${chosen}
                         disabled=${resting}
                         aria-keyshortcuts=${String(at + 1)}
@@ -631,7 +631,7 @@ export function Detail({
           ? html`<p class="keep">
               <button
                 class="small-button"
-                data-answers="keep"
+                data-aimed="keep"
                 disabled=${resting}
                 onClick=${() => {
                   // the answer stays as it was, whatever was ticked or written meanwhile

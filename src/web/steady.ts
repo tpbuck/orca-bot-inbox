@@ -17,7 +17,8 @@ const BY_HAND_MS = 100
 
 /**
  * How a card that moved by that many px is put back: the page is scrolled along, and where that is at its start, a gap
- * over the column takes up the rest; where it is at its end, `below` is the room to add under everything.
+ * over the column takes up the rest; where it is at its end, `below` is the room to add under everything. `most` is how
+ * far the page can be scrolled, less than nothing by what is free under a short one.
  */
 export function takeUp(
   by: number,
@@ -43,6 +44,11 @@ const placeOf = (card: Element) => {
   const body = card.querySelector(BODY)
   return { card: topOf(card), body: body && topOf(body) }
 }
+/** How far the page can be scrolled; less than nothing where it ends over the end of the panel, by what is free there. */
+const canScroll = (page: HTMLElement) =>
+  page.scrollHeight > page.clientHeight
+    ? page.scrollHeight - page.clientHeight
+    : document.body.getBoundingClientRect().bottom + page.scrollTop - page.clientHeight
 type Added = { side: 'paddingTop' | 'paddingBottom'; own: number; px: number }
 
 /**
@@ -122,7 +128,7 @@ export function useSteadyCards(asked: { current: number }): () => void {
     const page = document.documentElement
     const to = takeUp(by, {
       scrolled: page.scrollTop,
-      most: page.scrollHeight - page.clientHeight,
+      most: canScroll(page),
       gap: roomIn(left)
     })
     add(left, 'paddingTop', to.gap)

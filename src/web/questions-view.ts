@@ -356,7 +356,7 @@ export function Questions({
         return html`<li key=${label}>
           <button
             class=${`reply${on ? ' chosen' : ''}`}
-            data-answers=${`${index} ${label}`}
+            data-aimed=${`${index} ${label}`}
             role=${several ? 'checkbox' : 'radio'}
             aria-checked=${on}
             aria-keyshortcuts=${String(at + 1)}
@@ -477,7 +477,7 @@ export function Questions({
                         waiting || draft.held[name] === undefined
                           ? html`<button
                               class="small-button done"
-                              data-answers=${`${index} done`}
+                              data-aimed=${`${index} done`}
                               onClick=${(event: MouseEvent) => byHand(() => done(index, byKey(event)))(event)}
                             >
                               ${strings.done}
@@ -488,7 +488,7 @@ export function Questions({
                         (was === undefined ? draft.held[name] !== undefined || ticks(index).length : changed)
                           ? html`<button
                               class="act"
-                              data-answers=${`${index} clear`}
+                              data-aimed=${`${index} clear`}
                               onClick=${atHand(() => clear(index))}
                             >
                               ${was === undefined ? strings.leaveOpen : t().turn.keepAnswer}
@@ -521,7 +521,7 @@ export function Questions({
               ? null
               : html`<button
                   class="answer undo"
-                  data-answers="undo"
+                  data-aimed="undo"
                   aria-label=${t().panel.undoLabel(leaving.map((one) => one.reply).join(', '))}
                   onClick=${atHand(onUndo)}
                 >
@@ -543,7 +543,7 @@ export function Questions({
           toSend.length || left
             ? html`<button
                 class="answer send"
-                data-answers="send"
+                data-aimed="send"
                 disabled=${!toSend.length || replaced || resting}
                 onClick=${send}
               >

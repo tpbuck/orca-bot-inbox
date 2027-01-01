@@ -24,3 +24,7 @@ test('an added room gives up only what of it is out of sight', () => {
   assert.equal(unseen(200, 0), 0)
   assert.equal(unseen(200, -40), 0)
 })
+
+test('a card on a page that ends over the end of the panel gets room under it past that end, so that it can be scrolled', () => {
+  assert.deepEqual(takeUp(22, { scrolled: 0, most: -300, gap: 0 }), { scrolled: 22, gap: 0, below: 322 })
+})

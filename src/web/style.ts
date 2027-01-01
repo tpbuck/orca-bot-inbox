@@ -478,9 +478,8 @@ a:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; border-ra
    place for as long as it is there */
 .announce { position: absolute; top: 0; bottom: 0; box-sizing: border-box; display: flex; align-items: center; gap: 8px; margin: 0; padding: 0 8px 0 3px; overflow: hidden; border: 1px solid var(--input); border-radius: 8px; background: var(--surface); font-size: 12px; color: var(--sent-ink); }
 .announce .small-button { order: -1; flex: none; height: 20px; }
-.announce .said:only-child { padding-left: 6px; }
-.announce .number { flex: none; font-weight: 600; }
-.announce .number:first-child { padding-left: 6px; }
+.announce .number { min-width: 0; font-weight: 600; color: inherit; }
+.announce:not(:has(button)) { padding-left: 9px; }
 .said { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 kbd { font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px; border: 1px solid var(--border); border-radius: 3px; color: inherit; opacity: .6; }
 .keys { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: -4px 4px 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--muted); font-size: 11.5px; }
@@ -545,7 +544,8 @@ kbd { font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px;
 .thread-head h3 { flex: 1 1 0; min-width: 0; margin: 0; }
 .thread-name { padding: 0; border: 0; border-radius: 3px; background: none; font-size: 17px; font-weight: 600; line-height: 1.35; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
 .thread-name:focus-visible, .older:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
-.head-end { display: inline-flex; align-items: center; justify-content: flex-end; gap: 14px; min-width: 0; max-width: 100%; margin-left: auto; }
+/* a room of its own, as wide whatever the label says: the name beside it never wraps anew, which would move the card under it */
+.head-end { flex: 0 0 56%; display: inline-flex; align-items: center; justify-content: flex-end; gap: 14px; box-sizing: border-box; min-width: 0; }
 .thread-facts { flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; font-size: 12px; color: var(--muted-fg); }
 .thread-bots { display: inline-flex; flex-wrap: wrap; gap: 6px; }
 .thread-facts .name { max-width: none; }
@@ -688,9 +688,9 @@ li:hover:not([data-at-hand]) > :is(.row-undo:not(.gone), .line-acts) { cursor: d
 li:hover:not([data-at-hand]) :is(.line-acts, .rows > li, .row-end) > .nudge:not(:focus-visible), li:hover:not([data-at-hand]) > .line > .clear:not(:focus-visible) { opacity: .35; cursor: default; }
 li:hover:not([data-at-hand]) > .row-undo:not(.gone, :focus-visible), li:hover:not([data-at-hand]) > .line-acts > .icon-button:not(:focus-visible) { opacity: .35; cursor: default; }
 li:hover:not([data-at-hand]) > .line-acts > .icon-button:not(:focus-visible)::after { display: none; }
-/* a button that answers and slid under the pointer, or came to mean something else there: it takes no press either, and shows the one it did not take */
-[data-answers]:hover:not([data-at-hand], :focus-visible, :disabled) { opacity: .35; cursor: default; }
-[data-answers][data-refused]:hover:not([data-at-hand]) { opacity: .5; outline: 2px dashed var(--ring); outline-offset: -2px; cursor: not-allowed; }
+/* a button for an aimed press alone, which slid under the pointer or came to mean something else there: it takes none, and shows the one it did not take */
+[data-aimed]:hover:not([data-at-hand], :focus-visible, :disabled) { opacity: .35; cursor: default; }
+[data-aimed][data-refused]:hover:not([data-at-hand]) { opacity: .5; outline: 2px dashed var(--ring); outline-offset: -2px; cursor: not-allowed; }
 .row-undo.gone { border-color: transparent; color: var(--sent-ink); cursor: default; }
 .row-undo.gone:hover { background: var(--surface); }
 .icon-button.send { position: relative; color: var(--fg); }
@@ -734,6 +734,12 @@ li:hover:not([data-at-hand]) > .line-acts > .icon-button:not(:focus-visible)::af
   .pile-rows :is(.detail, .stallbar) { grid-column: 2 / -1; margin: 0; padding: 4px 8px 12px 0; }
   .pile-rows > li > .chooser { grid-column: 2 / -1; }
 }
+/* too narrow for a name and a label side by side: each has a line */
+@media (max-width: 1333px) {
+  .thread-head h3, .thread-head > .head-end { flex: 1 0 100%; }
+  .thread-head .whose { margin-right: auto; }
+  .thread-head .whose .room { justify-items: start; }
+}
 @media (min-width: 2300px) {
   .wide .turns { grid-template-columns: 880px minmax(0, 1fr); }
 }
@@ -765,10 +771,6 @@ li:hover:not([data-at-hand]) > .line-acts > .icon-button:not(:focus-visible)::af
   .thread.open:not(.parts) .item { flex-wrap: wrap; }
   .thread.open:not(.parts) .item > .line-main { order: 1; flex: 1 0 100%; }
   .thread.open .item > .whose { max-width: 100%; }
-  .thread-head h3 { flex: 1 0 100%; }
-  .thread-head > .head-end { width: 100%; }
-  .thread-head .whose { margin-right: auto; }
-  .thread-head .whose .room { justify-items: start; }
   ul.pile-rows .name { max-width: 100%; }
   /* the first line is for who has to act: a nudge and the time stand at the end of a line under it */
   .thread:not(.open) .rows > li { position: relative; }

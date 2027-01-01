@@ -157,10 +157,10 @@ export function MergeButtons({
           <span
             >${strings.confirm(ref, seen.base)}${pr.title ? html`<span class="merge-what">${pr.title}</span>` : null}</span
           >
-          <button class="merge-button" data-answers=${step('confirm', seen)} onClick=${() => onConfirm(seen)}>
+          <button class="merge-button" data-aimed=${step('confirm', seen)} onClick=${() => onConfirm(seen)}>
             ${strings.yes}
           </button>
-          <button class="link" data-answers=${step('cancel', seen)} onClick=${() => onCancel(seen)}>
+          <button class="link" data-aimed=${step('cancel', seen)} onClick=${() => onCancel(seen)}>
             ${strings.cancel}
           </button>
         </p>`
@@ -175,7 +175,7 @@ export function MergeButtons({
           <p class="merge-error" role="alert">
             ${strings.changed.since(ref)} ${state.changed} ${strings.changed.nothing}
           </p>
-          <button class="small-button" data-answers=${step('look')} onClick=${() => onLook(pr)}>
+          <button class="small-button" data-aimed=${step('look')} onClick=${() => onLook(pr)}>
             ${strings.changed.look}
           </button>
         </div>`
@@ -191,7 +191,7 @@ export function MergeButtons({
           isReady
             ? html`<button
                   class="merge-button"
-                  data-answers=${step('ask')}
+                  data-aimed=${step('ask')}
                   title=${strings.tip(ref, pr.base)}
                   onClick=${() => onAsk(pr)}
                 >

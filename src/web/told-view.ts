@@ -22,9 +22,9 @@ export type Told = {
   undo: Undo | null
 }
 
-/** Each has the left half of what the ones before it leave, the last all of it: its Undo, at its start, never moves. */
+/** Each starts at a third of the bar, one more than three at half of what is left: its Undo, at its start, never moves. */
 const placeOf = (at: number, count: number) => {
-  const from = (one: number) => 100 - 100 / 2 ** one
+  const from = (one: number) => (one < 3 ? (one * 100) / 3 : 100 - 100 / 3 / 2 ** (one - 2))
   return `left: ${from(at)}%; right: ${at === count - 1 ? 0 : 100 - from(at + 1)}%`
 }
 

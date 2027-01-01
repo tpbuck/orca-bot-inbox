@@ -394,7 +394,9 @@ export async function panel(
         // what listens to the document hears the press before the element, and can keep it from it
         let kept = false
         const stop = { preventDefault: () => {}, stopPropagation: () => (kept = true) }
-        heard.get('document click')?.forEach((hear) => hear({ ...pointer, detail: count, target: element, ...stop } as never))
+        heard
+          .get('document click')
+          ?.forEach((hear) => hear({ ...pointer, detail: count, target: element, ...stop } as never))
         if (!kept) element.send('click', { detail: count })
         await settle()
       }

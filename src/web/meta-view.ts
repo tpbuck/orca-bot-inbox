@@ -176,7 +176,7 @@ export function SentReplies({
               </div>`
             : html`<button
                 class="reply dim"
-                data-answers=${`sent ${label}`}
+                data-aimed=${`sent ${label}`}
                 disabled=${disabled}
                 onClick=${() => onPick(label)}
               >

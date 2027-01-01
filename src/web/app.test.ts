@@ -3734,7 +3734,9 @@ for (const width of [380, 1087, 2880]) {
             assert.equal(root.all('.told button').length, 0)
             assert.match(
               told(root)[0]!,
-              undone ? /^item 1 "Yes" to Item 1, was taken back$/ : /^item 1 "Yes" to Item 1, was sent to Garden Builder/
+              undone
+                ? /^item 1 "Yes" to Item 1, was taken back$/
+                : /^item 1 "Yes" to Item 1, was sent to Garden Builder/
             )
             assert.deepEqual(
               sent(asked),

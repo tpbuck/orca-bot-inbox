@@ -9,6 +9,7 @@ import { t } from '../i18n'
 export function StatusLine({ status, open, onToggle }: { status: StatusView; open: boolean; onToggle: () => void }) {
   return html`<button
     class=${`status-line ${status.tone}`}
+    data-aimed="status"
     aria-expanded=${open}
     aria-controls="status-panel"
     title=${status.summary}

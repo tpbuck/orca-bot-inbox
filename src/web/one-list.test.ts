@@ -464,6 +464,42 @@ for (const width of [380, 1087])
   )
 
 test(
+  'the open card stays where it is on a page that ends over the end of the panel too',
+  inEnglish(() =>
+    panel(
+      [ask(1), ask(2, working)],
+      two(1, 2),
+      async (on) => {
+        const page = document.documentElement
+        const padding = () => parseFloat(document.body.style.paddingBottom || '0')
+        const ends = () => 700 + padding()
+        Object.defineProperties(page, {
+          scrollHeight: { get: () => Math.max(1_000, ends()) },
+          scrollTop: {
+            get: () => scrolled,
+            set: (to: number) => void (scrolled = Math.min(to, Math.max(1_000, ends()) - 1_000))
+          }
+        })
+        let scrolled = 0
+        Object.assign(document, {
+          body: { style: {}, getBoundingClientRect: () => ({ bottom: ends() - scrolled }) }
+        })
+        const label = () => words(on.root, '.thread-head .whose')[0]!
+        const short = label()
+        const top = () => 300 + (label() === short ? 0 : 46) - scrolled
+        on.root.all('li.expanded .detail')[0]!.getBoundingClientRect = () =>
+          ({ left: 0, top: top(), width: 100, height: 10, right: 100, bottom: top() }) as never
+        await on.change([ask(1), ask(2)])
+        assert.equal(top(), 300)
+      },
+      {},
+      {},
+      { opened: 1 }
+    )
+  )
+)
+
+test(
   'a press that takes the keyboard from a field of the threads moves no row before it is let go',
   inEnglish(() =>
     panel([ask(1), ask(2, working), ask(3, working), ask(4)], [pin(1), pin(2), pin(3)], async (on) => {
@@ -532,6 +568,10 @@ test(
         await on.change([ask(1), ask(2, working), ask(3, { createdAt: NOW, questionId: 'q3b' })])
         await on.pressAt(line())
         assert.deepEqual([shown, open(on)], [['Item 3'], [1]])
+        // the status line has the place of the one that went
+        const status = () => on.root.all('.status-line')[0]!
+        await on.pressAt(status(), { slid: true })
+        assert.equal(status().attributes['aria-expanded'], 'false')
         on.root.all('.thread-head')[0]!.away = true
         watch(on.root.all('.thread-items li').find((row) => row.text.includes('Item 2'))!)
         await on.change([ask(1), ask(2, { createdAt: NOW, questionId: 'q2b' }), ask(3, working)])

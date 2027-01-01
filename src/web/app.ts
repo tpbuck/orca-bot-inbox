@@ -48,7 +48,7 @@ import { isFresh as isFreshAsk, markSeen as markRead, seenFrom, type Seen } from
 import { useKeyboard } from './keyboard'
 import { isTypedIn, keyRows } from './keys'
 import { stillIn } from './files-view'
-import { useAnswersAtHand, useAtHand } from './at-hand'
+import { useAimedPresses, useAtHand } from './at-hand'
 import { headBottom, useSteadyCards } from './steady'
 import { cut, named, ToldBar, type Undo } from './told-view'
 import {
@@ -386,7 +386,7 @@ export function App() {
   const orderHeld = useRef(false)
   const holdCards = useSteadyCards(asked)
   const atHand = useAtHand()
-  useAnswersAtHand()
+  useAimedPresses()
   /** The new questions of threads out of sight beside an open card, in words. */
   const [asksAway, setAsksAway] = useState<string | null>(null)
   /** Brings the first of them into view. */
