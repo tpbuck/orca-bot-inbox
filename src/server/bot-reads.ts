@@ -38,10 +38,18 @@ export type Runner = (args: string[], timeoutMs?: number) => Promise<string>
 
 type Envelope<T> = { ok?: boolean; result?: T; error?: { message?: string } }
 
+function envelopeIn<T>(answer: string): Envelope<T> | null {
+  try {
+    return JSON.parse(answer) as Envelope<T> | null
+  } catch {
+    return null
+  }
+}
+
 export async function cli<T>(runner: Runner, args: string[], timeoutMs?: number): Promise<T> {
-  const parsed = JSON.parse(await runner([...args, '--json'], timeoutMs)) as Envelope<T>
-  if (parsed.ok === false || parsed.result === undefined) throw new Error(parsed.error?.message ?? 'no result')
-  return parsed.result
+  const parsed = envelopeIn<T>(await runner([...args, '--json'], timeoutMs))
+  if (parsed?.ok !== false && parsed?.result) return parsed.result
+  throw new Error(parsed?.error?.message ?? t().orcaUnclear)
 }
 
 /**
@@ -64,8 +72,8 @@ export const onServer = (args: string[], environment: Environment): string[] => 
 export type BotRef = { id: string; name: string; environment: Environment; server: string | null }
 
 /** The list an answer is about: without it the read failed, which is not the same as an empty list. */
-function listIn<T>(list: T[] | undefined): T[] {
-  if (!Array.isArray(list)) throw new Error('no list in the answer')
+export function listIn<T>(list: T[] | undefined): T[] {
+  if (!Array.isArray(list)) throw new Error(t().orcaUnclear)
   return list
 }
 

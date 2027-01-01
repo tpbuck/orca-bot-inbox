@@ -532,6 +532,7 @@ function drawnThread(
     label: labelOf(view.shown!),
     snoozedHere: false,
     openNote: null,
+    chatNote: null,
     folds: null,
     merge,
     colors: {},

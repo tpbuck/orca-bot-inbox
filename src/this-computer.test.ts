@@ -6,6 +6,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
   listBots,
+  listChats,
   listItems,
   panelsOpened,
   readPrs,
@@ -52,7 +53,7 @@ afterEach(async () => {
 })
 
 /** Item 7 of a bot here and item 7 of a bot on the NAS, while Orca's own environment points at the NAS. */
-async function start(): Promise<TestWorker> {
+async function start(shows: (workspaceId: string) => void = () => undefined): Promise<TestWorker> {
   listBots([{ name: 'Garden Builder' }, { name: 'Weeder', server: 'NAS' }])
   const [here, far] = [row('Garden Builder', 'Bed map'), row('Weeder', 'Weed list')]
   listItems('Garden Builder', [here])
@@ -60,7 +61,16 @@ async function start(): Promise<TestWorker> {
   showsItem(7, here)
   showsItem(7, far, 'NAS')
   process.env.ORCA_ENVIRONMENT = 'NAS'
-  worker = await startWorker({ gh: GH, settings: { language: 'en' } })
+  worker = await startWorker({
+    gh: GH,
+    settings: { language: 'en' },
+    results: {
+      'workspace.open': ({ workspaceId }: { workspaceId: string }) => {
+        shows(workspaceId)
+        return { opened: true }
+      }
+    }
+  })
   await readThrough(worker)
   return worker
 }
@@ -103,9 +113,17 @@ test('so are its merges and its nudges', async () => {
 })
 
 test('so are its chats and its panel', async () => {
-  const started = await start()
-  // the stand-in lists no agent: only which computer is asked matters, which stopping the worker checks
-  assert.equal((await started.request('chat.open', { chatId: 'chat-7', bot: HERE.bot, server: null })).opened, false)
+  const shown: string[] = []
+  const started = await start((id) => shown.push(id))
+  const chat = (at: typeof HERE | typeof FAR) => started.request('chat.open', { ...at, chatId: 'closed-chat' })
+  // a chat of the other computer's bot is no chat of this one
+  listChats('Weeder', [{ id: 'weeder-home', home: true }], 'here')
+  assert.deepEqual(await chat(FAR), { opened: false })
+  listChats('Garden Builder', [{ id: 'garden-home', home: true }])
+  listChats('Weeder', [{ id: 'weeder-home', home: true }], 'NAS')
+  assert.deepEqual(await chat(HERE), { opened: true })
+  assert.deepEqual(await chat(FAR), { opened: true })
+  assert.deepEqual(shown, ['folder:garden-home', 'folder:weeder-home'])
   await started.command('bot-inbox.open')
   assert.deepEqual(panelsOpened(), ['plugin open example.bot-inbox --panel bot-inbox --environment local --json'])
 })
