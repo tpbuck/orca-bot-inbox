@@ -966,6 +966,8 @@ const en = {
     undo: 'Undo',
     undoTitle: (reply: string) => `Undo sending "${reply}" (4s)`,
     sendingNow: 'Sending',
+    keyboardWent: (over: string | null, now: string) =>
+      `${over === null ? '' : `${over} was closed. `}The keyboard is now on ${now}.`,
     sentHere: 'Sent',
     sentShort: (bot: string) => `Sent to ${bot}`,
     replyTip: (reply: string, bot: string) => `Reply "${reply}" to ${bot}`,
@@ -1838,6 +1840,7 @@ const fr: Strings = {
     undo: 'Annuler',
     undoTitle: (reply) => `Annuler l'envoi de « ${reply} » (4 s)`,
     sendingNow: 'Envoi en cours',
+    keyboardWent: (over, now) => `${over === null ? '' : `${over} a été fermé. `}Le clavier est maintenant sur ${now}.`,
     sentHere: 'Envoyée',
     sentShort: (bot) => `Envoyée à ${bot}`,
     replyTip: (reply, bot) => `Répondre « ${reply} » à ${bot}`,
@@ -2662,6 +2665,8 @@ const ko: Strings = {
     undo: '취소',
     undoTitle: (reply) => `「${reply}」 전송 취소 (4초)`,
     sendingNow: '전송 중',
+    keyboardWent: (over, now) =>
+      `${over === null ? '' : `${over} 항목이 닫혔습니다. `}키보드가 이제 ${now} 항목에 있습니다.`,
     sentHere: '전송됨',
     sentShort: (bot) => `${bot}에게 전송됨`,
     replyTip: (reply, bot) => `${bot}에게 「${reply}」 답장하기`,
