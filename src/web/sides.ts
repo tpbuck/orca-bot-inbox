@@ -1,11 +1,14 @@
 // What scrolls. Under 1,000 px the page does. From there the page stands still: the left side, with the threads and the
 // list, and the details of the open item beside it each scroll by themselves, and the end of one never moves the other.
-import { useEffect, useRef } from '../vendor/preact.mjs'
+import { useEffect } from '../vendor/preact.mjs'
 import { isTypedIn } from './keys'
+import { lineTo, MAX_PX } from './page-line'
 
 /** The left side, where it has a scroll of its own. */
 const leftSide = () => document.querySelector<HTMLElement>('.wide .left-side')
 const DETAILS = '.ev-body'
+/** What a file scrolls in that is no page of its own. */
+const FILE_TEXT = '.large-stage'
 
 /** What the threads and the list scroll in: their own side, else the page. */
 export const listScroller = (): HTMLElement => leftSide() ?? document.documentElement
@@ -21,25 +24,69 @@ export const listViewTop = (): number =>
 /** An arrow scrolls this far, and a page this much of what is seen, as in the browser. */
 const LINE_PX = 40
 const pageOf = (height: number) => Math.max(height * 0.875, height - LINE_PX)
-/** How far a key scrolls a side, less than nothing for up; null for a key that is for something else. */
-function wayOf({ key, shiftKey }: KeyboardEvent, { clientHeight, scrollHeight }: HTMLElement): number | null {
-  if (key === 'PageDown' || (key === ' ' && !shiftKey)) return pageOf(clientHeight)
-  if (key === 'PageUp' || key === ' ') return -pageOf(clientHeight)
+/** What a key scrolls: how much of it is seen, how much there is, and what moves it, by less than nothing for up. */
+type Scrolled = { seen: number; all: number; by: (px: number) => void }
+const scrolledBox = (box: HTMLElement): Scrolled => ({
+  seen: box.clientHeight,
+  all: box.scrollHeight,
+  by: (px) => void (box.scrollTop = Math.max(0, Math.min(box.scrollHeight, box.scrollTop + px)))
+})
+/** No page says how long it is: it goes as far as it can. */
+const scrolledPage = (frame: HTMLIFrameElement): Scrolled => ({
+  seen: frame.clientHeight,
+  all: MAX_PX,
+  by: (px) => lineTo(frame)?.scrollBy(0, px)
+})
+
+/** How far a key scrolls that, less than nothing for up; null for a key that is for something else. */
+function wayOf({ key, shiftKey }: KeyboardEvent, { seen, all }: Pick<Scrolled, 'seen' | 'all'>): number | null {
+  if (key === 'PageDown' || (key === ' ' && !shiftKey)) return pageOf(seen)
+  if (key === 'PageUp' || key === ' ') return -pageOf(seen)
   if (key === 'ArrowDown') return LINE_PX
   if (key === 'ArrowUp') return -LINE_PX
-  if (key === 'End') return scrollHeight
-  return key === 'Home' ? -scrollHeight : null
+  if (key === 'End') return all
+  return key === 'Home' ? -all : null
+}
+const OPEN_FILE = '.side .open-file'
+/** What is in sight at the right: the open file, else the details it hides; null for a file with nothing to scroll yet. */
+function rightSide(): Scrolled | null {
+  const file = document.querySelector(OPEN_FILE)
+  const frame = file?.querySelector<HTMLIFrameElement>('iframe')
+  if (frame) return scrolledPage(frame)
+  const box = document.querySelector<HTMLElement>(file ? `${OPEN_FILE} ${FILE_TEXT}` : `.side ${DETAILS}`)
+  return box && scrolledBox(box)
+}
+
+/** Whether the right side was pressed on last: with the keyboard on nothing the keys are for that one. */
+let isAtRight = false
+/** Scrolls that side as far as the key goes, when it is one that scrolls and nothing took it. */
+export function scrollByKey(event: KeyboardEvent, atRight = isAtRight): void {
+  const left = leftSide()
+  if (!left || event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return
+  const side = (atRight ? rightSide() : null) ?? scrolledBox(left)
+  const by = wayOf(event, side)
+  if (by === null) return
+  event.preventDefault()
+  side.by(by)
+}
+/** Whether the key types there, or presses a button. */
+const isUsed = ({ key }: KeyboardEvent, on: HTMLElement) =>
+  isTypedIn(on) || (key === ' ' && !!on.closest('button, a, summary'))
+/** A key pressed in the open file, and not for anything in it; in its text the browser scrolls that. */
+export function scrollFile(event: KeyboardEvent): void {
+  const on = event.target as HTMLElement
+  if (!on.closest(FILE_TEXT) && !isUsed(event, on)) scrollByKey(event, true)
 }
 
 /**
  * With the keyboard on nothing, or on a button over both sides, a browser scrolls the page, which stands still here: the
- * left side takes those keys, or the details once they were pressed on last. Inside a side the browser scrolls that one.
+ * left side takes those keys, or the right one once that was pressed on last. Inside a side the browser scrolls that one.
  */
 export function useSideKeys(): void {
-  const inDetails = useRef(false)
   useEffect(() => {
+    isAtRight = false
     const pressed = ({ target }: PointerEvent) => {
-      inDetails.current = !!(target as Element).closest('.side')
+      isAtRight = !!(target as Element).closest('.side')
     }
     document.addEventListener('pointerdown', pressed, true)
     return () => document.removeEventListener('pointerdown', pressed, true)
@@ -47,18 +94,8 @@ export function useSideKeys(): void {
   // heard after the keys of the panel, which are heard anew with each drawing too
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      const left = leftSide()
-      const target = event.target as HTMLElement
-      if (!left || event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || isTypedIn(target)) return
-      if (target.closest(`.left-side, ${DETAILS}, .above, dialog`)) return
-      // on a button it is a press
-      if (event.key === ' ' && target.closest('button, a, summary')) return
-      const details = inDetails.current ? document.querySelector<HTMLElement>(`.side ${DETAILS}`) : null
-      const side = details ?? left
-      const by = wayOf(event, side)
-      if (by === null) return
-      event.preventDefault()
-      side.scrollTop = Math.max(0, Math.min(side.scrollHeight, side.scrollTop + by))
+      const on = event.target as HTMLElement
+      if (!on.closest(`.left-side, ${DETAILS}, .above, dialog`) && !isUsed(event, on)) scrollByKey(event)
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)

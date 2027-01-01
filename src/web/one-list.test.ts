@@ -118,10 +118,10 @@ for (const width of [380, 1585])
           await on.change([ask(1), ask(2, working), ask(3, { createdAt: NOW, questionId: 'q3b' })])
           assert.deepEqual(line(), ['3 asks: Item 3'])
           row(3).away = false
-          await on.fire('window scroll', {})
+          await on.scrolls()
           assert.deepEqual(line(), [])
           row(3).away = true
-          await on.fire('window scroll', {})
+          await on.scrolls()
           assert.equal(line().length, 1)
           await openItem(on, 2)
           assert.deepEqual(line(), [], 'nor with no card open')
@@ -598,7 +598,7 @@ for (const width of [380, 1585])
           const look = async (headAway: boolean, ownAway: boolean) => {
             head.away = headAway
             own().away = ownAway
-            await on.fire('window scroll', {})
+            await on.scrolls()
             return line()
           }
           await on.change([ask(1), ask(2, { createdAt: NOW, questionId: 'q2b' })])

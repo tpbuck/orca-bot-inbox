@@ -55,16 +55,41 @@ const canScroll = (page: HTMLElement) =>
 type Side = 'paddingTop' | 'paddingBottom'
 type Added = { to: HTMLElement; own: number; px: number }
 /** What a place in the list or in the open card is known by, whatever the width makes of the rest. */
-const READ =
-  '.left button.item, .left li.expanded h3, .left li.expanded h4, .left li.expanded p, .left li.expanded button'
-/** The head of the open card where it is in view, else the first of them that is, and how far under the edge of the view; null at the very top, which stays the top. */
-const placeInView = () => {
-  if (!listScroller().scrollTop) return null
+const READ = [
+  '.left button.item',
+  ...['h3', 'h4', 'p', 'li', 'tr', 'pre', 'blockquote', 'button'].map((one) => `.left li.expanded ${one}`)
+].join(', ')
+/** These stay in view however far it is scrolled: no place is known by them. */
+const STUCK = '.send-bar, .to-replies'
+/**
+ * A place in the list: `into` of the height of what it is known by is `under` px under the edge of the view. `on` is
+ * null where nothing is that it can be known by: then it is only as far down as it was scrolled.
+ */
+type PlaceInView = { on: Element | null; into: number; under: number; scrolled: number }
+/**
+ * The head of the open card where it is in view, else the first that begins there, else what goes on over the whole of
+ * it, such as a long paragraph; null at the very top, which stays the top.
+ */
+const placeInView = (): PlaceInView | null => {
+  const scrolled = listScroller().scrollTop
+  if (!scrolled) return null
   const from = listViewTop()
-  const isSeen = (one: Element | null) => !!one && topOf(one) >= from && topOf(one) < globalThis.innerHeight
+  const begins = (one: Element | null) => !!one && topOf(one) >= from && topOf(one) < globalThis.innerHeight
+  const goesOn = (one: Element) => topOf(one) < from && one.getBoundingClientRect().bottom > from
   const open = document.querySelector(`${CARD} button.item`)
-  const on = isSeen(open) ? open : [...document.querySelectorAll(READ)].find(isSeen)
-  return on ? { on, under: topOf(on) - from } : null
+  const all = [...document.querySelectorAll(READ)].filter((one) => !one.closest(STUCK))
+  const first = begins(open) ? open : all.find(begins)
+  if (first) return { on: first, into: 0, under: topOf(first) - from, scrolled }
+  // the innermost of those one in another
+  const around = all.filter(goesOn).at(-1)
+  if (!around) return { on: null, into: 0, under: 0, scrolled }
+  return { on: around, into: (from - topOf(around)) / around.getBoundingClientRect().height, under: 0, scrolled }
+}
+/** How far what scrolls now has to be scrolled to have that place where it was. */
+const scrollTo = (place: PlaceInView | null): number => {
+  if (!place?.on?.isConnected) return place?.scrolled ?? 0
+  const { top, height } = place.on.getBoundingClientRect()
+  return listScroller().scrollTop + top + place.into * height - listViewTop() - place.under
 }
 
 /**
@@ -74,7 +99,7 @@ const placeInView = () => {
  */
 export function useSteadyCards(asked: { current: number }, room: Room): () => void {
   /** Where the person was in the list as it was last drawn or scrolled: a browser lays a new width out before it says so. */
-  const last = useRef<{ room: Room; width: number; place: ReturnType<typeof placeInView> }>({
+  const last = useRef<{ room: Room; width: number; place: PlaceInView | null }>({
     room,
     width: 0,
     place: null
@@ -141,7 +166,7 @@ export function useSteadyCards(asked: { current: number }, room: Room): () => vo
     hold(was.room === room ? null : was)
     last.current.place = placeInView()
   })
-  const hold = (other: { place: ReturnType<typeof placeInView> } | null) => {
+  const hold = (other: { place: PlaceInView | null } | null) => {
     const now = document.querySelector<HTMLElement>(CARD)
     const { id, place, width, edge } = before
     const left = document.querySelector<HTMLElement>('.left')
@@ -152,8 +177,7 @@ export function useSteadyCards(asked: { current: number }, room: Room): () => vo
     if (below && below.to !== under()) add(below.to, 'paddingBottom', 0)
     // with another room the list may be scrolled by something else: what was in view there is in view here
     if (other) {
-      const { place: seen } = other
-      page.scrollTop = seen?.on.isConnected ? page.scrollTop + topOf(seen.on) - listViewTop() - seen.under : 0
+      page.scrollTop = scrollTo(other.place)
       return
     }
     // what comes over both sides, or goes, moves no row of a list that is scrolled

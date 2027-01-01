@@ -4968,7 +4968,7 @@ test(
       [ask(1), ask(2)],
       [pin(1), pin(2)],
       async (on) => {
-        const { root, fire, change, pass, settle } = on
+        const { root, fire, scrolls, change, pass, settle } = on
         const left = root.all('.left')[0]!
         const page = scrollerAt(root, 1585)
         const at = (top: () => number) => () => ({ ...root.getBoundingClientRect(), top: top() - page.scrollTop })
@@ -4997,10 +4997,10 @@ test(
         assert.deepEqual([allOpen(root), room()], [[], 200], 'nothing moves by itself')
         Object.assign(left, { getBoundingClientRect: at(() => 0) })
         page.scrollTop = 120
-        await fire('document scrollend', {})
+        await scrolls('scrollend')
         assert.deepEqual([room(), page.scrollTop], [80, 0], 'what was out of sight went, and nothing in view moved')
         page.scrollTop = 90
-        await fire('document scrollend', {})
+        await scrolls('scrollend')
         assert.deepEqual([room(), page.scrollTop], [0, 10])
       },
       {},

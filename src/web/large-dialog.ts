@@ -3,6 +3,7 @@
 // The panel's own keys answer, snooze and fold the card behind it: none acts while it is open or right after.
 import { html, useEffect, useLayoutEffect, useRef } from '../vendor/preact.mjs'
 import { keepKeysQuiet } from './keyboard'
+import { scrollByKey, scrollFile } from './sides'
 
 /** On nothing of the panel, where a page in a frame can put the keyboard too. */
 const isNowhere = (on: HTMLElement | null) => !on?.localName || ['html', 'body', 'iframe'].includes(on.localName)
@@ -46,10 +47,13 @@ export function LargeDialog({
       ;(had ?? shown).focus({ preventScroll: true })
     }
     // with the keyboard on nothing, where a page in it can put it, a key goes to the page around the dialog, and would
-    // answer what is asked there. Beside its card only one pressed on something of the panel is for that
+    // answer what is asked there. Beside its card only one pressed on something of the panel is for that; one that scrolls
+    // does so from here
     const outside = (event: KeyboardEvent) => {
       const on = event.target as HTMLElement
-      if (beside ? isNowhere(on) : !shown.contains(on)) event.stopPropagation()
+      if (beside ? !isNowhere(on) : shown.contains(on)) return
+      event.stopPropagation()
+      if (beside) scrollByKey(event)
     }
     globalThis.addEventListener('keydown', outside, true)
     return () => globalThis.removeEventListener('keydown', outside, true)
@@ -86,7 +90,9 @@ export function LargeDialog({
       event.stopPropagation()
       const isTaken = onKey(event)
       // one over the panel closes by itself on Escape
-      if (beside && !isTaken && event.key === 'Escape') close()
+      if (!beside || isTaken) return
+      if (event.key === 'Escape') close()
+      else scrollFile(event)
     }}
   >
     ${children(close)}
