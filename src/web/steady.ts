@@ -2,12 +2,15 @@
 // of its own thread too: an
 // answer that left moves its row and sends its thread to the bots, and a press on its way to a reply must not land on
 // the one beside it. A row pressed open stays under the pointer too, whatever card folds over it, and a question
-// box stays where it is as it folds, or comes into view when its top was over the panel.
+// box stays where it is as it folds, or comes into view when its top was over the panel. A button the pointer rests on
+// in the card, or on a row below it, stays under it when what is over that button changes by itself.
 import { useEffect, useLayoutEffect, useRef } from '../vendor/preact.mjs'
 
 const CARD = '.left li.expanded'
 /** What of a card is read and pressed: its head over it may grow by itself. */
 const BODY = '.detail'
+/** What a pointer rests on to press it. */
+const BUTTONS = 'button, a, label, textarea'
 /** What a press is in, the nearest first: a question box, the card under its head, a thread, or a row of the list. */
 const PRESSED_IN = ['.qb', BODY, '.thread, .pile-rows > li']
 /** How far under the header a box that folded out of view is put. */
@@ -43,6 +46,30 @@ const topOf = (element: Element) => element.getBoundingClientRect().top
 const placeOf = (card: Element) => {
   const body = card.querySelector(BODY)
   return { card: topOf(card), body: body && topOf(body) }
+}
+type Rest = { in: 'card' | 'list'; on: Element; top: number; order: string }
+const ROW = 'li[id]'
+/** The rows as they follow each other, and what the open card asks. */
+const orderOf = (card: Element) =>
+  JSON.stringify([
+    card.querySelector('[data-asked]')?.getAttribute('data-asked') ?? null,
+    ...[...document.querySelectorAll(`.left ${ROW}`)].map((row) => row.getAttribute('id'))
+  ])
+/** The button the pointer rests on in the body of the card, or the row below the card that it is on, and where that stands. */
+function restsOn(card: Element): Rest | null {
+  const button = [...document.querySelectorAll('.left :hover')].filter((one) => one.matches(BUTTONS)).at(-1)
+  if (!button) return null
+  const isInCard = card.contains(button)
+  const on = isInCard ? button.closest(BODY) && button : button.closest(ROW)
+  if (!on || (!isInCard && topOf(on) < card.getBoundingClientRect().bottom)) return null
+  return { in: isInCard ? 'card' : 'list', on, top: topOf(on), order: orderOf(card) }
+}
+/** How far that went by itself; null where it is gone, or is a row and the rows follow each other otherwise now: none is followed to another place. */
+function wentUnder(card: Element, rest: Rest | null): number | null {
+  if (!rest) return null
+  if (rest.in === 'card') return card.contains(rest.on) ? topOf(rest.on) - rest.top : null
+  const row = rest.order === orderOf(card) && document.querySelector(`.left [id="${rest.on.getAttribute('id')}"]`)
+  return row ? topOf(row) - rest.top : null
 }
 /** How far the page can be scrolled; less than nothing where it ends over the end of the panel, by what is free there. */
 const canScroll = (page: HTMLElement) =>
@@ -102,11 +129,12 @@ export function useSteadyCards(asked: { current: number }): () => void {
     places: places.flatMap((on) => (on ? [{ on, top: topOf(on) }] : [])),
     id: card?.id,
     place: card && placeOf(card),
+    rest: card && !byHand ? restsOn(card) : null,
     width: globalThis.innerWidth
   }
   useLayoutEffect(() => {
     const now = document.querySelector<HTMLElement>(CARD)
-    const { id, place, width } = before
+    const { id, place, rest, width } = before
     const left = document.querySelector<HTMLElement>('.left')
     if (!before.places.length || !left || width !== globalThis.innerWidth || (!byHand && now?.id !== id)) return
     const held = before.places.find(({ on }) => left.contains(on))
@@ -123,7 +151,8 @@ export function useSteadyCards(asked: { current: number }): () => void {
     }
     // an open card that went to another place by itself, into a thread or out of it, is held as it was
     const moved = !asked.current && now !== card && now?.id === id && (!byHand || !held)
-    const by = now && place && (moved || (!byHand && now === card)) ? went() : pressedOn()
+    const under = now && now === card && !asked.current ? wentUnder(now, rest) : null
+    const by = under ?? (now && place && (moved || (!byHand && now === card)) ? went() : pressedOn())
     if (Math.abs(by) < 1) return
     const page = document.documentElement
     const to = takeUp(by, {

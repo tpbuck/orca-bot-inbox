@@ -196,7 +196,7 @@ const NO_REPO = /^(?:prs?|mrs?|gh|requests?)$/i
  * that only describes one ("the docs change") is taken to be about them: the item links them, and one
  * of its replies says just that the merge is made.
  */
-function onlyAbout(question: string, prs: readonly PrRef[]): boolean {
+export function onlyAbout(question: string, prs: readonly PrRef[]): boolean {
   const isRepo = (word: string, { repo }: PrRef) => {
     const [said, slug] = [word.toLowerCase(), repo.toLowerCase()]
     return said === slug || said === slug.split('/')[1] || said.endsWith(`/${slug}`)

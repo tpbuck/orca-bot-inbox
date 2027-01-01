@@ -32,6 +32,10 @@ export type MergeEntry = {
 /** Whether one of the card's merges is under way. */
 export const isMerging = (entries: readonly MergeEntry[]) => entries.some((entry) => entry.state === 'merging')
 
+/** Whether the button of a pull request that is ready is there, or what a press made of it until the merge is made or called off. */
+export const isOffered = (entries: readonly MergeEntry[]) =>
+  entries.every(({ state }) => typeof state !== 'object' || 'error' in state)
+
 /** A step of a merge from the card: the press that asks to confirm, the confirm, taking the ask back, or looking again at what changed. */
 export type MergeStep = 'ask' | 'confirm' | 'cancel' | 'look'
 

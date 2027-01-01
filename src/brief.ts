@@ -89,7 +89,7 @@ function scopeOf(line: string): string | null {
   return label ? strip(bare.slice(label[0].length), MARKS).replace(/\*\*|__/g, '') || null : null
 }
 
-const LIST_ITEM = /^\s*(?:[-*+]|\d+[.)])\s+/
+export const LIST_ITEM = /^\s*(?:[-*+]|\d+[.)])\s+/
 /** "- **If you say yes:** …", "*Undo:* …", "How we'd notice — …": the label, up to its separator. */
 const RISK_LABEL =
   /^(?:\d+[.)])?[\s*_+-]*(if you say yes|if you say no[^:*_—–]{0,40}|how we['’]?d notice|undo)[*_]*\s*[:\-–—][\s*_]*/i

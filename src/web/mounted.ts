@@ -116,7 +116,9 @@ export class MountedNode {
     if (type === 'keydown' && fields.key === 'Escape' && !prevented) this.closest('dialog')?.cancel()
     return !stopped
   }
-  /** Whether a selector picks it: tags, classes, `[name="value"]`, one inside another, and lists of these. */
+  /** What the pointer rests on, for `:hover`. */
+  static hovered: MountedNode | null = null
+  /** Whether a selector picks it: tags, classes, `[name="value"]`, `:hover`, one inside another, and lists of these. */
   matches(selector: string): boolean {
     return selector.split(', ').some((one) => {
       const parts = one.split(/ (?![^[]*\])/)
@@ -132,7 +134,8 @@ export class MountedNode {
                 : this.attributes[attribute] === value
             : this.localName === whole
       )
-      return own && (!parts.length || !!this.parentNode?.closest(parts.join(' ')))
+      const isHovered = !one.endsWith(':hover') || this.contains(MountedNode.hovered)
+      return own && isHovered && (!parts.length || !!this.parentNode?.closest(parts.join(' ')))
     })
   }
   /** Every element inside, in the order they are read, that `matches`. */
