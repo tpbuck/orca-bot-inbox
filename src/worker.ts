@@ -40,7 +40,16 @@ import { run, runForBytes } from './server/exec.ts'
 import { storedGroups, type StoredGroup } from './server/groups.ts'
 import { orcaCommand } from './server/orca-cli.ts'
 import { areasOf, colorsOf } from './topic.ts'
-import { AUTO_NUDGE_AFTER, NO_REPLY_AFTER, clock, isYours, stallLabel, stallOf } from './stall.ts'
+import {
+  AUTO_NUDGE_AFTER,
+  NO_REPLY_AFTER,
+  UNREAD_AFTER,
+  clock,
+  isYours,
+  stallLabel,
+  stallOf,
+  waitedSince
+} from './stall.ts'
 import { laptopWatchdog, nasWatchdog } from './server/watchdogs.ts'
 import { readCodeHealth } from './server/codehealth.ts'
 import { codeHealthReposOf, type CodeRepo } from './codehealth.ts'
@@ -582,8 +591,12 @@ export function withStalls(board: Board, nudges: Nudges, now: number, unsent: Re
     if (!stall) return item.stalled === null ? item : { ...item, stalled: null }
     const nudge = nudges[itemKey(item)]
     // one sent before the answer, or before the wake-up it missed, was about something else
-    const shown = nudge && nudge.at > Math.max(item.activityAt, stall.at) ? nudge : null
-    const yours = isYours(stall, shown, unsent.has(itemKey(item)), until(item.bot))
+    const own = nudge && nudge.at > Math.max(item.activityAt, stall.at) ? nudge : null
+    const since = board.readSince?.[item.bot]
+    // one that brought nothing on a quiet item is over after a while: nothing else would offer the next
+    const over = stall.kind === 'quiet' && own && waitedSince(own.at, until(item.bot), since) >= UNREAD_AFTER
+    const shown = over ? null : own
+    const yours = isYours(stall, shown, unsent.has(itemKey(item)), until(item.bot), since)
     return {
       ...item,
       stalled: {
@@ -703,7 +716,8 @@ export async function mergeAndTell(
 
 /**
  * Nudges the bot of each answer with no reply for `AUTO_NUDGE_AFTER`, with the message the Nudge
- * button sends, once per answer: any nudge sent since the answer left, by hand or not, holds it. An
+ * button sends, once per answer: any nudge sent since the answer left, by hand or not, holds it. Time its computer
+ * slept or was away is not counted. An
  * item the round of reads under way has not read is left alone: its bot may have replied since.
  * Returns the records of the nudges sent; one that fails to leave is logged, named to `onUnsent`, and tried on a later
  * read.
@@ -722,7 +736,7 @@ export async function autoNudge(
     if (isOld(board, item.bot, now) || board.due?.includes(item.bot)) return false
     // one with questions left open still needs the person, so it is no stalled item, but its bot may not have read the rest
     const unread = item.stalled?.kind === 'no_reply' || (item.part !== null && answer?.noReply)
-    if (!unread || !answer || now - answer.at < AUTO_NUDGE_AFTER) return false
+    if (!unread || !answer || waitedSince(answer.at, now, board.readSince?.[item.bot]) < AUTO_NUDGE_AFTER) return false
     const last = nudges[itemKey(item)]
     return !last || last.at < answer.at
   })
@@ -1092,6 +1106,8 @@ export default function activate(orca: OrcaWorkerApi): void {
     })
     return waitingToPublish
   }
+  // a round of reads ended since the last board was sent
+  let roundEnded = false
   let publishing: Promise<unknown> = Promise.resolve()
   let waitingToPublish: Promise<Board> | null = null
   /** The same where nothing waits for the board; none before the first read. */
@@ -1153,9 +1169,18 @@ export default function activate(orca: OrcaWorkerApi): void {
         ...attentionLine(yours, failed, ready, { ...unsettledOf(yours, board), ...unreadOf(board) })
       })
       .catch(() => undefined)
+    // those of one round are told together, once it is over
+    const told = roundEnded
+    roundEnded = false
     // on items read a while ago it can't be told whether their bot is still silent
     const silent = await takeUntold(
-      board.items.filter((item) => isSilent(item) && !isSnoozed(item, now) && !isOld(board, item.bot, now))
+      board.items.filter(
+        (item) =>
+          isSilent(item) &&
+          !isSnoozed(item, now) &&
+          !isOld(board, item.bot, now) &&
+          (isFirst || before.has(itemKey(item)) || (told && !reads.isReading(item.server)))
+      )
     )
     const note = notificationOf([
       ...arrivals(known, waiting),
@@ -1292,11 +1317,16 @@ export default function activate(orca: OrcaWorkerApi): void {
       await reads.read()
     } finally {
       // a slow server goes on by itself: each bot read there shows at once, and is saved in the end
-      void reads.rest().then(save, log)
+      void reads.rest().then(() => {
+        save()
+        roundEnded = true
+        publishAgain()
+      }, log)
     }
     readAt = Date.now()
     latestRead = reads.board()
     refreshClosed()
+    roundEnded = true
     const board = await publish()
     save()
     return board

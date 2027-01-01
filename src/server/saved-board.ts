@@ -6,7 +6,7 @@ import type { BotItem, ClosedItem, MachineWatchdog } from '../protocol.ts'
 import type { BotCopy } from './bot-reads.ts'
 
 /** Raised with every change to what a copy or an item holds: copies of another shape are not read. */
-const FORMAT = 6
+const FORMAT = 7
 const INDEX_KEY = 'board'
 /** Below the 256 KiB Orca takes. */
 const MAX_BYTES = 250 * 1024
@@ -102,7 +102,7 @@ function fitting<T extends { status: string; activityAt: number }>(items: T[]): 
     .filter((item) => (room -= bytes(item) + 1) > 0)
 }
 
-export function savedBoard(store: Store, now: () => number = Date.now) {
+export function savedBoard(store: Store, now: () => number = () => Date.now()) {
   // what each value holds, so that the same is not stored again
   const held = new Map<string, string>()
   let timesAt = -Infinity

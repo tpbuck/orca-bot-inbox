@@ -24,6 +24,8 @@ const KEY = `${BOT}#7`
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE
 const START = Date.now()
+/** How far apart the reads of these tests are, short of a gap. */
+const EVERY = 4.5 * MINUTE
 
 const row = (fields: Record<string, unknown> = {}) => ({
   number: 7,
@@ -56,11 +58,16 @@ const start = async (storage: Record<string, unknown> = {}, results: MockHostOpt
   worker = await startWorker({ settings: { language: 'en' }, storage: storage as MockHostOptions['storage'], results })
   return readThrough(worker)
 }
-/** The board once the bots were read again, that much later. */
-const later = async (ms: number): Promise<Board> => {
+/** The board once the bots were read again after nothing was for that long: the computer slept. */
+const asleep = async (ms: number): Promise<Board> => {
   ahead += ms
   Date.now = () => realNow() + ahead
   return worker!.request('board.load')
+}
+/** The board that much later, the bots read all along. */
+const later = async (ms: number): Promise<Board> => {
+  for (let left = ms; left > EVERY; left -= EVERY) await asleep(EVERY)
+  return asleep(ms % EVERY || EVERY)
 }
 const calls = <T>(name: string) => worker!.host.callsOf(name) as T[]
 const bar = () => calls<{ text: string }>('statusBar.update').at(-1)?.text
@@ -300,4 +307,160 @@ test('of two items with one number, the one on its own computer is nudged there'
       [`${FAR}#7`, false]
     ]
   )
+})
+
+const FOUR = ['Ann', 'Ben', 'Cas', 'Dot']
+const titles = () => told().map((one) => one.title)
+
+test('a wake-up missed while the computer slept is no silence until its bot had time awake, and several are told at once', async () => {
+  listBots(FOUR.map((name) => ({ name })))
+  for (const name of FOUR) listItems(name, [wakes(START + 4 * HOUR)])
+  await start()
+  await asleep(9 * HOUR)
+  assert.deepEqual([await counts(), titles()], [all(0), []])
+  await later(25 * MINUTE)
+  assert.deepEqual([await counts(), titles()], [all(0), []], 'less than half an hour awake')
+  await later(10 * MINUTE)
+  assert.deepEqual([await counts(), titles()], [all(4), ['4 new items need you']])
+})
+
+test('a reminder sent just before the computer slept leaves its bot the same time awake to react', async () => {
+  listBots(FOUR.map((name) => ({ name })))
+  for (const name of FOUR) listItems(name, [row()])
+  const answers = Object.fromEntries(
+    FOUR.map((bot) => [`${bot}#7`, { ...Object.values(answeredAt(START - 29 * MINUTE))[0]!, bot }])
+  )
+  await start({ answers })
+  await later(2 * MINUTE)
+  await until(() => sentMail().length === 4, 'reminded')
+  await asleep(9 * HOUR)
+  assert.deepEqual([await counts(), titles()], [all(0), []])
+  await later(115 * MINUTE)
+  assert.deepEqual([await counts(), titles()], [all(0), []])
+  await later(10 * MINUTE)
+  assert.deepEqual([await counts(), titles(), sentMail().length], [all(4), ['4 new items need you'], 4])
+})
+
+test('an answer given just before the computer slept is not reminded of until its bot had half an hour awake', async () => {
+  listBots([{ name: BOT }])
+  listItems(BOT, [row()])
+  await start({ answers: answeredAt(START - MINUTE) })
+  await asleep(9 * HOUR)
+  await later(25 * MINUTE)
+  assert.deepEqual(sentMail(), [])
+  await later(10 * MINUTE)
+  await until(() => sentMail().length === 1, 'reminded')
+})
+
+test('a nudge sent just before the computer slept leaves its bot 2 hours awake', async () => {
+  listBots([{ name: BOT }])
+  listItems(BOT, [wakes(START - HOUR)])
+  await start()
+  await nudge()
+  await asleep(9 * HOUR)
+  assert.deepEqual(await counts(), all(0))
+  await later(115 * MINUTE)
+  assert.deepEqual(await counts(), all(0))
+  await later(10 * MINUTE)
+  assert.deepEqual(await counts(), all(1))
+})
+
+test('the time a server was away is not counted for its bots, and is for those of this computer', async () => {
+  const FAR = 'Weeder'
+  listBots([{ name: BOT }, { name: FAR, server: 'NAS' }])
+  listItems(BOT, [wakes(START + HOUR)])
+  listItems(FAR, [wakes(START + HOUR)])
+  await start()
+  /** Reads on until as many servers are found not to answer: that takes real seconds. */
+  const unreached = async (count: number) => {
+    for (let tries = 0; tries < 60; tries++) {
+      const { unreached, due } = await asleep(20_000)
+      if (unreached.length === count && (count || !due?.length)) return
+      await new Promise((next) => setTimeout(next, 50))
+    }
+    assert.fail('the server was not tried')
+  }
+  serverAway('NAS')
+  await unreached(1)
+  await later(3 * HOUR)
+  assert.deepEqual(titles(), ['Garden Builder is silent: nudge it'])
+  serverAway(null)
+  await unreached(0)
+  await later(20 * MINUTE)
+  assert.equal(titles().length, 1)
+  await later(15 * MINUTE)
+  await until(() => titles().length > 1, 'told once its round ended')
+  assert.deepEqual(titles().slice(1), ['Weeder is silent: nudge it'])
+})
+
+test('Orca closed for the night is a gap too, and closed for a moment is none', async () => {
+  for (const [closed, count] of [
+    [9 * HOUR, 0],
+    [MINUTE, 1]
+  ] as const) {
+    listBots([{ name: BOT }])
+    listItems(BOT, [wakes(START + 10 * MINUTE)])
+    await start()
+    await later(38 * MINUTE)
+    assert.deepEqual(await counts(), all(0))
+    const data = () => worker!.host.data() as { storage: Record<string, unknown> }
+    const savedAt = () => (data().storage.board as { bots?: { at: number }[] } | undefined)?.bots?.[0]?.at ?? 0
+    await until(() => savedAt() > Date.now() - MINUTE, 'saved')
+    const { storage } = data()
+    const before = ahead
+    await back()
+    ahead = before + closed
+    Date.now = () => realNow() + ahead
+    await start(storage)
+    await later(3 * MINUTE)
+    assert.deepEqual(await counts(), all(count))
+    await back()
+  }
+})
+
+test('silent when they are first read, as after an update, bots bring no notification', async () => {
+  listBots(FOUR.map((name) => ({ name })))
+  for (const name of FOUR) listItems(name, [wakes(START - HOUR)])
+  answersAs(`case "$*" in 'bot item list'*) sleep "0.$bot_wait" ;; esac`.replace('$bot_wait', '$((${#bot} * 2))'))
+  await start()
+  await later(10 * MINUTE)
+  assert.deepEqual([await counts(), titles()], [all(4), []])
+})
+
+test('a snooze ended by hand brings back a silent bot without a notification', async () => {
+  listBots([{ name: BOT }])
+  listItems(BOT, [wakes(START + MINUTE)])
+  await start()
+  await worker!.request('item.snooze', { number: 7, bot: BOT, until: START + 9 * HOUR })
+  await later(HOUR)
+  await worker!.request('item.snooze', { number: 7, bot: BOT, until: null })
+  await later(10 * MINUTE)
+  assert.deepEqual([await counts(), titles()], [all(1), []])
+})
+
+test('a nudge sent before an answer is none for that answer', async () => {
+  listBots([{ name: BOT }])
+  listItems(BOT, [row()])
+  const nudges = { [KEY]: { at: START - 20 * MINUTE, bot: BOT } }
+  const board = await start({ answers: answeredAt(START - 10 * MINUTE), nudges })
+  assert.equal(board.items[0]!.stalled, null)
+  await later(25 * MINUTE)
+  await until(() => sentMail().length === 1, 'its own reminder leaves')
+  await later(MINUTE)
+  const { stalled } = (await worker!.request('board.latest')).items[0]!
+  assert.deepEqual([stalled?.kind, stalled?.autoNudged], ['no_reply', true])
+})
+
+test('a quiet item nudged without result can be nudged again after 2 hours', async () => {
+  listBots([{ name: BOT }])
+  listItems(BOT, [row({ status: 'in_progress' })])
+  await start()
+  assert.deepEqual(await nudge(), { sent: true })
+  const nudged = await later(115 * MINUTE)
+  assert.notEqual(nudged.items[0]!.stalled!.nudgedAt, null)
+  assert.equal((await nudge()).sent, false)
+  const quiet = await later(10 * MINUTE)
+  assert.deepEqual([quiet.items[0]!.stalled?.kind, quiet.items[0]!.stalled?.nudgedAt], ['quiet', null])
+  assert.deepEqual(await nudge(), { sent: true })
+  assert.deepEqual([sentMail().length, await counts()], [2, all(0)])
 })

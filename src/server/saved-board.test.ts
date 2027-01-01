@@ -28,6 +28,7 @@ const copy = (name: string, fields: Partial<BotCopy> = {}): BotCopy => ({
   items: [item({ number: 1, bot: name })],
   cut: false,
   at: NOW,
+  since: null,
   ...fields
 })
 const board = (copies: BotCopy[], at = NOW) => ({ at, copies, closed: [], watchdogs: [] })

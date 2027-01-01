@@ -388,6 +388,8 @@ export type Board = {
   reading?: string[]
   /** When each bot's items were read, by bot name: what happened since may be missing. One never read is left out. */
   readAt?: Record<string, number>
+  /** Since when each bot's computer is read without a gap, by bot name: one that slept or was away starts anew. */
+  readSince?: Record<string, number>
   /** Bots the round of reads under way, or the last one, has not read well: their items are those of a round before. */
   due?: string[]
   /** When the bots were read; while `reading` names some, when the board was saved. */

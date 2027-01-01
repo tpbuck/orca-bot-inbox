@@ -380,13 +380,19 @@ for (const { bot, number, server } of [
       assert.deepEqual(nudges(), [])
     })
 
-test('after two hours asleep, a bot that has not replied is nudged once', async () => {
+test('after two hours asleep, a bot that has not replied is nudged once, after half an hour awake', async () => {
   allAnswer()
   await start()
   await readAgain()
   await worker!.request('item.answer', { number: 11, bot: 'Weeder', server: 'NAS', answers: REPLY })
   ahead += 2 * HOUR
   await readAgain()
+  await new Promise((done) => setTimeout(done, 300))
+  assert.deepEqual(nudges(), [])
+  for (let awake = 0; awake < 32; awake += 4) {
+    ahead += 4 * 60_000
+    await readAgain()
+  }
   await until(() => nudges().length > 0, 'the nudge')
   await readAgain()
   await new Promise((done) => setTimeout(done, 300))

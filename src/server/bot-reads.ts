@@ -24,6 +24,12 @@ const QUICK_MS = 8_000
 /** What one command may take on a server that did not answer within `QUICK_MS`: past it, the server is silent. */
 const SLOW_MS = 20_000
 
+/**
+ * How long a computer answers nothing until it is taken to have slept or been away: longer than a round that failed
+ * with the next one, or a restart of Orca. Each answer counts, so a long run of bots is no gap.
+ */
+const GAP_MS = 5 * 60_000
+
 /** Runs `orca` with these arguments, for `timeoutMs` at most when it is given. */
 export type Runner = (args: string[], timeoutMs?: number) => Promise<string>
 
@@ -224,6 +230,8 @@ export type BotCopy = BotRef & {
   cut: boolean
   /** When its last good read began: what happened since may be missing. Null when it never was read. */
   at: number | null
+  /** When its computer first answered again after a gap of more than `GAP_MS`; null when none is known. */
+  since: number | null
 }
 
 type Kept = BotCopy & {
@@ -287,6 +295,9 @@ export function botReads(
   // servers that do not answer and of which no bot is known
   const strangers = new Set<string>()
   const rounds = new Map<Environment, Round>()
+  // when each computer last answered with a bot's items, and since when it does so without a gap
+  const answeredAt = new Map<Environment, number>()
+  const readSince = new Map<Environment, number>()
   // the servers asked for their own list of bots
   const asking = new Map<string, Promise<void>>()
   let listing: Promise<void> | null = null
@@ -298,6 +309,12 @@ export function botReads(
   /** Until a computer is tried again: a try that ran for longer than the pause was one already. */
   const beforeRetry = (environment: Environment, triedFor: number) =>
     pause(Math.max(0, (retryAfterMs ?? (environment === null ? RETRY_AFTER_MS : SERVER_RETRY_AFTER_MS)) - triedFor))
+
+  function heard({ environment }: BotRef): void {
+    const before = answeredAt.get(environment)
+    if (before !== undefined && now() - before > GAP_MS) readSince.set(environment, now())
+    answeredAt.set(environment, now())
+  }
 
   async function keep(bot: Kept, { items, cut }: Pick<BotCopy, 'items' | 'cut'>, at: number): Promise<void> {
     const kept = await onRead(bot, items, !bot.known)
@@ -340,6 +357,7 @@ export function botReads(
         return null
       })
       if (!read) return
+      heard(bot)
       answers++
       longest = Math.max(longest, now() - began)
       await keep(bot, read, began)
@@ -435,7 +453,7 @@ export function botReads(
       const bot = before.find((one) => one.name === ref.name)
       if (bot) return Object.assign(bot, ref)
       const state = { error: null, pending: true, known: listedOnce.has(environment), due: true, taken: false }
-      return { ...ref, items: [], cut: false, at: null, ...state, triedAt: 0 }
+      return { ...ref, items: [], cut: false, at: null, since: null, ...state, triedAt: 0 }
     })
     const gone = before.filter((bot) => !kept.includes(bot))
     listedOnce.add(environment)
@@ -563,6 +581,16 @@ export function botReads(
     return times
   }
 
+  /** Since when each bot's computer is read without a gap; of two bots with one name, the later time. */
+  function sinceOf(): Record<string, number> {
+    const times: Record<string, number> = {}
+    for (const { name, environment } of copies) {
+      const since = readSince.get(environment)
+      if (since !== undefined) times[name] = Math.max(since, times[name] ?? since)
+    }
+    return times
+  }
+
   return {
     read,
     /** Ends once no computer is being read or asked for its bots. */
@@ -575,10 +603,18 @@ export function botReads(
       const state = { error: null, pending: true, known: false, due: true, taken: false, triedAt: 0 }
       copies = saved.map((copy) => ({ ...copy, ...state }))
       savedAt = at
+      answeredAt.clear()
+      readSince.clear()
+      for (const { environment, at: read, since } of saved) {
+        if (read !== null) answeredAt.set(environment, Math.max(read, answeredAt.get(environment) ?? read))
+        if (since !== null) readSince.set(environment, since)
+      }
       await dress()
     },
     /** What is shown is still what was saved, for some bots at least. */
     isRestored: () => savedAt !== null && copies.some((bot) => bot.pending),
+    /** Whether the bots of that computer are being read. */
+    isReading: (environment: Environment) => rounds.has(environment),
     copies: (): BotCopy[] =>
       copies.map(({ id, name, environment, server, items, cut, at }) => ({
         id,
@@ -587,7 +623,8 @@ export function botReads(
         server,
         items,
         cut,
-        at
+        at,
+        since: readSince.get(environment) ?? null
       })),
     /** Every bot, `old` when its items were not read lately. */
     bots: () =>
@@ -612,6 +649,7 @@ export function botReads(
         unreached: unreached(),
         reading,
         readAt: readAt(),
+        readSince: sinceOf(),
         due: copies.filter((bot) => bot.due).map((bot) => bot.name),
         loadedAt: (reading.length ? savedAt : null) ?? now(),
         groups: shown,

@@ -25,20 +25,26 @@ export const UNREAD_AFTER = 2 * HOUR
  * Whether the silence of a stuck item's bot is the person's to act on. A missed wake-up is at once: nothing else wakes
  * the bot. An answer with no reply is once `UNREAD_AFTER` went by, in which its bot was reminded with time left to react,
  * or the reminder could not be sent (`unsent`). Once the person nudged, it is again after as long without a reaction.
- * An item that is only quiet never is: what it waits for is not known.
+ * An item that is only quiet never is: what it waits for is not known. All of it is counted from `readSince` at the
+ * earliest: while its computer slept or was away, the bot could not react.
  */
 export function isYours(
   stall: Stall,
   nudge: { at: number; auto?: true } | null,
   unsent: boolean,
-  now: number
+  now: number,
+  readSince?: number
 ): boolean {
+  const waited = (at: number) => waitedSince(at, now, readSince)
   if (stall.kind === 'quiet') return false
-  if (nudge && !nudge.auto) return now - nudge.at >= UNREAD_AFTER
-  if (stall.kind === 'missed_wake') return true
-  if (now - stall.at < UNREAD_AFTER) return false
-  return nudge ? now - nudge.at >= UNREAD_AFTER - AUTO_NUDGE_AFTER : unsent
+  if (nudge && !nudge.auto) return waited(nudge.at) >= UNREAD_AFTER
+  if (stall.kind === 'missed_wake') return waited(stall.at) >= STALL_AFTER.missedWake
+  if (waited(stall.at) < UNREAD_AFTER) return false
+  return nudge ? waited(nudge.at) >= UNREAD_AFTER - AUTO_NUDGE_AFTER : unsent
 }
+
+/** How long its bot had to react to what happened at that time; `readSince`: since when its computer is read without a gap. */
+export const waitedSince = (at: number, now: number, readSince = at) => now - Math.max(at, readSince)
 
 type StallInput = Pick<BotItem, 'status' | 'activityAt' | 'progress' | 'yourAnswer'>
 
