@@ -101,19 +101,17 @@ function PullRequests({ prs }: { prs: LinkedPr[] }) {
 /**
  * What explains the question, in full: the brief's situation, risk, yes and no; without a brief, all its bot
  * wrote. Its files come first, to stand right under the question. Nothing here folds. `newer`: the bot asks
- * something else than the card still shows. `withoutAsk`: what "Your decision" says is left out, as the question is.
+ * something else than the card still shows.
  */
 export function Why({
   item,
   detail,
   newer = false,
-  withoutAsk = false,
   onFile
 }: {
   item: BotItem
   detail: ItemDetail
   newer?: boolean
-  withoutAsk?: boolean
   onFile: FileOpener
 }) {
   const { brief, explanation, decisions, files } = detail
@@ -123,7 +121,7 @@ export function Why({
   )
   const about = newer ? html`<p class="muted small">${t().turn.aboutNew}</p>` : null
   if (brief)
-    return html`${about}${attached} ${newer || withoutAsk ? null : html`<${BriefWhy} brief=${brief} />`}
+    return html`${about}${attached} ${newer ? null : html`<${BriefWhy} brief=${brief} />`}
       <div class="why-first">
         ${newer ? html`<${BriefWhy} brief=${brief} />` : null}
         <${BriefScope} brief=${brief} />

@@ -5,8 +5,9 @@
 // closes and says why. The card then says merged, or the error gh gave.
 import { html } from '../vendor/preact.mjs'
 import type { BotItem, ItemDetail, MergeOutcome, MergeRequest, PrQuality } from '../protocol'
+import { plainText } from '../detail'
 import { prKey, type PrRef } from '../quality'
-import { changedSince, prRef, waitingPrs, type MergeablePr, type NotReady } from '../merge'
+import { changedSince, prRef, readyPrs, waitingPrs, type MergeablePr, type NotReady } from '../merge'
 import { t } from '../i18n'
 import { Icon } from './icon'
 
@@ -32,9 +33,27 @@ export type MergeEntry = {
 /** Whether one of the card's merges is under way. */
 export const isMerging = (entries: readonly MergeEntry[]) => entries.some((entry) => entry.state === 'merging')
 
-/** Whether the button of a pull request that is ready is there, or what a press made of it until the merge is made or called off. */
-export const isOffered = (entries: readonly MergeEntry[]) =>
-  entries.every(({ state }) => typeof state !== 'object' || 'error' in state)
+/**
+ * Whether the card asks for the merge its button makes and for nothing else, by the word of its bot: one question that
+ * starts with "Merge", nothing under "Your decision" but the scope and the line that calls one pull request ready, and
+ * the button for that one there, not under way, made or called off.
+ */
+export function asksOnlyToMerge(
+  item: BotItem,
+  { questionId, decisions, brief }: Pick<ItemDetail, 'questionId' | 'decisions' | 'brief'>,
+  quality: readonly PrQuality[],
+  merges: readonly MergeEntry[]
+): boolean {
+  return (
+    questionId === item.questionId &&
+    decisions.length === 1 &&
+    /^merge(?![\p{L}\p{N}])/iu.test(plainText(decisions[0]!.question)) &&
+    !!brief?.saysNothing &&
+    item.saidReady.length === 1 &&
+    readyPrs(item, quality).length === 1 &&
+    merges.every(({ state }) => state === 'confirming' || (typeof state === 'object' && 'error' in state))
+  )
+}
 
 /** A step of a merge from the card: the press that asks to confirm, the confirm, taking the ask back, or looking again at what changed. */
 export type MergeStep = 'ask' | 'confirm' | 'cancel' | 'look'

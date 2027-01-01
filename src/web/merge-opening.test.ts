@@ -1,17 +1,19 @@
-// A card that only asks for the merge its button makes: it leaves out the question and the text of "Your decision",
-// and shows both as soon as that button is not there. What changes by itself moves no button from under the pointer.
+// A card whose bot asks only for the merge its button makes, and writes nothing under "Your decision": it leaves the
+// question out, and shows it as soon as that button is not there. Every word the bot does write there is shown. What
+// changes by itself moves no button from under the pointer.
 import { assert, test } from 'orca/testing'
-import { parseBrief } from '../brief'
+import { toItemDetail } from '../detail'
+import { readyLines } from '../ready-lines'
 import type { BotItem, ItemDetail, PrQuality } from '../protocol'
 import { ask, BOT, inEnglish, panel, repliesSent, toMerge, words, type Panel, type World } from './whole-panel'
+import { asksOnlyToMerge } from './merge-view'
 import { MountedNode } from './mounted'
 
 const ASK = 'Merge the repair of the seed trays (Garden planner 1.4.2)?'
-const WHY = 'It repairs the trays.'
-const BRIEF = parseBrief(`## Your decision
-Scope: Garden planner
-
-Please press Merge on this card. ${WHY} I recommend merging now.
+const LINE = 'Ready to merge: https://github.com/example/garden-app/pull/42'
+/** The comment as a bot writes it, with this under "Your decision". */
+const comment = (decision: string) => `## Your decision
+${decision}
 
 ## Risk
 **Low**
@@ -22,39 +24,51 @@ Please press Merge on this card. ${WHY} I recommend merging now.
 Seeds dry out.
 
 ## Evidence and links
-- The tray log.`)!
+- The tray log.`
+const ONLY = `Scope: Garden planner\n${LINE}`
 const REPLIES = ['I merged it', 'Not yet: I write why'].map((label, at) => ({ label, recommended: at === 0 }))
 const PLAN = { id: 'f1', name: 'plan.html', type: 'text/html' as const, size: 900 }
 const KEY = `${BOT}#1`
 const READY = toMerge(1).quality[KEY]![0]!
 const READING: PrQuality = { repo: READY.repo, number: READY.number, state: 'reading' }
 
-type Given = { item?: Partial<BotItem>; detail?: Partial<ItemDetail>; quality?: PrQuality; world?: World }
-/** The open card of such an item; `reads` is what GitHub says of its pull request from then on. */
-const card = (
-  given: Given,
-  check: (on: Panel, reads: (quality: PrQuality) => Promise<void>) => Promise<void>
-): Promise<void> => {
-  const one = toMerge(1, { question: ASK, title: 'Garden planner: seeds dry out', ...given.item }).item
+type Given = {
+  decision?: string
+  questions?: string[]
+  item?: Partial<BotItem>
+  detail?: Partial<ItemDetail>
+  quality?: PrQuality
+  world?: World
+  /** What comes of a merge. */
+  merged?: Record<string, unknown>
+}
+/** What is read of an item whose bot asks those questions, with this under "Your decision". */
+const readOf = (decision: string, questions: string[]) => {
+  const decisions = questions.map((question) => ({ question, replies: REPLIES }))
+  return toItemDetail({ item: { question: { eventId: 'q1', text: comment(decision), decisions } } })
+}
+type Check = (on: Panel, reads: (quality: PrQuality, item?: Partial<BotItem>) => Promise<void>) => Promise<void>
+/** The open card of an item asked with that comment; `reads` is what GitHub, and the board, say of it from then on. */
+const card = (given: Given, check: Check): Promise<void> => {
+  const { decision = ONLY, questions = [ASK] } = given
+  const saidReady = readyLines(comment(decision)).map(({ repo, number }) => `${repo}#${number}`)
+  const named = { question: questions[0]!, title: 'Garden planner: seeds dry out', saidReady }
+  const one = toMerge(1, { ...named, ...given.item }).item
   const quality: Record<string, PrQuality[]> = { [KEY]: [given.quality ?? READY] }
+  const read = readOf(decision, questions)
   return panel(
     [one],
     [],
     (on) =>
-      check(on, async (now) => {
+      check(on, async (now, changed = {}) => {
         quality[KEY] = [now]
-        await on.change([one])
+        await on.change([{ ...one, ...changed }])
       }),
     quality,
-    undefined,
+    given.merged,
     {
       opened: 1,
-      details: () => ({
-        decisions: [{ question: ASK, replies: REPLIES }],
-        brief: BRIEF,
-        files: { attached: [PLAN], names: [], on: null },
-        ...given.detail
-      }),
+      details: () => ({ ...read, files: { attached: [PLAN], names: [], on: null }, ...given.detail }),
       ...given.world
     }
   )
@@ -68,36 +82,110 @@ const opening = ({ root }: Panel) => [
     .map((node) => node.text.trim()),
   ...words(root, '.detail .why')
 ]
-const BOTH = [ASK, `Please press Merge on this card. ${WHY} I recommend merging now.`]
 const sees = (on: Panel, seen: string[], message?: string) => assert.deepEqual(opening(on), seen, message)
+const merges = ({ root }: Panel) => root.all('.merge-button').length
 
 test(
-  'a card that only asks for its merge starts with its pictures and files, then the situation and the risk',
-  inEnglish(() =>
-    card({}, async (on) => {
-      assert.equal(on.root.all('.merge-button').length, 1)
-      sees(on, [])
-      const text = on.root.all('.ask-block')[0]!.text
-      assert.ok(!text.includes(WHY))
-      const places = ['plan.html', 'Seeds dry out.', 'damp trays.', 'Not yet'].map((one) => text.indexOf(one))
-      assert.ok(
-        places.every((at, nth) => at > (places[nth - 1] ?? -1)),
-        places.join()
-      )
-      const all = on.root.all('.small-pictures, .why-first').map((node) => node.attributes.class)
-      assert.deepEqual(all, ['small-pictures', 'why-first'])
-      assert.deepEqual(words(on.root, '.scope'), ['Scope: Garden planner'])
-    })
-  )
+  'a card whose bot only asks for the merge leaves the question out',
+  inEnglish(async () => {
+    for (const decision of [ONLY, LINE, `**Scope:** Garden planner\n\n**${LINE}**\n`])
+      await card({ decision }, async (on) => {
+        assert.equal(merges(on), 1)
+        sees(on, [], decision)
+        assert.deepEqual(words(on.root, '.scope'), decision === LINE ? [] : ['Scope: Garden planner'])
+        const text = on.root.all('.ask-block')[0]!.text
+        for (const part of ['plan.html', 'Seeds dry out.', 'damp trays.', 'Not yet'])
+          assert.ok(text.includes(part), part)
+      })
+    for (const question of ['Merge it?', 'merge pull request 42?', 'Merge'])
+      await card({ questions: [question] }, async (on) => sees(on, [], question))
+  })
 )
 
 test(
-  'the question left out is still read aloud at its place, and named by the replies, the row and the answer',
+  'whatever else stands under "Your decision" is shown, every word of it, with the question',
+  inEnglish(async () => {
+    for (const said of [
+      'Press Merge on this card.',
+      'I do not recommend merging.',
+      'I recommend yes.',
+      'Two tests fail.',
+      'Ich rate davon ab.',
+      'Needed.',
+      'Scope: the shed too',
+      'Ready to merge: 43'
+    ])
+      await card({ decision: `${ONLY}\n\n${said}` }, async (on) => {
+        assert.equal(merges(on), 1)
+        sees(on, [ASK, said])
+      })
+    await card({ decision: `I advise against it.\n${ONLY}` }, async (on) => sees(on, [ASK, 'I advise against it.']))
+    await card({ decision: `${ONLY} because it is late` }, async (on) => {
+      assert.equal(merges(on), 0, 'such a line counts for nothing')
+      sees(on, [ASK, `${LINE} because it is late`])
+    })
+  })
+)
+
+test(
+  'the question or a reply said again there is something too: the card shows the question, once',
+  inEnglish(async () => {
+    for (const said of [ASK, '- I merged it'])
+      await card({ decision: `${ONLY}\n\n${said}` }, async (on) => sees(on, [ASK], said))
+  })
+)
+
+test(
+  'a question that does not start with "Merge", one of several, or one without a brief is shown',
+  inEnglish(async () => {
+    for (const question of [
+      'Will you merge the trays?',
+      'Merged the trays already?',
+      'Shall I merge it?',
+      '병합할까요?'
+    ])
+      await card({ questions: [question] }, async (on) => {
+        assert.equal(merges(on), 1)
+        sees(on, [question])
+        assert.equal(on.root.all('.replies')[0]!.attributes.title, undefined)
+      })
+    await card({ questions: [ASK, 'Merge the shed?'] }, async (on) =>
+      assert.ok(!on.root.all('.q').some(isHidden) && on.root.text.includes(ASK))
+    )
+    const { item, quality } = toMerge(1)
+    const { brief, decisions } = readOf(ONLY, [ASK, 'Merge the shed?'])
+    for (const many of [1, 2]) {
+      const detail = { questionId: 'q1', brief, decisions: decisions.slice(0, many) }
+      assert.equal(asksOnlyToMerge(item, detail, quality[KEY]!, []), many === 1)
+    }
+    await card({ detail: { brief: null, explanation: 'It repairs the trays.' } }, async (on) => {
+      sees(on, [ASK])
+      assert.deepEqual(words(on.root, '.explanation'), ['It repairs the trays.'])
+    })
+  })
+)
+
+test(
+  'the button must be the one of the one pull request the bot calls ready, and of the question on the card',
+  inEnglish(async () => {
+    const two = `${ONLY}\nReady to merge: https://github.com/example/garden-app/pull/43`
+    await card({ decision: two }, async (on) => {
+      assert.equal(merges(on), 1)
+      sees(on, [ASK])
+    })
+    await card({ detail: { questionId: 'q0' } }, async (on) => sees(on, [ASK]))
+  })
+)
+
+test(
+  'the question left out is still in the row, read aloud at its place, on the replies and in the answer',
   inEnglish(() =>
     card({}, async (on) => {
       const [question] = on.root.all('.ask-block .q')
       assert.equal(question!.text.trim(), ASK)
       assert.ok(isHidden(question!))
+      const row = on.root.querySelector(`button.item[data-key="${KEY}"]`)!
+      assert.ok(row.attributes.title!.includes(ASK))
       const [replies] = on.root.all('.replies')
       assert.equal(replies!.attributes['aria-label'], ASK)
       assert.equal(replies!.attributes.title, ASK)
@@ -113,7 +201,7 @@ test(
 )
 
 test(
-  'without its Merge button the card shows both',
+  'without its Merge button the card shows the question',
   inEnglish(async () => {
     const merge = READY.merge!
     for (const quality of [
@@ -126,57 +214,37 @@ test(
       { repo: READY.repo, number: READY.number, state: 'failed' as const, reason: 'GitHub not reachable' }
     ] as PrQuality[])
       await card({ quality }, async (on) => {
-        assert.equal(on.root.all('.merge-button').length, 0)
-        sees(on, BOTH, JSON.stringify(quality))
+        assert.equal(merges(on), 0)
+        sees(on, [ASK], JSON.stringify(quality))
       })
-    await card({ item: { saidReady: [] } }, async (on) => sees(on, BOTH))
-    await card({ item: { merged: ['example/garden-app#42'] } }, async (on) => sees(on, BOTH))
+    await card({ decision: 'Scope: Garden planner' }, async (on) => sees(on, [ASK]))
+    await card({ item: { merged: ['example/garden-app#42'] } }, async (on) => sees(on, [ASK]))
   })
 )
 
 test(
-  'a card that asks more, or whose detail is of another question than its button, shows both',
-  inEnglish(async () => {
-    const more = 'Merge the trays and empty the shed?'
-    await card({ detail: { decisions: [{ question: more, replies: REPLIES }] } }, async (on) => {
-      assert.equal(on.root.all('.merge-button').length, 1)
-      sees(on, [more, BOTH[1]!])
-      assert.equal(on.root.all('.replies')[0]!.attributes.title, undefined)
-      const all = on.root.all('.small-pictures, .why-first').map((node) => node.attributes.class)
-      assert.deepEqual(all, ['why-first', 'small-pictures'])
-    })
-    const list = { ...BRIEF, decision: '- Empty the shed.' }
-    await card({ detail: { brief: list } }, async (on) => sees(on, [ASK, 'Empty the shed.']))
-    await card({ detail: { brief: null, explanation: WHY } }, async (on) => {
-      sees(on, [ASK])
-      assert.deepEqual(words(on.root, '.explanation'), [WHY])
-    })
-    await card({ detail: { questionId: 'q0' } }, async (on) => sees(on, BOTH))
-  })
-)
-
-test(
-  'both come back as the button goes and leave as it comes, and the words being typed stay in their field',
+  'it comes back as the button goes and leaves as it comes, and the words being typed stay in their field',
   inEnglish(() =>
     card({ quality: READING }, async (on, reads) => {
-      sees(on, BOTH)
+      sees(on, [ASK])
       const [field] = on.root.all('.own')
       field!.focus()
       await on.type('Too wet', field)
-      await reads(READY)
-      sees(on, [])
-      assert.equal(on.root.all('.own')[0], field)
-      assert.equal(document.activeElement, field as never)
-      await reads({ ...READY, newCommits: true })
-      sees(on, BOTH)
-      assert.equal(on.root.all('.own')[0], field)
-      assert.equal(document.activeElement, field as never)
+      for (const [quality, seen] of [
+        [READY, []],
+        [{ ...READY, newCommits: true }, [ASK]]
+      ] as const) {
+        await reads(quality as PrQuality)
+        sees(on, [...seen])
+        assert.equal(on.root.all('.own')[0], field)
+        assert.equal(document.activeElement, field as never)
+      }
     })
   )
 )
 
 test(
-  'they stay out while the merge is confirmed and made, and once it is made the card says what was asked',
+  'it stays out while the merge is confirmed, and shows once the merge is under way and made',
   inEnglish(async () => {
     let made = () => {}
     const mergeTakes = new Promise<void>((done) => (made = done))
@@ -187,89 +255,188 @@ test(
       sees(on, [])
       on.root.all('.merge-button')[0]!.press()
       await on.settle()
-      assert.equal(on.root.all('.merge-button').length, 0)
-      sees(on, [])
+      assert.equal(merges(on), 0)
+      sees(on, [ASK])
       made()
       await on.settle()
       assert.equal(on.root.all('.merge-done').length, 1)
-      sees(on, BOTH)
+      sees(on, [ASK])
     })
   })
 )
 
-/** A row under the card, with its button. */
-const rowBelow = ({ root }: Panel): MountedNode => {
-  const row = root.all('.left')[0]!.appendChild(new MountedNode('li'))
-  row.setAttribute('id', 'item-Seed Keeper#9')
-  row.appendChild(new MountedNode('button'))
-  return row
-}
-/** Gives an element a height on screen that follows the scroll of the page, and what is drawn over it. */
-const standsAt = (element: MountedNode, top: () => number, height = 10) => {
-  element.getBoundingClientRect = () => {
-    const at = top() - document.documentElement.scrollTop
-    return { left: 0, top: at, width: 100, height, right: 100, bottom: at + height }
-  }
-}
-
 test(
-  'a button the pointer rests on stays where it is as the opening comes or goes; with the pointer elsewhere the card does',
+  'what GitHub made of a merge: refused, the button is there to press again; changed since, it is not',
   inEnglish(async () => {
-    for (const where of ['a reply', 'nothing', 'a row below'] as const)
-      await card({}, async (on, reads) => {
-        const [body] = on.root.all('.detail')
-        const [listed] = on.root.all('li.expanded')
-        const [reply] = on.root.all('.reply')
-        const row = rowBelow(on)
-        const more = () => (opening(on).length ? 90 : 0)
-        standsAt(listed!, () => 300, 400)
-        listed!.getBoundingClientRect = () => {
-          const top = 300 - document.documentElement.scrollTop
-          const height = 400 + more()
-          return { left: 0, top, width: 100, height, right: 100, bottom: top + height }
+    for (const [changed, seen] of [
+      [false, []],
+      [true, [ASK]]
+    ] as const)
+      await card({ merged: { merged: false, changed, reason: 'Not now' } }, async (on) => {
+        for (let press = 0; press < 2; press++) {
+          on.root.all('.merge-button')[0]!.press()
+          await on.settle()
         }
-        standsAt(body!, () => 340)
-        standsAt(reply!, () => 500 + more())
-        standsAt(row, () => 720 + more())
-        MountedNode.hovered = { 'a reply': reply!, nothing: null, 'a row below': row.firstChild }[where]
-        try {
-          const page = document.documentElement
-          page.scrollTop = 200
-          await reads({ ...READY, newCommits: true })
-          sees(on, BOTH)
-          assert.equal(page.scrollTop, where === 'nothing' ? 200 : 290, where)
-          await reads(READY)
-          sees(on, [])
-          assert.equal(page.scrollTop, 200, where)
-        } finally {
-          MountedNode.hovered = null
-          row.parentNode!.removeChild(row)
-        }
+        assert.ok(on.root.all('.merge-error')[0]!.text.includes('Not now'))
+        assert.equal(merges(on), changed ? 0 : 1)
+        sees(on, [...seen])
       })
   })
 )
 
 test(
+  'once the bot asks something else, the question on the card shows while words typed for it are there',
+  inEnglish(() => {
+    const detail: Partial<ItemDetail> = {}
+    return card({ detail }, async (on, reads) => {
+      sees(on, [])
+      const [field] = on.root.all('.own')
+      field!.focus()
+      await on.type('Too wet', field)
+      // both are read: the card keeps the old one for the words
+      detail.questionId = 'q2'
+      await reads(READY, { questionId: 'q2', question: 'Merge the pump?' })
+      sees(on, [ASK])
+    })
+  })
+)
+
+/** A row of the list under the card, or over it, with its button; `remove` takes it away again. */
+const otherRow = ({ root }: Panel) => {
+  const row = root.all('.left')[0]!.appendChild(new MountedNode('li'))
+  row.setAttribute('id', 'item-Seed Keeper#9')
+  const button = row.appendChild(new MountedNode('button'))
+  return { row, button, remove: () => row.parentNode!.removeChild(row) }
+}
+/** Gives an element a place on screen that follows the scroll of the page, and what is drawn over it. */
+const standsAt = (element: MountedNode, top: () => number, height: () => number = () => 10) => {
+  element.getBoundingClientRect = () => {
+    const at = top() - document.documentElement.scrollTop
+    return { left: 0, top: at, width: 100, height: height(), right: 100, bottom: at + height() }
+  }
+}
+const scrolled = () => document.documentElement.scrollTop
+type Where =
+  'a reply' | 'nothing' | 'a row below' | 'a row above' | 'the head of the card' | 'a text' | 'the Merge button'
+/**
+ * Runs the check with the page scrolled by 200 and the pointer there. The question is 90 px high, the next one 150. What is
+ * drawn with it puts the card 60 px lower where the pointer is over its body, and a row there 30.
+ */
+const resting = (
+  where: Where,
+  check: (on: Panel, reads: Parameters<Check>[1], row: MountedNode, detail: Partial<ItemDetail>) => Promise<void>
+) => {
+  const detail: Partial<ItemDetail> = {}
+  return card({ detail }, async (on, reads) => {
+    const { row, button, remove } = otherRow(on)
+    const isOver = where === 'a row above' || where === 'the head of the card'
+    const more = () => (opening(on).includes(NEXT) ? 150 : opening(on).length ? 90 : 0)
+    const moved = () => (isOver && more() ? 60 : 0)
+    const [listed, head, body, reply, text, merge] = [
+      'li.expanded',
+      'li.expanded .item',
+      '.detail',
+      '.reply',
+      '.brief-situation',
+      '.merge-button'
+    ].map((match) => on.root.all(match)[0]!)
+    standsAt(
+      listed!,
+      () => 300 + moved(),
+      () => 400 + more()
+    )
+    standsAt(head!, () => 300)
+    standsAt(body!, () => 340 + moved())
+    for (const one of [reply!, text!]) standsAt(one, () => 500 + moved() + more())
+    // what is taken out of the page stands nowhere
+    standsAt(merge!, () => (merge!.isConnected ? 450 : scrolled()))
+    standsAt(row, () => (where === 'a row above' ? 250 + moved() / 2 : 720 + moved() + more()))
+    MountedNode.hovered = {
+      'a reply': reply!,
+      nothing: null,
+      'a row below': button,
+      'a row above': button,
+      'the head of the card': head!,
+      'a text': text!,
+      'the Merge button': merge!
+    }[where]
+    try {
+      document.documentElement.scrollTop = 200
+      await check(on, reads, row, detail)
+    } finally {
+      MountedNode.hovered = null
+      remove()
+    }
+  })
+}
+const NEXT = 'Shall I paint the trays?'
+const GONE: PrQuality = { ...READY, newCommits: true }
+
+test(
+  'a button the pointer rests on stays where it is as the question comes or goes; with the pointer elsewhere, or on a button that goes, the card does',
+  inEnglish(async () => {
+    for (const where of ['a reply', 'a row below', 'nothing', 'a text', 'the Merge button'] as const)
+      await resting(where, async (on, reads) => {
+        await reads(GONE)
+        sees(on, [ASK])
+        assert.equal(scrolled(), where === 'a reply' || where === 'a row below' ? 290 : 200, where)
+        await reads(READY)
+        sees(on, [])
+        assert.equal(scrolled(), 200, where)
+      })
+  })
+)
+
+test(
+  'with the pointer on a row over the card, or on its head, the card stays as it always did',
+  inEnglish(async () => {
+    for (const where of ['a row above', 'the head of the card'] as const)
+      await resting(where, async (on, reads) => {
+        await reads(GONE)
+        sees(on, [ASK])
+        assert.equal(scrolled(), 260, where)
+      })
+  })
+)
+
+test(
+  'a question that is replaced does not move the page for a reply that is about to go',
+  inEnglish(async () => {
+    for (const where of ['a reply', 'a row below'] as const)
+      await resting(where, async (on, reads, _, detail) => {
+        // the board says it first, with the question on the card shown again, then the card has read it
+        Object.assign(detail, { questionId: 'q2', decisions: [{ question: NEXT, replies: REPLIES }] })
+        await reads(READY, { questionId: 'q2', question: NEXT })
+        sees(on, [NEXT])
+        assert.equal(scrolled(), 200, where)
+      })
+  })
+)
+
+test(
+  'what a press or a key changes at once is held by the part it was in, not by the button under the pointer',
+  inEnglish(() =>
+    resting('a reply', async (on, reads) => {
+      const pressed = on.fire('document keydown', { key: 'Shift', target: on.root.all('.detail')[0] })
+      await reads(GONE)
+      await pressed
+      sees(on, [ASK])
+      assert.equal(scrolled(), 200)
+    })
+  )
+)
+
+test(
   'a row the pointer rests on below the card is not followed to another place among the rows',
   inEnglish(() =>
-    card({}, async (on, reads) => {
-      const row = rowBelow(on)
-      const isOver = () => opening(on).length === 0
-      standsAt(row, () => (isOver() ? 5_000_000 : 5_000_060))
-      // what is drawn with the opening puts another row before it
-      const first = on.root.all('.left li')[0]!
-      const own = first.attributes.id!
-      Object.defineProperty(first.attributes, 'id', { get: () => (isOver() ? own : `${own}0`), configurable: true })
-      MountedNode.hovered = row.firstChild
-      try {
-        document.documentElement.scrollTop = 200
-        await reads({ ...READY, newCommits: true })
-        sees(on, BOTH)
-        assert.equal(document.documentElement.scrollTop, 200)
-      } finally {
-        MountedNode.hovered = null
-        row.parentNode!.removeChild(row)
-      }
+    resting('a row below', async (on, reads, row) => {
+      // what is drawn with the question puts another row before it
+      const own = row.attributes.id!
+      const id = () => (opening(on).length ? `${own}0` : own)
+      Object.defineProperty(row.attributes, 'id', { get: id, configurable: true })
+      await reads(GONE)
+      sees(on, [ASK])
+      assert.equal(scrolled(), 200)
     })
   )
 )

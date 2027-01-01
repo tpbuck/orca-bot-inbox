@@ -8,7 +8,6 @@ import type { BotItem, FocusRequest, ItemDetail, PrQuality } from '../protocol'
 import { MAX_REPLY, plainText } from '../detail'
 import { askedOn } from './at-hand'
 import { readyPrs, saysMerged, type MergeablePr } from '../merge'
-import { asksOnlyToMerge } from '../only-merge'
 import type { Hue } from '../topic'
 import type { DetailState } from './details'
 import {
@@ -40,7 +39,7 @@ import { hasKeys, inView, isTypedIn } from './keys'
 import { NotesBeside, NotesUnder, type NotesHere } from './notes-view'
 import { MAX_REPLIES, Questions, shownReplies } from './questions-view'
 import { InlineOrTable, LinkedText } from './markdown-view'
-import { isMerging, isOffered, MergeButtons, NotReadyLines, type MergeEntry, type MergeStep } from './merge-view'
+import { asksOnlyToMerge, isMerging, MergeButtons, NotReadyLines, type MergeEntry, type MergeStep } from './merge-view'
 import { NamePill, SentReplies, YouSaid } from './meta-view'
 import { snoozeChoices } from './view'
 
@@ -474,13 +473,8 @@ export function Detail({
   const readyFirst =
     readyPrs(item, quality).length > 0 &&
     asks.some((ask) => !isSeveral(ask) && ask.replies.some((reply) => saysMerged(plainText(reply.label))))
-  // the title and the button say what such a question and its text do: they are left out while the button is there
-  const opensWithoutAsk =
-    !replaced &&
-    detail.questionId === item.questionId &&
-    readyPrs(item, quality).length === 1 &&
-    isOffered(merge.entries) &&
-    asksOnlyToMerge(item, detail)
+  // the title and the button say what such a question does
+  const saysOnlyMerge = !replaced && asksOnlyToMerge(item, detail, quality, merge.entries)
   const mergeButtons = html`<${MergeButtons}
       ready=${readyPrs({ ...item, merged: [] }, quality)}
       merges=${merge.entries}
@@ -533,25 +527,16 @@ export function Detail({
   }
   // always here, whatever stands beside: the card keeps its height. What the brief says of questions not on the card
   // yet is said with the rest of it, marked as about those
-  const why = html`<${Why}
-    key="why"
-    item=${item}
-    detail=${shown}
-    newer=${replaced}
-    withoutAsk=${opensWithoutAsk}
-    onFile=${onFile}
-  />`
-  const smallPictures =
-    label && shown.pictures.length
-      ? html`<${SmallPictures}
-          key="pictures"
-          item=${item}
-          pictures=${shown.pictures}
-          shown=${evidence.beside || evidence.open}
-          onShow=${showPicture}
-        />`
-      : null
-  const reasons = opensWithoutAsk ? [smallPictures, why] : [why, smallPictures]
+  const reasons = html`<${Why} item=${item} detail=${shown} newer=${replaced} onFile=${onFile} /> ${
+      label && shown.pictures.length
+        ? html`<${SmallPictures}
+            item=${item}
+            pictures=${shown.pictures}
+            shown=${evidence.beside || evidence.open}
+            onShow=${showPicture}
+          />`
+        : null
+    }`
 
   const noted = (index: number) => ({ id: draft.question ?? '', text: textAt(index) })
   const notesBeside = html`<${NotesBeside}
@@ -649,7 +634,7 @@ export function Detail({
     const replies = shownReplies(ask)
     return html`<div class="ask-block open" key=${textAt(index)}>
       <p class="q-at">${changing ? turn.changing(index + 1, asks.length) : null}</p>
-      <div class=${`q${opensWithoutAsk ? ' visually-hidden' : ''}`}>
+      <div class=${`q${saysOnlyMerge ? ' visually-hidden' : ''}`}>
         <${InlineOrTable} source=${shownAsk(ask.question)} />
       </div>
       ${reasons}
@@ -662,7 +647,7 @@ export function Detail({
             ? html`<ol
                   class=${`replies${readyFirst ? ' plain' : ''}`}
                   aria-label=${textAt(index)}
-                  title=${opensWithoutAsk ? textAt(index) : undefined}
+                  title=${saysOnlyMerge ? textAt(index) : undefined}
                 >
                   ${replies.map((option, at) => {
                     const label = plainText(option.label)

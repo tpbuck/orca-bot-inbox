@@ -47,29 +47,27 @@ const placeOf = (card: Element) => {
   const body = card.querySelector(BODY)
   return { card: topOf(card), body: body && topOf(body) }
 }
-type Rest = { in: 'card' | 'list'; on: Element; top: number; order: string }
-const ROW = 'li[id]'
-/** The rows as they follow each other, and what the open card asks. */
-const orderOf = (card: Element) =>
-  JSON.stringify([
-    card.querySelector('[data-asked]')?.getAttribute('data-asked') ?? null,
-    ...[...document.querySelectorAll(`.left ${ROW}`)].map((row) => row.getAttribute('id'))
-  ])
-/** The button the pointer rests on in the body of the card, or the row below the card that it is on, and where that stands. */
+/** What the card asks, by the board and by what was read of it since, and the rows as they follow each other. */
+const askedBy = (card: Element) =>
+  ['data-asks', 'data-asked'].map((by) => card.querySelector(`[${by}]`)?.getAttribute(by)).join('\n')
+const rowsNow = () => [...document.querySelectorAll('.left li[id]')].map((row) => row.getAttribute('id')).join('\n')
+/** `rows`: as they were, for a row of the list; null for a button of the card. */
+type Rest = { on: Element; top: number; asked: string; rows: string | null }
+/** The button in the body of the card, or the row under the card, that the pointer rests on, and where it stands. */
 function restsOn(card: Element): Rest | null {
   const button = [...document.querySelectorAll('.left :hover')].filter((one) => one.matches(BUTTONS)).at(-1)
-  if (!button) return null
-  const isInCard = card.contains(button)
-  const on = isInCard ? button.closest(BODY) && button : button.closest(ROW)
+  const isInCard = !!button && card.contains(button)
+  const on = isInCard ? button.closest(BODY) && button : button?.closest('li[id]')
   if (!on || (!isInCard && topOf(on) < card.getBoundingClientRect().bottom)) return null
-  return { in: isInCard ? 'card' : 'list', on, top: topOf(on), order: orderOf(card) }
+  return { on, top: topOf(on), asked: askedBy(card), rows: isInCard ? null : rowsNow() }
 }
-/** How far that went by itself; null where it is gone, or is a row and the rows follow each other otherwise now: none is followed to another place. */
-function wentUnder(card: Element, rest: Rest | null): number | null {
-  if (!rest) return null
-  if (rest.in === 'card') return card.contains(rest.on) ? topOf(rest.on) - rest.top : null
-  const row = rest.order === orderOf(card) && document.querySelector(`.left [id="${rest.on.getAttribute('id')}"]`)
-  return row ? topOf(row) - rest.top : null
+/**
+ * How far that went by itself; null where it is gone, where the card is about to ask something else in its place, or
+ * where the rows follow each other otherwise now: a row is not followed to another place.
+ */
+function wentUnder(card: Element, { on, top, asked, rows }: Rest): number | null {
+  const isSame = on.isConnected && asked === askedBy(card) && (rows === null || rows === rowsNow())
+  return isSame ? topOf(on) - top : null
 }
 /** How far the page can be scrolled; less than nothing where it ends over the end of the panel, by what is free there. */
 const canScroll = (page: HTMLElement) =>
@@ -151,7 +149,7 @@ export function useSteadyCards(asked: { current: number }): () => void {
     }
     // an open card that went to another place by itself, into a thread or out of it, is held as it was
     const moved = !asked.current && now !== card && now?.id === id && (!byHand || !held)
-    const under = now && now === card && !asked.current ? wentUnder(now, rest) : null
+    const under = now && rest && wentUnder(now, rest)
     const by = under ?? (now && place && (moved || (!byHand && now === card)) ? went() : pressedOn())
     if (Math.abs(by) < 1) return
     const page = document.documentElement

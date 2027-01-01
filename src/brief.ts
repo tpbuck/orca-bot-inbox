@@ -9,6 +9,8 @@ export type Brief = {
   scope: string | null
   /** "Your decision" without its scope line, and without the question and replies the ask already shows. Markdown. */
   decision: string
+  /** Nothing but its scope line stands under "Your decision", not even the question or a reply again. */
+  saysNothing?: true
   risk: {
     rating: RiskRating | null
     /** What the bot says beside the rating, such as which path the rating comes from. Markdown. */
@@ -89,7 +91,7 @@ function scopeOf(line: string): string | null {
   return label ? strip(bare.slice(label[0].length), MARKS).replace(/\*\*|__/g, '') || null : null
 }
 
-export const LIST_ITEM = /^\s*(?:[-*+]|\d+[.)])\s+/
+const LIST_ITEM = /^\s*(?:[-*+]|\d+[.)])\s+/
 /** "- **If you say yes:** …", "*Undo:* …", "How we'd notice — …": the label, up to its separator. */
 const RISK_LABEL =
   /^(?:\d+[.)])?[\s*_+-]*(if you say yes|if you say no[^:*_—–]{0,40}|how we['’]?d notice|undo)[*_]*\s*[:\-–—][\s*_]*/i
@@ -251,6 +253,7 @@ export function parseBrief(markdown: string, ask?: { question: string; replies: 
   return {
     scope,
     decision: text(decision),
+    ...(text(rest) ? {} : { saysNothing: true as const }),
     risk: riskOf(parts.risk),
     situation: text(parts.situation),
     evidence: text(parts.evidence)
