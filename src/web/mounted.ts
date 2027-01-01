@@ -18,6 +18,8 @@ export class MountedNode {
   oninput = null
   onchange = null
   onload = null
+  onwheel = null
+  onfocus = null
   onpointerdown = null
   onpointermove = null
   onpointerup = null

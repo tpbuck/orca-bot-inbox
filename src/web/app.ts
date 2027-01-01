@@ -31,7 +31,7 @@ import {
   type Draft,
   type Drafts
 } from './drafts'
-import { DetailsBeside, questionOf } from './evidence-view'
+import { DetailsBeside, questionOf, questionOfFile } from './evidence-view'
 import { NO_PLACE, folded, mergedPlace, opened, placeFrom, roomOf, type Place, type Spot } from './layout'
 import { NO_FILTER, filterName, isOn, listOf, type Filter } from './list'
 import { FilterBar, ItemsList, LineActs, ListLine } from './list-view'
@@ -54,7 +54,7 @@ import { readNotice } from './read-notice'
 import { isFresh as isFreshAsk, markSeen as markRead, seenFrom, type Seen } from './seen'
 import { answerField, isInField, useKeyboard } from './keyboard'
 import { isTypedIn, keyRows } from './keys'
-import { stillIn } from './files-view'
+import { FileOver, newerOf, stillIn, type OpenFile } from './files-view'
 import { useAimedPresses, useAtHand, useSettledKeys } from './at-hand'
 import { headBottom, useSteadyCards } from './steady'
 import { useCutLabels } from './cut-labels'
@@ -86,7 +86,7 @@ import {
   inParts,
   type Choosing
 } from './focus-view'
-import { UNDO_MS } from '../notes'
+import { UNDO_MS, type Note } from '../notes'
 import { buildRequests } from '../request'
 import { RequestsList, type ItemRef } from './requests-view'
 import type { Hue } from '../topic'
@@ -387,6 +387,19 @@ const isInView = (element: Element) => {
 /** Where the keyboard goes in the list: its first row, else the list itself. */
 const listStart = () =>
   document.querySelector<HTMLElement>('.items-list .item') ?? document.querySelector<HTMLElement>('.items-list')
+
+/** A file that is open, of which item and for which question, and where the keyboard was before. */
+type OpenedFile = {
+  item: BotItem
+  file: QuestionFile
+  question: Note['question'] | null
+  from: HTMLElement | null
+  /** How much room the panel had then: unless it is marked it closes as that changes. */
+  room: string
+  marking: boolean
+  /** Of what its bot asked before, which a card can still show. */
+  isEarlier: boolean
+}
 
 export function App() {
   /** The changes of a thread that a press asked for and that are not drawn yet. */
@@ -881,7 +894,7 @@ export function App() {
       const key = itemKey(item)
       if (item.questionId !== null && seenAhead.current[key] === item.questionId && isFresh(item)) markSeen(item)
       // what is marked over the panel is followed too: a newer picture is offered there
-      if (key !== openKey && !(large && key === itemKey(large.item))) continue
+      if (key !== openKey && key !== fileKey && !(large && key === itemKey(large.item))) continue
       const state = details[key]
       const stale =
         state?.status === 'ready' &&
@@ -1176,20 +1189,62 @@ export function App() {
   const shownIn = (view: ThreadView) => itemOnCard(view, isLeaving, openKey)
   /** The details of the open item stand beside its card, not in it. */
   const wide = room === 'wide'
-  // a file open beside its card, and what had the keyboard as it was opened; it goes with the card
-  const [file, setFile] = useState<{ of: ItemKey; file: QuestionFile; from: HTMLElement | null } | null>(null)
-  // and with the question that had it: it stays through one that still has it, where it was
-  const openState = openKey === null ? undefined : details[openKey]
-  const filesNow = openState?.status === 'ready' ? openState.detail.files.attached : null
-  const fileNow = file && file.of === openKey ? (filesNow ? stillIn(filesNow, file.file) : file.file) : null
-  useEffect(() => setFile(null), [openKey, room])
+  // a file open beside its card, or over the panel where there is no room for that, and what had the keyboard as it
+  // was opened. It goes with its card, and with the question that had it: it stays through one that still has it, and
+  // shows what is attached anew under its name. One that is marked, or has notes on it, stays as it is, for the
+  // question it was opened for, whatever its bot asks meanwhile
+  const [file, setFile] = useState<OpenedFile | null>(null)
+  const fileKey = file && itemKey(file.item)
+  const isOpenHere = fileKey !== null && fileKey === openKey
+  const fileState = fileKey === null ? undefined : details[fileKey]
+  const detailNow = fileState?.status === 'ready' ? fileState.detail : null
+  const filesNow = detailNow?.files.attached ?? null
+  const isHeld =
+    !!file &&
+    (file.marking || file.isEarlier || notes.here(file.item).notes.some((note) => note.file.id === file.file.id))
+  /** The file as it is shown now, for its question now; null once it is to close. */
+  const fileNow = ((): Pick<OpenedFile, 'file' | 'question'> | null => {
+    if (!file) return null
+    if (isHeld) return file
+    if (!isOpenHere || file.room !== room) return null
+    const one = filesNow ? stillIn(filesNow, file.file) : file.file
+    return one && { file: one, question: detailNow ? questionOfFile(detailNow, one) : file.question }
+  })()
+  /** Its item closed since: what is marked of it stays, beside no card. */
+  const isCardGone = isHeld && !!board && !board.items.some((one) => itemKey(one) === fileKey)
+  // beside its card it goes with that, held or not: another one is opened, or none
   useEffect(() => {
-    if (file && !fileNow) setFile(null)
-  }, [file, fileNow])
-  function openBeside(item: BotItem, one: QuestionFile): void {
-    setFile({ of: itemKey(item), file: one, from: document.activeElement as HTMLElement | null })
+    if (file && (!fileNow || (wide && !isOpenHere && !isCardGone))) setFile(null)
+  }, [file, !fileNow, wide, isOpenHere, isCardGone])
+  /** What the column beside the cards is about: the open item, or one that closed while a page of it is marked. */
+  const sideItem = openItem ?? (isCardGone ? file!.item : null)
+  const sideKey = sideItem && itemKey(sideItem)
+  function openFile(item: BotItem, one: QuestionFile, question: Note['question'] | null): void {
+    const state = details[itemKey(item)]
+    // a card may still show what was asked before, with its files
+    const isEarlier = state?.status === 'ready' && !stillIn(state.detail.files.attached, one)
+    const from = document.activeElement as HTMLElement | null
+    setFile({ item, file: one, question, from, room, marking: false, isEarlier })
     // what is typed next is not for the card: only a press opens a file, and gives it the keyboard
-    focusSoon(() => document.querySelector<HTMLElement>('.open-file'), keyboard.afterPress(), 0)
+    if (wide) focusSoon(() => document.querySelector<HTMLElement>('.open-file'), keyboard.afterPress(), 0)
+  }
+  /** The question of a file among the details, as these show it. */
+  const besideQuestion = (key: ItemKey, one: QuestionFile) => {
+    const state = besideOf(key)
+    return state?.status === 'ready' ? questionOfFile(state.detail, one) : null
+  }
+  /** The open file with its marks, as its view needs it. */
+  function shownFile(): OpenFile | null {
+    if (!file || !fileNow) return null
+    const newer = filesNow && newerOf(filesNow, fileNow.file)
+    return {
+      ...fileNow,
+      marking: file.marking,
+      onMarking: (marking) => setFile({ ...file, ...fileNow, room, marking }),
+      onNewer:
+        newer &&
+        (() => setFile({ ...file, file: newer, question: questionOfFile(detailNow!, newer), isEarlier: false }))
+    }
   }
   function closeFile(): void {
     const from = file?.from
@@ -1424,11 +1479,12 @@ export function App() {
     isSilent(item) && !isSnoozed(item, now)
       ? html`<${NudgeButton} item=${item} nudge=${nudgeOf(item)} onNudge=${atHand(() => void nudge(item))} />`
       : null
-  const evidenceHere = (item: BotItem): EvidenceHere =>
-    wide
+  const openedFile = shownFile()
+  const evidenceHere = (item: BotItem): EvidenceHere => ({
+    onFile: (one, question) => openFile(item, one, question),
+    ...(wide
       ? {
-          beside: true,
-          onFile: (one) => openBeside(item, one),
+          beside: true as const,
           onPictures: () => {
             setFile(null)
             // hidden behind the file, they can't be scrolled
@@ -1449,7 +1505,8 @@ export function App() {
             })
           }
         }
-      : { beside: false, open: place.details, onToggle: () => moveTo({ details: !place.details }) }
+      : { beside: false as const, open: place.details, onToggle: () => moveTo({ details: !place.details }) })
+  })
   /** What changes the thread, while it is edited: right under the head of its card. */
   const editForm = (view: ThreadView) =>
     editing?.thread === view.id
@@ -1864,19 +1921,23 @@ export function App() {
               wide
                 ? html`<div class="side">
                     ${
-                      openItem
+                      sideItem
                         ? html`<${DetailsBeside}
-                            opened=${`${openKey} ${foldsOpen?.key === openKey ? foldsOpen.seq : 0}`}
-                            item=${openItem}
-                            room=${roomNameOf(openItem, board)}
-                            state=${besideOf(openKey!)}
-                            quality=${board.quality[openKey!] ?? []}
-                            folds=${foldsOpen?.key === openKey ? foldsOpen.open : []}
-                            file=${fileNow}
-                            onFile=${(one: QuestionFile) => openBeside(openItem, one)}
+                            opened=${`${sideKey} ${foldsOpen?.key === sideKey ? foldsOpen.seq : 0}`}
+                            item=${sideItem}
+                            room=${roomNameOf(sideItem, board)}
+                            state=${besideOf(sideKey!)}
+                            quality=${board.quality[sideKey!] ?? []}
+                            folds=${foldsOpen?.key === sideKey ? foldsOpen.open : []}
+                            file=${openedFile}
+                            notes=${notes.here(sideItem)}
+                            onFile=${{
+                              over: false,
+                              open: (one: QuestionFile) => openFile(sideItem, one, besideQuestion(sideKey!, one))
+                            }}
                             onFileClosed=${closeFile}
-                            onLarge=${notes.here(openItem).onLarge}
-                            onLeave=${() => rowButton(openItem)?.focus()}
+                            onLarge=${notes.here(sideItem).onLarge}
+                            onLeave=${() => rowButton(sideItem)?.focus()}
                             colors=${board.colors}
                           />`
                         : html`<p class="muted side-none">${t().turn.detailsHere}</p>`
@@ -1885,6 +1946,17 @@ export function App() {
                 : null
             }
           </div>`
+    }
+    ${
+      file && openedFile && !wide
+        ? html`<${FileOver}
+            key=${`${fileKey} ${openedFile.file.name}`}
+            item=${file.item}
+            here=${notes.here(file.item)}
+            open=${openedFile}
+            onClosed=${() => setFile(null)}
+          />`
+        : null
     }
     ${
       large

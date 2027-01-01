@@ -218,7 +218,7 @@ const en = {
     sealed: 'Links and saving do nothing here, and no button here answers the bot',
     empty: 'this file is empty.',
     why: {
-      waiting: () => "this file is not copied from the NAS yet, so it can't be shown.",
+      waiting: () => "this file is not copied from the NAS yet, so it can't be shown. It is tried again by itself.",
       unreachable: () => "the NAS can't be reached.",
       failed: () => "this file couldn't be read.",
       size: (limit: string) => `this file can't be shown, it is over ${limit}.`,
@@ -298,6 +298,9 @@ const en = {
     waitForYou: (words: string) => `Your notes wait for you: ${words}`,
     cross: (place: string) => `Cross ${place}`,
     empty: 'New note, nothing written yet',
+    /** What a page says stands at a place: `what` is its words, in quotes. */
+    calls: (what: string) => `the page calls it ${what}`,
+    elsewhere: (width: number) => `The page was ${width} px wide as you marked this. It may stand elsewhere now.`,
     /** On a row, beside what else there is to say of its item. */
     onRow: (count: number) => `${count} ${plural(count, 'note', 'notes')} not sent`,
     doubtOnRow: (count: number) => `${count} ${plural(count, 'note', 'notes')} may not have arrived`,
@@ -1106,7 +1109,8 @@ const fr: Strings = {
     sealed: 'Les liens et l’enregistrement ne font rien ici, et aucun bouton ici ne répond au bot',
     empty: 'ce fichier est vide.',
     why: {
-      waiting: () => "ce fichier n'est pas encore copié depuis le NAS et ne peut pas être affiché.",
+      waiting: () =>
+        "ce fichier n'est pas encore copié depuis le NAS et ne peut pas être affiché. Un nouvel essai se fait tout seul.",
       unreachable: () => 'le NAS est injoignable.',
       failed: () => "ce fichier n'a pas pu être lu.",
       size: (limit) => `ce fichier ne peut pas être affiché, il dépasse ${limit.replace('MB', 'Mo')}.`,
@@ -1182,6 +1186,8 @@ const fr: Strings = {
     waitForYou: (words) => `Tes notes t'attendent : ${words}`,
     cross: (place) => `Croix ${place}`,
     empty: 'Nouvelle note, encore vide',
+    calls: (what) => `la page l'appelle ${what}`,
+    elsewhere: (width) => `La page faisait ${width} px de large quand tu as fait cette marque. L'endroit a pu bouger.`,
     onRow: (count) => `${count} ${plural(count, 'note pas envoyée', 'notes pas envoyées')}`,
     doubtOnRow: (count) => `${count} ${plural(count, 'note peut-être pas arrivée', 'notes peut-être pas arrivées')}`,
     stayHere: (count) => plural(count, 'ta note reste ici, pas envoyée', `tes ${count} notes restent ici, pas envoyées`)
@@ -1956,7 +1962,7 @@ const ko: Strings = {
     sealed: '여기서는 링크와 저장이 작동하지 않으며, 여기의 버튼은 봇에게 답하지 않습니다',
     empty: '이 파일은 비어 있습니다.',
     why: {
-      waiting: () => '이 파일은 아직 NAS에서 복사되지 않아 표시할 수 없습니다.',
+      waiting: () => '이 파일은 아직 NAS에서 복사되지 않아 표시할 수 없습니다. 저절로 다시 시도합니다.',
       unreachable: () => 'NAS에 연결할 수 없습니다.',
       failed: () => '이 파일을 읽지 못했습니다.',
       size: (limit) => `이 파일은 ${limit}를 넘어 표시할 수 없습니다.`,
@@ -2028,6 +2034,8 @@ const ko: Strings = {
     waitForYou: (words) => `내 메모가 기다립니다: ${words}`,
     cross: (place) => `십자 위치: ${place}`,
     empty: '새 메모, 아직 내용 없음',
+    calls: (what) => `페이지가 부르는 이름: ${what}`,
+    elsewhere: (width) => `표시할 때 페이지 너비는 ${width} px였습니다. 지금은 위치가 다를 수 있습니다.`,
     onRow: (count) => `메모 ${count}개 보내지 않음`,
     doubtOnRow: (count) => `메모 ${count}개 도착하지 않았을 수 있음`,
     stayHere: (count) => `메모 ${count}개는 보내지 않고 여기에 남습니다`

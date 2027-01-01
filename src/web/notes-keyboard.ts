@@ -12,6 +12,9 @@ export const restores = (id: string) => `restore ${id}`
 const canTake = (one: Element) => one.isConnected && one.getAttribute('disabled') === null
 const nameOf = (one: Element | null | undefined) => one?.getAttribute(DOES) ?? null
 
+/** What is open over the panel or in the place of the details: its notes are on a card too. */
+const OVER = 'dialog, .open-file'
+
 /** What may come in the place of each, the first that is there. */
 const NEXT: Record<string, string[]> = {
   send: ['undo', 'send'],
@@ -33,7 +36,7 @@ export function useNotesKeyboard(): void {
       around,
       does: nameOf(on)!,
       of: around.getAttribute(OF),
-      isLarge: !!on.closest('dialog'),
+      over: on.closest(OVER),
       closed: on.closest('.closed-notes') !== null,
       // the notes after it, then those before, the nearest first
       notes: (() => {
@@ -49,7 +52,7 @@ export function useNotesKeyboard(): void {
     const now = document.activeElement
     if (now === had.on ? canTake(had.on) : now && now !== document.body && now.isConnected) return
     const parts = [...document.querySelectorAll<HTMLElement>(`[${OF}]`)].filter(
-      (one) => one.getAttribute(OF) === had.of && !!one.closest('dialog') === had.isLarge
+      (one) => one.getAttribute(OF) === had.of && one.closest(OVER) === had.over
     )
     // its own part first: another one of the question has an Undo too
     const own = had.around.isConnected ? [had.around, ...parts.filter((one) => one !== had.around)] : parts
@@ -64,7 +67,11 @@ export function useNotesKeyboard(): void {
       wanted.map(find).find(Boolean) ??
       own[0] ??
       document.querySelector<HTMLElement>(
-        had.isLarge ? 'dialog .mark-toggle' : had.closed ? '.closed-notes-head' : 'li.expanded button.item'
+        had.over
+          ? 'dialog .mark-toggle, .open-file .mark-toggle'
+          : had.closed
+            ? '.closed-notes-head'
+            : 'li.expanded button.item'
       )
     next?.focus({ preventScroll: true })
   })

@@ -1,16 +1,18 @@
-// Marking a picture opened large: a layer over it takes a press or a drag as a place, and the keyboard a cross that
+// Marking a picture opened large, or a web page: a layer over it takes a press or a drag as a place, and the keyboard a cross that
 // moves, and each place gets a note. The picture stays open, with its note and the keyboard in it, whatever its bot
-// asks meanwhile: it holds the question it was opened for (app.ts).
+// asks meanwhile: it holds the question it was opened for (app.ts). The layer is the panel's own: a page never gets the
+// press, and is only asked what stands at the place (page-line.ts).
 import { html, useEffect, useLayoutEffect, useRef, useState } from '../vendor/preact.mjs'
 import { plainText } from '../detail'
 import { t } from '../i18n'
-import { MAX_NOTE, type Note, type Place } from '../notes'
+import { claimText, MAX_NOTE, type Note, type Place } from '../notes'
 import type { Picture } from '../pictures'
 import { hasRoom, type DraftNote } from './draft-notes'
 import { LargeDialog } from './large-dialog'
 import { onlyOnce } from './notes-keyboard'
 import { groupsOf, isSameQuestion, nextNumber, standOf, type NoteGroup } from './notes-state'
 import { GroupActs, isPast, noteField, notesOf, placeText, RestoreAll, standText, type NotesHere } from './notes-view'
+import type { PageLine, PageView } from './page-line'
 import { LargePicture, srcOf, stepPicture, usePictures } from './pictures-view'
 import { cut } from './told-view'
 
@@ -23,8 +25,11 @@ type LayerKeys = { escape: () => boolean; arrow: (event: KeyboardEvent) => void 
 
 /** A drag shorter than this, in px on screen, is a press on a place. */
 const DRAG_PX = 6
+const px = Math.round
 /** How far an arrow key moves the cross, in px on screen. */
 const STEP_PX = 10
+/** A wheel that turns by lines turns by this many px for each. */
+const LINE_PX = 16
 /** Within this long a second press on the same spot is one with the first. */
 const TWICE_MS = 500
 const ARROWS: Record<string, Point> = {
@@ -33,6 +38,8 @@ const ARROWS: Record<string, Point> = {
   ArrowUp: { x: 0, y: -1 },
   ArrowDown: { x: 0, y: 1 }
 }
+/** The keys that scroll a page that is marked, by how many times what is seen of it. */
+const PAGES: Record<string, number> = { PageUp: -1, PageDown: 1, ' ': 1, Home: -1_000_000, End: 1_000_000 }
 const within = (value: number, most: number) => Math.min(Math.max(value, 0), most)
 const boxOf = (a: Point, b: Point): Place => ({
   x: Math.min(a.x, b.x),
@@ -44,16 +51,28 @@ const boxOf = (a: Point, b: Point): Place => ({
 const placeFrom = (a: Point, b: Point, scale: Point): Place =>
   Math.hypot((a.x - b.x) * scale.x, (a.y - b.y) * scale.y) < DRAG_PX ? a : boxOf(a, b)
 
+/** The page is as wide as it was for the note no more: what it was put on may stand elsewhere. */
+const isElsewhere = ({ file, size }: DraftNote, { w }: Size) => !!file.page && Math.abs(size.w - w) > 1
+
 /** Whether the item takes one more note, however long it gets. */
 const roomFor = ({ all }: NotesHere) => hasRoom({ notes: [...all] })
 
-/** The layer over the picture. Places are in px of the picture itself; `scale` is how many on screen one of them takes. */
-function MarkLayer({
+/** The page under the layer: how far it is scrolled, and the line to it. */
+type OnPage = { view: PageView; line: PageLine }
+/** Nothing of a picture is scrolled under its layer: the two scroll as one. */
+const STILL: Point = { x: 0, y: 0 }
+
+/**
+ * The layer over the picture or the page. Places are in px of the picture itself, or of the page from its top; `scale`
+ * is how many on screen one of them takes.
+ */
+export function MarkLayer({
   here,
   file,
   question,
   on,
   drawn,
+  page = null,
   onFull,
   keys
 }: {
@@ -63,6 +82,7 @@ function MarkLayer({
   question: Note['question']
   on: boolean
   drawn: Drawn
+  page?: OnPage | null
   /** A note more was asked for than the item takes. */
   onFull: () => void
   /** Filled with what the keys of the picture do here. */
@@ -74,7 +94,8 @@ function MarkLayer({
   const scale = { x: drawn.width / own.w || 1, y: drawn.height / own.h || 1 }
   const from = useRef<Point | null>(null)
   const [drag, setDrag] = useState<Place | null>(null)
-  /** Where the cross of the keyboard is, and where the box it draws began. */
+  const scroll: Point = page?.view ?? STILL
+  /** Where the cross of the keyboard is in what is seen, and the place where the box it draws began. */
   const [cross, setCross] = useState<(Point & { from: Point | null }) | null>(null)
   const notes = here.notes.filter((note) => note.file.id === file.id)
   /** The note that is open, and as it was begun: it is none yet until something is written in it. */
@@ -94,8 +115,20 @@ function MarkLayer({
     close()
     setCross(null)
     if (!roomFor(here)) return onFull()
-    setOpen({ id: crypto.randomUUID(), number: nextNumber(here.all), question, file, place, size: own, text: '' })
+    const id = crypto.randomUUID()
+    setOpen({ id, number: nextNumber(here.all), question, file, place, size: own, text: '' })
+    if (!page) return
+    const seen = { ...place, x: place.x - scroll.x, y: place.y - scroll.y }
+    void page.line.ask(seen).then((claim) => {
+      if (!claim) return
+      setOpen((now) => (now?.id === id ? { ...now, claim } : now))
+      // something was written in it meanwhile
+      const begun = latest.current.notes.find((note) => note.id === id)
+      if (begun) latest.current.onPut({ ...begun, claim })
+    })
   }
+  const latest = useRef(here)
+  latest.current = here
   useEffect(() => {
     if (on) layer.current?.focus({ preventScroll: true })
     else {
@@ -112,10 +145,15 @@ function MarkLayer({
   }
   const at = (event: PointerEvent): Point => {
     const { left, top } = layer.current!.getBoundingClientRect()
-    return { x: within((event.clientX - left) / scale.x, own.w), y: within((event.clientY - top) / scale.y, own.h) }
+    return {
+      x: scroll.x + within((event.clientX - left) / scale.x, own.w),
+      y: scroll.y + within((event.clientY - top) / scale.y, own.h)
+    }
   }
   const style = ({ x, y, w, h }: Place) =>
-    `left:${x * scale.x}px;top:${y * scale.y}px${w === undefined ? '' : `;width:${w * scale.x}px;height:${h! * scale.y}px`}`
+    `left:${(x - scroll.x) * scale.x}px;top:${(y - scroll.y) * scale.y}px${w === undefined ? '' : `;width:${w * scale.x}px;height:${h! * scale.y}px`}`
+  /** The place on the picture or page of a point of what is seen. */
+  const placeOf = ({ x, y }: Point): Point => ({ x: x + scroll.x, y: y + scroll.y })
   keys.current = {
     escape: () => {
       if (from.current) {
@@ -131,22 +169,28 @@ function MarkLayer({
       const arrow = ARROWS[event.key]!
       const now = cross ?? { x: own.w / 2, y: own.h / 2, from: null }
       // the first key only shows where it is
-      const moved = cross
-        ? {
-            x: within(now.x + (arrow.x * STEP_PX) / scale.x, own.w),
-            y: within(now.y + (arrow.y * STEP_PX) / scale.y, own.h)
-          }
-        : now
-      setCross({ x: moved.x, y: moved.y, from: event.shiftKey ? (now.from ?? { x: now.x, y: now.y }) : null })
+      const by = cross ? { x: (arrow.x * STEP_PX) / scale.x, y: (arrow.y * STEP_PX) / scale.y } : STILL
+      const moved = { x: within(now.x + by.x, own.w), y: within(now.y + by.y, own.h) }
+      // at the edge of what is seen a page goes on under it
+      if (page && by.x + by.y && moved.x === now.x && moved.y === now.y)
+        page.line.scrollBy(arrow.x * STEP_PX, arrow.y * STEP_PX)
+      setCross({ x: moved.x, y: moved.y, from: event.shiftKey ? (now.from ?? placeOf(now)) : null })
       layer.current?.focus({ preventScroll: true })
     }
   }
   useEffect(() => () => void (keys.current = null), [])
   const byKey = (event: KeyboardEvent) => {
-    if (!on || !cross || event.key !== 'Enter' || event.repeat || event.target !== layer.current) return
+    if (!on || event.target !== layer.current) return
+    const pages = page && PAGES[event.key === ' ' && event.shiftKey ? 'PageUp' : event.key]
+    if (pages) {
+      event.preventDefault()
+      event.stopPropagation()
+      return page.line.scrollBy(0, pages * own.h * 0.9)
+    }
+    if (!cross || event.key !== 'Enter' || event.repeat) return
     event.preventDefault()
     event.stopPropagation()
-    begin(cross.from ? placeFrom(cross.from, cross, scale) : { x: cross.x, y: cross.y })
+    begin(cross.from ? placeFrom(cross.from, placeOf(cross), scale) : placeOf(cross))
   }
   const crossed = useRef<HTMLSpanElement | null>(null)
   useEffect(() => crossed.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' }), [cross])
@@ -181,15 +225,28 @@ function MarkLayer({
       setDrag(null)
     }}
     onKeyDown=${byKey}
+    onWheel=${
+      page &&
+      ((event: WheelEvent) => {
+        // the words of a note scroll by themselves
+        if ((event.target as Element).closest('.note-box')) return
+        event.preventDefault()
+        const { left, top } = layer.current!.getBoundingClientRect()
+        const px = event.deltaMode ? LINE_PX : 1
+        page.line.turn(event.clientX - left, event.clientY - top, event.deltaX * px, event.deltaY * px)
+      })
+    }
   >
     ${drag?.w === undefined ? null : html`<span class="note-pin box" style=${style(drag)}></span>`}
     ${
       cross
         ? html`${
-              cross.from ? html`<span class="note-pin box" style=${style(boxOf(cross.from, cross))}></span>` : null
-            }<span class="mark-cross" ref=${crossed} style=${style({ x: cross.x, y: cross.y })}></span
+              cross.from
+                ? html`<span class="note-pin box" style=${style(boxOf(cross.from, placeOf(cross)))}></span>`
+                : null
+            }<span class="mark-cross" ref=${crossed} style=${style(placeOf(cross))}></span
             ><span class="visually-hidden" role="status"
-              >${strings.cross(placeText(cross.from ? boxOf(cross.from, cross) : cross))}</span
+              >${strings.cross(placeText(cross.from ? boxOf(cross.from, placeOf(cross)) : placeOf(cross)))}</span
             >`
         : null
     }
@@ -199,11 +256,17 @@ function MarkLayer({
       const isGone = standOf(note, here.sendings).is !== 'unsent'
       return html`<button
         key=${note.id}
-        class=${`note-pin${note.place.w === undefined ? '' : ' box'}${isOpen ? ' open' : ''}${isGone ? ' gone' : ''}`}
+        class=${`note-pin${note.place.w === undefined ? '' : ' box'}${isOpen ? ' open' : ''}${isGone ? ' gone' : ''}${isElsewhere(note, own) ? ' elsewhere' : ''}`}
         style=${style(note.place)}
         aria-label=${number === null ? strings.empty : `${strings.note(number)}: ${note.text}`}
         aria-expanded=${isOpen}
         title=${note.text}
+        onFocus=${() => {
+          // one that is scrolled away is reached by the keyboard all the same
+          const [x, y] = [note.place.x - scroll.x, note.place.y - scroll.y]
+          if (page && (x < 0 || y < 0 || x > own.w || y > own.h))
+            page.line.scrollTo(note.place.x - own.w / 2, note.place.y - own.h / 3)
+        }}
         onPointerDown=${(event: PointerEvent) => {
           // the keyboard stays in the note the first press opened
           if (last.current?.twice) event.preventDefault()
@@ -229,6 +292,7 @@ function MarkLayer({
             fixed=${standOf(shown, here.sendings).is !== 'unsent'}
             drawn=${drawn}
             scale=${scale}
+            scroll=${scroll}
             onClose=${close}
           />`
         : null
@@ -239,7 +303,7 @@ function MarkLayer({
 /** A note on the picture was removed: the keyboard goes on with the next one, or with what can be done with the others. */
 function focusAfter(layer: HTMLElement, at: number): void {
   const pins = [...layer.querySelectorAll<HTMLElement>('button.note-pin')]
-  const dialog = layer.closest('dialog')
+  const dialog = layer.closest('dialog, .open-file')
   const next =
     (at < 0 ? null : (pins[at] ?? pins.at(-1))) ??
     dialog?.querySelector<HTMLElement>('[data-notes-do="send"]') ??
@@ -255,6 +319,7 @@ function NoteBox({
   fixed,
   drawn,
   scale,
+  scroll,
   onClose
 }: {
   here: NotesHere
@@ -264,6 +329,7 @@ function NoteBox({
   fixed: boolean
   drawn: Drawn
   scale: Point
+  scroll: Point
   onClose: () => void
 }) {
   const strings = t().marks
@@ -278,13 +344,16 @@ function NoteBox({
   const own = here.notes.filter(
     (one) => isSameQuestion(one.question, note.question) && standOf(one, here.sendings).is === 'unsent'
   )
-  const { x, y, h = 0 } = note.place
+  const { claim } = note
+  const [x, y, h] = [note.place.x - scroll.x, note.place.y - scroll.y, note.place.h ?? 0]
   // in the room of the stage: a picture may be narrower than any words
   const { stage } = drawn
   const width = Math.min(280, stage.seen - 12)
   const left = Math.max(6 - drawn.left, Math.min(x * scale.x - 14, stage.w - drawn.left - width - 6))
   const under = (y + h) * scale.y + 18
-  const top = drawn.top + under + tall < stage.h ? under : Math.max(6 - drawn.top, y * scale.y - tall - 18)
+  const free = drawn.top + under + tall < stage.h ? under : Math.max(6 - drawn.top, y * scale.y - tall - 18)
+  // the place may be scrolled away: the note is not
+  const top = note.file.page ? Math.max(6, Math.min(free, stage.h - tall - 6)) : free
   // of the notes on this picture, which stand here in the order of their places on the layer
   const at = here.notes.filter(({ file }) => file.id === note.file.id).findIndex(({ id }) => id === note.id)
   const name = number === null ? strings.yours : strings.note(number)
@@ -310,6 +379,15 @@ function NoteBox({
     <p class="note-at">
       <b class=${`mark-n${fixed ? ' gone' : ''}`}>${number ?? '+'}</b><span>${placeText(note.place)}</span>
     </p>
+    ${
+      claim
+        ? html`<p class="note-claim" title=${claim.path}>
+            <span>${strings.calls(claimText(claim))}</span
+            >${claim.path ? html`<span class="muted">${claim.path}</span>` : null}
+          </p>`
+        : null
+    }
+    ${isElsewhere(note, drawn.own) ? html`<p class="muted">${strings.elsewhere(px(note.size.w))}</p>` : null}
     ${
       fixed
         ? html`<p class="note-said">${note.text}</p>`
@@ -444,9 +522,89 @@ function NotesBar({ here, question, full }: { here: NotesHere; question: Note['q
 }
 
 /**
- * The picture opened large over the whole panel, and the marks on it. `newer` is one its bot attached since under the
- * same name: it is offered, never put in its place.
+ * What a picture or page that is open offers for its marks, wherever it stands: the button that begins and ends the
+ * marking, what is said over and under it, what its layer needs and what a key does. `onNewer` shows the one its bot
+ * attached since under the same name: that is offered, never put in its place.
  */
+export function useMarking({
+  here,
+  question,
+  file,
+  marking,
+  onMarking,
+  onNewer
+}: {
+  here: NotesHere
+  /** Null for one that no question has: it is only looked at. */
+  question: Note['question'] | null
+  file: Note['file']
+  marking: boolean
+  onMarking: (on: boolean) => void
+  onNewer: (() => void) | null
+}) {
+  const strings = t().marks
+  const { bot } = here.item
+  const [full, setFull] = useState(false)
+  useEffect(() => setFull(false), [file.id])
+  const keys = useRef<LayerKeys | null>(null)
+  const isReady = here.state === 'saved' || here.state === 'unsaved'
+  const isMarked = marking && isReady && question !== null
+  const unsent = here.notes.filter((note) => note.file.id === file.id && standOf(note, here.sendings).is === 'unsent')
+  // why nothing can be marked is said where it was going to be
+  const why = question === null || isReady ? null : here.state === 'reading' ? strings.reading : strings.unreadable
+  const hint = why
+    ? html`<p class="mark-hint error" role="status">${why}</p>`
+    : here.closed
+      ? html`<p class="mark-hint" role="status">${strings.closed}</p>`
+      : onNewer
+        ? html`<p class="mark-hint" role="status" title=${strings.newer(bot)}>
+            <span>${strings.newer(bot)}</span
+            ><button class="large-button" data-aimed="newer" onClick=${onNewer}>${strings.showNewer}</button>
+          </p>`
+        : question && isPast(here, question)
+          ? html`<p class="mark-hint" role="status" title=${plainText(question.text)}>
+              <span>${strings.askedSince(bot)} ${strings.about(cut(plainText(question.text)))}</span>
+            </p>`
+          : isMarked
+            ? html`<p class="mark-hint muted">
+                <span>${strings.hint} <span class="mark-keys">${strings.keysHint}</span></span>
+              </p>`
+            : null
+  return {
+    isMarked,
+    hint,
+    tool:
+      question &&
+      html`<button
+        class=${`large-button mark-toggle${isMarked ? ' on' : ''}`}
+        aria-pressed=${isMarked}
+        title=${strings.keysHint}
+        disabled=${!isReady}
+        onClick=${() => onMarking(!marking)}
+      >
+        ${isMarked ? strings.doneMarking : strings.markUp(unsent.length)}
+      </button>`,
+    bar: question && html`<${NotesBar} here=${here} question=${question} full=${full} />`,
+    layer: { here, file, question, on: isMarked, onFull: () => setFull(true), keys },
+    /** Whether the key was for the marks: Escape ends one thing of theirs at a time. */
+    onKey(event: KeyboardEvent): boolean {
+      if (event.key === 'Escape') {
+        if (event.isComposing) return true
+        if (!keys.current?.escape()) {
+          if (!isMarked) return false
+          onMarking(false)
+        }
+      } else {
+        if (!isMarked || !ARROWS[event.key] || event.metaKey || event.ctrlKey || event.altKey) return false
+        keys.current?.arrow(event)
+      }
+      event.preventDefault()
+      return true
+    }
+  }
+}
+
+/** The picture opened large over the whole panel, and the marks on it. */
 export function LargePictures({
   large,
   here,
@@ -460,69 +618,34 @@ export function LargePictures({
   onChange: (large: Large) => void
   onClosed: () => void
 }) {
-  const strings = t().marks
   const { item, pictures, id, question } = large
   const { states } = usePictures(item, pictures)
   const [actual, setActual] = useState(false)
   const [marking, setMarking] = useState(false)
-  const [full, setFull] = useState(false)
-  const keys = useRef<LayerKeys | null>(null)
   const state = states[id]
   const src = srcOf(state)
   const seen = pictures.filter((picture) => picture.id === id || srcOf(states[picture.id]))
   const index = seen.findIndex((picture) => picture.id === id)
   const { name, at } = seen[index]!
-  const file = { id, name, ...(at === undefined ? {} : { at }) }
-  const isReady = here.state === 'saved' || here.state === 'unsaved'
-  const unsent = here.notes.filter((note) => note.file.id === id && standOf(note, here.sendings).is === 'unsent')
-  const isOver = question !== null && isPast(here, question)
   const change = (next: Large) => {
     setActual(false)
-    setFull(false)
     onChange(next)
   }
   const step = (by: number) => change({ ...large, id: stepPicture(pictures, states, id, by) })
-  const isMarked = marking && isReady
-  // why nothing can be marked is said where it was going to be
-  const why = question === null || isReady ? null : here.state === 'reading' ? strings.reading : strings.unreadable
-  const hint = why
-    ? html`<p class="mark-hint error" role="status">${why}</p>`
-    : here.closed
-      ? html`<p class="mark-hint" role="status">${strings.closed}</p>`
-      : newer
-        ? html`<p class="mark-hint" role="status" title=${strings.newer(item.bot)}>
-            <span>${strings.newer(item.bot)}</span
-            ><button class="large-button" data-aimed="newer" onClick=${() => change(newer)}>
-              ${strings.showNewer}
-            </button>
-          </p>`
-        : isOver
-          ? html`<p class="mark-hint" role="status" title=${plainText(question.text)}>
-              <span>${strings.askedSince(item.bot)} ${strings.about(cut(plainText(question.text)))}</span>
-            </p>`
-          : isMarked
-            ? html`<p class="mark-hint muted">
-                <span>${strings.hint} <span class="mark-keys">${strings.keysHint}</span></span>
-              </p>`
-            : null
+  const marks = useMarking({
+    here,
+    question,
+    file: { id, name, ...(at === undefined ? {} : { at }) },
+    marking,
+    onMarking: setMarking,
+    onNewer: newer && (() => change(newer))
+  })
   return html`<${LargeDialog}
     label=${name}
-    keeps=${isMarked ? '.large' : 'img, .large-button, .mark-layer, .large-says, .notes-bar'}
+    keeps=${marks.isMarked ? '.large' : 'img, .large-button, .mark-layer, .large-says, .notes-bar'}
     onClosed=${onClosed}
     onKey=${(event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        if (event.isComposing) return
-        if (!keys.current?.escape()) {
-          if (!isMarked) return
-          setMarking(false)
-        }
-        return event.preventDefault()
-      }
-      if (isMarked && ARROWS[event.key] && !event.metaKey && !event.ctrlKey && !event.altKey) {
-        event.preventDefault()
-        return keys.current?.arrow(event)
-      }
-      if (actual || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return
+      if (marks.onKey(event) || actual || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return
       event.preventDefault()
       step(event.key === 'ArrowLeft' ? -1 : 1)
     }}
@@ -536,40 +659,18 @@ export function LargePictures({
         onStep=${step}
         onActual=${() => setActual(!actual)}
         onClose=${close}
-        tool=${
-          question && src
-            ? html`<button
-                class=${`large-button mark-toggle${isMarked ? ' on' : ''}`}
-                aria-pressed=${isMarked}
-                title=${strings.keysHint}
-                disabled=${!isReady}
-                onClick=${() => setMarking(!marking)}
-              >
-                ${isMarked ? strings.doneMarking : strings.markUp(unsent.length)}
-              </button>`
-            : null
-        }
-        hint=${question ? html`<div class="large-says">${hint}</div>` : null}
+        tool=${src && marks.tool}
+        hint=${question ? html`<div class="large-says">${marks.hint}</div>` : null}
         drawn=${
           src === null
             ? html`<p class="large-why muted" role="status">
                 ${typeof state === 'string' ? t().picture.line(name, t().picture.why[state]) : t().picture.loading(name)}
               </p>`
             : question
-              ? html`<${MarkedPicture}
-                  key=${id}
-                  src=${src}
-                  name=${name}
-                  here=${here}
-                  file=${file}
-                  question=${question}
-                  on=${isMarked}
-                  onFull=${() => setFull(true)}
-                  keys=${keys}
-                />`
+              ? html`<${MarkedPicture} key=${id} src=${src} name=${name} ...${marks.layer} />`
               : undefined
         }
-        foot=${question ? html`<${NotesBar} here=${here} question=${question} full=${full} />` : null}
+        foot=${marks.bar}
       />`}
   <//>`
 }

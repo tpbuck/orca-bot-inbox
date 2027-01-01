@@ -229,6 +229,10 @@ li.expanded .item .title { font-size: 13px; font-weight: 600; }
 pre.large-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; line-height: 1.5; }
 .large-page { flex: 1; min-height: 0; width: 100%; border: 1px solid var(--border); background: #fff; color-scheme: light; }
 .large-stage { position: relative; }
+/* a page and the layer over it: what is scrolled away of the marks is not drawn, and nothing scrolls but the page */
+.mark-frame { flex: 1; position: relative; display: flex; min-height: 0; border: 1px solid var(--border); }
+.mark-frame .large-page { border: 0; }
+.mark-frame .mark-layer { overflow: clip; }
 /* the card behind grows with its notes: a scroll bar that comes with that would take room from the picture */
 html:has(dialog.large[open]) { overflow: hidden; }
 .large-why { margin: auto; padding: 24px 12px; font-size: 12.5px; text-align: center; }
@@ -245,6 +249,8 @@ html:has(dialog.large[open]) { overflow: hidden; }
 .note-pin:focus-visible { outline: none; }
 .note-pin.gone b, .mark-n.gone { background: #6b6b73; }
 .note-pin.gone.box { border-color: #6b6b73; }
+.note-pin.elsewhere.box { border-style: dashed; }
+.note-pin.elsewhere b { border-style: dashed; border-color: #18181b; }
 .mark-cross { position: absolute; width: 0; height: 0; pointer-events: none; }
 .mark-cross::before, .mark-cross::after { content: ''; position: absolute; background: #c81e5b; box-shadow: 0 0 0 1px #fff; }
 .mark-cross::before { left: -12px; top: -1px; width: 24px; height: 2px; }
@@ -252,6 +258,10 @@ html:has(dialog.large[open]) { overflow: hidden; }
 .note-box { position: absolute; z-index: 3; box-sizing: border-box; padding: 9px 10px; border: 1px solid var(--input); border-radius: 8px; background: var(--surface); color: var(--fg); box-shadow: 0 8px 24px rgb(0 0 0 / .4); cursor: default; pointer-events: auto; }
 .note-box p { margin: 0; display: flex; align-items: center; gap: 8px; font-size: 12px; }
 .note-at span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.note-box .note-claim { display: block; margin-top: 3px; overflow-wrap: anywhere; }
+.note-claim span { display: block; }
+.note-claim span:first-child::first-letter { text-transform: uppercase; }
+.note-claim .muted { font-size: 11px; }
 .note-box .note-said { display: block; max-height: 140px; margin: 7px 0; overflow: auto; overflow-wrap: anywhere; white-space: pre-wrap; }
 .note-box textarea { box-sizing: border-box; width: 100%; max-height: 140px; margin: 7px 0; padding: 6px 8px; border: 1px solid var(--input); border-radius: 6px; background: transparent; color: var(--fg); font: inherit; font-size: 12.5px; resize: none; field-sizing: content; }
 .note-box textarea:focus { outline: 2px solid var(--ring); outline-offset: 0; }

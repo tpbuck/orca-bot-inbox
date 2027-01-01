@@ -7,8 +7,8 @@ import { claimFrom, type Claim, type Place } from '../notes'
 export type PageView = { x: number; y: number; w: number; h: number }
 export const TOP: PageView = { x: 0, y: 0, w: 0, h: 0 }
 
-/** After this long a page has nothing to say of a place. */
-const SAYS_WITHIN_MS = 400
+/** After this long a page has nothing to say of a place: nobody waits for it, a slow one may take a while. */
+const SAYS_WITHIN_MS = 3_000
 /** What a page says of its scroll counts once in this time, however often it says it. */
 const MOVES_EVERY_MS = 10
 /** No page is longer: a number past it is none. */

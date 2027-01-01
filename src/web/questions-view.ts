@@ -11,8 +11,8 @@ import type { QuestionPart } from '../question-parts'
 import { useAtHand } from './at-hand'
 import { BriefFirst, BriefScope, BriefWhy } from './brief-view'
 import { asked, isSeveral, picksOf, repliesIn, replyIn, ticksOf, unsentIn, type Answer, type Draft } from './drafts'
-import { briefOf, PartLater, QuestionNumber, questionOf, wholeOf, Why, withFiles } from './evidence-view'
-import { QuestionFiles, withoutFileLines, type OpenBeside } from './files-view'
+import { briefOf, mayMark, PartLater, QuestionNumber, questionOf, wholeOf, Why, withFiles } from './evidence-view'
+import { QuestionFiles, withoutFileLines, type FileOpener } from './files-view'
 import { Icon } from './icon'
 import { answerField } from './keyboard'
 import { hasKeys, inView, isTypedIn } from './keys'
@@ -78,7 +78,7 @@ export function Questions({
   plain: (label: string) => boolean
   here: PartHere
   notes: NotesHere
-  onFile: OpenBeside
+  onFile: FileOpener
   /** Brings the pictures of the whole item into view. */
   onPictures: () => void
   picturesShown: boolean
@@ -273,7 +273,7 @@ export function Questions({
   const stillOpen = asks.flatMap((_, at) => (replyAt(at) === undefined ? [at + 1] : []))
   const left = stillOpen.length + detail.moreDecisions
   const whole = wholeOf(detail)
-  const draw = withFiles(item, detail.files.attached, onFile)
+  const draw = withFiles(detail.files.attached, onFile)
   const shared = html`<div class="shared">
     ${detail.parts ? html`<${BriefScope} brief=${{ scope: detail.parts.scope }} />` : null}
     ${
@@ -296,7 +296,7 @@ export function Questions({
       here=${notes}
       asked=${names.map(noted)}
       next=${replaced === null ? null : detail.questionId}
-      pictures=${detail.pictures.length > 0}
+      pictures=${mayMark(detail)}
       resting=${resting}
     />
   </div>`
@@ -312,7 +312,7 @@ export function Questions({
         <${BriefFirst} brief=${brief} draw=${draw} />
         ${part.risk || detail.parts?.brief ? null : html`<p class="muted missing">${strings.noRisk(item.bot)}</p>`}
       </div>
-      <${QuestionFiles} item=${item} files=${files} onOpen=${onFile} />
+      <${QuestionFiles} files=${files} onFile=${onFile} />
       ${
         pictures.length
           ? html`<${SmallPictures}
