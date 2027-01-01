@@ -118,6 +118,7 @@ export function Row({
   expanded,
   detail,
   openNote,
+  chatNote,
   folds,
   snoozedHere,
   quality,
@@ -154,6 +155,8 @@ export function Row({
   expanded: boolean
   detail: DetailState | undefined
   openNote: string | null
+  /** That the chat could not be opened. */
+  chatNote: string | null
   folds: { open: FocusRequest['open']; seq: number } | null
   snoozedHere: boolean
   /** What the item's pull requests do to the code health counts. */
@@ -226,6 +229,7 @@ export function Row({
             room=${room}
             state=${detail}
             openNote=${openNote}
+            chatNote=${chatNote}
             quick=${quick}
             answers=${answers}
             onAnswer=${onAnswer}
@@ -264,6 +268,7 @@ type RowActions = {
   evidence: (item: BotItem) => EvidenceHere
   details: Record<ItemKey, DetailState>
   openNote: { key: ItemKey; text: string } | null
+  chatNote: (item: BotItem) => string | null
   foldsOpen: { key: ItemKey; open: FocusRequest['open']; seq: number } | null
   onToggle: (item: BotItem) => void
   /** Makes a press act only on what the pointer was moved on (at-hand.ts). */
@@ -306,6 +311,7 @@ function rowOf(
     expanded=${open}
     detail=${actions.details[itemKey(item)]}
     openNote=${actions.openNote?.key === itemKey(item) ? actions.openNote.text : null}
+    chatNote=${actions.chatNote(item)}
     folds=${actions.foldsOpen?.key === itemKey(item) ? actions.foldsOpen : null}
     snoozedHere=${board.snoozedHere.includes(itemKey(item))}
     quality=${board.quality[itemKey(item)] ?? []}
@@ -544,6 +550,8 @@ export function App() {
   )
   const [details, setDetails] = useState<Record<ItemKey, DetailState>>({})
   const [openNote, setOpenNote] = useState<{ key: ItemKey; text: string } | null>(null)
+  /** That a chat could not be opened, and the question its item asked then: with another one it is over. */
+  const [chatNote, setChatNote] = useState<{ key: ItemKey; about: string | null; text: string } | null>(null)
 
   /** The picture its bot attached since under the same name as the one that is open, with the question that is for. */
   const newerThan = ({ item, pictures, id }: Large): Large | null => {
@@ -889,6 +897,7 @@ export function App() {
     // nothing was said to what it showed when it was folded: it opens on what is asked now
     changeDraft(item, (draft) => (begun(draft) ? draft : null))
     setOpenNote(null)
+    setChatNote(null)
     if (details[key]?.status !== 'ready') await readDetail(item)
   }
   /** The card opened by a press, until what it asks is on screen. */
@@ -944,15 +953,28 @@ export function App() {
 
   async function openChat(item: BotItem): Promise<void> {
     if (!item.chatId) return
+    const key = itemKey(item)
+    // a place of its own in the header: that of the item may hold an answer not sent, or an Undo
+    const place = `chat ${key}`
+    const notOpened = (why: string | null) => {
+      const text = t().panel.chatNotOpened(why)
+      const { board: current, openKey: shown } = latest.current
+      const asks = current?.items.find((one) => itemKey(one) === key)?.questionId
+      if (shown === key && asks === item.questionId) return setChatNote({ key, about: asks, text })
+      // folded, nothing else would say it; beside another question it would seem to be about that one
+      tell(place, t().told.chatNotOpened(cut(item.title), text))
+    }
     try {
       const answer = await orca.plugin.request('chat.open', {
         chatId: item.chatId,
         bot: item.bot,
         server: item.server
       })
-      setOpenNote(answer.opened ? null : { key: itemKey(item), text: answer.reason ?? t().panel.chatNotOpened })
+      if (!answer.opened) return notOpened(null)
+      setChatNote(null)
+      endTold(({ id }) => id === place)
     } catch (failure) {
-      setOpenNote({ key: itemKey(item), text: failure instanceof Error ? failure.message : String(failure) })
+      notOpened(failure instanceof Error ? failure.message : String(failure))
     }
   }
 
@@ -1622,6 +1644,7 @@ export function App() {
     evidence: evidenceHere,
     details,
     openNote,
+    chatNote: (item) => (chatNote?.key === itemKey(item) && chatNote.about === item.questionId ? chatNote.text : null),
     foldsOpen,
     fresh: isFresh,
     quick: quickOf,
