@@ -188,7 +188,8 @@ const isOther = (before: readonly (string | null)[], now: readonly (string | nul
  * Keeps the keys that act from a row or a card for a moment once it went by itself from one item or question to
  * another: nobody can have read it yet. The row shows a key it did not take. What the person changed themselves, by a
  * key or a press, takes the next key at once, unless the key brought other questions to the card: it was meant for the
- * ones before, and may be pressed twice. A key held down never acts again. Runs after the keyboard was put back where it was (keyboard.ts).
+ * ones before, and may be pressed twice. A key held down never acts again. Runs after the keyboard was put back where
+ * it was (keyboard.ts).
  */
 export function useSettledKeys(): void {
   const about = useRef<(string | null)[]>([])
