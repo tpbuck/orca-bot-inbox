@@ -44,6 +44,24 @@ export const LINK = /\[([^\]]+)\]\((?!\))((?:[^()]|\([^()]*\))*(?:\([^()]*)?)\)/
 /** Less the control characters that would break a bot's reading of a message, or pass for a new line of it. */
 export const clean = (text: string) => text.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '').trim()
 
+/** Less the signs that are not seen and turn the text around them, or hide words in it. */
+export const withoutHidden = (text: string) =>
+  text.replace(/[\u061c\u200b\u200e\u200f\u202a-\u202e\u2060-\u206f\ufeff\u{e0000}-\u{e007f}]/gu, '')
+
+const MAX_PHRASE = 300
+/**
+ * A name, a title or a question as it stands in quotes within a message: on one line, cut when long, and with nothing
+ * that ends the quotes. A bot writes these itself, or takes them from elsewhere, and none is to pass for a line of its own.
+ */
+export function phrase(text: string): string {
+  const line = withoutHidden(text)
+    .replace(/[\s\p{Cc}]+/gu, ' ')
+    .replace(/["“”„‟«»「」『』＂]/g, "'")
+    .trim()
+  const signs = [...line]
+  return signs.length > MAX_PHRASE ? `${signs.slice(0, MAX_PHRASE - 1).join('')}…` : line
+}
+
 /** Markdown links keep their text only, in one-line places such as the history. */
 export function plainText(markdown: string): string {
   return markdown

@@ -23,7 +23,7 @@ import {
 } from './items.ts'
 import { questionFiles, withFilesNamed, type AttachedFile } from './files.ts'
 import { askedFrom, askedNow, endedByQuestions, snoozeEnd, type AskedAtSnooze } from './server/snoozes.ts'
-import { clean, MAX_REPLY, plainText, questionNames, toItemDetail, type RawShow } from './detail.ts'
+import { clean, MAX_REPLY, phrase, plainText, questionNames, toItemDetail, type RawShow } from './detail.ts'
 import { resolveLanguage, setLanguage, t, type AnswerNotes } from './i18n.ts'
 import type {
   Board,
@@ -265,7 +265,7 @@ const sameReplies = (a: readonly Answer[], b: readonly Answer[]) =>
  * answered: the message names those left `open`, and the answers returned are all those given so far. `asked` is the question the
  * replies are for, when the panel says it: a bot that asks something else since gets none of them.
  * A paired server that does not answer that read refuses it, by the name of `bot`: nothing is sent.
- * The notes of `marks` go in the same mail: `begin` is told right before it leaves, and nothing is sent when that fails.
+ * The notes of `marks` go in the same mail: `begin` is asked right before it leaves, and says whether they do.
  */
 export async function answerItem(
   runner: Runner,
@@ -275,7 +275,7 @@ export async function answerItem(
   environment: Environment = null,
   asked?: string,
   bot?: string,
-  marks: { notes: readonly Note[]; begin: () => Promise<void> } | null = null
+  marks: { notes: readonly Note[]; begin: () => Promise<boolean> } | null = null
 ): Promise<
   { sent: true; question: string; bot: string; answers: Answer[]; open?: string[] } | { sent: false; reason: string }
 > {
@@ -309,11 +309,11 @@ export async function answerItem(
   if (asked !== undefined && asked !== question) return { sent: false, reason: t().asksSomethingElse(owner) }
   const changes = question !== '' && question === earlier?.question
   if (changes && earlier.merged) return { sent: false, reason: t().merge.hasAnswered(owner) }
-  const title = typeof item.title === 'string' ? item.title : ''
+  const title = typeof item.title === 'string' ? phrase(item.title) : ''
   const asks = askedIn(item)
   const told = marks?.notes.length ? notesTold(marks.notes, events, Date.now()) : null
-  const send = async (body: string) => {
-    await marks?.begin()
+  const send = async (bodyWith: (marks: string | null) => string) => {
+    const body = bodyWith((await marks?.begin()) ? told : null)
     await mailBot(runner, { number, bot: owner }, t().answerSubject(number), body, environment)
   }
   if (asks.length > 1) {
@@ -330,12 +330,13 @@ export async function answerItem(
       return was === undefined ? answer : { ...answer, before: was }
     })
     const all = !open.length && before.size ? asks.length : null
-    await send(answerBody(number, title, changed, { open, all, marks: told }))
+    await send((marks) => answerBody(number, title, changed, { open, all, marks }))
     const answered = asks.flatMap((ask) => (replies.has(ask) ? [{ question: ask, reply: replies.get(ask)! }] : []))
     return { sent: true, question, bot: owner, answers: answered, open }
   }
   if (changes && sameReplies(given, earlier.answers)) return { sent: false, reason: t().alreadyAnswered(owner) }
-  await send(answerBody(number, title, given, { replaces: changes ? t().time(earlier.at) : null, marks: told }))
+  const replaces = changes ? t().time(earlier.at) : null
+  await send((marks) => answerBody(number, title, given, { replaces, marks }))
   return { sent: true, question, bot: owner, answers: given }
 }
 
@@ -1455,14 +1456,20 @@ export default function activate(orca: OrcaWorkerApi): void {
     server,
     asked,
     notes: marked
-  }: PluginRequests['item.answer']['input']): Promise<{ sent: boolean; reason?: string }> {
+  }: PluginRequests['item.answer']['input']): Promise<PluginRequests['item.answer']['output']> {
     const sent = await answered()
     const environment = await where({ bot, server, number })
     const question = { id: asked ?? '', text: answers[0]?.question ?? '' }
-    const marks =
-      marked?.length && bot
-        ? await notes.withAnswer({ id: randomUUID(), number, bot, server: environment, question, notes: marked })
-        : null
+    const marks = marked?.length
+      ? await notes.withAnswer({
+          id: randomUUID(),
+          number,
+          bot: bot ?? '',
+          server: environment,
+          question,
+          notes: marked
+        })
+      : null
     // anything the bot writes on the item from the moment the answer leaves is its reply
     const at = Date.now()
     const result = await answerItem(
@@ -1491,7 +1498,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     }
     // the bot picks it up within seconds: read again soon so the card leaves Needs you
     setTimeout(() => void read().catch(log), SETTLE_MS)
-    return { sent: true }
+    return { sent: true, ...(marks ? { notes: marks.told() } : {}) }
   }
   // one answer at a time for an item: a panel that closed while its answer left may send it again on its return
   const answersLeaving = new Map<string, Promise<unknown>>()
@@ -1583,6 +1590,8 @@ export default function activate(orca: OrcaWorkerApi): void {
     /** Reads the item again, for its bot's word of now: why its merge is not to be made, or null. `last`: it is made next. */
     const holds = async (last = false): Promise<string | null> => {
       try {
+        // notes an earlier run left waiting hold the merge too
+        await notes.ready()
         const now = await itemNow({ number, bot, server: environment })
         const alone = { ...latestRead!, items: now ? [now] : [] }
         const [asking] = withAnswers(alone, await answered(), Date.now()).items

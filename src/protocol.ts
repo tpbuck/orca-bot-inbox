@@ -232,13 +232,18 @@ export type ItemDetail = {
 
 /** Notes a person sends by themselves. `id` is one press: sent twice, it is still one. */
 export type NoteRequest = ItemAt & {
+  /** Of this press: the same one again is not taken twice, so a new press has a new id. */
   id: string
   question: Note['question']
   notes: Note[]
   /** The person sends those again of which it is not known whether they arrived. */
   again?: boolean
 }
-export type NotesPressed = { taken: true; leavesAt: number } | { taken: false; reason: string }
+/** A note that was not sent, and why. */
+export type NoteStayed = { id: string; reason: string }
+export type NotesPressed = { taken: true; leavesAt: number; stayed: NoteStayed[] } | { taken: false; reason: string }
+/** The ids of the notes that went in the mail of an answer, and those that stay to be sent. */
+export type NotesWithAnswer = { went: string[]; stayed: NoteStayed[] }
 
 /** A computer whose factory watchdog writes a status file: this laptop, or the NAS (read over ssh). */
 export type Machine = 'laptop' | 'nas'
@@ -473,10 +478,11 @@ declare module 'orca' {
         answers: { question: string; reply: string }[]
         /** The question's event the answers are for: once the bot asks something else, nothing is sent. */
         asked?: string
-        /** The notes on its pictures that go in the same mail; those on their way by themselves are left out of it. */
+        /** The notes on its pictures to go in the same mail. None holds the answer up: what stays is told. */
         notes?: Note[]
       }
-      output: { sent: boolean; reason?: string }
+      /** `notes` once an answer with notes was sent. */
+      output: { sent: boolean; reason?: string; notes?: NotesWithAnswer }
     }
     /**
      * Sends notes on the pictures of a question to its bot, by themselves and no answer, once the time to take them back
@@ -484,8 +490,11 @@ declare module 'orca' {
      * the board. `again` takes those of which it is not known whether they arrived.
      */
     'item.notes': { input: NoteRequest; output: NotesPressed }
-    /** Takes back notes that still wait. */
-    'item.notes.undo': { input: { id: string }; output: { undone: boolean } }
+    /**
+     * Takes back notes that still wait. Without `undone` they left before, or `reason` says that it could not be stored
+     * yet: they do not go then, unless the plugin stops before it is.
+     */
+    'item.notes.undo': { input: { id: string }; output: { undone: boolean; reason?: string } }
     /** The person knows that notes in doubt arrived: that is all it changes, nothing is sent. */
     'item.notes.arrived': { input: { id: string }; output: { settled: boolean } }
     /** Asks the bot of a stalled item, as mail on the item, to check where the work stands and pick it back up. */

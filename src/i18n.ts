@@ -24,8 +24,10 @@ export type AnswerNotes = {
   marks?: string | null
 }
 
-/** How the question stands that notes are about, as they leave: still asked, answered, replaced by another, or over. */
-export type NotesStand = 'open' | 'answered' | 'replaced' | 'over'
+/** How the question stands that notes are about, as they leave: still asked, answered, or no longer asked. */
+export type NotesStand = 'open' | 'answered' | 'over'
+/** Whether a question of theirs is still open, or else another one of the item. */
+type NotesAsk = { isOpen: boolean; isOtherOpen: boolean }
 
 /** The lines of a message that say what was answered, and what was not. */
 function answersTold(
@@ -396,32 +398,45 @@ const en = {
   /** Notes put on the pictures of a question. */
   notes: {
     subject: (number: number) => `Notes on item ${number}`,
-    body: (number: number, title: string, question: string, stands: NotesStand, notes: string) =>
+    /** The line over the notes of a question; null where the message says how it stands. */
+    about: (question: string, stands: NotesStand | null) =>
+      stands === null
+        ? `About your question "${question}":`
+        : {
+            open: `About your question "${question}", which is still open:`,
+            answered: `About your question "${question}", which your owner has answered already. These notes do not change that answer:`,
+            over: `About your question "${question}", which the item no longer asks:`
+          }[stands],
+    body: (number: number, title: string, { isOpen, isOtherOpen }: NotesAsk, notes: string) =>
       [
         `Notes from your owner on item ${number} "${title}", sent from the Bot Inbox panel.`,
         '',
-        {
-          open: `They are no answer, no approval and no merge. Your question is still open: ${question}`,
-          answered: `They are about your question: ${question}\nYour owner has sent its answer already, and these notes do not change it.`,
-          replaced: `They are about an earlier question of yours: ${question}\nYou have asked something else since. They do not answer that either: it is still open.`,
-          over: `They are about your question: ${question}\nThe item no longer asks it. They are no answer and no approval.`
-        }[stands],
+        `They are no answer, no approval and no merge.${isOtherOpen ? ' The item asks another question, which they are not about: it is still open.' : ''}`,
         '',
         notes,
         '',
-        stands === 'open' || stands === 'replaced'
-          ? 'Change the pictures as the notes say, attach the new versions and ask again on the item, which stays in Needs you. Never take the notes as a yes, and start nothing that waits for the answer.'
+        isOpen || isOtherOpen
+          ? 'Change the pictures as the notes say, attach the new versions and ask again on the item what is open. It stays in Needs you. Never take the notes as a yes, and start nothing that waits for the answer.'
           : `Take them into account in your work, then say on item ${number} what you changed, with orca bot item comment or set.`
       ].join('\n'),
     withAnswer: "Your owner's notes on the pictures, which go with the answer:",
     on: (name: string, width: number, height: number, attached: string | null, newer: string | null) =>
-      `On ${newer === null ? '' : 'the earlier '}${name} (${width} x ${height} px${attached === null ? '' : `, attached ${attached}`}${newer === null ? '' : `; a newer one was attached ${newer}`}), places in px from its top left:`,
+      `On ${newer === null ? '' : 'the earlier '}"${name}" (${width} x ${height} px${attached === null ? '' : `, attached ${attached}`}${newer === null ? '' : `; a newer one was attached ${newer}`}), places in px from its top left:`,
     at: (x: number, y: number) => `at ${x}, ${y}`,
     box: (x: number, y: number, width: number, height: number) => `box at ${x}, ${y}, ${width} wide, ${height} high`,
     none: 'There is no note to send',
-    tooMany: 'These are too many notes to send at once. Nothing was sent',
+    tooMany: 'One message holds no more notes',
+    tooLong: (most: number) => `It is longer than ${most} characters`,
+    noWords: 'It has no words',
+    otherQuestion: 'It is about another question',
+    unreadable: 'It can not be read',
     alreadySent: 'These notes were sent, or are on their way',
     notSaved: 'The notes could not be saved first. Nothing was sent, and the notes stay here',
+    notSavedAnswer: 'It could not be saved first, so it did not go with the answer',
+    undoNotSaved:
+      'The notes are held back, but that could not be saved yet. It is tried again. If the plugin stops before then, they go once it starts again',
+    notRead: 'It can not be read yet which notes wait. Nothing was taken back: try again',
+    tooLate: 'The plugin was stopped before these notes left, more than 10 minutes ago. Nothing was sent',
     gone: (bot: string) => `Nothing was sent: the item is closed, or no longer one of ${bot}. The notes stay here`
   },
   cutAt: (count: number) => `cut off at ${count} items`,
@@ -1182,32 +1197,44 @@ const fr: Strings = {
 
   notes: {
     subject: (number) => `Notes sur la carte ${number}`,
-    body: (number, title, question, stands, notes) =>
+    about: (question, stands) =>
+      stands === null
+        ? `Sur ta question « ${question} » :`
+        : {
+            open: `Sur ta question « ${question} », qui reste ouverte :`,
+            answered: `Sur ta question « ${question} », à laquelle ton propriétaire a déjà répondu. Ces notes ne changent rien à sa réponse :`,
+            over: `Sur ta question « ${question} », que la carte ne pose plus :`
+          }[stands],
+    body: (number, title, { isOpen, isOtherOpen }, notes) =>
       [
         `Notes de ton propriétaire sur la carte ${number} « ${title} », envoyées depuis le panneau Bot Inbox.`,
         '',
-        {
-          open: `Ce n'est ni une réponse, ni un accord, ni une fusion. Ta question reste ouverte : ${question}`,
-          answered: `Elles portent sur ta question : ${question}\nTon propriétaire y a déjà répondu, et ces notes n'y changent rien.`,
-          replaced: `Elles portent sur une de tes questions précédentes : ${question}\nTu as demandé autre chose depuis. Elles n'y répondent pas non plus : cette question reste ouverte.`,
-          over: `Elles portent sur ta question : ${question}\nLa carte ne la pose plus. Ce n'est ni une réponse, ni un accord.`
-        }[stands],
+        `Ce n'est ni une réponse, ni un accord, ni une fusion.${isOtherOpen ? ' La carte pose une autre question, dont ces notes ne parlent pas : elle reste ouverte.' : ''}`,
         '',
         notes,
         '',
-        stands === 'open' || stands === 'replaced'
-          ? 'Modifie les images comme le disent les notes, joins les nouvelles versions et repose ta question sur la carte, qui reste en attente de réponse. Ne prends jamais les notes pour un oui, et ne commence rien qui attend la réponse.'
+        isOpen || isOtherOpen
+          ? 'Modifie les images comme le disent les notes, joins les nouvelles versions et repose sur la carte ce qui reste ouvert. Elle reste en attente de réponse. Ne prends jamais les notes pour un oui, et ne commence rien qui attend la réponse.'
           : `Tiens-en compte dans ton travail, puis dis sur la carte ${number} ce que tu as changé, avec orca bot item comment ou set.`
       ].join('\n'),
     withAnswer: 'Les notes de ton propriétaire sur les images, qui accompagnent la réponse :',
     on: (name, width, height, attached, newer) =>
-      `Sur ${newer === null ? '' : "l'ancienne version de "}${name} (${width} x ${height} px${attached === null ? '' : `, jointe ${attached}`}${newer === null ? '' : ` ; une nouvelle a été jointe ${newer}`}), positions en px depuis le coin supérieur gauche :`,
+      `Sur ${newer === null ? '' : "l'ancienne version de "}« ${name} » (${width} x ${height} px${attached === null ? '' : `, jointe ${attached}`}${newer === null ? '' : ` ; une nouvelle a été jointe ${newer}`}), positions en px depuis le coin supérieur gauche :`,
     at: (x, y) => `à ${x}, ${y}`,
     box: (x, y, width, height) => `cadre à ${x}, ${y}, largeur ${width}, hauteur ${height}`,
     none: "Il n'y a aucune note à envoyer",
-    tooMany: "Il y a trop de notes pour un seul envoi. Rien n'a été envoyé",
+    tooMany: 'Un seul message ne contient pas plus de notes',
+    tooLong: (most) => `Elle dépasse ${most} caractères`,
+    noWords: 'Elle est vide',
+    otherQuestion: 'Elle porte sur une autre question',
+    unreadable: 'Elle est illisible',
     alreadySent: 'Ces notes sont envoyées ou en route',
     notSaved: "Les notes n'ont pas pu être enregistrées d'abord. Rien n'a été envoyé, et les notes restent ici",
+    notSavedAnswer: "Elle n'a pas pu être enregistrée d'abord et n'est donc pas partie avec la réponse",
+    undoNotSaved:
+      "Les notes sont retenues, mais cela n'a pas encore pu être enregistré. Un nouvel essai suit. Si le plugin s'arrête avant, elles partiront à son redémarrage",
+    notRead: "Impossible de lire pour l'instant quelles notes attendent. Rien n'a été repris : réessaie",
+    tooLate: "Le plugin s'est arrêté avant le départ de ces notes, il y a plus de 10 minutes. Rien n'a été envoyé",
     gone: (bot) => `Rien n'a été envoyé : la carte est fermée, ou n'est plus à ${bot}. Les notes restent ici`
   },
   cutAt: (count) => `coupé à ${count} cartes`,
@@ -1942,32 +1969,44 @@ const ko: Strings = {
 
   notes: {
     subject: (number) => `항목 ${number}에 대한 메모`,
-    body: (number, title, question, stands, notes) =>
+    about: (question, stands) =>
+      stands === null
+        ? `질문 「${question}」에 대한 메모:`
+        : {
+            open: `아직 답변을 기다리는 질문 「${question}」에 대한 메모:`,
+            answered: `소유자가 이미 답변한 질문 「${question}」에 대한 메모이며, 그 답변을 바꾸지 않습니다:`,
+            over: `항목에서 더 이상 묻지 않는 질문 「${question}」에 대한 메모:`
+          }[stands],
+    body: (number, title, { isOpen, isOtherOpen }, notes) =>
       [
         `항목 ${number} 「${title}」에 대한 소유자의 메모입니다. 봇 받은편지함 패널에서 보냈습니다.`,
         '',
-        {
-          open: `답변도, 승인도, 병합도 아닙니다. 다음 질문은 아직 답변을 기다립니다: ${question}`,
-          answered: `다음 질문에 대한 메모입니다: ${question}\n소유자는 이미 답변을 보냈으며, 이 메모는 그 답변을 바꾸지 않습니다.`,
-          replaced: `이전 질문에 대한 메모입니다: ${question}\n그 뒤에 다른 질문을 했습니다. 이 메모는 그 질문에 대한 답변도 아니며, 그 질문은 아직 답변을 기다립니다.`,
-          over: `다음 질문에 대한 메모입니다: ${question}\n항목에서 더 이상 묻지 않는 질문입니다. 답변도 승인도 아닙니다.`
-        }[stands],
+        `답변도, 승인도, 병합도 아닙니다.${isOtherOpen ? ' 항목에는 이 메모와 관계없는 다른 질문이 있으며, 그 질문은 아직 답변을 기다립니다.' : ''}`,
         '',
         notes,
         '',
-        stands === 'open' || stands === 'replaced'
-          ? '메모대로 이미지를 고치고, 새 버전을 첨부한 뒤 항목에서 다시 질문하세요. 항목은 답변 필요 상태로 둡니다. 메모를 동의로 받아들이지 말고, 답변을 기다리는 일은 시작하지 마세요.'
+        isOpen || isOtherOpen
+          ? '메모대로 이미지를 고치고, 새 버전을 첨부한 뒤 아직 열려 있는 질문을 항목에서 다시 하세요. 항목은 답변 필요 상태로 둡니다. 메모를 동의로 받아들이지 말고, 답변을 기다리는 일은 시작하지 마세요.'
           : `작업에 반영한 뒤 orca bot item comment 또는 set 명령으로 ${number}번 항목에 무엇을 바꿨는지 남기세요.`
       ].join('\n'),
     withAnswer: '답변과 함께 보내는 이미지에 대한 소유자의 메모입니다:',
     on: (name, width, height, attached, newer) =>
-      `${name}${newer === null ? '' : '의 이전 버전'} (${width} x ${height} px${attached === null ? '' : `, ${attached} 첨부`}${newer === null ? '' : `; 새 버전은 ${newer} 첨부`}), 위치는 왼쪽 위부터 px 단위:`,
+      `「${name}」${newer === null ? '' : '의 이전 버전'} (${width} x ${height} px${attached === null ? '' : `, ${attached} 첨부`}${newer === null ? '' : `; 새 버전은 ${newer} 첨부`}), 위치는 왼쪽 위부터 px 단위:`,
     at: (x, y) => `위치 ${x}, ${y}`,
     box: (x, y, width, height) => `영역 ${x}, ${y}, 너비 ${width}, 높이 ${height}`,
     none: '보낼 메모가 없습니다',
-    tooMany: '한 번에 보내기에는 메모가 너무 많습니다. 아무것도 보내지 않았습니다.',
+    tooMany: '한 메시지에 더 이상 메모를 담을 수 없습니다.',
+    tooLong: (most) => `${most}자를 넘습니다.`,
+    noWords: '내용이 없습니다.',
+    otherQuestion: '다른 질문에 대한 메모입니다.',
+    unreadable: '읽을 수 없는 메모입니다.',
     alreadySent: '이미 보냈거나 전송 중인 메모입니다.',
     notSaved: '메모를 먼저 저장하지 못했습니다. 아무것도 보내지 않았으며 메모는 여기에 남아 있습니다.',
+    notSavedAnswer: '먼저 저장하지 못해 답변과 함께 보내지 않았습니다.',
+    undoNotSaved:
+      '메모를 보류했지만 아직 저장하지 못했습니다. 다시 시도합니다. 그 전에 플러그인이 멈추면 다시 시작할 때 전송됩니다.',
+    notRead: '대기 중인 메모를 아직 읽을 수 없습니다. 취소되지 않았으니 다시 시도하세요.',
+    tooLate: '이 메모가 나가기 전에 플러그인이 멈췄고 10분이 넘었습니다. 아무것도 보내지 않았습니다.',
     gone: (bot) =>
       `아무것도 보내지 않았습니다: 항목이 닫혔거나 더 이상 ${bot}의 항목이 아닙니다. 메모는 여기에 남아 있습니다.`
   },

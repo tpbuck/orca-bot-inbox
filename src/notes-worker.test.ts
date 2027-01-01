@@ -65,6 +65,18 @@ async function restart(): Promise<void> {
   await start({ storage })
 }
 
+/** A store of the plugin whose reads and writes a test may hold up or fail. */
+const disk = new Map<string, unknown>()
+const kept = {
+  'storage.get': ({ key }: { key: string }) => ({ value: disk.get(key) ?? null }),
+  'storage.set': ({ key, value }: { key: string; value: unknown }) => (disk.set(key, value), { ok: true })
+}
+const failsFor = (name: string) => (request: { key: string; value: unknown }) => {
+  if (request.key === name) throw new Error('full')
+  return kept['storage.set'](request)
+}
+afterEach(() => disk.clear())
+
 const note = (id: string, text: string, fields: Partial<Note> = {}): Note => ({
   id,
   question: { id: 'ask-1', text: ASK },
@@ -113,8 +125,11 @@ test('notes alone reach their item in one mail, which names the question, the pi
   const [mail, ...more] = sentMail()
   assert.deepEqual(more, [])
   assert.match(mail!, /--to bot:Garden Builder --type status --item 7 --subject Notes on item 7/)
-  assert.match(mail!, /They are no answer, no approval and no merge\. Your question is still open: Which path\?/)
-  assert.match(mail!, /On beds\.png \(800 x 600 px, attached .*\d:\d\d [AP]M\), places in px/)
+  assert.match(
+    mail!,
+    /no answer, no approval and no merge\.\n\nAbout your question "Which path\?", which is still open:\n/
+  )
+  assert.match(mail!, /On "beds\.png" \(800 x 600 px, attached .*\d:\d\d [AP]M\), places in px/)
   assert.match(mail!, /1\. at 120, 80\n {3}Wider here\n2\. box at 10, 20, 101 wide, 50 high\n {3}No fence/)
   assert.match(mail!, /stays in Needs you\. Never take the notes as a yes/)
 })
@@ -136,17 +151,17 @@ const SINCE: [string, () => void, RegExp][] = [
   [
     'the bot asked something else',
     () => asksNow(row('ask-2')),
-    /earlier question of yours: Which path\?\nYou have asked something else since\..*still open/
+    /another question, which they are not about: it is still open\.\n\nAbout your question "Which path\?", which the item no longer asks/
   ],
   [
     'the picture was attached anew',
     () => asksNow(row('ask-2'), [...EVENTS, picture('ask-2', START - 1_000)]),
-    /On the earlier beds\.png \(800 x 600 px, attached .*; a newer one was attached .*M\)/
+    /On the earlier "beds\.png" \(800 x 600 px, attached .*; a newer one was attached .*M\)/
   ],
   [
     'the item went on without a question',
     () => asksNow(row(null, { status: 'in_progress' })),
-    /your question: Which path\?\nThe item no longer asks it\. They are no answer and no approval/
+    /no merge\.\n\nAbout your question "Which path\?", which the item no longer asks/
   ]
 ]
 for (const [what, change, says] of SINCE)
@@ -175,6 +190,45 @@ for (const [what, fields] of [
     )
     assert.deepEqual(sentMail(), [])
   })
+
+test('notes on an answered question say that the one asked since is open, and that they are no yes to it', async () => {
+  asksNow(row('ask-1'))
+  await start()
+  await answer()
+  asksNow(row('ask-2'))
+  await send()
+  await until('sent')
+  const mail = sentMail()[1]!
+  assert.match(mail, /asks another question, which they are not about: it is still open/)
+  assert.match(mail, /your owner has answered already/)
+  assert.match(mail, /Never take the notes as a yes, and start nothing that waits for the answer/)
+})
+
+test('an open panel is told of each step, though nothing else on the board changed', async () => {
+  asksNow(row('ask-1'))
+  await start()
+  const told = () => worker!.posts.filter(({ event }) => event === 'board.changed').length
+  const before = told()
+  await send()
+  await until('waiting')
+  await new Promise((done) => setTimeout(done, 100))
+  const waiting = told()
+  assert.ok(waiting > before)
+  await until('sent')
+  await new Promise((done) => setTimeout(done, 100))
+  assert.ok(told() > waiting)
+})
+
+test('notes on an item of a paired server are read and sent there, not for the item of that number here', async () => {
+  asksNow(row('ask-1', { title: 'The one here', status: 'done' }))
+  listBots([{ name: BOT, server: 'NAS' }])
+  showsItem(7, row('ask-1', { title: 'The one there' }), 'NAS', EVENTS)
+  await start()
+  await send(TWO, { server: 'NAS' })
+  await until('sent')
+  assert.match(sentMail()[0]!, /The one there/)
+  assert.match(sentMail()[0]!, /--environment NAS/)
+})
 
 test('notes taken back do not go', async () => {
   asksNow(row('ask-1'))
@@ -230,14 +284,41 @@ test('a mail that fails once Orca took it is not sent again, and "They arrived" 
 test('notes go in the mail of the answer, and not a second time by themselves', async () => {
   asksNow(row('ask-1'))
   await start()
-  assert.deepEqual(await answer(TWO), { sent: true })
+  assert.deepEqual(await answer(TWO), { sent: true, notes: { went: ['a', 'b'], stayed: [] } })
   const [mail, ...more] = sentMail()
   assert.deepEqual(more, [])
-  assert.match(mail!, /Question: Which path\?\nAnswer: Left\n\nYour owner's notes on the pictures.*:\nOn beds\.png/)
+  assert.match(
+    mail!,
+    /Question: Which path\?\nAnswer: Left\n\nYour owner's notes on the pictures.*:\nAbout your question "Which path\?":\nOn "beds\.png"/
+  )
   assert.match(mail!, /2\. box at 10, 20, 101 wide, 50 high\n {3}No fence/)
   const [went] = await sendings()
   assert.deepEqual([went!.state, went!.notes, went!.answer], ['sent', ['a', 'b'], true])
   assert.equal((await send()).taken, false)
+})
+
+test('notes wait their turn behind an answer that is still leaving', async () => {
+  asksNow(row('ask-1'))
+  await start()
+  answersAs(`case "$*" in 'orchestration send'*Answer*) sleep 1.2 ;; esac`)
+  const answering = answer()
+  await send()
+  await answering
+  await until('sent')
+  const [first, second] = sentMail()
+  assert.match(first!, /Answer: Left/)
+  assert.match(second!, /your owner has answered already/)
+})
+
+test('an answer whose notes could not be saved goes without them, and says which stay', async () => {
+  asksNow(row('ask-1'))
+  await start({ results: { ...kept, 'storage.set': failsFor('notesSent') } })
+  const { sent, notes } = await answer(TWO)
+  assert.equal(sent, true)
+  assert.deepEqual([notes!.went, notes!.stayed.map(({ id }) => id)], [[], ['a', 'b']])
+  assert.match(notes!.stayed[0]!.reason, /could not be saved/)
+  assert.equal(sentMail().length, 1)
+  assert.ok(!sentMail()[0]!.includes('Wider here'))
 })
 
 test('notes sent after the answer say that they do not change it', async () => {
@@ -247,7 +328,8 @@ test('notes sent after the answer say that they do not change it', async () => {
   await send()
   await until('sent')
   assert.equal(sentMail().length, 2)
-  assert.match(sentMail()[1]!, /Your owner has sent its answer already, and these notes do not change it/)
+  assert.match(sentMail()[1]!, /your owner has answered already\. These notes do not change that answer/)
+  assert.match(sentMail()[1]!, /Take them into account in your work/)
 })
 
 test('an answer that is refused leaves its notes as they were, and one of which nobody knows leaves them in doubt', async () => {
@@ -301,6 +383,51 @@ test('notes that wait, or go while a merge is made ready, stop it, and it says t
   await until('sent')
   // once they left, a merge pressed after them is made
   assert.equal((await merge()).merged, true)
+})
+
+test('while a merge is being made no notes are taken, and it is said why', async () => {
+  asksNow(mergeable())
+  await start({ gh: gh().replace("'pr merge')", '\'pr merge\') touch "$HOME/merging"; sleep 1;') })
+  await readPrs(worker!)
+  const { existsSync, rmSync } = await import('node:fs')
+  const merging = merge()
+  for (let tries = 0; tries < 400 && !existsSync(`${process.env.HOME}/merging`); tries++)
+    await new Promise((done) => setTimeout(done, 10))
+  const refused = await send()
+  assert.equal((await merging).merged, true)
+  rmSync(`${process.env.HOME}/merging`)
+  assert.match(refused.taken ? '' : refused.reason, /the merge you confirmed here is still under way/)
+})
+
+test('a merge right after a restart waits until it is known which notes wait', async () => {
+  asksNow(mergeable())
+  disk.set('notesSent', [
+    {
+      id: 's1',
+      bot: BOT,
+      number: 7,
+      server: null,
+      question: { id: 'ask-1', text: ASK },
+      notes: ['a', 'b'],
+      state: 'waiting',
+      at: Date.now() + 4_000,
+      held: TWO
+    }
+  ])
+  let known = () => {}
+  const isKnown = new Promise<void>((done) => (known = done))
+  const slow = async (request: { key: string }) => {
+    if (request.key === 'notesSent') await isKnown
+    return kept['storage.get'](request)
+  }
+  await start({ gh: gh(), results: { ...kept, 'storage.get': slow } })
+  await readPrs(worker!)
+  const merging = merge()
+  await new Promise((done) => setTimeout(done, 700))
+  known()
+  const result = await merging
+  assert.ok(!result.merged)
+  assert.match(result.reason, /your notes to Garden Builder/)
 })
 
 test('notes pressed and gone while GitHub is asked about a merge stop it too', async () => {
