@@ -281,3 +281,16 @@ test('under 600 px a list in an open thread has two lines for an item: a title a
 test('the frame of the keyboard goes round the head of a card, clear of its words', () => {
   assert.match(block('.thread.open .item:focus-visible'), /outline-offset: [3-5]px/)
 })
+
+test('the arrows under a picture stand in its centre, whatever the notes beside them say, and these end before them', () => {
+  const foot = block('.large-foot:has(> .large-step)')
+  assert.match(foot, /display: grid; grid-template-columns: minmax\(0, 1fr\) auto minmax\(0, 1fr\);/)
+  // also where no notes are before them
+  assert.match(block('.large-foot > .large-step'), /grid-column: 2;/)
+  assert.ok(!/\.notes-bar \+ \.large-step/.test(STYLES), 'notes do not push them aside')
+  // where there is room for little more than the button, its words wrap: it never reaches the arrows
+  assert.match(
+    block('.large-foot:has(> .large-step) .notes-bar-in .small-button'),
+    /flex-shrink: 1; white-space: normal;/
+  )
+})

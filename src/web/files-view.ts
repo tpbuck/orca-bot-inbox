@@ -244,7 +244,7 @@ function MarkedPage({
             key=${layer.file.id}
             ...${layer}
             page=${{ view, line: line.current, stirs }}
-            drawn=${{ left: 0, top: 0, width: own.w, height: own.h, own, stage: { ...own, seen: own.w } }}
+            drawn=${{ left: 0, top: 0, width: own.w, height: own.h, own, stage: { ...own, seen: { x: 0, y: 0, ...own } } }}
           />`
         : null
     }

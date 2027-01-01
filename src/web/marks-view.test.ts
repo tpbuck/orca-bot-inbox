@@ -646,16 +646,16 @@ test(
 )
 
 test(
-  'what is said over and under the picture has its place before there is anything to say',
+  'what is said over and under the picture has one place for as long as it is marked, and the line over it none before',
   inEnglish(async () => {
     let now: Partial<ItemDetail> = { pictures: [OLDER] }
     await marking(
       async (on) => {
-        const places = () => ['.large-says', '.notes-bar'].map((match) => on.root.all(match)[0])
+        const places = () => ['.large-head .large-says', '.large-foot .notes-bar'].map((match) => on.root.all(match)[0])
+        assert.ok(!places()[0] && places()[1], 'the picture has the room of what is not said')
+        await on.press('Mark up')
         const before = places()
         assert.ok(before.every(Boolean))
-        assert.equal(before[0]!.text.trim(), '')
-        await on.press('Mark up')
         await drag(on, [30, 40])
         await on.type('Wider', field(on))
         await on.press('Done')
@@ -739,5 +739,36 @@ test(
       assert.deepEqual(words(on.root, '.note-pin b'), ['1', '2'])
     },
     { stored: [[KEY, { notes: [note('a')], removed: {} }]] }
+  )
+)
+
+test(
+  'after Send, Undo and Undo of a removal by mouse the keyboard is beside them on the picture, where Space presses nothing',
+  marking(
+    async (on) => {
+      const isBeside = () => focused().isConnected && focused().matches('.notes-bar-part')
+      for (const label of ['Send 2 notes now', 'Undo sending 2 notes', 'Send 2 notes now']) {
+        await mouse(on, over(on, label))
+        assert.ok(isBeside(), label)
+      }
+      await on.notesBecome('sent')
+      assert.ok(isBeside(), 'once they are sent')
+      assert.ok(isLarge(on))
+    },
+    { stored: [[KEY, { notes: [note('a'), note('b', { place: { x: 300, y: 200 } })], removed: {} }]] }
+  )
+)
+test(
+  'the keyboard is beside the others after the Undo of a removal by mouse on the picture',
+  marking(
+    async (on) => {
+      pins(on)[0]!.press()
+      await on.settle()
+      await pressOver(on, 'Remove')
+      await mouse(on, over(on, 'Undo removing note 1'))
+      assert.ok(focused().isConnected && focused().matches('.notes-bar-part'))
+      assert.deepEqual(words(on.root, '.note-pin b'), ['1', '2'])
+    },
+    { stored: [[KEY, { notes: [note('a'), note('b', { place: { x: 300, y: 200 } })], removed: {} }]] }
   )
 )
