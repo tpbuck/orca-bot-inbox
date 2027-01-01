@@ -4,6 +4,9 @@
 import { html, useEffect, useLayoutEffect, useRef } from '../vendor/preact.mjs'
 import { keepKeysQuiet } from './keyboard'
 
+/** On nothing of the panel, where a page in a frame can put the keyboard too. */
+const isNowhere = (on: HTMLElement | null) => !on?.localName || ['html', 'body', 'iframe'].includes(on.localName)
+
 export function LargeDialog({
   label,
   keeps,
@@ -46,8 +49,7 @@ export function LargeDialog({
     // answer what is asked there. Beside its card only one pressed on something of the panel is for that
     const outside = (event: KeyboardEvent) => {
       const on = event.target as HTMLElement
-      const isNowhere = !on.localName || ['html', 'body', 'iframe'].includes(on.localName)
-      if (beside ? isNowhere : !shown.contains(on)) event.stopPropagation()
+      if (beside ? isNowhere(on) : !shown.contains(on)) event.stopPropagation()
     }
     globalThis.addEventListener('keydown', outside, true)
     return () => globalThis.removeEventListener('keydown', outside, true)
@@ -58,7 +60,8 @@ export function LargeDialog({
   useEffect(() => {
     const shown = dialog.current!
     return () => {
-      if (!isBeside.current || shown.contains(document.activeElement)) keepKeysQuiet()
+      const on = document.activeElement as HTMLElement | null
+      if (!isBeside.current || isNowhere(on) || shown.contains(on)) keepKeysQuiet()
     }
   }, [])
   const close = () => dialog.current?.close()

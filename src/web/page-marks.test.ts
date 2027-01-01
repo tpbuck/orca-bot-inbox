@@ -636,6 +636,30 @@ for (const start of [true, false])
   )
 
 test(
+  'typed on with the keyboard on nothing as the page beside its card closes by itself, a digit answers nothing',
+  inEnglish(async () => {
+    let now: Partial<ItemDetail> = files(PAGE)
+    await marking(
+      async (on) => {
+        const [body] = on.root.all('body')
+        body!.focus()
+        now = files()
+        await on.change([ask(1, AGAIN), ask(2)])
+        await on.settle()
+        await on.settle()
+        assert.ok(!open(on))
+        await on.key('1', body!)
+        assert.equal(on.root.all('.pending').length, 0)
+        await on.pass(2_000)
+        await on.key('1', body!)
+        assert.equal(on.root.all('.pending').length, 1)
+      },
+      { width: 1_585, start: false, details: (number) => (number === 1 ? now : files()) }
+    )()
+  })
+)
+
+test(
   'a press for what was under the pointer before a note came up there neither closes nor removes it',
   marking(
     async (on) => {
