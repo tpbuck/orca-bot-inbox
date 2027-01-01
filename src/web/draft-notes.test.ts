@@ -3,7 +3,7 @@ import { assert, test } from 'orca/testing'
 import type { Board, BotItem } from '../protocol'
 import { MAX_NOTE, MAX_NOTES, type Note } from '../notes'
 import { carryStored } from '../orca-bridge'
-import { NOW, item } from '../test-fixtures'
+import { NOW, item, letterAt, wordsSent } from '../test-fixtures'
 import {
   changedDrafts,
   hasRoom,
@@ -24,6 +24,7 @@ import { startDraft, type Draft, type Drafts } from './drafts'
 const KEY = 'Cofounder#7'
 const note = (id: string, text = `Words ${id}`, fields: Partial<Note> = {}): Note => ({
   id,
+  number: letterAt(id),
   question: { id: 'q1', text: 'Path?' },
   file: { id: 'ask-1-0', name: 'beds.png' },
   place: { x: 10, y: 20 },
@@ -51,6 +52,7 @@ const sending = (state: 'sent' | 'unknown' | 'waiting', ...notes: string[]) => (
   server: null,
   question: { id: 'q1', text: 'Path?' },
   notes,
+  words: wordsSent(...notes),
   state,
   at: NOW
 })
@@ -194,8 +196,16 @@ test('notes of two panels are joined by their id: of each the words written last
   assert.deepEqual(join([a, b], [b], { theirs: { a: 6 } }), ['B'])
   assert.deepEqual(join([at('a', 'Mine', 9)], [], { theirs: { a: 6 } }), ['Mine'], 'written since')
   assert.deepEqual(join([a], []), ['A'], 'missing is not removed')
-  const sent = joinedNotes({ notes: [at('a', 'A', 5, 7)], removed: {} }, { notes: [at('a', 'Else', 9)], removed: {} })
-  assert.deepEqual([sent.notes[0]!.text, sent.notes[0]!.sent], ['A', 7], 'the bot has the words it was sent with')
+  const sent = (mine: ReturnType<typeof at>, theirs: ReturnType<typeof at>) =>
+    joinedNotes({ notes: [mine], removed: {} }, { notes: [theirs], removed: {} }).notes.map((one) => [
+      one.text,
+      one.sent
+    ])
+  const went = at('a', 'A', 5, 7)
+  assert.deepEqual(sent(went, at('a', 'A', 5)), [['A', 7]], 'the other panel does not know yet that it went')
+  assert.deepEqual(sent(went, at('a', 'Before', 4)), [['A', 7]])
+  const since = at('a', 'Else', 9)
+  assert.deepEqual([sent(went, since), sent(since, went)], [[['Else', undefined]], [['Else', undefined]]], 'not sent')
 })
 
 test('a note is later than what it was before, also with the clock set back', () => {
@@ -206,7 +216,7 @@ test('a note is later than what it was before, also with the clock set back', ()
 
 test('a note is locked from its press until it is taken back or refused, and for good once it was sent', () => {
   const locked = (state: 'waiting' | 'sending' | 'unknown' | 'sent' | 'refused') =>
-    lockedNotes([{ ...sending('sent', 'a'), state }]).has('a')
+    lockedNotes([{ ...sending('sent', 'a'), state }])(note('a'))
   assert.deepEqual((['waiting', 'sending', 'unknown', 'sent', 'refused'] as const).map(locked), [
     true,
     true,
@@ -214,8 +224,11 @@ test('a note is locked from its press until it is taken back or refused, and for
     true,
     false
   ])
+  const since = note('a', 'Words written in another panel')
+  const all = (state: 'sent' | 'waiting') => lockedNotes([sending(state, 'a')])(since)
+  assert.deepEqual([all('waiting'), all('sent')], [true, false], 'what did not go along can still be changed')
   const drafts = { [KEY]: drafted({ notes: [note('a'), { ...note('b'), sent: NOW }] }) }
-  const locks = new Set(['a'])
+  const locks = ({ id }: Note) => id === 'a'
   assert.equal(putNote(drafts, KEY, note('a', 'Other'), NOW, locks), drafts)
   assert.equal(removeNote(drafts, KEY, 'a', locks), drafts)
   assert.equal(putNote(drafts, KEY, note('b', 'Other'), NOW), drafts, 'the bot has the words it was sent with')

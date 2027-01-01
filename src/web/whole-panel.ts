@@ -16,6 +16,7 @@ import type {
 import { DAY, inLanguage, item } from '../test-fixtures'
 import { changeThreads, withItems } from '../focus'
 import { itemKey } from '../items'
+import { wordsOf } from '../notes'
 import { carryPost, panelSide } from '../orca-bridge'
 import { parseBrief } from '../brief'
 import type { PicturePart } from '../pictures'
@@ -225,7 +226,17 @@ export async function panel(
       const { number, bot } = at
       const { question } = notes[0]!
       const id = `answer-${asked.length}`
-      onTheirWay.push({ id, number, bot, question, notes: told.went, state: 'sent', at: Date.now(), answer: true })
+      onTheirWay.push({
+        id,
+        number,
+        bot,
+        question,
+        notes: told.went,
+        words: wordsOf(notes),
+        state: 'sent',
+        at: Date.now(),
+        answer: true
+      })
       return { sent: true, notes: told }
     }
     if (name === 'item.notes') {
@@ -234,7 +245,16 @@ export async function panel(
         if (!answer.taken) return answer
         const went = notes.map((one) => one.id).filter((one) => !answer.stayed.some((other) => other.id === one))
         onTheirWay = onTheirWay.filter((one) => !one.notes.some((other) => went.includes(other)))
-        onTheirWay.push({ id, number, bot, question, notes: went, state: 'waiting', at: answer.leavesAt })
+        onTheirWay.push({
+          id,
+          number,
+          bot,
+          question,
+          notes: went,
+          words: wordsOf(notes),
+          state: 'waiting',
+          at: answer.leavesAt
+        })
         return answer
       }
       const answer = notesPressed?.(input as NoteRequest) ?? { taken: true, leavesAt: Date.now() + 4_000, stayed: [] }

@@ -290,6 +290,14 @@ const en = {
     copied: 'Copied',
     notCopied: 'Not copied. Their words are selected: press ⌘ C.',
     removeAll: 'Remove them',
+    /** Said for a few seconds, beside Undo. */
+    removed: (count: number) => (count === 1 ? 'Removed' : `${count} notes removed`),
+    undoRemove: (number: number) => `Undo removing note ${number}`,
+    undoRemoveAll: (count: number) => `Undo removing ${count} notes`,
+    /** Of notes beside what somebody else has to do; `words` say how many. */
+    waitForYou: (words: string) => `Your notes wait for you: ${words}`,
+    cross: (place: string) => `Cross ${place}`,
+    empty: 'New note, nothing written yet',
     /** On a row, beside what else there is to say of its item. */
     onRow: (count: number) => `${count} ${plural(count, 'note', 'notes')} not sent`,
     doubtOnRow: (count: number) => `${count} ${plural(count, 'note', 'notes')} may not have arrived`,
@@ -1163,6 +1171,12 @@ const fr: Strings = {
     copied: 'Copié',
     notCopied: 'Pas copié. Le texte est sélectionné : appuie sur ⌘ C.',
     removeAll: 'Les supprimer',
+    removed: (count) => (count === 1 ? 'Supprimée' : `${count} notes supprimées`),
+    undoRemove: (number) => `Annuler la suppression de la note ${number}`,
+    undoRemoveAll: (count) => `Annuler la suppression de ${count} notes`,
+    waitForYou: (words) => `Tes notes t'attendent : ${words}`,
+    cross: (place) => `Croix ${place}`,
+    empty: 'Nouvelle note, encore vide',
     onRow: (count) => `${count} ${plural(count, 'note pas envoyée', 'notes pas envoyées')}`,
     doubtOnRow: (count) => `${count} ${plural(count, 'note peut-être pas arrivée', 'notes peut-être pas arrivées')}`,
     stayHere: (count) => plural(count, 'ta note reste ici, pas envoyée', `tes ${count} notes restent ici, pas envoyées`)
@@ -2000,6 +2014,12 @@ const ko: Strings = {
     copied: '복사됨',
     notCopied: '복사하지 못했습니다. 내용이 선택되어 있으니 ⌘ C를 누르세요.',
     removeAll: '모두 삭제',
+    removed: (count) => (count === 1 ? '삭제됨' : `메모 ${count}개 삭제됨`),
+    undoRemove: (number) => `메모 ${number} 삭제 취소`,
+    undoRemoveAll: (count) => `메모 ${count}개 삭제 취소`,
+    waitForYou: (words) => `내 메모가 기다립니다: ${words}`,
+    cross: (place) => `십자 위치: ${place}`,
+    empty: '새 메모, 아직 내용 없음',
     onRow: (count) => `보내지 않은 메모 ${count}개`,
     doubtOnRow: (count) => `도착하지 않았을 수 있는 메모 ${count}개`,
     stayHere: (count) => `메모 ${count}개는 보내지 않고 여기에 남습니다`

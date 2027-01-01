@@ -6,6 +6,8 @@ export type Place = { x: number; y: number; w?: number; h?: number }
 
 export type Note = {
   id: string
+  /** What it is called, on screen and to its bot: one more than any the item had as it was begun. */
+  number: number
   /** The question whose picture was marked, by its event and its words: a note never goes to another one by itself. */
   question: { id: string; text: string }
   /** The picture as it was attached then: one attached anew under the same name has another id. */
@@ -30,6 +32,16 @@ const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)
 /** Whether an item takes these notes: one too many is refused before it is begun, a letter too many as it is typed. */
 export const fits = (notes: readonly Note[]): boolean => notes.length <= MAX_NOTES && bytes(notes) <= MAX_BYTES
 
+/** A mark of a note's words: a note written on since it left has another, and is not the one that was sent. */
+export function wordsMark(text: string): string {
+  let mark = 0
+  for (let at = 0; at < text.length; at++) mark = (Math.imul(mark, 31) + text.charCodeAt(at)) >>> 0
+  return `${text.length.toString(36)}.${mark.toString(36)}`
+}
+/** The marks of the notes by their ids. */
+export const wordsOf = (notes: readonly Note[]): Record<string, string> =>
+  Object.fromEntries(notes.map(({ id, text }) => [id, wordsMark(text)]))
+
 const isText = (value: unknown): value is string => typeof value === 'string'
 const isSize = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0
 const isOptional = (value: unknown) => value === undefined || isSize(value)
@@ -40,6 +52,8 @@ export function isNote(value: unknown): value is Note {
   return (
     !!one &&
     isText(one.id) &&
+    Number.isInteger(one.number) &&
+    one.number! > 0 &&
     isText(one.question?.id) &&
     isText(one.question.text) &&
     isText(one.file?.id) &&

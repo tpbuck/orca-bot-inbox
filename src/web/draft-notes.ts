@@ -1,6 +1,6 @@
 // The notes in the drafts. They outlast everything else a draft holds: an answer that leaves, a question replaced, an
 // item that closes. Only the person removes one that was not sent. Pure, tested in Node.
-import { fits, isNote, MAX_NOTE, type Note } from '../notes'
+import { fits, isNote, MAX_NOTE, wordsMark, type Note } from '../notes'
 import { itemKey, wasRead, type ItemKey } from '../items'
 import type { Board, BotItem, NoteSending } from '../protocol'
 import { begun, startDraft, stillWanted, type Draft, type Drafts } from './drafts'
@@ -49,37 +49,35 @@ export const changedDrafts = (
   now: number
 ): Drafts => withDraft(drafts, key, holding(change(drafts[key]), drafts[key]?.notes, now))
 
-/** The notes that were pressed to be sent: what the bot gets, or may have got, are the words they had then. */
-export const lockedNotes = (sendings: readonly NoteSending[]): ReadonlySet<string> =>
-  new Set(sendings.flatMap(({ state, notes }) => (state === 'refused' ? [] : notes)))
+/** The sending has the words the note has now: what was written since did not leave with it. */
+export const hasWords = ({ words }: Pick<NoteSending, 'words'>, { id, text }: Note): boolean =>
+  words[id] === wordsMark(text)
+
+type Locks = (note: DraftNote) => boolean
+/** Whether a note was pressed to be sent: what the bot gets, or may have got, are the words it had then. */
+export const lockedNotes =
+  (sendings: readonly NoteSending[]): Locks =>
+  (note) =>
+    sendings.some(
+      (one) => one.state !== 'refused' && one.notes.includes(note.id) && (one.state !== 'sent' || hasWords(one, note))
+    )
 const changedAt = (note: DraftNote | undefined) => note?.changed ?? 0
-const NO_LOCKS: ReadonlySet<string> = new Set()
+const NO_LOCKS: Locks = () => false
 
 /** The drafts with the note, in the place it had; as they are when it is locked or sent, or its item takes no more. */
-export function putNote(
-  drafts: Drafts,
-  key: ItemKey,
-  note: Note,
-  now: number,
-  locked: ReadonlySet<string> = NO_LOCKS
-): Drafts {
+export function putNote(drafts: Drafts, key: ItemKey, note: Note, now: number, isLocked: Locks = NO_LOCKS): Drafts {
   const notes = drafts[key]?.notes ?? []
   const before = notes.find(({ id }) => id === note.id)
-  if (locked.has(note.id) || before?.sent !== undefined) return drafts
+  if (isLocked(before ?? note) || before?.sent !== undefined) return drafts
   // later than before, also once the clock was set back
   const written: DraftNote = { ...note, changed: Math.max(now, changedAt(before) + 1) }
   const next = before ? notes.map((one) => (one === before ? written : one)) : [...notes, written]
   return fits(toSend(next)) ? withDraft(drafts, key, holding(drafts[key] ?? null, next, now)) : drafts
 }
 
-export const removeNote = (
-  drafts: Drafts,
-  key: ItemKey,
-  id: string,
-  locked: ReadonlySet<string> = NO_LOCKS
-): Drafts => {
+export const removeNote = (drafts: Drafts, key: ItemKey, id: string, isLocked: Locks = NO_LOCKS): Drafts => {
   const draft = drafts[key]
-  return draft?.notes && !locked.has(id)
+  return draft?.notes && !draft.notes.some((note) => note.id === id && isLocked(note))
     ? withDraft(
         drafts,
         key,
@@ -96,12 +94,12 @@ type Read = Pick<Board, 'items' | 'failures' | 'reading' | 'readAt' | 'sendings'
 
 /** The notes with what the board tells of them: those sent are marked so, and go once their question is over. */
 function told(notes: DraftNote[], key: ItemKey, item: BotItem | undefined, board: Read): DraftNote[] {
-  const sentAt = new Map(
-    (board.sendings ?? []).flatMap(({ state, notes, at }) => (state === 'sent' ? notes.map((id) => [id, at]) : []))
-  )
+  const sendings = (board.sendings ?? []).filter(({ state }) => state === 'sent')
+  const sentAt = (note: DraftNote) =>
+    sendings.filter((one) => one.notes.includes(note.id) && hasWords(one, note)).at(-1)?.at
   const isRead = !!item || wasRead(board, key.slice(0, key.lastIndexOf('#')))
   const next = notes.flatMap((note) => {
-    const sent = note.sent ?? sentAt.get(note.id)
+    const sent = note.sent ?? sentAt(note)
     if (sent === undefined) return [note]
     if (isRead && item?.questionId !== note.question.id) return []
     return [note.sent === undefined ? { ...note, sent } : note]
@@ -165,14 +163,16 @@ export const sameNotes = (a: readonly DraftNote[], b: readonly DraftNote[]): boo
   a === b || JSON.stringify(a) === JSON.stringify(b)
 
 /**
- * The notes of this panel and those stored, of each the words written last; one that was sent has those the bot got.
+ * The notes of this panel and those stored, of each the words written last, and whether these were sent.
  * One missing on either side was not removed: only what says so is, and not if it was written since.
  */
 export function joinedNotes(mine: StoredNotes, theirs: StoredNotes): StoredNotes {
   const own = new Map(mine.notes.map((note) => [note.id, note]))
   const stored = new Set(theirs.notes.map(({ id }) => id))
   const isLater = (a: DraftNote, b: DraftNote) =>
-    (a.sent === undefined) === (b.sent === undefined) ? changedAt(a) > changedAt(b) : a.sent !== undefined
+    a.text !== b.text || (a.sent === undefined) === (b.sent === undefined)
+      ? changedAt(a) > changedAt(b)
+      : a.sent !== undefined
   const all = [
     ...theirs.notes.map((note) => {
       const here = own.get(note.id)

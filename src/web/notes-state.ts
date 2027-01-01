@@ -3,7 +3,7 @@
 // meanwhile. Pure, tested in Node.
 import type { Note } from '../notes'
 import type { NoteSending } from '../protocol'
-import type { DraftNote } from './draft-notes'
+import { hasWords, type DraftNote } from './draft-notes'
 
 /** `unsent` with why it was refused, if it was; else the sending it is in, null once that is forgotten. */
 export type Stand =
@@ -14,47 +14,40 @@ export type Stand =
 /** What counts first where a note is in several: one sent anew may have been in doubt before. */
 const ORDER = ['sent', 'sending', 'waiting', 'unknown'] as const
 
-export function standOf({ id, sent }: DraftNote, sendings: readonly NoteSending[]): Stand {
+export function standOf(note: DraftNote, sendings: readonly NoteSending[]): Stand {
+  const { id, sent } = note
   const own = sendings.filter(({ notes }) => notes.includes(id))
   for (const is of ORDER) {
-    const sending = own.find(({ state }) => state === is)
+    const sending = own.find((one) => one.state === is && (is !== 'sent' || hasWords(one, note)))
     if (sending) return { is, sending }
   }
   if (sent !== undefined) return { is: 'sent', sending: null }
   return { is: 'unsent', reason: own.at(-1)?.reason ?? null }
 }
 
-/** Notes that share what became of them; each has its number by where it stands among them. */
+/** Notes that share what became of them: one sending each, which keeps its place whatever joins it later. */
 export type NoteGroup = { key: string; stand: Stand; notes: DraftNote[] }
 
-const GROUPS: Stand['is'][] = ['unsent', 'waiting', 'sending', 'unknown', 'sent']
-
-/** The notes of one question by what became of them, those still to send first. */
+/** The notes of one question by what became of them: those still to send, then each sending, the latest first. */
 export function groupsOf(notes: readonly DraftNote[], sendings: readonly NoteSending[]): NoteGroup[] {
-  const groups = new Map<string, NoteGroup>()
+  const groups = new Map<string, NoteGroup>([
+    ['unsent', { key: 'unsent', stand: { is: 'unsent', reason: null }, notes: [] }]
+  ])
   for (const note of notes) {
     const stand = standOf(note, sendings)
-    const key =
-      stand.is === 'unsent'
-        ? 'unsent'
-        : stand.is === 'sent'
-          ? `sent ${stand.sending?.answer ? 'with' : 'alone'}`
-          : `${stand.is} ${stand.sending.id}`
+    const key = stand.is === 'unsent' ? 'unsent' : (stand.sending?.id ?? 'sent')
     const group = groups.get(key) ?? { key, stand, notes: [] }
-    group.notes.push(note)
-    groups.set(key, group)
+    groups.set(key, { ...group, stand, notes: [...group.notes, note] })
   }
-  return [...groups.values()].sort((a, b) => GROUPS.indexOf(a.stand.is) - GROUPS.indexOf(b.stand.is))
+  const [unsent, ...sent] = groups.values()
+  const placeOf = ({ stand }: NoteGroup) => (stand.is === 'unsent' ? -1 : sendings.indexOf(stand.sending!))
+  return [unsent!, ...sent.sort((a, b) => placeOf(b) - placeOf(a))].filter((group) => group.notes.length)
 }
 
 export const isSameQuestion = (a: Note['question'], b: Note['question']) => a.id === b.id && a.text === b.text
 
-/** The number of the note on screen: under its question, among those that share what became of them. */
-export function numberOf(note: DraftNote, notes: readonly DraftNote[], sendings: readonly NoteSending[]): number {
-  const own = notes.filter(({ question }) => isSameQuestion(question, note.question))
-  const group = groupsOf(own, sendings).find((one) => one.notes.some(({ id }) => id === note.id))
-  return (group?.notes.findIndex(({ id }) => id === note.id) ?? -1) + 1
-}
+/** The number of a note that is begun: they go on within the item until its notes are gone. */
+export const nextNumber = (notes: readonly DraftNote[]): number => Math.max(0, ...notes.map(({ number }) => number)) + 1
 
 /** The notes on none of those questions, by the question they are on. */
 export function elsewhere(

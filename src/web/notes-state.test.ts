@@ -1,12 +1,14 @@
 // What became of each note goes by its id, whatever it was sent with.
 import { assert, test } from 'orca/testing'
+import { letterAt, wordsSent } from '../test-fixtures'
 import type { NoteSending } from '../protocol'
 import type { DraftNote } from './draft-notes'
-import { asSent, elsewhere, goingWith, groupsOf, notesLeft, numberOf, standOf, withPressed } from './notes-state'
+import { asSent, elsewhere, goingWith, groupsOf, nextNumber, notesLeft, standOf, withPressed } from './notes-state'
 
 const question = { id: 'q1', text: 'Which bed?' }
 const note = (id: string, fields: Partial<DraftNote> = {}): DraftNote => ({
   id,
+  number: letterAt(id),
   question,
   file: { id: 'p1', name: 'Bed map' },
   place: { x: 1, y: 2 },
@@ -20,6 +22,7 @@ const sending = (id: string, notes: string[], fields: Partial<NoteSending> = {})
   bot: 'Gardener',
   question,
   notes,
+  words: wordsSent(...notes),
   state: 'waiting',
   at: 1,
   ...fields
@@ -52,10 +55,33 @@ test('notes are grouped by what became of them, those to send first, each number
       ['sent', 'a']
     ]
   )
-  assert.deepEqual(
-    notes.map((one) => numberOf(one, notes, all)),
-    [1, 1, 1, 2]
-  )
+})
+
+test('each sending keeps a part of its own, the latest first, from the moment it waits till it is sent', () => {
+  const notes = [note('a'), note('b'), note('c')]
+  const keysOf = (...states: NoteSending['state'][]) =>
+    groupsOf(
+      notes,
+      states.map((state, at) => sending(`s${at}`, [notes[at]!.id], { state }))
+    ).map(({ key, notes: own }) => [key, own.map(({ id }) => id).join('')])
+  const parts = [
+    ['unsent', 'c'],
+    ['s1', 'b'],
+    ['s0', 'a']
+  ]
+  assert.deepEqual(keysOf('sent', 'waiting'), parts)
+  assert.deepEqual(keysOf('sent', 'sent'), parts)
+})
+
+test('a new note has the number after the highest the item has, whatever was removed or sent', () => {
+  assert.equal(nextNumber([]), 1)
+  assert.equal(nextNumber([note('a', { sent: 5 }), note('d')]), 5)
+})
+
+test('words written since a note was sent did not go with it: it stands as not sent', () => {
+  const all = [sending('s1', ['a'], { state: 'sent' })]
+  assert.equal(standOf(note('a'), all).is, 'sent')
+  assert.equal(standOf(note('a', { text: 'Wider, and lower' }), all).is, 'unsent')
 })
 
 test('the same question asked again is another question, and so is another of several asked at once', () => {

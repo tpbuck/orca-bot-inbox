@@ -1,0 +1,77 @@
+// Where the keyboard goes as what it was on among the notes of a card or a picture is gone: a note that is removed, a
+// Send that made room for its Undo, an Undo that is over. It stays among the notes, or goes to the head of their card;
+// never on to a reply, which the next key would send.
+import { useLayoutEffect } from '../vendor/preact.mjs'
+
+/** What a button there does, and around them the question of their notes. */
+const DOES = 'data-notes-do'
+const OF = 'data-notes-of'
+export const removes = (id: string) => `remove ${id}`
+export const restores = (id: string) => `restore ${id}`
+
+const canTake = (one: Element) => one.isConnected && one.getAttribute('disabled') === null
+const nameOf = (one: Element | null | undefined) => one?.getAttribute(DOES) ?? null
+
+/** What may come in the place of each, the first that is there. */
+const NEXT: Record<string, string[]> = {
+  send: ['undo', 'send'],
+  again: ['undo', 'again'],
+  undo: ['send', 'again'],
+  arrived: [],
+  'remove all': ['restore all'],
+  'restore all': ['remove all'],
+  part: ['undo', 'send', 'again']
+}
+
+/** Called as the panel is drawn: what the keyboard is on is looked up before, and where it goes after. */
+export function useNotesKeyboard(): void {
+  const on = document.activeElement?.closest<HTMLElement>(`[${DOES}]`) ?? null
+  const around = on?.closest<HTMLElement>(`[${OF}]`) ?? null
+  const had = on &&
+    around && {
+      on,
+      around,
+      does: nameOf(on)!,
+      of: around.getAttribute(OF),
+      isLarge: !!on.closest('dialog'),
+      closed: on.closest('.closed-notes') !== null,
+      // the notes after it, then those before, the nearest first
+      notes: (() => {
+        const all = [...around.querySelectorAll(`[${DOES}]`)].map((one) => nameOf(one)!)
+        const at = all.indexOf(nameOf(on)!)
+        return [...all.slice(at + 1), ...all.slice(0, Math.max(at, 0)).reverse()].filter((name) =>
+          name.startsWith(removes(''))
+        )
+      })()
+    }
+  useLayoutEffect(() => {
+    if (!had) return
+    const now = document.activeElement
+    if (now === had.on ? canTake(had.on) : now && now !== document.body && now.isConnected) return
+    const parts = [...document.querySelectorAll<HTMLElement>(`[${OF}]`)].filter(
+      (one) => one.getAttribute(OF) === had.of && !!one.closest('dialog') === had.isLarge
+    )
+    // its own part first: another one of the question has an Undo too
+    const own = had.around.isConnected ? [had.around, ...parts.filter((one) => one !== had.around)] : parts
+    const find = (name: string) =>
+      own
+        .flatMap((part) => [...part.querySelectorAll<HTMLElement>(`[${DOES}]`)])
+        .find((one) => nameOf(one) === name && canTake(one))
+    const [what, id] = had.does.split(' ') as [string, string | undefined]
+    const wanted =
+      NEXT[had.does] ?? (what === 'restore' ? [removes(id!), ...had.notes, 'send'] : [...had.notes, 'send'])
+    const next =
+      wanted.map(find).find(Boolean) ??
+      own[0] ??
+      document.querySelector<HTMLElement>(
+        had.isLarge ? 'dialog .mark-toggle' : had.closed ? '.closed-notes-head' : 'li.expanded button.item'
+      )
+    next?.focus({ preventScroll: true })
+  })
+}
+
+/** A key held down acts once there: what comes in the place of a button must not take it on. */
+export const onlyOnce = (event: KeyboardEvent): void => {
+  if (event.repeat && (event.key === 'Enter' || event.key === ' ') && (event.target as Element).closest(`[${DOES}]`))
+    event.preventDefault()
+}

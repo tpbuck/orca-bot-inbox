@@ -1,6 +1,6 @@
 // The notes on pictures on their way to their bots. Each step is stored before it is taken, so that a restart knows
 // what left: a note leaves once, and when it can't be told whether it did, only the person sends it again.
-import { fits, isNote, MAX_NOTE, type Note } from '../notes.ts'
+import { fits, isNote, MAX_NOTE, wordsMark, wordsOf, type Note } from '../notes.ts'
 import { clean, phrase, withoutHidden, type RawShow } from '../detail.ts'
 import { t, type NotesStand } from '../i18n.ts'
 import { attachedAt } from '../pictures.ts'
@@ -14,7 +14,7 @@ const linesOf = (text: string) => clean(withoutHidden(text.replace(/\r\n?|[\u008
 
 /**
  * The notes as their bot reads them: under the question they are about, then by picture, in the order and with the
- * numbers they have under that question on screen. `about` gives the line over those of a question.
+ * numbers they have on screen. `about` gives the line over those of a question.
  */
 export function notesTold(
   notes: readonly Note[],
@@ -25,7 +25,7 @@ export function notesTold(
   const words = t().notes
   const groups = (own: readonly Note[], by: (note: Note) => string) =>
     [...new Set(own.map(by))].map((value) => own.filter((note) => by(note) === value))
-  const onPicture = (own: readonly Note[], all: readonly Note[]) => {
+  const onPicture = (own: readonly Note[]) => {
     const { file, size } = own[0]!
     const { at, newer } = attachedAt(events, file)
     const said = (time: number | null) => (time === null ? null : clock(time, now))
@@ -35,7 +35,7 @@ export function notesTold(
         const { x, y, w, h } = note.place
         const where = w && h ? words.box(px(x), px(y), px(w), px(h)) : words.at(px(x), px(y))
         // indented, so that no line of a note reads as the next one
-        return `${all.indexOf(note) + 1}. ${where}\n   ${linesOf(note.text).replace(/\n/g, '\n   ')}`
+        return `${note.number}. ${where}\n   ${linesOf(note.text).replace(/\n/g, '\n   ')}`
       })
     ].join('\n')
   }
@@ -43,7 +43,7 @@ export function notesTold(
     .map(
       (own) =>
         `${about(own[0]!.question)}\n${groups(own, ({ file }) => file.id)
-          .map((some) => onPicture(some, own))
+          .map(onPicture)
           .join('\n\n')}`
     )
     .join('\n\n')
@@ -99,6 +99,8 @@ const isKept = (value: unknown): value is Kept => {
     isText(one.question.text) &&
     Array.isArray(one.notes) &&
     one.notes.every(isText) &&
+    !!one.words &&
+    typeof one.words === 'object' &&
     STATES.includes(one.state) &&
     typeof one.at === 'number' &&
     (one.state !== 'waiting' || (Array.isArray(one.held) && one.held.every(isNote)))
@@ -187,14 +189,16 @@ export function noteSender({ store, undoMs, retryMs = RETRY_MS, inTurn, blocked,
     })
   /** The waiting ones less the notes that left in another way since, or may have: with an answer, or as the person says. */
   const lessLeft = (list: Kept[]) => {
+    // one written on since it left is another one
+    const named = ({ notes, words }: Kept) => notes.map((id) => `${id} ${words[id]}`)
     const inState = (...states: NoteSending['state'][]) =>
-      new Set(list.flatMap(({ state, notes }) => (states.includes(state) ? notes : [])))
+      new Set(list.flatMap((one) => (states.includes(one.state) ? named(one) : [])))
     const surely = inState('sending', 'sent')
     const perhaps = inState('sending', 'sent', 'unknown')
     return list.flatMap((one) => {
       const left = one.again ? surely : perhaps
-      if (one.state !== 'waiting' || !one.notes.some((id) => left.has(id))) return [one]
-      const held = one.held!.filter(({ id }) => !left.has(id))
+      if (one.state !== 'waiting' || !named(one).some((name) => left.has(name))) return [one]
+      const held = one.held!.filter(({ id }) => !left.has(`${id} ${one.words[id]}`))
       return held.length ? [{ ...one, held, notes: held.map(({ id }) => id) }] : []
     })
   }
@@ -296,9 +300,15 @@ export function noteSender({ store, undoMs, retryMs = RETRY_MS, inTurn, blocked,
   /** Those of the notes that can leave now, and why each of the others stays. */
   function sorted({ bot, question, notes, again = false }: NoteRequest): { go: Note[]; stayed: NoteStayed[] } {
     const words = t().notes
-    const taken = new Set(
-      all.flatMap((one) => (one.state === 'refused' || (again && one.state === 'unknown') ? [] : one.notes))
-    )
+    const given = new Set<string>()
+    // those on their way keep a note whatever it says by now; those that arrived only in the words they had
+    const isTaken = ({ id, text }: Note) =>
+      given.has(id) ||
+      all.some(
+        ({ state, notes, words }) =>
+          notes.includes(id) &&
+          (state === 'sent' ? words[id] === wordsMark(text) : state !== 'refused' && !(again && state === 'unknown'))
+      )
     const go: Note[] = []
     const stayed: NoteStayed[] = []
     for (const one of Array.isArray(notes) ? notes : []) {
@@ -312,7 +322,7 @@ export function noteSender({ store, undoMs, retryMs = RETRY_MS, inTurn, blocked,
               ? words.noWords
               : !bot || one.question.id !== question.id
                 ? words.otherQuestion
-                : taken.has(one.id)
+                : isTaken(one)
                   ? words.alreadySent
                   : !fits([...go, one])
                     ? words.tooMany
@@ -320,7 +330,7 @@ export function noteSender({ store, undoMs, retryMs = RETRY_MS, inTurn, blocked,
       if (reason !== null) stayed.push({ id: String(id), reason })
       else {
         go.push(one)
-        taken.add(one.id)
+        given.add(one.id)
       }
     }
     return { go, stayed }
@@ -331,7 +341,8 @@ export function noteSender({ store, undoMs, retryMs = RETRY_MS, inTurn, blocked,
     number,
     ...(server === undefined ? {} : { server }),
     question,
-    notes: notes.map((one) => one.id)
+    notes: notes.map((one) => one.id),
+    words: wordsOf(notes)
   })
 
   /** Goes on with what an earlier run left; tried again until it is known what that was. */

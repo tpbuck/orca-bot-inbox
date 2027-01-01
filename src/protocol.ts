@@ -446,6 +446,8 @@ export type NoteSending = ItemAt & {
   question: Note['question']
   /** The ids of the notes. */
   notes: string[]
+  /** What they said as they were pressed, as marks by their ids (`wordsMark`). */
+  words: Record<string, string>
   state: 'waiting' | 'sending' | 'sent' | 'unknown' | 'refused'
   at: number
   /** Why they were refused. */

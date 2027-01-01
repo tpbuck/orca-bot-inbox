@@ -229,6 +229,8 @@ li.expanded .item .title { font-size: 13px; font-weight: 600; }
 pre.large-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; line-height: 1.5; }
 .large-page { flex: 1; min-height: 0; width: 100%; border: 1px solid var(--border); background: #fff; color-scheme: light; }
 .large-stage { position: relative; }
+/* the card behind grows with its notes: a scroll bar that comes with that would take room from the picture */
+html:has(dialog.large[open]) { overflow: hidden; }
 .large-why { margin: auto; padding: 24px 12px; font-size: 12.5px; text-align: center; }
 /* marks on a picture have one colour in both themes, with a white edge: they stand on the picture, not on the panel */
 .mark-layer { position: absolute; pointer-events: none; }
@@ -255,11 +257,18 @@ pre.large-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px
 .note-box textarea:focus { outline: 2px solid var(--ring); outline-offset: 0; }
 .mark-toggle.on, .mark-toggle.on:hover { background: #c81e5b; border-color: #c81e5b; color: #fff; }
 .mark-toggle:disabled { opacity: .55; cursor: default; }
-.mark-hint { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; margin: 0; font-size: 11.5px; line-height: 1.4; overflow-wrap: anywhere; }
-@media (max-width: 999px) { .mark-keys { display: none; } }
-/* keeps its room while it is empty: the picture stands still as the first note is written */
-.notes-bar { flex: none; box-sizing: border-box; min-height: 28px; max-height: 30%; overflow: auto; padding: 2px; font-size: 12px; }
+.mark-hint { display: flex; align-items: center; gap: 8px; width: 100%; margin: 0; font-size: 11.5px; line-height: 16px; overflow-wrap: anywhere; }
+.mark-hint > span { min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+/* what is said over and under a picture keeps its room, or lies over the edge: the picture never moves under a press */
+.large-says { flex: none; display: flex; align-items: center; height: 32px; }
+@media (max-width: 999px) { .mark-keys { display: none; } .large-says { height: 48px; } .mark-hint > span { -webkit-line-clamp: 3; } }
+.notes-bar { flex: none; position: relative; z-index: 2; height: 28px; font-size: 12px; }
+.notes-bar-in { position: absolute; left: 0; right: 0; bottom: 0; max-height: 40vh; overflow: auto; padding: 2px; background: var(--surface); }
 .notes-bar p { margin: 0 0 4px; }
+.notes-bar-part:focus, .notes:focus { outline: none; }
+.notes-bar-part:focus-visible, .notes:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+.notes .act:focus-visible { outline-offset: -2px; }
+.notes .removed .note-text { text-decoration: line-through; color: var(--muted-fg); -webkit-line-clamp: 1; }
 .notes-bar-part { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .notes-bar-part + .notes-bar-part { margin-top: 6px; }
 .notes { margin: 8px 0; padding: 7px 10px; border: 1px solid var(--border); border-left: 3px solid #c81e5b; border-radius: 6px; font-size: 12.5px; }

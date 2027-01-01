@@ -1,6 +1,7 @@
 // The notes of the drafts in the plugin's store: read back as the panel opens, and kept there whatever is answered,
 // asked or closed meanwhile, whatever another panel stores, and whatever the store fails to take.
 import { assert, test } from 'orca/testing'
+import { letterAt, wordsSent } from '../test-fixtures'
 import { html, render, useState } from '../vendor/preact.mjs'
 import type { ItemKey } from '../items'
 import type { NoteSending } from '../protocol'
@@ -14,6 +15,7 @@ const keyOf = (number: number): ItemKey => `${BOT}#${number}`
 const KEY = keyOf(1)
 const note = (id: string, text = `Words ${id}`): DraftNote => ({
   id,
+  number: letterAt(id),
   question: { id: 'q1', text: 'Ask 1?' },
   file: { id: 'p1', name: 'Bed map' },
   place: { x: 10, y: 20 },
@@ -71,7 +73,16 @@ test(
       async (on) => {
         await on.type('Two beds')
         sendings = [
-          { id: 's1', bot: BOT, number: 1, question: note('a').question, notes: ['a'], state: 'sent', at: NOW }
+          {
+            id: 's1',
+            bot: BOT,
+            number: 1,
+            question: note('a').question,
+            notes: ['a'],
+            words: wordsSent('a'),
+            state: 'sent',
+            at: NOW
+          }
         ]
         await on.change([ask(1)])
         const stored = on.stored.get(`notes ${KEY}`) as StoredNotes
@@ -295,7 +306,16 @@ test(
   withStore(
     async (on) => {
       const a = openSmall([
-        { id: 's1', bot: BOT, number: 1, question: note('a').question, notes: ['a'], state: 'waiting', at: NOW }
+        {
+          id: 's1',
+          bot: BOT,
+          number: 1,
+          question: note('a').question,
+          notes: ['a'],
+          words: wordsSent('a'),
+          state: 'waiting',
+          at: NOW
+        }
       ])
       await on.settle()
       a.put(note('a', 'Right path'))

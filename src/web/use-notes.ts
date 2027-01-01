@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from '../vendor/preact.mjs'
 import { t } from '../i18n'
 import { asksForYou, itemKey, wasRead, type ItemKey } from '../items'
-import { UNDO_MS } from '../notes'
+import { UNDO_MS, wordsOf } from '../notes'
 import type { Board, NoteSending, NotesPressed, NotesWithAnswer } from '../protocol'
 import type { DraftNote } from './draft-notes'
 import type { Answer, Drafts } from './drafts'
@@ -82,8 +82,42 @@ export function useNotes({
       ...Object.fromEntries(stayed.map(({ id, reason }) => [id, reason]))
     }))
 
-  const of = (key: ItemKey): DraftNote[] => drafts[key]?.notes ?? []
-  const left = (key: ItemKey): NotesLeft => notesLeft(of(key), sendings)
+  /** Those removed here while that can be taken back, each with its press: they are kept till then, and count for nothing. */
+  const [removed, setRemoved] = useState<ReadonlyMap<string, object>>(new Map())
+  const removedNow = useRef(removed)
+  const nowRemoved = (next: Iterable<readonly [string, object]>) => setRemoved((removedNow.current = new Map(next)))
+  const allOf = (key: ItemKey): DraftNote[] => drafts[key]?.notes ?? []
+  const of = (key: ItemKey): DraftNote[] => allOf(key).filter(({ id }) => !removed.has(id))
+  const latest = useRef(stored)
+  latest.current = stored
+  const restore = (ids: readonly string[]) => nowRemoved([...removedNow.current].filter(([id]) => !ids.includes(id)))
+  function remove(key: ItemKey, number: number, ids: readonly string[]): void {
+    const now = sendingsNow()
+    const own = allOf(key).filter(
+      (note) => ids.includes(note.id) && !removedNow.current.has(note.id) && standOf(note, now).is === 'unsent'
+    )
+    setStayed(own.map(({ id }) => id))
+    // one without words has nothing to take back
+    own.filter(({ text }) => !text.trim()).forEach(({ id }) => stored.remove(key, id))
+    const written = own.filter(({ text }) => text.trim())
+    if (!written.length) return
+    const press = {}
+    nowRemoved([...removedNow.current, ...written.map(({ id }) => [id, press] as const)])
+    const { marks } = t()
+    tell(key, sayOf(key, number, marks.removed(written.length)), {
+      label: written.length === 1 ? marks.undoRemove(written[0]!.number) : marks.undoRemoveAll(written.length),
+      act: () => {
+        untell(key)
+        restore(written.map(({ id }) => id))
+      }
+    })
+    setTimeout(() => {
+      const gone = written.map(({ id }) => id).filter((id) => removedNow.current.get(id) === press)
+      gone.forEach((id) => latest.current.remove(key, id))
+      restore(gone)
+    }, UNDO_MS)
+  }
+  const left = (key: ItemKey): NotesLeft => notesLeft(of(key), sendingsNow())
   const isClosed = (item: Pick<PicturesOf, 'bot' | 'number'>) =>
     !!board && !board.items.some((one) => itemKey(one) === itemKey(item)) && wasRead(board, item.bot)
 
@@ -110,7 +144,10 @@ export function useNotes({
     say(key, null)
     setStayed(ids)
     const at = Date.now() + UNDO_MS
-    change((all) => [...all, { id, number, bot, server, question, notes: ids, state: 'waiting', at }])
+    change((all) => [
+      ...all,
+      { id, number, bot, server, question, notes: ids, words: wordsOf(notes), state: 'waiting', at }
+    ])
     const input = { id, number, bot, server, question, notes: notes.map(asSent), ...(again ? { again } : {}) }
     // the worker may have taken it before its answer was lost: the same press again is still one
     const press = async (tries: number): Promise<NotesPressed> => {
@@ -131,6 +168,8 @@ export function useNotes({
       const answer = await press(PRESS_TRIES)
       if (!answer.taken) {
         allStay(answer.reason)
+        // they may have gone with a press whose answer was lost
+        await askBoard(id)
         return unpress(id)
       }
       setStayed(ids, answer.stayed)
@@ -168,19 +207,22 @@ export function useNotes({
     await askBoard(id)
   }
 
-  /** The notes of the item for the views, or `notes` of them. */
-  function here(item: PicturesOf, notes: readonly DraftNote[] = of(itemKey(item))): NotesHere {
+  /** The notes of the item for the views, or `all` that count of them. */
+  function here(item: PicturesOf, all: readonly DraftNote[] = allOf(itemKey(item))): NotesHere {
     const key = itemKey(item)
+    const notes = all.filter(({ id }) => !removed.has(id))
     const { number, bot, server } = item
     const now = board?.items.find((one) => itemKey(one) === key)
     return {
       item: { number, bot, server },
       notes,
+      all,
       sendings,
       state: stored.stateOf(key),
       why,
       said: said[key] ?? null,
       asks: now && asksForYou(now) ? now.questionId : null,
+      last: now ? (now.questionId ?? now.yourAnswer?.asked ?? null) : null,
       closed: isClosed(item),
       editing,
       onEdit: setEditing,
@@ -189,10 +231,8 @@ export function useNotes({
         setStayed([note.id])
         stored.put(key, note)
       },
-      onRemove: (id) => {
-        setStayed([id])
-        stored.remove(key, id)
-      },
+      onRemove: (ids) => remove(key, number, ids),
+      onRestore: restore,
       onSend: (some, again) => void send(item, some, again),
       onUndo: (id) => void undo(key, id),
       onArrived: (id) => void arrived(key, id),
@@ -211,8 +251,8 @@ export function useNotes({
       Object.keys(drafts).flatMap((key) => {
         const at = key.lastIndexOf('#')
         const item = { bot: key.slice(0, at), number: Number(key.slice(at + 1)), server: null }
-        if (!of(key).length || !isClosed(item)) return []
-        const notes = of(key).filter((note) => note.text.trim() && standOf(note, sendings).is !== 'sent')
+        if (!allOf(key).length || !isClosed(item)) return []
+        const notes = allOf(key).filter((note) => note.text.trim() && standOf(note, sendings).is !== 'sent')
         return notes.length ? [{ here: here(item, notes), title: titleOf(board, key) }] : []
       }),
     /** The notes that go with an answer, which locks them: for as long as it waits they share its Undo. */
@@ -227,7 +267,7 @@ export function useNotes({
         unpress(withAnswerTo(key))
         if (!notes.length) return notes
         const { number, bot, server } = item
-        const about = { number, bot, server, question: notes[0]!.question, notes: ids }
+        const about = { number, bot, server, question: notes[0]!.question, notes: ids, words: wordsOf(notes) }
         const at = Date.now() + UNDO_MS
         change((all) => [...all, { ...about, id: withAnswerTo(key), state: 'waiting', at, answer: true }])
         return notes

@@ -1,9 +1,11 @@
 // The notes on pictures as a card shows and sends them, in the whole panel: by themselves, with an answer, and what
 // it says of those that stayed, left, or may not have arrived.
 import { assert, test } from 'orca/testing'
+import { letterAt, wordsSent } from '../test-fixtures'
 import type { ItemKey } from '../items'
-import type { BotItem, NoteRequest } from '../protocol'
+import type { BotItem, NoteRequest, NoteSending } from '../protocol'
 import type { DraftNote, StoredNotes } from './draft-notes'
+import type { MountedNode } from './mounted'
 import {
   ask,
   BOT,
@@ -24,6 +26,7 @@ import {
 const keyOf = (number: number): ItemKey => `${BOT}#${number}`
 const note = (id: string, fields: Partial<DraftNote> = {}): DraftNote => ({
   id,
+  number: letterAt(id),
   question: { id: 'q1', text: 'Ask 1?' },
   file: { id: 'p1', name: 'Bed map' },
   place: { x: 10, y: 20 },
@@ -163,7 +166,7 @@ test(
     async (on) => {
       await on.press('Send 2 notes now')
       assert.deepEqual(parts(on), ['1 note not sent yet', '1 note leaving in a few seconds'])
-      assert.ok(words(on.root, '.notes .error').includes('Note 1 was not sent. Its words are not stored yet'))
+      assert.ok(words(on.root, '.notes .error').includes('Note 2 was not sent. Its words are not stored yet'))
       await on.press('Send note now')
       assert.deepEqual(
         presses(on).map(({ notes }) => notes.map(({ id }) => id)),
@@ -288,7 +291,7 @@ test(
       assert.ok(told.includes('1 note not sent: Changed meanwhile.'), told)
       await pressLine(on, 0)
       assert.ok(on.root.text.includes(`1 note sent to ${BOT} with your answer`), on.root.text)
-      assert.ok(on.root.text.includes('Note 1 was not sent. Changed meanwhile'), on.root.text)
+      assert.ok(on.root.text.includes('Note 2 was not sent. Changed meanwhile'), on.root.text)
     },
     {
       notesWithAnswer: ([first, ...rest]) => ({
@@ -397,6 +400,7 @@ test(
       assert.ok(row().includes('1 note not sent'), row())
       await on.press('Remove note 1')
       assert.ok(!row().includes('note'), row())
+      await on.settle(LEAVES)
       assert.equal(on.root.all('.notes').length, 0)
     },
     { stored: [holds(1, note('a'))] }
@@ -447,8 +451,12 @@ test(
     assert.ok(place.text.includes('Item 1'), place.text)
     assert.deepEqual(words(place, '.notes-go button'), ['Copy', 'Remove them'])
     await on.press('Remove them')
-    assert.equal(on.root.all('.closed-notes').length, 0)
+    await on.press('Undo removing 2 notes')
+    assert.deepEqual(words(on.root, '.closed-notes .note-text'), ['Words a', 'Words b'])
+    await on.press('Remove them')
+    await on.settle(LEAVES)
     await on.settle(1_000)
+    assert.equal(on.root.all('.closed-notes').length, 0)
     assert.deepEqual(storedIds(on), [])
   })
 )
@@ -511,5 +519,270 @@ test(
     assert.deepEqual(presses(on), [])
     await on.pressAt(on.button('Send 2 notes now')!)
     assert.equal(presses(on).length, 1)
+  })
+)
+
+const focused = () => document.activeElement as unknown as MountedNode
+/** The keyboard on the button, which is then pressed with it. */
+async function pressWithKey(on: Panel, label: string): Promise<void> {
+  on.button(label)!.focus()
+  await on.press(label)
+}
+const nameOf = (one: MountedNode) => one.attributes['aria-label'] ?? one.text.trim()
+/** The keyboard is on something of the card that the next key does not answer with. */
+const isOnReply = () => !!focused().closest('.replies') || !focused().isConnected
+
+test(
+  'after Send the keyboard is on Undo, after Undo on Send, and once Undo is over on no reply',
+  withNotes(async (on) => {
+    await pressWithKey(on, 'Send 2 notes now')
+    assert.equal(nameOf(focused()), 'Undo sending 2 notes')
+    await pressWithKey(on, 'Undo sending 2 notes')
+    assert.equal(nameOf(focused()), 'Send 2 notes now')
+    await pressWithKey(on, 'Send 2 notes now')
+    await on.notesBecome('sent')
+    assert.ok(focused().isConnected && !isOnReply(), nameOf(focused()))
+    assert.ok(focused().matches('.notes'), 'on the part of the notes that were sent')
+  })
+)
+
+test(
+  'after Remove the keyboard is on the next note, and after the last on no reply, also once they are gone',
+  withNotes(async (on) => {
+    await pressWithKey(on, 'Remove note 1')
+    assert.equal(nameOf(focused()), 'Remove note 2')
+    await pressWithKey(on, 'Remove note 2')
+    assert.ok(focused().isConnected && !isOnReply(), nameOf(focused()))
+    await on.settle(LEAVES)
+    await on.settle()
+    assert.equal(on.root.all('.notes').length, 0)
+    assert.ok(focused().matches('button.item'), nameOf(focused()))
+  })
+)
+
+test(
+  'after the last note of the list is removed the keyboard is on the one before it, and after its Undo on it again',
+  withNotes(async (on) => {
+    await pressWithKey(on, 'Remove note 2')
+    assert.equal(nameOf(focused()), 'Remove note 1')
+    await pressWithKey(on, 'Undo removing note 2')
+    assert.equal(nameOf(focused()), 'Remove note 2')
+  })
+)
+
+test(
+  'a double click on Remove takes one note away, which comes back with its words',
+  withNotes(async (on) => {
+    const first = on.button('Remove note 1')!
+    await on.pressAt(first)
+    // what is under the pointer by now
+    await on.pressAt(on.button('Undo removing note 1')!, { slid: true, count: 2 })
+    assert.deepEqual(words(on.root, '.notes .note-text'), ['Words a', 'Words b'])
+    assert.ok(on.button('Undo removing note 1') && on.button('Remove note 2'), 'the second press did nothing')
+    assert.ok(on.root.text.includes('Send note now'), 'it does not count any more')
+    await on.pressAt(on.button('Undo removing note 1')!)
+    assert.deepEqual(parts(on), ['2 notes not sent yet'])
+    await on.press('Remove note 1')
+    await on.settle(LEAVES)
+    await on.settle(1_000)
+    assert.deepEqual(storedIds(on), ['b'])
+    assert.ok(on.button('Remove note 2'), 'the other keeps its number')
+  })
+)
+
+test(
+  'a removed note is not sent, and one not gone yet stays when the panel is closed',
+  withNotes(async (on) => {
+    await on.press('Remove note 1')
+    await on.press('Send note now')
+    assert.deepEqual(
+      presses(on).map(({ notes }) => notes.map(({ id }) => id)),
+      [['b']]
+    )
+    await on.reopen()
+    await on.settle(LEAVES)
+    assert.ok(storedIds(on).includes('a'))
+  })
+)
+
+/** Presses the button that slid under a pointer at rest: it must do nothing, then works once aimed at. */
+async function slidesUnder(on: Panel, from: MountedNode, label: string, name: string): Promise<void> {
+  const count = () => on.asked.filter((one) => one.name === name).length
+  const before = count()
+  await on.rest(from)
+  await on.pressAt(on.button(label)!, { slid: true })
+  assert.equal(count(), before, `${label} was not aimed at`)
+  await on.pressAt(on.button(label)!)
+  assert.equal(count(), before + 1, label)
+}
+test(
+  'a press meant for what was there before does not send notes, take them back, send them again or settle them',
+  withNotes(async (on) => {
+    await slidesUnder(on, on.button('Yes')!, 'Send 2 notes now', 'item.notes')
+    await slidesUnder(on, on.button('Yes')!, 'Undo sending 2 notes', 'item.notes.undo')
+    await on.press('Send 2 notes now')
+    await on.notesBecome('unknown')
+    await slidesUnder(on, on.button('Yes')!, 'They arrived', 'item.notes.arrived')
+    await on.change([ask(1), ask(2)])
+  })
+)
+test(
+  'Send again is aimed at too, and what a press is about are the words of the notes',
+  withNotes(async (on) => {
+    await on.press('Send 2 notes now')
+    await on.notesBecome('unknown')
+    await slidesUnder(on, on.button('Yes')!, 'Send again', 'item.notes')
+    await on.press('Undo sending 2 notes')
+    const about = () => on.root.all('.notes .notes-go')[0]!.attributes['data-asked']!
+    const before = about()
+    assert.ok(before.includes('Words a'))
+    await on.press('Change note 1')
+    await on.type('Other words', on.root.all('.notes textarea')[0])
+    assert.notEqual(about(), before)
+  })
+)
+
+test(
+  'Enter that ends a Korean letter does not end the note, Command and Enter sends from it',
+  withNotes(async (on) => {
+    await on.press('Change note 1')
+    const field = on.root.all('.notes textarea')[0]!
+    field.send('keydown', { key: 'Enter', isComposing: true })
+    await on.settle()
+    assert.equal(on.root.all('.notes textarea').length, 1)
+    field.send('keydown', { key: 'Enter', metaKey: true })
+    await on.settle()
+    assert.deepEqual(
+      presses(on).map(({ notes }) => notes.map(({ id }) => id)),
+      [['a', 'b']]
+    )
+    assert.equal(nameOf(focused()), 'Undo sending 2 notes')
+  })
+)
+
+test(
+  'notes that leave can not be changed or removed, and have one Undo which ends with its time',
+  withNotes(async (on) => {
+    await on.press('Send 2 notes now')
+    assert.ok(!on.button('Change note 1') && !on.button('Remove note 1'))
+    await on.notesBecome('sending')
+    const undo = on.root.all('.notes [data-notes-do="undo"]')
+    assert.deepEqual(
+      undo.map((one) => one.attributes.disabled),
+      ['true']
+    )
+    undo[0]!.press()
+    await on.settle()
+    assert.ok(!on.asked.some(({ name }) => name === 'item.notes.undo'))
+  })
+)
+
+test(
+  'the numbers of the notes go on after some were sent, and the parts of two sendings stay two',
+  withNotes(
+    async (on) => {
+      await on.press('Send note now')
+      await on.notesBecome('sent')
+      assert.deepEqual(words(on.root, '.notes .mark-n'), ['3', '1', '2'])
+      assert.deepEqual(parts(on), [`1 note sent to ${BOT}`, `2 notes sent to ${BOT}`])
+    },
+    {
+      stored: [holds(1, note('a'), note('b'), note('c'))],
+      sendings: () => [
+        {
+          id: 's0',
+          bot: BOT,
+          number: 1,
+          question: note('a').question,
+          notes: ['a', 'b'],
+          words: wordsSent('a', 'b'),
+          state: 'sent',
+          at: Date.now() - 60_000
+        }
+      ]
+    }
+  )
+)
+
+test(
+  'words written in another panel while an answer left are kept and not called sent',
+  inEnglish(async () => {
+    let went: NoteSending[] = []
+    await withNotes(
+      async (on) => {
+        await on.press('Change note 1')
+        await on.type('Words a, and lower', on.root.all('.notes textarea')[0])
+        // the other panel's answer took both along as they were
+        went = [
+          {
+            id: 's0',
+            bot: BOT,
+            number: 1,
+            question: note('a').question,
+            notes: ['a', 'b'],
+            words: wordsSent('a', 'b'),
+            state: 'sent',
+            at: Date.now(),
+            answer: true
+          }
+        ]
+        await on.change([ask(1), ask(2)])
+        await on.press('Done')
+        assert.deepEqual(parts(on), ['1 note not sent yet', `1 note sent to ${BOT} with your answer`])
+        assert.deepEqual(words(on.root, '.notes .note-text'), ['Words a, and lower', 'Words b'])
+        await on.press('Send note now')
+        assert.deepEqual(
+          presses(on)[0]!.notes.map(({ text }) => text),
+          ['Words a, and lower']
+        )
+      },
+      { sendings: () => went }
+    )()
+  })
+)
+
+const AGAIN = ask(1, { questionId: 'q1b', question: 'And now?' })
+for (const width of [380, 1_585])
+  test(
+    `notes on the earlier version are told of as the new question is answered, at ${width} px`,
+    withNotes(
+      async (on) => {
+        await on.change([AGAIN, ask(2)])
+        const row = () => on.root.all('li.thread .item')[0]!.text
+        assert.ok(row().includes('You: new question, 2 notes not sent'), row())
+        await on.press('Yes')
+        await on.settle(LEAVES)
+        assert.match(on.root.all('.told')[0]!.text, /2 notes not sent\. .*was sent to Garden Builder/)
+        const at = Date.now()
+        const yourAnswer = { at, answers: [{ question: 'And now?', reply: 'Yes' }], asked: 'q1b', noReply: false }
+        const answered = { status: 'waiting', question: null, questionId: null, quickReply: null } as const
+        await on.change([ask(1, { ...answered, answeredAt: at, yourAnswer }), ask(2)])
+        assert.ok(row().includes('You: 2 notes not sent'), row())
+        if (!on.root.all('.notes').length) await pressLine(on, 0)
+        assert.deepEqual(parts(on), [`2 notes on the earlier version not sent: ${BOT} has asked again since`])
+      },
+      { width }
+    )
+  )
+
+test(
+  'after a press that is refused the board is read again: notes that went all the same are not left as not sent',
+  inEnglish(async () => {
+    let went: NoteSending[] = []
+    await withNotes(
+      async (on) => {
+        await on.press('Send 2 notes now')
+        assert.deepEqual(parts(on), [`2 notes sent to ${BOT}`])
+      },
+      {
+        sendings: () => went,
+        notesPressed: ({ notes, question }) => {
+          const ids = notes.map(({ id }) => id)
+          const words = wordsSent(...ids)
+          went = [{ id: 's0', bot: BOT, number: 1, question, notes: ids, words, state: 'sent', at: Date.now() }]
+          return { taken: false, reason: 'These notes were sent, or are on their way' }
+        }
+      }
+    )()
   })
 )

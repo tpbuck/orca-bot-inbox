@@ -5,11 +5,12 @@ import { fits, MAX_NOTE, MAX_NOTES, type Note } from '../notes'
 import type { NoteRequest } from '../protocol'
 import { phrase } from '../detail'
 import { noteMail, noteSender } from './notes'
-import { inLanguage } from '../test-fixtures'
+import { inLanguage, letterAt, wordsSent } from '../test-fixtures'
 
 const BOT = 'Garden Builder'
 const note = (id: string, text = `Words ${id}`): Note => ({
   id,
+  number: letterAt(id),
   question: { id: 'q1', text: 'Path?' },
   file: { id: 'ask-1-0', name: 'beds.png' },
   place: { x: 10, y: 20 },
@@ -440,7 +441,7 @@ test(
     const body = 'body' in mail ? mail.body : ''
     assert.match(
       body,
-      /"Path\?", which your owner has answered already[^]*\n1\. at[^]*Words a\n2\. at[^]*Words c\n\nAbout your question "Fence\?", which is still open:\nOn "beds\.png"[^]*\n1\. at[^]*Words b/
+      /"Path\?", which your owner has answered already[^]*\n1\. at[^]*Words a\n3\. at[^]*Words c\n\nAbout your question "Fence\?", which is still open:\nOn "beds\.png"[^]*\n2\. at[^]*Words b/
     )
   })
 )
@@ -699,6 +700,7 @@ const waitingSince = (ago: number) =>
       server: null,
       question: { id: 'q1', text: 'Path?' },
       notes: ['a'],
+      words: wordsSent('a'),
       state: 'waiting',
       at: Date.now() - ago + UNDO_MS,
       held: [note('a')]
@@ -823,6 +825,7 @@ test(
       { ...good, id: 5 },
       { ...good, id: 'no-notes', held: undefined },
       { ...good, id: 'odd-note', held: [{ id: 'a' }] },
+      { ...good, id: 'no-words', words: undefined },
       { ...good, id: 'odd-state', state: 'flying' },
       { ...good, id: 'no-question', question: null }
     ]
@@ -839,5 +842,25 @@ test(
     const other = on.open()
     await other.start()
     assert.deepEqual(other.told(), [])
+  })
+)
+
+test(
+  'a note written on since it was sent can be sent in its new words, and no sooner than the old ones have left',
+  inEnglish(async () => {
+    const on = desk()
+    const sender = on.open()
+    await sender.press(request('s1', [note('a')]))
+    const early = await sender.press(request('s2', [note('a', 'Words a, and lower')]))
+    assert.ok(!early.taken, 'the same note is on its way')
+    await pause(UNDO_MS * 3)
+    assert.ok(!(await sender.press(request('s3', [note('a')]))).taken, 'these words arrived')
+    assert.ok((await sender.press(request('s4', [note('a', 'Words a, and lower')]))).taken)
+    await pause(UNDO_MS * 3)
+    assert.deepEqual(on.went, [['Words a'], ['Words a, and lower']])
+    assert.deepEqual(states(sender), [
+      ['sent', 'a'],
+      ['sent', 'a']
+    ])
   })
 )

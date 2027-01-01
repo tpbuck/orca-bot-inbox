@@ -47,6 +47,7 @@ import { LargePictures, type Large } from './marks-view'
 import { asSent } from './notes-state'
 import { ClosedNotes, noteField, type NotesHere } from './notes-view'
 import { useNotes } from './use-notes'
+import { useNotesKeyboard } from './notes-keyboard'
 import { Icon } from './icon'
 import { followBoard } from './live-updates'
 import { readNotice } from './read-notice'
@@ -408,6 +409,7 @@ export function App() {
   /** Brings the first of them into view. */
   const showAway = useRef(() => {})
   const lookAway = useRef(() => {})
+  useNotesKeyboard()
   const keyboard = useKeyboard(asked)
   useSettledKeys()
   const [board, setBoard] = useState<Board | null>(null)
@@ -708,10 +710,11 @@ export function App() {
     setAnswering((list) => [...list, key])
     setQuick((all) => ({ ...all, [key]: { state: 'pending', answers, question, board: item.questionId } }))
     const marked = withNotes ? notes.withAnswer.begin(item, answers, question) : []
-    const stay = withNotes ? 0 : notes.left(key).unsent
-    const ofNotes = marked.length ? t().marks.goWithIt(marked.length) : stay ? t().marks.stayHere(stay) : null
+    // those on an earlier question stay, and all do where they are not in sight
+    const stay = notes.left(key).unsent
+    const ofNotes = [marked.length ? t().marks.goWithIt(marked.length) : null, stay ? t().marks.stayHere(stay) : null]
     // an open card says it itself while it is in sight
-    tell(key, [t().told.leaves(cut(repliesOf(answers)), cut(item.title)), ofNotes].filter(Boolean).join(', '), true)
+    tell(key, [t().told.leaves(cut(repliesOf(answers)), cut(item.title)), ...ofNotes].filter(Boolean).join(', '), true)
     timers.current[key] = setTimeout(() => void deliver(item, key, answers, question, marked), UNDO_MS)
     return true
   }
@@ -815,8 +818,10 @@ export function App() {
           : unsentWords(draft, answers, Date.now())
       )
       const { stayed } = ofNotes
-      const left = stayed.length ? ` ${t().marks.onRow(stayed.length)}: ${stayed[0]!.reason}.` : ''
-      tell(key, t().told.sent(cut(repliesOf(answers)), cut(item.title), item.bot) + left)
+      const stay = latest.current.notesLeft(key).unsent
+      // first, as a narrow panel cuts the end
+      const left = stay ? `${t().marks.onRow(stay)}${stayed.length === stay ? `: ${stayed[0]!.reason}` : ''}. ` : ''
+      tell(key, left + t().told.sent(cut(repliesOf(answers)), cut(item.title), item.bot))
       goOnLater(item)
       // with questions left open the card stays: what is next is on it
       if (latest.current.leavesOpen(key, question, answers)) {
@@ -1261,8 +1266,8 @@ export function App() {
     const before = item?.questionId === question ? sentOn(item) : []
     return new Set([...before, ...answers].map((one) => one.question)).size < asked
   }
-  const latest = useRef({ board, openKey, details, drafts, leavesOpen })
-  latest.current = { board, openKey, details, drafts, leavesOpen }
+  const latest = useRef({ board, openKey, details, drafts, leavesOpen, notesLeft: notes.left })
+  latest.current = { board, openKey, details, drafts, leavesOpen, notesLeft: notes.left }
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement

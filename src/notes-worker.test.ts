@@ -2,7 +2,7 @@
 // how often, and what becomes of the question, the answer and the merge beside them.
 import { afterEach, assert, test, type TestWorker } from 'orca/testing'
 import type { Board, NoteRequest, NoteSending } from './protocol'
-import type { Note } from './notes'
+import { wordsOf, type Note } from './notes'
 import {
   answersAs,
   listBots,
@@ -79,6 +79,7 @@ afterEach(() => disk.clear())
 
 const note = (id: string, text: string, fields: Partial<Note> = {}): Note => ({
   id,
+  number: id.charCodeAt(0) - 96,
   question: { id: 'ask-1', text: ASK },
   file: { id: 'ask-1-0', name: 'beds.png' },
   place: { x: 120, y: 80 },
@@ -409,6 +410,7 @@ test('a merge right after a restart waits until it is known which notes wait', a
       server: null,
       question: { id: 'ask-1', text: ASK },
       notes: ['a', 'b'],
+      words: wordsOf(TWO),
       state: 'waiting',
       at: Date.now() + 4_000,
       held: TWO

@@ -1,6 +1,7 @@
 // Marking a picture opened large, in the whole panel: by pointer and by keyboard, what stays open when the bot asks
 // again meanwhile, and what a key or a press does and does not reach.
 import { assert, test } from 'orca/testing'
+import { letterAt } from '../test-fixtures'
 import type { BotItem, ItemDetail, NoteRequest } from '../protocol'
 import { MAX_NOTES } from '../notes'
 import type { DraftNote, StoredNotes } from './draft-notes'
@@ -10,6 +11,7 @@ import { ask, BOT, inEnglish, panel, part, pin, sent, TWO, words, type Panel, ty
 const KEY = `notes ${BOT}#1`
 const note = (id: string, fields: Partial<DraftNote> = {}): DraftNote => ({
   id,
+  number: letterAt(id),
   question: { id: 'q1', text: 'Ask 1?' },
   file: { id: 'p1', name: 'Bed map' },
   place: { x: 10, y: 20 },
@@ -49,10 +51,10 @@ const marking = (check: (on: Panel) => Promise<void>, world: World = {}, start =
       items,
       [pin(1)],
       async (on) => {
-        if (!on.button('Enlarge picture Bed map')) await on.press('1 picture')
+        if (!on.button('Enlarge picture Bed map')) await on.press(on.button('1 picture') ? '1 picture' : '2 pictures')
         await on.press('Enlarge picture Bed map')
         await on.settle()
-        if (start) await on.press(on.button('Mark up') ? 'Mark up' : 'Mark up (1)')
+        if (start) await on.press(on.root.all('.mark-toggle')[0]!.text.trim())
         await check(on)
       },
       {},
@@ -91,7 +93,7 @@ test(
       await drag(on, [30, 40])
       assert.ok(!field(on))
       await on.press('Mark up')
-      await drag(on, [30, 40])
+      await drag(on, [60, 40])
       await on.press('Done')
       await on.settle(1_000)
       assert.equal(on.root.all('.note-pin').length, 0)
@@ -411,4 +413,232 @@ test(
     },
     false
   )
+)
+
+const isMarking = ({ root }: Panel) => root.all('.mark-layer.on').length === 1
+/** The button over the picture, not the one of the card behind it. */
+const over = ({ root }: Panel, label: string) =>
+  root.all('dialog.large button').find((one) => [one.attributes['aria-label'], one.text.trim()].includes(label))!
+const pressOver = (on: Panel, label: string) => {
+  over(on, label).press()
+  return on.settle()
+}
+const pins = ({ root }: Panel) => root.all('.note-pin')
+/** A press and its release, on the layer or on what lies over it; `count` as the browser counts a double one. */
+async function click(on: Panel, element: MountedNode, [x, y]: [number, number], count = 1): Promise<void> {
+  const { left, top } = layer(on).getBoundingClientRect()
+  const at = { button: 0, pointerId: 1, clientX: left + x, clientY: top + y }
+  element.send('pointerdown', at)
+  element.send('pointerup', at)
+  await on.settle()
+  // the browser clicks what the press and the release have in common
+  if (element.isConnected) element.send('click', { detail: count })
+  await on.settle()
+}
+
+test(
+  'a double click on a place leaves one open note with the keyboard in it',
+  marking(async (on) => {
+    await click(on, layer(on), [30, 40])
+    await click(on, pins(on)[0]!, [31, 40], 2)
+    assert.ok(field(on) && focused() === field(on))
+    assert.equal(pins(on).length, 1)
+    await on.type('Wider', field(on))
+    await on.press('Done')
+    await on.settle(600)
+    await click(on, pins(on)[0]!, [30, 40])
+    assert.equal(field(on)!.attributes.value, 'Wider', 'a mark opens by one press')
+    await on.settle(600)
+    await click(on, pins(on)[0]!, [30, 40])
+    assert.ok(!field(on), 'and closes by another')
+  })
+)
+
+for (const name of ['Done', 'Remove'])
+  test(
+    `a double click on ${name} starts no other note`,
+    marking(async (on) => {
+      await drag(on, [30, 40])
+      await on.type('Wider', field(on))
+      const button = on.root.all('.note-acts button').find((one) => one.text.trim() === name)!
+      await click(on, button, [60, 70])
+      await click(on, layer(on), [60, 70], 2)
+      assert.ok(!field(on))
+      assert.equal(pins(on).length, name === 'Done' ? 1 : 0)
+    })
+  )
+
+test(
+  'only the left button marks, without Control, and a drag that leaves the picture ends at its edge',
+  marking(async (on) => {
+    const { left, top } = layer(on).getBoundingClientRect()
+    for (const [nth, how] of [{ button: 2 }, { button: 1 }, { button: 0, ctrlKey: true }].entries()) {
+      // each somewhere else: two on one spot are one double click
+      const at = { pointerId: 1, clientX: left + 30 + nth * 40, clientY: top + 40, ...how }
+      layer(on).send('pointerdown', at)
+      layer(on).send('pointerup', at)
+      await on.settle()
+      assert.ok(!field(on), JSON.stringify(how))
+    }
+    await drag(on, [300, 200], [5_000, 5_000])
+    await on.type('The corner', field(on))
+    await on.press('Done')
+    await on.settle(1_000)
+    assert.deepEqual(
+      stored(on).map(({ place }) => place),
+      [{ x: 600, y: 400, w: 200, h: 200 }]
+    )
+  })
+)
+
+test(
+  'Escape during a drag ends the drag alone, and letting go then marks nothing',
+  marking(async (on) => {
+    const { left, top } = layer(on).getBoundingClientRect()
+    const at = (x: number) => ({ button: 0, pointerId: 1, clientX: left + x, clientY: top + 40 })
+    layer(on).send('pointerdown', at(30))
+    layer(on).send('pointermove', at(90))
+    await on.settle()
+    assert.equal(pins(on).length, 1)
+    await key(on, 'Escape', {}, layer(on))
+    assert.ok(isLarge(on) && isMarking(on))
+    layer(on).send('pointerup', at(120))
+    await on.settle()
+    assert.ok(!field(on))
+    assert.equal(pins(on).length, 0)
+  })
+)
+
+test(
+  'Escape from any button of the picture closes the open note first',
+  marking(
+    async (on) => {
+      await drag(on, [30, 40])
+      await on.type('Wider', field(on))
+      await key(on, 'Escape', {}, over(on, 'Send 2 notes now'))
+      assert.ok(!field(on) && isMarking(on) && isLarge(on))
+      await key(on, 'Escape', {}, over(on, 'Send 2 notes now'))
+      assert.ok(!isMarking(on) && isLarge(on))
+    },
+    { stored: [[KEY, { notes: [note('a')], removed: {} }]] }
+  )
+)
+
+test(
+  'Done marking closes the open note too and keeps its words',
+  marking(async (on) => {
+    await drag(on, [30, 40])
+    await on.type('Wider', field(on))
+    await on.press('Done marking')
+    assert.ok(!field(on) && !isMarking(on) && isLarge(on))
+    await on.settle(1_000)
+    assert.deepEqual(
+      stored(on).map(({ text }) => text),
+      ['Wider']
+    )
+  })
+)
+
+test(
+  'arrows move the cross from a mark and from Done marking too, and never change the picture',
+  marking(
+    async (on) => {
+      const crossAt = () => on.root.all('.mark-cross')[0]?.style.cssText
+      await key(on, 'ArrowRight', {}, on.button('Done marking'))
+      const first = crossAt()
+      assert.ok(first)
+      assert.match(words(on.root, '.mark-layer [role="status"]')[0]!, /^Cross at 400, 300$/)
+      await key(on, 'ArrowRight', {}, pins(on)[0])
+      assert.notEqual(crossAt(), first)
+      assert.ok(focused() === layer(on), 'Enter then marks there')
+      assert.equal(on.root.all('dialog.large')[0]!.attributes['aria-label'], 'Bed map')
+      await key(on, 'Enter')
+      assert.ok(pins(on).some((one) => one.attributes['aria-label'] === 'New note, nothing written yet'))
+    },
+    {
+      details: () => ({
+        pictures: [
+          { id: 'p1', name: 'Bed map' },
+          { id: 'p2', name: 'Gate' }
+        ]
+      }),
+      stored: [[KEY, { notes: [note('a')], removed: {} }]]
+    }
+  )
+)
+
+test(
+  'Enter that ends a Korean letter does not end the note on the picture',
+  marking(async (on) => {
+    await drag(on, [30, 40])
+    await key(on, 'Enter', { isComposing: true })
+    assert.ok(field(on) && isLarge(on))
+  })
+)
+
+test(
+  'a press beside the picture does not close it while it is marked',
+  marking(async (on) => {
+    await drag(on, [30, 40])
+    await on.type('Wider', field(on))
+    const stage = on.root.all('dialog.large')[0]!
+    for (const one of [layer(on).parentNode!, on.root.all('.large')[0]!]) {
+      one.send('click', { detail: 1 })
+      await on.settle()
+      assert.ok(stage.isConnected && isLarge(on) && isMarking(on))
+    }
+  })
+)
+
+test(
+  'on the picture too the keyboard goes from Send to Undo and back, and after Remove to the next mark',
+  marking(
+    async (on) => {
+      const name = () => focused().attributes['aria-label'] ?? focused().text.trim()
+      over(on, 'Send 2 notes now').focus()
+      await pressOver(on, 'Send 2 notes now')
+      assert.equal(name(), 'Undo sending 2 notes')
+      await pressOver(on, 'Undo sending 2 notes')
+      assert.equal(name(), 'Send 2 notes now')
+      pins(on)[0]!.press()
+      await on.settle()
+      await pressOver(on, 'Remove')
+      assert.equal(name(), 'Note 2: Words b')
+      assert.deepEqual(words(on.root, '.note-pin b'), ['2'])
+      await pressOver(on, 'Undo removing note 1')
+      assert.deepEqual(words(on.root, '.note-pin b'), ['1', '2'])
+    },
+    { stored: [[KEY, { notes: [note('a'), note('b', { place: { x: 300, y: 200 } })], removed: {} }]] }
+  )
+)
+
+test(
+  'what is said over and under the picture has its place before there is anything to say',
+  inEnglish(async () => {
+    let now: Partial<ItemDetail> = { pictures: [OLDER] }
+    await marking(
+      async (on) => {
+        const places = () => ['.large-says', '.notes-bar'].map((match) => on.root.all(match)[0])
+        const before = places()
+        assert.ok(before.every(Boolean))
+        assert.equal(before[0]!.text.trim(), '')
+        await on.press('Mark up')
+        await drag(on, [30, 40])
+        await on.type('Wider', field(on))
+        await on.press('Done')
+        await on.press('Send note now')
+        now = { pictures: [NEWER] }
+        await on.change([AGAIN])
+        await on.settle()
+        assert.match(before[0]!.text, /attached a newer version/)
+        assert.deepEqual(
+          places().map((one, at) => one === before[at]),
+          [true, true]
+        )
+        assert.ok(on.button('Show the newer one')!.attributes['data-aimed'], 'it is pressed only when aimed at')
+      },
+      { details: () => now },
+      false
+    )()
+  })
 )
