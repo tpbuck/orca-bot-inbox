@@ -83,8 +83,11 @@ export type Panel = {
   rest: (element: MountedNode) => Promise<void>
   /** The item's bot is done with it, and says so. */
   finish: (number: number) => Promise<void>
-  /** A press of the pointer there, which moved there first unless what is there slid under it. */
-  pressAt: (element: MountedNode, how?: { slid?: boolean; count?: number; by?: number }) => Promise<void>
+  /** A press of the pointer there, which moved there first by that many px unless what is there slid under it. */
+  pressAt: (
+    element: MountedNode,
+    how?: { slid?: boolean; count?: number; by?: number; finger?: boolean }
+  ) => Promise<void>
 }
 export type World = {
   width?: number
@@ -544,17 +547,17 @@ export async function panel(
         }))
         await tell('board.changed', null)
       },
-      pressAt: async (element, { slid = false, count = 1, by = 50 } = {}) => {
+      pressAt: async (element, { slid = false, count = 1, by = 50, finger = false } = {}) => {
         Object.assign(document, { elementFromPoint: () => element })
         if (!slid) pointer.clientX += by
-        if (!slid) await tell('document pointermove', { ...pointer, target: element })
-        heard.get('document pointerdown')?.forEach((hear) => hear({ ...pointer, target: element } as never))
+        const at = { ...pointer, target: element, ...(finger ? { pointerType: 'touch' } : {}) }
+        // a finger comes down without having moved there
+        if (!slid && !finger) await tell('document pointermove', at)
+        heard.get('document pointerdown')?.forEach((hear) => hear(at as never))
         // what listens to the document hears the press before the element, and can keep it from it
         let kept = false
         const stop = { preventDefault: () => {}, stopPropagation: () => (kept = true) }
-        heard
-          .get('document click')
-          ?.forEach((hear) => hear({ ...pointer, detail: count, target: element, ...stop } as never))
+        heard.get('document click')?.forEach((hear) => hear({ ...at, detail: count, ...stop } as never))
         if (!kept) element.send('click', { detail: count })
         await settle()
       }
@@ -692,3 +695,19 @@ export const toMerge = (number: number, fields: Partial<BotItem> = {}) => {
     }
   }
 }
+
+/** Four items that ask, and one of them open: what stands in its card, and the rows around it. */
+export const four = () => [1, 2, 3, 4].map((number) => ask(number))
+export const isOpen = ({ root }: Panel) => root.all('li.expanded').length > 0
+export const openRow = ({ root }: Panel) => root.all('li.expanded button.item')[0]?.attributes['data-key'] ?? null
+export const rowOf = ({ root }: Panel, number: number) =>
+  root.querySelector(`button.item[data-key="${BOT}#${number}"]`)!
+export const undos = ({ root }: Panel) => root.all('button.row-undo')
+export const replyIn = ({ root }: Panel, label: string) =>
+  root.all('li.expanded button.reply').find((one) => one.all('.label')[0]?.text === label)!
+export const opened = (
+  check: (here: Panel) => Promise<void>,
+  world: World = {},
+  items: BotItem[] = four(),
+  pinned = false
+) => inEnglish(() => panel(items, pinned ? [pin(1)] : [], check, {}, {}, { opened: 1, ...world }))

@@ -172,19 +172,32 @@ const DIGIT = /^[1-9]$/
 const AGAIN_PX = 24
 
 /**
- * Keeps a second press from what came under the pointer as the first one folded or opened a card: a double one, one
- * more because nothing seemed to happen, and, until the pointer moves, any later one. The function it returns says,
- * during a press, that the card changes by it. A finger that comes down again later is a press of its own.
+ * Keeps a second press from what came under the pointer as the first one folded or opened a card: a double one, and one
+ * more because nothing seemed to happen. Near an answer that folded its card nothing takes one for `undoMs`, while it
+ * can be taken back, nor later until the pointer has left that place; only its own Undo does once the pointer moved
+ * there. The press refused is marked. A finger leaves as it is lifted.
+ *
+ * The function it returns says, during a press, that the card changes by it; `folded` is the row an answer folded.
  */
-export function useOnePress(): () => void {
-  const pressing = useRef<{ x: number; y: number } | null>(null)
-  const done = useRef<{ x: number; y: number; at: number } | null>(null)
+export function useOnePress(undoMs: number): (folded?: string) => void {
+  type Place = { x: number; y: number }
+  const pressing = useRef<(Place & { finger: boolean }) | null>(null)
+  const done = useRef<(Place & { at: number; folded: string | undefined; moved: boolean; left: boolean }) | null>(null)
+  const refused = useRef<(Place & { on: Element }) | null>(null)
   useEffect(() => {
-    const isAgain = ({ detail, clientX, clientY }: MouseEvent) => {
+    const between = (one: Place, { clientX, clientY }: MouseEvent) => Math.hypot(clientX - one.x, clientY - one.y)
+    const isAgain = (event: MouseEvent) => {
       const one = done.current
-      if (!one || !detail) return false
-      const near = Date.now() - one.at < SETTLE_MS ? AGAIN_PX : TREMBLE_PX
-      return Math.hypot(clientX - one.x, clientY - one.y) <= near
+      if (!one || !event.detail) return false
+      const [far, since] = [between(one, event), Date.now() - one.at]
+      if (since < SETTLE_MS) return far <= AGAIN_PX
+      const isUndo = (event.target as Element).closest('.row-undo')?.closest('li')?.getAttribute('id') === one.folded
+      if (one.folded === undefined || isUndo) return !one.moved && far <= TREMBLE_PX
+      return (!one.left || since < undoMs) && far <= AGAIN_PX
+    }
+    const unmark = () => {
+      refused.current?.on.removeAttribute(REFUSED)
+      refused.current = null
     }
     // it takes the keyboard nowhere either
     const down = (event: MouseEvent) => {
@@ -194,29 +207,49 @@ export function useOnePress(): () => void {
       if (isAgain(event)) {
         event.preventDefault()
         event.stopPropagation()
+        const on = (event.target as Element).closest('button')
+        // sooner it is the same press still, which did what it was for
+        if (!on || Date.now() - done.current!.at < SETTLE_MS) return
+        unmark()
+        on.setAttribute(REFUSED, 'again')
+        refused.current = { on, x: event.clientX, y: event.clientY }
         return
       }
       if (!event.detail) return
       done.current = null
-      pressing.current = { x: event.clientX, y: event.clientY }
+      pressing.current = { x: event.clientX, y: event.clientY, finger: (event as PointerEvent).pointerType === 'touch' }
       setTimeout(() => (pressing.current = null))
     }
-    const moved = ({ clientX, clientY }: PointerEvent) => {
+    const moved = (event: PointerEvent) => {
+      if (refused.current && between(refused.current, event) > TREMBLE_PX) unmark()
       const one = done.current
-      if (!one || Date.now() - one.at < SETTLE_MS) return
-      if (Math.hypot(clientX - one.x, clientY - one.y) > TREMBLE_PX) done.current = null
+      if (!one) return
+      const far = between(one, event)
+      if (far > TREMBLE_PX && Date.now() - one.at >= SETTLE_MS) one.moved = true
+      if (far > AGAIN_PX) one.left = true
+    }
+    // what it brings under the pointer is looked for
+    const turned = () => {
+      if (done.current) done.current.left = true
     }
     document.addEventListener('mousedown', down, true)
     document.addEventListener('click', clicked, true)
     document.addEventListener('pointermove', moved)
+    document.addEventListener('pointerdown', moved)
+    document.addEventListener('wheel', turned, { passive: true })
     return () => {
       document.removeEventListener('mousedown', down, true)
       document.removeEventListener('click', clicked, true)
       document.removeEventListener('pointermove', moved)
+      document.removeEventListener('pointerdown', moved)
+      document.removeEventListener('wheel', turned)
     }
   }, [])
-  return () => {
-    if (pressing.current) done.current = { ...pressing.current, at: Date.now() }
+  return (folded) => {
+    const by = pressing.current
+    if (by) done.current = { x: by.x, y: by.y, at: Date.now(), folded, moved: false, left: by.finger }
+    // by a key: what the press before it folded is open again
+    else if (done.current && folded === undefined) done.current.folded = undefined
   }
 }
 
