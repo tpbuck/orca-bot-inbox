@@ -119,16 +119,16 @@ export function GroupActs({
           here.closed
             ? null
             : html`<button
-                  class="small-button"
-                  data-aimed="notes again"
-                  disabled=${resting}
-                  onClick=${() => here.onSend(notes, true)}
-                >
-                  ${strings.sendAgain}</button
-                ><span class="muted">${strings.twice(bot)}</span>`
+                class="small-button"
+                data-aimed="notes again"
+                disabled=${resting}
+                onClick=${() => here.onSend(notes, true)}
+              >
+                ${strings.sendAgain}
+              </button>`
         }<button class="small-button" data-aimed="notes arrived" onClick=${() => here.onArrived(stand.sending.id)}>
-          ${strings.arrived}
-        </button>`
+          ${strings.arrived}</button
+        >${here.closed ? null : html`<span class="muted">${strings.twice(bot)}</span>`}`
     )
   // with an answer, the line of that has the Undo of both
   if (here.closed || stand.sending?.answer) return null
@@ -172,7 +172,14 @@ function CopyNotes({ here, notes }: { here: NotesHere; notes: readonly DraftNote
   }
   return html`<div class="notes-go">
     <button class="small-button" onClick=${() => void copy()}>${copied ? strings.copied : strings.copy}</button>
-    <button class="act" onClick=${() => notes.forEach(({ id }) => here.onRemove(id))}>${strings.removeAll}</button>
+    ${
+      // one has its own beside it
+      notes.length > 1
+        ? html`<button class="act" onClick=${() => notes.forEach(({ id }) => here.onRemove(id))}>
+            ${strings.removeAll}
+          </button>`
+        : null
+    }
     ${
       copied === false
         ? html`<span class="error" role="alert">${strings.notCopied}</span>

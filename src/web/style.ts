@@ -283,6 +283,8 @@ pre.large-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px
 .closed-notes { margin: 0 4px; font-size: 12px; }
 .closed-notes-head { display: flex; align-items: center; gap: 6px; width: 100%; padding: 3px 4px; border: 0; border-radius: 5px; background: transparent; color: var(--muted-fg); font: inherit; text-align: left; cursor: pointer; }
 .closed-notes-head:hover { background: var(--hover); color: var(--fg); }
+.closed-notes-head .chevron { transition: transform .12s; }
+.closed-notes-head[aria-expanded="true"] .chevron { transform: rotate(90deg); }
 .closed-notes-head:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
 .closed-notes-item { margin: 6px 4px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .large-note { max-width: 60%; text-align: right; }

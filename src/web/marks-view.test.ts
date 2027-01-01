@@ -150,6 +150,15 @@ test(
 )
 
 test(
+  'Escape from a button over the picture ends the marking first too',
+  marking(async (on) => {
+    await key(on, 'Escape', {}, on.button('Done marking'))
+    assert.ok(isLarge(on))
+    assert.equal(on.root.all('.mark-layer.on').length, 0)
+  })
+)
+
+test(
   'Command and Enter in a note sends all that are on the question',
   marking(
     async (on) => {
@@ -160,7 +169,10 @@ test(
         presses(on).map(({ notes }) => notes.map(({ text }) => text)),
         [['Words a', 'Wider']]
       )
-      assert.ok(words(on.root, '.notes-bar')[0]?.includes('2 notes leaving in a few seconds'), words(on.root, '.notes-bar')[0])
+      assert.ok(
+        words(on.root, '.notes-bar')[0]?.includes('2 notes leaving in a few seconds'),
+        words(on.root, '.notes-bar')[0]
+      )
       await on.press('Undo sending 2 notes')
       assert.ok(on.root.all('.notes-bar')[0]!.text.includes('Send 2 notes now'))
     },
@@ -304,7 +316,7 @@ test(
     await on.change([])
     assert.ok(isLarge(on))
     assert.ok(words(on.root, '.mark-hint').join(' ').includes('The item is closed since.'))
-    assert.deepEqual(words(on.root, '.notes-bar .notes-go button'), ['Copy', 'Remove them'])
+    assert.deepEqual(words(on.root, '.notes-bar .notes-go button'), ['Copy'])
   })
 )
 

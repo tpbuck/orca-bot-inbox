@@ -238,7 +238,7 @@ test(
     await on.notesBecome('unknown')
     assert.deepEqual(parts(on), ['2 notes may not have arrived'])
     assert.deepEqual(buttons(on), ['Send again', 'They arrived'])
-    assert.ok(on.root.text.includes(`${BOT} may then get them twice.`))
+    assert.ok(on.root.text.includes(`Sent again, ${BOT} may get them twice.`))
     await on.press('Send again')
     const [first, second] = presses(on)
     assert.ok(!('again' in first!))
