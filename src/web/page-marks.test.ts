@@ -350,6 +350,89 @@ test(
 )
 
 const AGAIN = { questionId: 'q1b', question: 'And now?' }
+
+test(
+  'only a strip as narrow as a scroll bar is left free: a page that says it has less room is marked all over',
+  marking(async (on, page) => {
+    page.line.postMessage({ scroll: [0, 0], room: [100, 60] })
+    await on.settle()
+    await drag(on, [350, 250])
+    await on.type('Here', field(on))
+    await on.settle(1_000)
+    assert.deepEqual(
+      stored(on).map(({ place, size }) => [place, size]),
+      [[{ x: 350, y: 250 }, note('').size]]
+    )
+  })
+)
+
+test(
+  'what a page says late of one place is not taken for the next one',
+  marking(
+    async (on, page) => {
+      await drag(on, [30, 40])
+      const { id } = page.asked.at(-1)!
+      await drag(on, [200, 200])
+      page.line.postMessage({ id, ...CLAIM })
+      await on.settle()
+      assert.ok(field(on))
+      assert.equal(inOpen(on, '.note-claim').length, 0)
+    },
+    { answers: () => {} }
+  )
+)
+
+for (const width of WIDTHS)
+  test(
+    `a page on which marking has begun stays when the bot asks again, with no note on it yet, at ${width} px`,
+    inEnglish(async () => {
+      let now: Partial<ItemDetail> = files(PAGE)
+      await marking(
+        async (on) => {
+          const page = frame(on)
+          now = files(NEWER)
+          await on.change([ask(1, AGAIN), ask(2)])
+          await on.settle()
+          await on.settle()
+          assert.ok(frame(on) === page)
+          assert.match(says(on)!, /attached a newer version/)
+          await press(on, 'Done marking')
+        },
+        { width, details: (number) => (number === 1 ? now : files()) }
+      )()
+    })
+  )
+
+test(
+  'the newer version takes no marks until it is there: what is seen until then is the one before it',
+  inEnglish(async () => {
+    let now: Partial<ItemDetail> = files(PAGE)
+    let arrives = () => {}
+    await marking(
+      async (on) => {
+        now = files(NEWER)
+        await on.change([ask(1, AGAIN), ask(2)])
+        await on.settle()
+        await on.settle()
+        await press(on, 'Show the newer one')
+        assert.ok(frame(on))
+        assert.ok(!layer(on), 'nothing to mark yet')
+        arrives()
+        await on.settle()
+        await on.settle()
+        assert.ok(layer(on))
+      },
+      {
+        details: (number) => (number === 1 ? now : files()),
+        files: (id) =>
+          id === NEWER.id
+            ? (new Promise((done) => (arrives = () => done(html('<h1>New beds</h1>')))) as unknown as PicturePart)
+            : html('<h1>Beds</h1>')
+      }
+    )()
+  })
+)
+
 for (const width of WIDTHS)
   for (const [what, next, then] of [
     ['the same page', AGAIN, files(PAGE)],

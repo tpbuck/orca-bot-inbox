@@ -397,8 +397,6 @@ type OpenedFile = {
   /** How much room the panel had then: unless it is marked it closes as that changes. */
   room: string
   marking: boolean
-  /** Of what its bot asked before, which a card can still show. */
-  isEarlier: boolean
 }
 
 export function App() {
@@ -1199,9 +1197,7 @@ export function App() {
   const fileState = fileKey === null ? undefined : details[fileKey]
   const detailNow = fileState?.status === 'ready' ? fileState.detail : null
   const filesNow = detailNow?.files.attached ?? null
-  const isHeld =
-    !!file &&
-    (file.marking || file.isEarlier || notes.here(file.item).notes.some((note) => note.file.id === file.file.id))
+  const isHeld = !!file && (file.marking || notes.here(file.item).notes.some((note) => note.file.id === file.file.id))
   /** The file as it is shown now, for its question now; null once it is to close. */
   const fileNow = ((): Pick<OpenedFile, 'file' | 'question'> | null => {
     if (!file) return null
@@ -1220,11 +1216,8 @@ export function App() {
   const sideItem = openItem ?? (isCardGone ? file!.item : null)
   const sideKey = sideItem && itemKey(sideItem)
   function openFile(item: BotItem, one: QuestionFile, question: Note['question'] | null): void {
-    const state = details[itemKey(item)]
-    // a card may still show what was asked before, with its files
-    const isEarlier = state?.status === 'ready' && !stillIn(state.detail.files.attached, one)
     const from = document.activeElement as HTMLElement | null
-    setFile({ item, file: one, question, from, room, marking: false, isEarlier })
+    setFile({ item, file: one, question, from, room, marking: false })
     // what is typed next is not for the card: only a press opens a file, and gives it the keyboard
     if (wide) focusSoon(() => document.querySelector<HTMLElement>('.open-file'), keyboard.afterPress(), 0)
   }
@@ -1241,9 +1234,7 @@ export function App() {
       ...fileNow,
       marking: file.marking,
       onMarking: (marking) => setFile({ ...file, ...fileNow, room, marking }),
-      onNewer:
-        newer &&
-        (() => setFile({ ...file, file: newer, question: questionOfFile(detailNow!, newer), isEarlier: false }))
+      onNewer: newer && (() => setFile({ ...file, file: newer, question: questionOfFile(detailNow!, newer) }))
     }
   }
   function closeFile(): void {
