@@ -760,6 +760,11 @@ li:hover:not([data-at-hand]) > .line-acts > .icon-button:not(:focus-visible)::af
 @media (min-width: 1000px) and (max-width: 1159px) {
   .thread.open .item { flex-wrap: wrap; }
   .thread.open .item > :is(.line-main, .line-name) { order: 1; flex: 1 0 100%; }
+  /* nor a row of a thread being edited, with its button to take it out */
+  .edit-thread .thread-items ul.bots-named { grid-template-columns: auto fit-content(150px) minmax(160px, 1fr) auto; }
+  .edit-thread .bots-named .entry { flex-wrap: wrap; }
+  .edit-thread .bots-named .entry > :is(.item-link, .item-name) { order: 1; flex: 1 0 100%; }
+  .edit-thread .bots-named .entry > :is(.turn, .row-end) { max-width: 100%; margin-left: auto; }
 }
 /* too narrow for a name and a label side by side: each has a line */
 @media (max-width: 1333px) {

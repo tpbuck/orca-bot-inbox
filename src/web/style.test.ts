@@ -230,6 +230,12 @@ test('a label gives way before the name of the bot, down to where it still says 
     /\(max-width: 1159px\) \{\n  \.thread\.open \.item \{ flex-wrap: wrap; \}\n[^\n]*order: 1; flex: 1 0 100%;/,
     'the title of an open item has its own line where there is no room for both'
   )
+  const editing = STYLES.slice(STYLES.indexOf('\n  .edit-thread .thread-items ul.bots-named {'))
+  assert.match(
+    editing,
+    /^\n[^\n]*fit-content\(150px\) minmax\(160px, 1fr\) auto; \}\n  \.edit-thread \.bots-named \.entry \{ flex-wrap: wrap; \}\n[^\n]*order: 1; flex: 1 0 100%; \}/,
+    'and so has each title while its thread is edited, where a button to take it out stands beside it'
+  )
   // what holds a label is never less wide than it and the button beside it
   for (const rule of ['.row-end', '.pile-rows .when']) assert.ok(!/min-width: 0/.test(block(rule)), rule)
   assert.match(block('.whose'), /grid-template-columns: minmax\(0, max-content\)/)
