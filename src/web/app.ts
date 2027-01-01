@@ -6,7 +6,7 @@ import { asksForYou, asOf, findItem, isSilent, isSnoozed, itemKey, waitsForYou, 
 import { t } from '../i18n'
 import type { QuestionFile } from '../files'
 import type { Board, BotItem, FocusRequest, PrQuality, ThreadChange } from '../protocol'
-import { detailsAfterBoardRead, detailsReading, type DetailState } from './details'
+import { detailsAfterBoardRead, detailsReading, detailsUnread, type DetailState } from './details'
 import { afterAnswer, foldsOnAnswer } from './answering'
 import { failedChecks } from '../factory'
 import { plainText } from '../detail'
@@ -88,12 +88,15 @@ import {
   type Choosing
 } from './focus-view'
 import { UNDO_MS, type Note } from '../notes'
+import { ANSWER_WAIT_MS } from '../time-limits'
 import { buildRequests } from '../request'
 import { RequestsList, type ItemRef } from './requests-view'
 import type { Hue } from '../topic'
 import { askOf, machineStallsOf, snoozeChoices, statusView, waitsOnYou, standingText } from './view'
 
 const REFRESH_EVERY_MS = 3 * 60_000
+/** How long after its item could not be read again an open card waits for the next list: as often as the worker reads one. */
+const UNREAD_AGAIN_MS = 45_000
 /** How often the counts and ages follow the clock while nothing is read. */
 const CLOCK_EVERY_MS = 30_000
 const SEEN_KEY = 'seen'
@@ -447,6 +450,8 @@ export function App() {
   const drawnOrder = useRef<string[]>([])
   /** They were drawn in the order before, for a hand that was on them. */
   const orderHeld = useRef(false)
+  /** The item that each thread's row was about when its card was last folded: the one a card is opened from. */
+  const foldedOn = useRef(new Map<string, ItemKey>())
   /** Whose turn each thread was as it took its place in that order. */
   const drawnTurns = useRef(new Map<string, string>())
   // before the open card is held: what it leaves out changes how high a row is
@@ -463,12 +468,13 @@ export function App() {
   useNotesKeyboard()
   /** That the keyboard went on to another item by itself, in words, until the person goes on from there. */
   const [keyboardWent, setKeyboardWent] = useState<{ said: string; why: string } | null>(null)
+  /** A key did nothing there: the header says why, for as long as the next one would do nothing. */
+  const [keyKept, setKeyKept] = useState(false)
   const keyboard = useKeyboard(asked, (given) => {
     setKeyboardWent(given && wentOn(given))
-    endTold(({ id }) => id === KEPT)
+    setKeyKept(false)
   })
-  // a key that did nothing says why, in sight too, for as long as the next one would do nothing
-  const oneKey = useSettledKeys(keyboard.isGiven, () => keyboardWent && tell(KEPT, keyboardWent.why, true))
+  const oneKey = useSettledKeys(keyboard.isGiven, () => setKeyKept(true))
   /** A press or a key folds or opens a card by an answer or its Undo: twice, it does no more than once. */
   const onlyOnce = () => {
     onePress()
@@ -647,7 +653,7 @@ export function App() {
       const shown = latest.current.openKey
       const back = [...before.current].flatMap(([key, was]) => (was.card ? [key] : []))
       setDetails((all) => detailsAfterBoardRead(all, next.items, shown === null ? back : [shown, ...back]))
-      for (const item of next.items) if (itemKey(item) === shown) void readDetail(item)
+      for (const item of next.items) if (itemKey(item) === shown) void readDetail(item, next)
       setError(null)
     } catch (failure) {
       if (attempt < FIRST_READ_RETRIES) {
@@ -771,7 +777,7 @@ export function App() {
    * Says it of the item, in the place of what was said of it; `stays` until something else is. `onCard`: its open card
    * says it too.
    */
-  function tell(id: ItemKey | '' | typeof KEPT, text: string, stays = false, undo?: Undo, onCard = false): void {
+  function tell(id: ItemKey | '', text: string, stays = false, undo?: Undo, onCard = false): void {
     setTold((all) => {
       const own = all.findIndex((one) => one.id === id)
       const at = own >= 0 ? own : all.findIndex((one) => one.over)
@@ -935,17 +941,26 @@ export function App() {
       tell(key, `${cut(item.title)}: ${t().turn.notSent}: ${error}`)
     }
     try {
-      const answer = await orca.plugin.request('item.answer', {
-        number: item.number,
-        bot: item.bot,
-        server: item.server,
-        answers,
-        // Orca refuses a request holding an undefined value
-        ...(question === null ? {} : { asked: question }),
-        ...(marked.length ? { notes: marked.map(asSent) } : {})
-      })
+      const answer = await orca.plugin.request(
+        'item.answer',
+        {
+          number: item.number,
+          bot: item.bot,
+          server: item.server,
+          answers,
+          // Orca refuses a request holding an undefined value
+          ...(question === null ? {} : { asked: question }),
+          ...(marked.length ? { notes: marked.map(asSent) } : {})
+        },
+        { timeoutMs: ANSWER_WAIT_MS }
+      )
       holdCards()
-      if (!answer.sent) return refused(answer.reason ?? t().panel.notSent)
+      if (!answer.sent) {
+        refused(answer.reason ?? t().panel.notSent)
+        // the bot may ask something else by now, which the card is to show
+        if (fromCard || latest.current.openKey === key) void readDetail(item)
+        return
+      }
       const ofNotes = answer.notes ?? { went: [], stayed: [] }
       notes.withAnswer.left(key, ofNotes)
       setState(key, 'sent')
@@ -972,6 +987,9 @@ export function App() {
     const key = itemKey(item)
     if (isOpen(item)) {
       sawCard(item)
+      // back on the item the thread was opened from, keys act at once; not on another one that came instead
+      const from = foldedOn.current.get(threadOf(key)?.id ?? '')
+      if (from) keyboard.expect(from)
       return fold(key)
     }
     delete readFor.current[key]
@@ -982,13 +1000,19 @@ export function App() {
     changeDraft(item, (draft) => (begun(draft) ? draft : null))
     setOpenNote(null)
     setChatNote(null)
-    if (details[key]?.status !== 'ready') await readDetail(item)
+    const state = details[key]
+    if (state?.status !== 'ready' || state.unread !== undefined) await readDetail(item)
   }
   /** The card opened by a press, until what it asks is on screen. */
   const pressed = useRef<ItemKey | null>(null)
   // a card found open is read as one just opened, and one whose bot asks something else is read again. That question
   // is seen once the person does something with it: the card may have been left open with nobody there
   const readFor = useRef<Record<ItemKey, string | null>>({})
+  /** The items being read, each with the one to read right after, where that was asked for meanwhile. */
+  const reading = useRef<Record<ItemKey, { next: BotItem | null }>>({})
+  /** With which read of its bot each item was last read: one that can't be read is tried once with each. */
+  const readWith = useRef<Record<ItemKey, number | undefined>>({})
+  const listedAt = (item: BotItem, of: Board | null) => of?.readAt?.[item.bot] ?? of?.loadedAt
   useEffect(() => {
     for (const item of board?.items ?? []) {
       const key = itemKey(item)
@@ -998,9 +1022,11 @@ export function App() {
       const state = details[key]
       const stale =
         state?.status === 'ready' &&
-        item.questionId !== null &&
-        state.detail.questionId !== item.questionId &&
-        readFor.current[key] !== item.questionId
+        (state.unread === undefined
+          ? item.questionId !== null &&
+            state.detail.questionId !== item.questionId &&
+            readFor.current[key] !== item.questionId
+          : !reading.current[key] && readWith.current[key] !== listedAt(item, board))
       if (state && !stale) {
         if (pressed.current !== key || state.status === 'loading') continue
         pressed.current = null
@@ -1012,8 +1038,27 @@ export function App() {
     }
   }, [board, details, openKey])
 
-  async function readDetail(item: BotItem): Promise<void> {
+  // the worker tells of a list only when it changed: while the open card can't be read, the panel asks for the next one
+  const openState = openKey === null ? undefined : details[openKey]
+  useEffect(() => {
+    if (openState?.status !== 'ready' || openState.unread === undefined) return
+    const timer = setTimeout(() => {
+      if (document.visibilityState === 'visible') void refresh(FIRST_READ_RETRIES)
+    }, UNREAD_AGAIN_MS)
+    return () => clearTimeout(timer)
+  }, [openState])
+
+  /** Reads what the item's card shows; one read at a time for an item, and one more after it when asked meanwhile. */
+  async function readDetail(item: BotItem, listed: Board | null = latest.current.board): Promise<void> {
     const key = itemKey(item)
+    const underWay = reading.current[key]
+    if (underWay) {
+      underWay.next = item
+      return
+    }
+    const own: { next: BotItem | null } = { next: null }
+    reading.current[key] = own
+    readWith.current[key] = listedAt(item, listed)
     setDetails((all) => detailsReading(all, key))
     try {
       const detail = await orca.plugin.request('item.show', {
@@ -1031,8 +1076,12 @@ export function App() {
       setDetails((all) => ({ ...all, [key]: { status: 'ready', detail } }))
     } catch (failure) {
       const reason = failure instanceof Error ? failure.message : String(failure)
-      setDetails((all) => ({ ...all, [key]: { status: 'failed', reason } }))
+      // not read for what it asks now: that is tried again with the next list
+      delete readFor.current[key]
+      setDetails((all) => detailsUnread(all, key, reason))
     }
+    delete reading.current[key]
+    if (own.next) await readDetail(own.next)
   }
 
   async function openChat(item: BotItem): Promise<void> {
@@ -1176,10 +1225,24 @@ export function App() {
   async function snooze(item: BotItem, until: number | null): Promise<void> {
     const key = itemKey(item)
     const before = board?.snoozedHere.includes(key) ? item.snoozedUntil : null
+    const state = details[key]
+    const onCard = isOpen(item) && state?.status === 'ready' ? asksOn(drafts[key], state.detail) : null
+    // what it is about: the question on the open card, else the one its row names
+    const asked = onCard ? onCard.question : item.questionId
+    if (
+      until !== null &&
+      item.questionId !== null &&
+      asked !== item.questionId &&
+      (onCard?.replaced || (state?.status === 'ready' && state.unread !== undefined))
+    ) {
+      // the question of now is not on the card: set aside, it would not have been seen
+      setOpenNote({ key, text: t().notSnoozedAsksElse(item.bot) })
+      return readDetail(item)
+    }
     // from its row it was not opened: a new question is still new when it comes back
     if (until !== null && isOpen(item)) sawCard(item)
     try {
-      setBoard(await orca.plugin.request('item.snooze', { number: item.number, bot: item.bot, until }))
+      setBoard(await orca.plugin.request('item.snooze', { number: item.number, bot: item.bot, until, asked }))
       // set aside, it leaves its group: fold it rather than keep it there
       if (until === null) return tell(key, t().told.awake(cut(item.title)))
       fold(key)
@@ -1399,10 +1462,7 @@ export function App() {
     // asked for by name, it takes keys as soon as the keyboard is there
     const goTo = (scrolls: boolean) => {
       keyboard.expect(itemKey(item))
-      setTimeout(() => {
-        keyboard.give(rowButton(item), mayMove, scrolls)
-        keyboard.expect(null)
-      }, 100)
+      setTimeout(() => keyboard.give(rowButton(item), mayMove, scrolls), 100)
     }
     if (focus.unfold === false && drawn) return goTo(true)
     goTo(false)
@@ -1771,7 +1831,6 @@ export function App() {
       if (!isOpen(item) && isLeaving(item))
         return html`<button
           class="small-button row-undo"
-          data-aimed=${before.current.get(itemKey(item))?.card ? 'undo' : undefined}
           aria-label=${strings.undoLabel(repliesOf(quick[itemKey(item)]!.answers))}
           title=${strings.undoTitle(repliesOf(quick[itemKey(item)]!.answers))}
           onClick=${atHand(() => undoQuick(item))}
@@ -1848,6 +1907,10 @@ export function App() {
   const inOrder = inTurn(threads, orderHeld.current && drawnOrder.current.length ? drawnOrder.current : null)
   drawnOrder.current = board.reading?.length ? [] : inOrder.map((view) => view.id)
   if (!orderHeld.current) drawnTurns.current = new Map(threads.map((view) => [view.id, String(isYourTurn(view))]))
+  for (const view of threads) {
+    const shown = shownIn(view)
+    if (shown && !isOpen(shown)) foldedOn.current.set(view.id, itemKey(shown))
+  }
   const { filter } = place
   const list = t().list
   const filtered = isOn(filter)
@@ -1874,8 +1937,13 @@ export function App() {
     if (item && ((state && state !== 'sent') || onCard) && inSight(item)) return []
     const reply = item && state === 'pending' && !rowInSight(item) ? repliesOf(quick[id as ItemKey]!.answers) : null
     const takeBack = item && reply !== null ? { label: strings.undoLabel(reply), act: () => undoQuick(item) } : undo
-    return [{ id, number: id.includes('#') ? Number(numberIn(id)) : null, text, undo: takeBack ?? null }]
+    return [{ id, number: id ? Number(numberIn(id)) : null, text, undo: takeBack ?? null }]
   })
+  // last, so that no Undo moves for it, and not beside an answer that was not sent: that one needs the room
+  const isUnsent = toldNow.some(
+    ({ id }) => id && (typeof quick[id as ItemKey]?.state === 'object' || notes.left(id as ItemKey).unsent)
+  )
+  if (keyKept && keyboardWent && !isUnsent) toldNow.push({ id: KEPT, number: null, text: keyboardWent.why, undo: null })
   const machineStalls = filtered ? [] : machineStallsOf(board)
   /** The rows of a group under its heading, which a filter for that group has said already. */
   const groupRows = (kind: GroupKind) => {

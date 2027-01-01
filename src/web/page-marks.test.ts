@@ -79,6 +79,8 @@ async function loads(
   answers: (asked: Asked, line: MessagePort) => void = ({ id }, line) => id && line.postMessage({ id, ...CLAIM })
 ): Promise<Page> {
   const page = { asked: [] as Asked[], watched: [] as number[][][] } as Page
+  // drawn a moment after the press, later on a busy computer
+  for (let tries = 0; tries < 40 && !frame(on); tries++) await on.settle()
   Object.assign(frame(on)!, {
     contentWindow: {
       postMessage: (_: unknown, __: string, [line]: MessagePort[]) => {

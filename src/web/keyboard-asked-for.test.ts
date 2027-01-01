@@ -4,7 +4,22 @@ import { assert, test } from 'orca/testing'
 import { t } from '../i18n'
 import { inLanguage } from '../test-fixtures'
 import type { BotItem } from '../protocol'
-import { A_MOMENT, but, five, focused, go, goTo, HOUR, inList, LEAVES, on, rowOf, SAID, working } from './on-rows'
+import {
+  A_MOMENT,
+  but,
+  five,
+  focused,
+  go,
+  goTo,
+  HOUR,
+  inList,
+  LEAVES,
+  on,
+  reply,
+  rowOf,
+  SAID,
+  working
+} from './on-rows'
 import { BOT, inEnglish, NOW, panel, pin, wait, words, type Panel } from './whole-panel'
 
 const without = (...gone: number[]) => five().filter(({ number }) => !gone.includes(number))
@@ -182,6 +197,105 @@ test(
   })
 )
 
+/** Every way to fold the card of a thread by hand: a press on the button, or Enter on it, or a key. */
+const FOLDS: [string, number, (here: Panel) => Promise<void>][] = (
+  [
+    ['the Fold button', 380, ({ root }: Panel) => root.all('.thread .act').find((one) => one.text.trim() === 'Fold')],
+    ['the name of the thread', 1585, ({ root }: Panel) => root.all('.thread .thread-name')[0]]
+  ] as const
+)
+  .flatMap(([what, width, find]): [string, number, (here: Panel) => Promise<void>][] => [
+    [
+      `a press on ${what}`,
+      width,
+      async (here) => {
+        const button = find(here)!
+        await here.fire('window pointerdown', { target: button })
+        button.focus()
+        button.send('click', { detail: 1 })
+        await here.settle(200)
+      }
+    ],
+    [
+      `Enter on ${what}`,
+      width,
+      async (here) => {
+        find(here)!.focus()
+        await act(here, 'Enter')
+      }
+    ]
+  ])
+  .concat(
+    ['ArrowLeft', 'Escape', 'Enter'].map((key) => [
+      `${key} on the row`,
+      1585,
+      async (here) => void (await act(here, key))
+    ])
+  )
+for (const [way, width, fold] of FOLDS) {
+  test(
+    `a thread folded by ${way} that shows the item it was opened from takes keys at once`,
+    inThread(async (here) => {
+      await open(here)
+      lineOf(here, 2).focus()
+      await act(here, 'Enter')
+      await here.settle(A_MOMENT)
+      assert.equal(on(), 2)
+      await fold(here)
+      assert.deepEqual([isOpen(here), on(), heard(here)], [false, 1, ''])
+      assert.equal(await act(here, 'r'), false)
+      assert.deepEqual([did(here), said(here).filter((one) => /before you answer/.test(one))], [['item.snooze 1'], []])
+    }, width)
+  )
+  for (const [what, changed] of [
+    ['went to work', working],
+    ['was snoozed elsewhere', { snoozedUntil: NOW + HOUR * 24 }]
+  ] as const)
+    test(
+      `a thread folded by ${way} whose item ${what} shows another one, which takes no key`,
+      inThread(async (here) => {
+        await open(here)
+        await here.change(but(five(), { 1: changed }))
+        assert.equal(on(), 1, 'its card stays')
+        await fold(here)
+        assert.deepEqual([isOpen(here), on()], [false, 2])
+        for (const late of [0, A_MOMENT * 2]) {
+          await here.settle(late)
+          assert.equal(await act(here, 'r'), true)
+        }
+        assert.deepEqual(
+          [did(here), said(here)],
+          [[], ['You are on 2 now, not on 1: press J, Tab or click before you answer.']]
+        )
+        await act(here, 'ArrowLeft')
+        assert.equal(await act(here, 'r'), false)
+        assert.deepEqual(did(here), ['item.snooze 2'])
+      }, width)
+    )
+}
+
+test(
+  'the sentence waits while the header says of an answer that it was not sent, and never stands before another notice',
+  inList(
+    async (here) => {
+      await goTo(here, 2)
+      await reply(here, 2)
+      await here.settle(LEAVES)
+      const notSent = said(here)
+      assert.equal(notSent.length, 1)
+      assert.match(notSent[0]!, /not sent: the NAS is away/)
+      await go(here, 'j')
+      await here.change(without(3))
+      assert.equal(await act(here, 'r'), true)
+      assert.deepEqual(said(here), notSent)
+      await here.settle(SAID)
+      assert.deepEqual(said(here), ['3 was closed. You are on 4 now: press J, Tab or click before you answer.'])
+    },
+    five(),
+    { refuses: () => 'the NAS is away' }
+  )
+)
+
 test(
   'a key that was not taken is explained in the header, once it was pressed and until the person goes on',
   inList(async (here) => {
@@ -253,7 +367,7 @@ test(
 
 test('the sentence is there in French and Korean', async () => {
   for (const [language, closed, went] of [
-    ['fr', /^402 .*403.*J.*Tab/, /^.*403.*402.*J.*Tab/],
+    ['fr', /^402 est close\. Tu .*403.*J.*Tab/, /^Tu .*403.*402.*J.*Tab/],
     ['ko', /^402.*403.*J.*Tab/, /403.*402.*J.*Tab|402.*403.*J.*Tab/]
   ] as const) {
     let told: string[] = []

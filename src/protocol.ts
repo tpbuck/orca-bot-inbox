@@ -514,7 +514,11 @@ declare module 'orca' {
       output: MergeOutcome
     }
     /** Sets an item aside until a time, or brings it back with null; kept in the plugin's own store. */
-    'item.snooze': { input: { number: number; bot: string; until: number | null }; output: Board }
+    /** `asked`: the event of the question on the card or the row it was pressed on, null for none. */
+    'item.snooze': {
+      input: { number: number; bot: string; until: number | null; asked?: string | null }
+      output: Board
+    }
     /** Pins, unpins, renames a thread or moves an item in or out of one; kept in the plugin's own store, never told to Orca. */
     'thread.change': { input: ThreadChange; output: Board }
   }

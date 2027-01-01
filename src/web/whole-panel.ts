@@ -83,7 +83,7 @@ export type Panel = {
   /** The item's bot is done with it, and says so. */
   finish: (number: number) => Promise<void>
   /** A press of the pointer there, which moved there first unless what is there slid under it. */
-  pressAt: (element: MountedNode, how?: { slid?: boolean; count?: number }) => Promise<void>
+  pressAt: (element: MountedNode, how?: { slid?: boolean; count?: number; by?: number }) => Promise<void>
 }
 export type World = {
   width?: number
@@ -95,8 +95,12 @@ export type World = {
   details?: (number: number, bot: string) => Partial<ItemDetail>
   /** What a part of a file is answered with. */
   files?: (id: string) => PicturePart
+  /** Why the read of an item fails; null when it does not. */
+  itemUnread?: () => string | null
   /** Until when the reads of an item take. */
   itemsRead?: Promise<void>
+  /** The same, asked at each of them. */
+  itemReads?: () => Promise<void> | undefined
   /** Until when an answer takes to leave. */
   answersTake?: Promise<void>
   /** Until when a merge is under way. */
@@ -156,7 +160,9 @@ export async function panel(
     stored: before = [],
     details = () => ({}),
     files = () => ({ state: 'waiting' }),
+    itemUnread = () => null,
     itemsRead,
+    itemReads,
     answersTake,
     mergeTakes,
     boardRead,
@@ -319,6 +325,9 @@ export async function panel(
     results: {
       'plugin.request': async ({ name, input, timeoutMs }: { name: string; input: unknown; timeoutMs?: number }) => {
         if (name === 'item.show') await itemsRead
+        if (name === 'item.show') await itemReads?.()
+        const unread = name === 'item.show' ? itemUnread() : null
+        if (unread !== null) throw new Error(unread)
         if (name === 'board.load') await boardRead?.()
         if (name === 'item.snooze' && snoozeFails) throw new Error(snoozeFails)
         const output = await answerTo(name, input, timeoutMs)
@@ -453,7 +462,7 @@ export async function panel(
       },
       key: async (key, on = document.activeElement as unknown as MountedNode, repeat = false) => {
         const fields = { key, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, repeat }
-        const event = { ...fields, target: on, defaultPrevented: false, preventDefault: () => {} }
+        const event = { ...fields, type: 'keydown', target: on, defaultPrevented: false, preventDefault: () => {} }
         event.preventDefault = () => void (event.defaultPrevented = true)
         // what listens on the window hears it first, and can keep it from all others
         let kept = false
@@ -535,9 +544,9 @@ export async function panel(
         }))
         await tell('board.changed', null)
       },
-      pressAt: async (element, { slid = false, count = 1 } = {}) => {
+      pressAt: async (element, { slid = false, count = 1, by = 50 } = {}) => {
         Object.assign(document, { elementFromPoint: () => element })
-        if (!slid) pointer.clientX += 50
+        if (!slid) pointer.clientX += by
         if (!slid) await tell('document pointermove', { ...pointer, target: element })
         heard.get('document pointerdown')?.forEach((hear) => hear({ ...pointer, target: element } as never))
         // what listens to the document hears the press before the element, and can keep it from it

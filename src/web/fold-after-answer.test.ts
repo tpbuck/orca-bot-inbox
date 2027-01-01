@@ -24,6 +24,9 @@ import {
 /** The time to take an answer back, and for which its row says that it was sent. */
 const LEAVES = 4_500
 const SAID = 6_000
+const PLAN = () => ({
+  files: { attached: [{ id: 'f1', name: 'plan.md', type: 'text/markdown' as const, bytes: 9 }], names: [], on: null }
+})
 /** Longer than a press or a key too many is kept from what came under it. */
 const A_MOMENT = 1_000
 
@@ -226,6 +229,52 @@ for (const [what, find] of [
   )
 
 test(
+  'a hand that trembles on to another row between two quick presses opens nothing; a moment later it does',
+  opened(async (here) => {
+    await mouse(here, replyIn(here, 'No'))
+    await here.pressAt(rowOf(here, 2), { by: 10 })
+    assert.equal(isOpen(here), false)
+    await here.pass(A_MOMENT)
+    await here.pressAt(rowOf(here, 2), { by: 10 })
+    assert.equal(openRow(here), `${BOT}#2`)
+  })
+)
+
+test(
+  'a board read while the answer leaves takes nothing from the card that Undo opens',
+  inEnglish(async () => {
+    let isSlow = false
+    await opened(
+      async (here) => {
+        await mouse(here, replyIn(here, 'No'))
+        isSlow = true
+        await here.press('Refresh')
+        await mouse(here, undos(here)[0]!)
+        assert.ok(focused().matches('button.reply'), 'its replies are there at once')
+      },
+      { itemReads: () => (isSlow ? new Promise(() => {}) : undefined) }
+    )()
+  })
+)
+
+test(
+  'the file that was open beside the card is open again after Undo',
+  opened(
+    async (here) => {
+      await mouse(here, here.root.all('li.expanded .file-open button')[0]!)
+      const files = () => here.root.all('.open-file').length
+      assert.equal(files(), 1)
+      await mouse(here, replyIn(here, 'No'))
+      assert.equal(files(), 0)
+      await mouse(here, undos(here)[0]!)
+      await here.settle(200)
+      assert.equal(files(), 1)
+    },
+    { width: 1585, details: PLAN, files: () => ({ state: 'read', type: 'text/plain', data: btoa('# Beds'), parts: 1 }) }
+  )
+)
+
+test(
   'a pointer that moved on to another row opens it',
   opened(async (here) => {
     await mouse(here, replyIn(here, 'No'))
@@ -362,6 +411,31 @@ test(
       {
         details: (number) =>
           number === 1 ? { decisions: [{ question, replies: [{ label: 'Yes', recommended: true }] }] } : {}
+      }
+    )()
+  })
+)
+
+test(
+  'an answer refused because the bot asks something else: the card opens on what it asks now, with the words',
+  inEnglish(async () => {
+    let question = 'Green?'
+    await opened(
+      async (here) => {
+        await own(here).focus()
+        await here.type('Not before May', own(here))
+        await here.key('Enter', own(here))
+        question = 'Red?'
+        await here.settle(LEAVES)
+        await here.pressAt(rowOf(here, 1))
+        await here.settle(200)
+        assert.match(here.root.all('li.expanded')[0]!.text, /Red\?/)
+        const typed = here.root.all('li.expanded textarea').map((one) => one.attributes.value ?? '')
+        assert.ok([here.root.text, ...typed].some((one) => one.includes('Not before May')))
+      },
+      {
+        refuses: () => 'It asks something else now.',
+        details: () => ({ decisions: [{ question, replies: [{ label: 'Yes', recommended: true }] }] })
       }
     )()
   })
@@ -512,7 +586,7 @@ test(
   )
 )
 
-for (const by of ['mouse', 'key'])
+for (const by of ['mouse', 'key', 'digit with the keyboard on nothing'])
   test(
     `the row of a long card answered far down comes into view under the header as the card folds (${by})`,
     opened(async (here) => {
@@ -526,8 +600,11 @@ for (const by of ['mouse', 'key'])
       page.scrollTop = 900
       if (by === 'mouse') await mouse(here, replyIn(here, 'No'))
       else {
-        replyIn(here, 'No').focus()
-        await here.key('2')
+        const target = by === 'key' ? replyIn(here, 'No') : here.root.all('body')[0]!
+        // the stand-in document has no body of its own
+        Object.assign(document, { body: here.root.all('body')[0] })
+        target.focus()
+        await here.key('2', target)
       }
       assert.equal(isOpen(here), false)
       assert.equal(top(), 58, 'just under the header')

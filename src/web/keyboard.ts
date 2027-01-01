@@ -79,6 +79,8 @@ const CONFIRMS = /^(?:[jk]|ArrowUp|ArrowDown|ArrowLeft|Tab)$/i
 
 /** For how long after the keyboard was given to another row J and K are still for the place of the one before. */
 const PLACE_MS = 600
+/** For how long what was asked for may take to be drawn. */
+const EXPECT_MS = 600
 /** Where `row` stood, which went while the keyboard was in it: what came after and before it there. */
 type Place = { row: HTMLElement; on: HTMLElement | null; after: HTMLElement[]; before: HTMLElement[]; until: number }
 
@@ -111,8 +113,8 @@ function hasLeft(
  * `onGiven` hears that the keyboard came to another item by itself: the panel gave it to that row, or the row it is on
  * went on to that item, as a pinned thread does. With null it hears that the person went on since, by a key that goes
  * from row to row or a press. `isGiven` says so until then, and `give` is for what a press asked for and the panel does
- * once that is drawn. `expect` names an item the person asked for, until null: the keyboard does not come to that one
- * by itself.
+ * once that is drawn. `expect` names an item the person asked for, or went back to, just now: the keyboard does not
+ * come to that one by itself.
  */
 export function useKeyboard(
   asked: { current: number },
@@ -125,7 +127,7 @@ export function useKeyboard(
   beside: (step: number) => HTMLElement | null
   isGiven: () => boolean
   give: (to: HTMLElement | null | undefined, mayMove: MayMove, scrolls?: boolean) => void
-  expect: (item: string | null) => void
+  expect: (item: string) => void
 } {
   /** The last thing the person used was the keyboard. */
   const byKey = useRef(false)
@@ -134,12 +136,10 @@ export function useKeyboard(
   const place = useRef<Place | null>(null)
   /** The row of another item that the keyboard came to by itself, until the person goes on from it. */
   const given = useRef<HTMLElement | null>(null)
-  const expected = useRef<string | null>(null)
-  /** What is drawn now is what a key or a press just did. */
-  const byHand = useRef(false)
+  const expected = useRef({ item: '', until: 0 })
   const noteGiven = (from: string | null, to: HTMLElement | null) => {
     const item = actsOn(to)
-    if (item === null || item === expected.current) return confirm()
+    if (item === null || (item === expected.current.item && Date.now() <= expected.current.until)) return confirm()
     if (from === null || from === item) return
     given.current = rowWith(to)
     onGiven({ from, to: item })
@@ -156,12 +156,7 @@ export function useKeyboard(
     if (!onNothing()) field.current = isTypedIn(holder()!) ? holder() : null
   }
   useEffect(() => {
-    const hand = () => {
-      byHand.current = true
-      setTimeout(() => void (byHand.current = false))
-    }
     const pressed = () => {
-      hand()
       presses.current++
       field.current = null
       byKey.current = false
@@ -169,7 +164,6 @@ export function useKeyboard(
       confirm()
     }
     const typed = (event: KeyboardEvent) => {
-      hand()
       byKey.current = true
       if (!STEPS.test(event.key)) place.current = null
       if (CONFIRMS.test(event.key) && !event.metaKey && !event.ctrlKey && !event.altKey) confirm()
@@ -183,12 +177,10 @@ export function useKeyboard(
     globalThis.addEventListener('focusin', look)
     globalThis.addEventListener('pointerdown', pressed, true)
     globalThis.addEventListener('keydown', typed, true)
-    document.addEventListener('click', hand, true)
     return () => {
       globalThis.removeEventListener('focusin', look)
       globalThis.removeEventListener('pointerdown', pressed, true)
       globalThis.removeEventListener('keydown', typed, true)
-      document.removeEventListener('click', hand, true)
     }
   }, [])
 
@@ -229,7 +221,7 @@ export function useKeyboard(
     if (onNothing()) goOn()
     if (isLeft) place.current!.on = onNothing() ? null : holder()
     const now = onNothing() ? null : actsOn(holder())
-    if (now !== null && now !== had.item && !byHand.current) noteGiven(had.item, holder())
+    if (now !== null && now !== had.item) noteGiven(had.item, holder())
     // gone with nothing beside it
     else if (given.current && !given.current.isConnected) confirm()
   })
@@ -275,7 +267,7 @@ export function useKeyboard(
       return [...first, ...second].find((one) => one.isConnected) ?? null
     },
     isGiven: () => !!given.current && rowWith(holder()) === given.current,
-    expect: (item) => void (expected.current = item),
+    expect: (item) => void (expected.current = { item, until: Date.now() + EXPECT_MS }),
     give: (to, mayMove, scrolls = false) => {
       if (!to || !mayMove()) return
       to.focus({ preventScroll: !scrolls })

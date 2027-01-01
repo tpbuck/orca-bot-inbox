@@ -1,7 +1,7 @@
 import { assert, test } from 'orca/testing'
 import type { ItemDetail } from '../protocol'
 import { item } from '../test-fixtures'
-import { descriptionOpensFirst, detailsAfterBoardRead, detailsReading, type Details } from './details'
+import { descriptionOpensFirst, detailsAfterBoardRead, detailsReading, detailsUnread, type Details } from './details'
 
 const detail: ItemDetail = {
   questionId: 'q7',
@@ -47,6 +47,13 @@ test('a card being read shows loading, unless it already shows its content', () 
   assert.deepEqual(detailsReading(shown, nine)[nine], { status: 'loading' })
   assert.equal(detailsReading(shown, seven), shown)
   assert.deepEqual(detailsReading(shown, 'Greenhouse#7')['Greenhouse#7'], { status: 'loading' })
+})
+
+test('a card that can’t be read again keeps what it shows and why; one never read says only why', () => {
+  const kept = detailsUnread(shown, seven, 'timed out')
+  assert.deepEqual(kept, { ...shown, [seven]: { status: 'ready', detail, unread: 'timed out' } })
+  for (const before of [{}, { [seven]: { status: 'loading' } }] satisfies Details[])
+    assert.deepEqual(detailsUnread(before, seven, 'timed out'), { [seven]: { status: 'failed', reason: 'timed out' } })
 })
 
 test('the description opens by default when short with nothing above it, or when it holds a checklist', () => {
