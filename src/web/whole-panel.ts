@@ -95,8 +95,12 @@ export type World = {
   details?: (number: number, bot: string) => Partial<ItemDetail>
   /** What a part of a file is answered with. */
   files?: (id: string) => PicturePart
+  /** Why the read of an item fails; null when it does not. */
+  itemUnread?: () => string | null
   /** Until when the reads of an item take. */
   itemsRead?: Promise<void>
+  /** The same, asked at each of them. */
+  itemReads?: () => Promise<void> | undefined
   /** Until when an answer takes to leave. */
   answersTake?: Promise<void>
   /** Until when a merge is under way. */
@@ -154,7 +158,9 @@ export async function panel(
     stored: before = [],
     details = () => ({}),
     files = () => ({ state: 'waiting' }),
+    itemUnread = () => null,
     itemsRead,
+    itemReads,
     answersTake,
     mergeTakes,
     boardRead,
@@ -316,6 +322,9 @@ export async function panel(
     results: {
       'plugin.request': async ({ name, input, timeoutMs }: { name: string; input: unknown; timeoutMs?: number }) => {
         if (name === 'item.show') await itemsRead
+        if (name === 'item.show') await itemReads?.()
+        const unread = name === 'item.show' ? itemUnread() : null
+        if (unread !== null) throw new Error(unread)
         if (name === 'board.load') await boardRead?.()
         if (name === 'item.snooze' && snoozeFails) throw new Error(snoozeFails)
         const output = await answerTo(name, input, timeoutMs)
