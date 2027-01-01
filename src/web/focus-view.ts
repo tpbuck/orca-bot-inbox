@@ -174,18 +174,19 @@ export function ItemList({
     >
       <${ItemNumber} number=${one.number} />
       ${severalBots ? html`<${NamePill} name=${one.bot} colors=${colors} />` : null}
-      ${opens ? html`<${OpenItem} item=${one} onOpenItem=${onOpenItem} />` : html`<span class="item-name">${one.title}</span>`}
-      ${
-        open
-          ? html`<span class="turn">${strings.openAbove}</span>`
-          : one.state === 'closed'
-            ? html`<span class="turn">${closedAt(one.closed!)}</span>`
-            : html`<span class="row-end"
-                ><${Whose} label=${one.item ? labelOf(one.item) : unreadLabel()} />${
-                  one.item && nudgeOf(one.item)
-                }</span
-              >`
-      }
+      <span class="entry"
+        >${opens ? html`<${OpenItem} item=${one} onOpenItem=${onOpenItem} />` : html`<span class="item-name">${one.title}</span>`}${
+          open
+            ? html`<span class="turn">${strings.openAbove}</span>`
+            : one.state === 'closed'
+              ? html`<span class="turn">${closedAt(one.closed!)}</span>`
+              : html`<span class="row-end"
+                  ><${Whose} label=${one.item ? labelOf(one.item) : unreadLabel()} />${
+                    one.item && nudgeOf(one.item)
+                  }</span
+                >`
+        }</span
+      >
       ${
         onTakeOut
           ? html`<button
