@@ -384,6 +384,8 @@ test('the time a server was away is not counted for its bots, and is for those o
   assert.deepEqual(titles(), ['Garden Builder is silent: nudge it'])
   // the `+`: a computer that does not answer may hold more
   assert.deepEqual(await counts(), { ...all(1), bar: 'Bots 1+' }, 'the one on the server is not counted')
+  const { items } = await worker!.request('board.latest')
+  assert.equal(items.find((item) => item.bot === FAR)!.stalled, null, 'nor shown as late: it was not read since')
   serverAway(null)
   // the round that found it away may still be under way: the next one reads it
   await until(async () => !(await asleep(1_000)).unreached.length, 'answering again')
@@ -392,6 +394,25 @@ test('the time a server was away is not counted for its bots, and is for those o
   for (let read = 0; read < 15; read++) await readAll(MINUTE)
   await until(() => titles().length > 1, 'told')
   assert.deepEqual(titles().slice(1), ['Weeder is silent: nudge it'])
+})
+
+test('an answer is not counted as unread for the time its server is away', async () => {
+  listBots([{ name: BOT, server: 'NAS' }])
+  listItems(BOT, [row()])
+  await start({ answers: answeredAt(START - MINUTE) })
+  for (let read = 0; read < 13; read++) await readAll(EVERY)
+  await until(() => sentMail().length === 1, 'reminded')
+  serverAway('NAS')
+  await asleep(20_000)
+  await until(async () => (await worker!.request('board.latest')).unreached.length === 1, 'found not to answer')
+  await later(3 * HOUR)
+  assert.equal((await counts()).inbox, 0)
+  serverAway(null)
+  await until(async () => !(await asleep(1_000)).unreached.length, 'answering again')
+  await readAll(MINUTE)
+  assert.equal((await counts()).inbox, 0)
+  for (let read = 0; read < 16; read++) await readAll(EVERY)
+  assert.equal((await counts()).inbox, 1)
 })
 
 test('Orca closed for the night is left out too, closed for a moment is not, and what was waited before is kept', async () => {
@@ -403,6 +424,8 @@ test('Orca closed for the night is left out too, closed for a moment is not, and
     listItems(BOT, [wakes(START + 10 * MINUTE)])
     await start()
     await later(38 * MINUTE)
+    // a sleep before it is remembered over the restart
+    await asleep(HOUR)
     assert.deepEqual(await counts(), all(0))
     const data = () => worker!.host.data() as { storage: Record<string, unknown> }
     const savedAt = () => (data().storage.board as { bots?: { at: number }[] } | undefined)?.bots?.[0]?.at ?? 0
@@ -439,6 +462,29 @@ test('a silence once counted stays so over a sleep and a restart right after, an
   Date.now = () => realNow() + ahead
   await start(storage)
   assert.deepEqual([await counts(), titles()], [all(1), []])
+})
+
+test('a silence counted less than a minute after the last save stays counted over a restart right then', async () => {
+  listBots([{ name: BOT }])
+  listItems(BOT, [wakes(START)])
+  await start()
+  const data = () => worker!.host.data() as { storage: Record<string, unknown> }
+  const savedAt = () => (data().storage.board as { at?: number } | undefined)?.at ?? 0
+  await later(29.5 * MINUTE)
+  await until(() => savedAt() > Date.now() - 10_000, 'saved')
+  assert.deepEqual(await counts(), all(0))
+  const last = savedAt()
+  await asleep(40_000)
+  assert.deepEqual(await counts(), all(1))
+  await until(() => savedAt() > last, 'saved')
+  assert.ok(savedAt() - last < MINUTE, 'as it was counted, not when the next save was due')
+  const { storage } = data()
+  const before = ahead
+  await back()
+  ahead = before + 4 * MINUTE + 50_000
+  Date.now = () => realNow() + ahead
+  await start(storage)
+  assert.deepEqual(await counts(), all(1))
 })
 
 test('a server is taken to run on while only this computer sleeps: what its first read shows is told then, all at once', async () => {
