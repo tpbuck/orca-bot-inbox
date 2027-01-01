@@ -1,7 +1,7 @@
 // The one list of pinned threads, and the nudge a silent bot gets from its row: the whole panel on made-up boards.
 import { assert, test } from 'orca/testing'
 import type { BotItem, ThreadChange } from '../protocol'
-import type { MountedNode } from './mounted'
+import { MountedNode } from './mounted'
 import { ask, BOT, inEnglish, NOW, panel, pin, words, type Panel, type World } from './whole-panel'
 
 const HOUR = 3_600_000
@@ -462,6 +462,50 @@ for (const width of [380, 1087])
       )
     )
   )
+
+test(
+  'the open card stays where it is as the label in the head of its thread gets a part that has no room',
+  inEnglish(() =>
+    panel(
+      [ask(1), ask(2, working)],
+      two(1, 2),
+      async (on) => {
+        const parts = () => on.root.all('.thread-head .whose-part')
+        // a second part stands on a line of its own, which makes the head higher until it is left out
+        const wraps = () => parts().filter((part) => !('data-left-out' in part.attributes)).length > 1
+        const top = () => 300 + (wraps() ? 11 : 0) - document.documentElement.scrollTop
+        const at = (from: () => number, height: number) => () => ({
+          left: 0,
+          top: from(),
+          width: 100,
+          height,
+          right: 100,
+          bottom: from() + height
+        })
+        on.root.all('li.expanded .detail')[0]!.getBoundingClientRect = at(top, 10)
+        const measure = MountedNode.prototype.getBoundingClientRect
+        MountedNode.prototype.getBoundingClientRect = function () {
+          const head = this.closest('.thread-head')
+          if (head && this.matches('.whose-said')) return at(() => 0, 20)()
+          if (head && this.matches('.whose-part'))
+            return 'data-left-out' in this.attributes ? at(() => 0, 0)() : at(() => parts().indexOf(this) * 20, 20)()
+          return measure.call(this)
+        }
+        try {
+          await on.change([ask(1), silent(2)])
+          assert.equal(parts().length, 2)
+          assert.ok(!wraps(), 'left out')
+          assert.equal(top(), 300)
+        } finally {
+          MountedNode.prototype.getBoundingClientRect = measure
+        }
+      },
+      {},
+      {},
+      { opened: 1 }
+    )
+  )
+)
 
 test(
   'the open card stays where it is on a page that ends over the end of the panel too',

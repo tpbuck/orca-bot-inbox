@@ -385,10 +385,11 @@ export function App() {
   const drawnOrder = useRef<string[]>([])
   /** They were drawn in the order before, for a hand that was on them. */
   const orderHeld = useRef(false)
+  // before the open card is held: what it leaves out changes how high a row is
+  useCutLabels()
   const holdCards = useSteadyCards(asked)
   const atHand = useAtHand()
   useAimedPresses()
-  useCutLabels()
   /** The new questions of threads out of sight beside an open card, in words. */
   const [asksAway, setAsksAway] = useState<string | null>(null)
   /** Brings the first of them into view. */
