@@ -693,7 +693,10 @@ const en = {
     notAwake: (item: string, why: string) => `${item}: still snoozed: ${why}`,
     nudged: (item: string, bot: string) => `${item}: ${bot} was nudged`,
     notNudged: (item: string, why: string) => `${item}: not nudged: ${why}`,
-    chatNotOpened: (item: string, line: string) => `${item}: ${line}`
+    chatNotOpened: (item: string, line: string) => `${item}: ${line}`,
+    /** Why a key did nothing: the keyboard went from one number to the other by itself. */
+    keyKept: (from: string, now: string, isOver: boolean) =>
+      `${isOver ? `${from} was closed. You are on ${now} now` : `You are on ${now} now, not on ${from}`}: press J, Tab or click before you answer.`
   },
   /** Who has to act on an item or a thread, and what for: the label at the end of its row. */
   whose: {
@@ -980,6 +983,8 @@ const en = {
     undo: 'Undo',
     undoTitle: (reply: string) => `Undo sending "${reply}" (4s)`,
     sendingNow: 'Sending',
+    keyboardWent: (over: string | null, now: string) =>
+      `${over === null ? '' : `${over} was closed. `}The keyboard is now on ${now}.`,
     sentHere: 'Sent',
     sentShort: (bot: string) => `Sent to ${bot}`,
     replyTip: (reply: string, bot: string) => `Reply "${reply}" to ${bot}`,
@@ -1585,7 +1590,9 @@ const fr: Strings = {
     notAwake: (item, why) => `${item} : toujours reportée : ${why}`,
     nudged: (item, bot) => `${item} : ${bot} a été relancé`,
     notNudged: (item, why) => `${item} : pas de relance : ${why}`,
-    chatNotOpened: (item, line) => `${item} : ${line}`
+    chatNotOpened: (item, line) => `${item} : ${line}`,
+    keyKept: (from, now, isOver) =>
+      `${isOver ? `${from} est close. Tu es sur ${now}` : `Tu es sur ${now}, plus sur ${from}`} : J, Tab ou un clic avant de répondre.`
   },
   whose: {
     leads: {
@@ -1864,6 +1871,7 @@ const fr: Strings = {
     undo: 'Annuler',
     undoTitle: (reply) => `Annuler l'envoi de « ${reply} » (4 s)`,
     sendingNow: 'Envoi en cours',
+    keyboardWent: (over, now) => `${over === null ? '' : `${over} est close. `}Le clavier est maintenant sur ${now}.`,
     sentHere: 'Envoyée',
     sentShort: (bot) => `Envoyée à ${bot}`,
     replyTip: (reply, bot) => `Répondre « ${reply} » à ${bot}`,
@@ -2451,7 +2459,9 @@ const ko: Strings = {
     notAwake: (item, why) => `${item}: 아직 미뤄져 있습니다: ${why}`,
     nudged: (item, bot) => `${item}: ${bot}에게 재촉을 보냈습니다`,
     notNudged: (item, why) => `${item}: 재촉하지 못했습니다: ${why}`,
-    chatNotOpened: (item, line) => `${item}: ${line}`
+    chatNotOpened: (item, line) => `${item}: ${line}`,
+    keyKept: (from, now, isOver) =>
+      `${isOver ? `${from} 항목이 닫혔습니다. 지금은 ${now} 항목에 있습니다` : `지금은 ${from} 항목이 아니라 ${now} 항목에 있습니다`}. 답하기 전에 J나 Tab을 누르거나 클릭하세요.`
   },
   whose: {
     leads: { you: '내 차례: ', bot: '봇: ', else: '기다림: ', nobody: '할 일 없음: ', unknown: '알 수 없음: ' },
@@ -2700,6 +2710,8 @@ const ko: Strings = {
     undo: '취소',
     undoTitle: (reply) => `「${reply}」 전송 취소 (4초)`,
     sendingNow: '전송 중',
+    keyboardWent: (over, now) =>
+      `${over === null ? '' : `${over} 항목이 닫혔습니다. `}키보드가 이제 ${now} 항목에 있습니다.`,
     sentHere: '전송됨',
     sentShort: (bot) => `${bot}에게 전송됨`,
     replyTip: (reply, bot) => `${bot}에게 「${reply}」 답장하기`,

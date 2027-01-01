@@ -193,10 +193,11 @@ const isOther = (before: readonly (string | null)[], now: readonly (string | nul
  * Keeps the keys that act from a row or a card for a moment once it went by itself from one item or question to
  * another: nobody can have read it yet. The row shows a key it did not take. What the person changed themselves, by a
  * key or a press, takes the next key at once, unless the key brought other questions to the card: it was meant for the
- * ones before, and may be pressed twice. A key held down never acts again. Runs after the keyboard was put back where
- * it was (keyboard.ts).
+ * ones before, and may be pressed twice. A key held down never acts again. While `isGiven`, the keyboard came to
+ * another item by itself and the person has not gone on from there: no time ends that wait, and `onKept` hears of each
+ * key it kept. Runs after the keyboard was put back where it was (keyboard.ts).
  */
-export function useSettledKeys(): void {
+export function useSettledKeys(isGiven: () => boolean, onKept: () => void): void {
   const about = useRef<(string | null)[]>([])
   /** What the person is doing something with just now. */
   const byHand = useRef<'key' | 'pointer' | null>(null)
@@ -204,18 +205,25 @@ export function useSettledKeys(): void {
   const byKey = useRef(false)
   const settling = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const refused = useRef<Element | null>(null)
+  const kept = useRef(onKept)
+  kept.current = onKept
+  const unmark = () => {
+    refused.current?.removeAttribute(KEY_REFUSED)
+    refused.current = null
+  }
   const settled = () => {
     clearTimeout(settling.current)
     settling.current = undefined
     byKey.current = false
-    refused.current?.removeAttribute(KEY_REFUSED)
-    refused.current = null
+    if (!isGiven()) unmark()
   }
   const look = () => {
+    if (settling.current === undefined && !isGiven()) unmark()
     const [before, now] = [about.current, aboutKeys()]
     about.current = now
     if (!isOther(before, now)) return
     settled()
+    unmark()
     const isSwapped = before[0] === now[0] && before[2] !== null && now[2] !== null && before[2] !== now[2]
     byKey.current = byHand.current === 'key' && isSwapped
     if (!byHand.current || byKey.current) settling.current = setTimeout(settled, SETTLE_MS)
@@ -223,6 +231,7 @@ export function useSettledKeys(): void {
   useLayoutEffect(look)
   useEffect(() => {
     const hand = (by: 'key' | 'pointer') => {
+      if (settling.current === undefined && !isGiven()) unmark()
       byHand.current = by
       // by then a key or a press has moved the keyboard, and drawn what it changed here
       setTimeout(() => {
@@ -238,15 +247,17 @@ export function useSettledKeys(): void {
     const refuse = (event: KeyboardEvent, row: Element | null) => {
       event.preventDefault()
       event.stopPropagation()
-      if (settling.current === undefined) return
+      if (settling.current === undefined && !isGiven()) return
+      unmark()
       row?.setAttribute(KEY_REFUSED, '')
       refused.current = row
+      if (isGiven()) kept.current()
     }
     /** What Space was pressed on: a button hears of it once the key is let go. */
     let space: (string | null)[] | null = null
     const pressed = (event: KeyboardEvent) => {
       const acts = ACTS.test(event.key) && !event.metaKey && !event.ctrlKey && !event.altKey
-      const waits = settling.current !== undefined || event.repeat
+      const waits = settling.current !== undefined || event.repeat || isGiven()
       // Enter in a field gives an answer too: it is the one key there that may come twice
       const twice = event.key === 'Enter' && !event.isComposing && (byKey.current || event.repeat)
       const row = waits && acts && (twice || !isTypedIn(event.target as HTMLElement)) ? keyedRow() : null
