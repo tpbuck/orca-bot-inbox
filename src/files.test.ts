@@ -116,7 +116,7 @@ test('only Markdown, plain text and web pages open, each to its own size', () =>
   assert.equal(maxFileBytes('text/markdown'), MAX_TEXT_BYTES)
   assert.equal(maxFileBytes('text/plain'), MAX_TEXT_BYTES)
   assert.equal(maxFileBytes('text/html'), MAX_PAGE_BYTES)
-  assert.deepEqual([MAX_TEXT_BYTES, MAX_PAGE_BYTES], [1024 * 1024, 10 * 1024 * 1024])
+  assert.deepEqual([MAX_TEXT_BYTES, MAX_PAGE_BYTES], [1024 * 1024, 25 * 1024 * 1024])
 })
 
 test('a long text of attachment signs costs no time', () => {

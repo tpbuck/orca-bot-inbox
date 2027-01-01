@@ -50,7 +50,8 @@ export const REPLIES = [
 
 export type Panel = {
   root: MountedNode
-  asked: { name: string; input: unknown }[]
+  /** `timeoutMs` where it gave the worker a time of its own. */
+  asked: { name: string; input: unknown; timeoutMs?: number }[]
   stored: Map<string, unknown>
   /** The button with the label, or the words. */
   button: (label: string) => MountedNode | undefined
@@ -215,8 +216,8 @@ export async function panel(
   const timers = new Set<ReturnType<typeof setTimeout>>()
   const slow = new Set<ReturnType<typeof setTimeout>>()
   const drawing = new Set<ReturnType<typeof setTimeout>>()
-  const answerTo = (name: string, input: unknown): unknown => {
-    asked.push({ name, input })
+  const answerTo = (name: string, input: unknown, timeoutMs?: number): unknown => {
+    asked.push({ name, input, ...(timeoutMs === undefined ? {} : { timeoutMs }) })
     if (name === 'thread.change') apply(input as ThreadChange)
     if (name === 'item.answer') {
       const reason = refuses()
@@ -303,11 +304,11 @@ export async function panel(
   }
   const host = mockHost({
     results: {
-      'plugin.request': async ({ name, input }: { name: string; input: unknown }) => {
+      'plugin.request': async ({ name, input, timeoutMs }: { name: string; input: unknown; timeoutMs?: number }) => {
         if (name === 'item.show') await itemsRead
         if (name === 'board.load') await boardRead?.()
         if (name === 'item.snooze' && snoozeFails) throw new Error(snoozeFails)
-        const output = await answerTo(name, input)
+        const output = await answerTo(name, input, timeoutMs)
         if (name === 'item.answer') await answersTake
         if (name === 'pr.merge') await mergeTakes
         if (name === 'item.nudge') await nudgesTake?.()

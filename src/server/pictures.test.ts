@@ -165,10 +165,28 @@ test('not copied yet, half copied, unreachable and refused each say what they ar
     state: 'unreachable'
   })
   assert.deepEqual(await answer(failing('timed out after 20 s')), { state: 'unreachable' })
+  assert.deepEqual(
+    await answer(async () => {
+      throw new CommandError('timed out after 20 s', null, true)
+    }),
+    { state: 'slow' }
+  )
   assert.deepEqual(await answer(failing("head: cannot open 'x' for reading: Permission denied", 1)), {
     state: 'unshown',
     reason: 'missing'
   })
+})
+
+test('a file left half read is let go after a while, and read again for its next part', async () => {
+  let reads = 0
+  const read = fileReader({ ssh: async () => (reads++, Buffer.alloc(PART_BYTES * 3, 32)), keptMs: 200 })
+  const part = (at: number) => read(nasFile('pages.html'), 'NAS', at)
+  await part(0)
+  await part(1)
+  assert.equal(reads, 1)
+  await new Promise((done) => setTimeout(done, 300))
+  assert.equal((await part(2)).state, 'read')
+  assert.equal(reads, 2)
 })
 
 test('a failed read is not kept: the next try reads again', async () => {

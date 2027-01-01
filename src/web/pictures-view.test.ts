@@ -182,6 +182,8 @@ test('pictures load one after the other; an unreachable NAS is not asked again f
   assert.deepEqual(got.splice(0), ['load a', 'a read', 'load b', 'b missing', 'load c', 'c read'])
   await run({ a: 'unreachable' })
   assert.deepEqual(got.splice(0), ['load a', 'a unreachable', 'b unreachable', 'c unreachable'])
+  await run({ a: 'slow' })
+  assert.deepEqual(got.splice(0), ['load a', 'a slow', 'b slow', 'c slow'])
   let open = true
   await run({ a: ready }, () => {
     const was = open

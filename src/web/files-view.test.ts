@@ -86,12 +86,14 @@ test('while it is read, and when it can’t be shown, one line says so', () =>
     assert.equal(content(PLAN, undefined).text, 'Reading plan.md…')
     assert.match(content(PLAN, 'waiting').text, /^plan\.md: this file is not copied from the NAS yet/)
     assert.match(content(PLAN, 'unreachable').text, /the NAS can't be reached/)
+    assert.match(content(PLAN, 'slow').text, /the NAS took too long to send it/)
     assert.match(content(PLAN, 'size').text, /over 1 MB/)
-    assert.match(content(PAGES, 'size').text, /over 10 MB/)
+    assert.match(content(PAGES, 'size').text, /over 25 MB/)
     assert.match(content(PLAN, 'server').text, /on another computer/)
     for (const [state, again] of [
       ['waiting', true],
       ['unreachable', true],
+      ['slow', true],
       ['failed', true],
       ['size', false],
       ['missing', false]

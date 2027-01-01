@@ -9,13 +9,13 @@ import { t } from '../i18n'
 import { Icon } from './icon'
 
 /** Why a file does not show: as the worker says it, or a request that failed. */
-export type Why = 'waiting' | 'unreachable' | Extract<PicturePart, { state: 'unshown' }>['reason'] | 'failed'
+export type Why = 'waiting' | 'unreachable' | 'slow' | Extract<PicturePart, { state: 'unshown' }>['reason'] | 'failed'
 /** A picture read, as a data URL, or why it is not; `broken` when the browser can't draw its file. */
 export type PictureState = { src: string } | Why | 'broken'
 type States = Record<string, PictureState | undefined>
 
 /** What a later try may change; the others stay as they are. */
-const RETRIED: readonly unknown[] = ['waiting', 'unreachable', 'failed']
+const RETRIED: readonly unknown[] = ['waiting', 'unreachable', 'slow', 'failed']
 export const mayRetry = (state: unknown) => RETRIED.includes(state)
 export const srcOf = (state: PictureState | undefined) => (typeof state === 'object' ? state.src : null)
 
@@ -54,8 +54,8 @@ export async function loadPicture(
 }
 
 /**
- * Loads pictures one after the other while the card is open. A NAS that can't be reached is not asked again
- * for the rest: each try would wait out its connection.
+ * Loads pictures one after the other while the card is open. A NAS that can't be reached, or is too slow, is not
+ * asked again for the rest: each try would wait out its time.
  */
 export async function loadPictures(
   ids: readonly string[],
@@ -63,12 +63,12 @@ export async function loadPictures(
   onState: (id: string, state: PictureState) => void,
   isOpen: () => boolean
 ): Promise<void> {
-  let unreachable = false
+  let gaveUp: 'unreachable' | 'slow' | null = null
   for (const id of ids) {
     if (!isOpen()) return
-    const state: PictureState = unreachable ? 'unreachable' : await load(id)
+    const state: PictureState = gaveUp ?? (await load(id))
     if (!isOpen()) return
-    unreachable = state === 'unreachable'
+    if (state === 'unreachable' || state === 'slow') gaveUp = state
     onState(id, state)
   }
 }

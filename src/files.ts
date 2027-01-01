@@ -74,8 +74,8 @@ export const fileType = (file: string): FileType | null => typeIn<FileType>(TYPE
 
 /** Past this size a text is not read: far more than a person reads, and still drawn at once. */
 export const MAX_TEXT_BYTES = 1024 * 1024
-/** Past this size a web page, which holds its pictures, is not read: what a picture may have. */
-export const MAX_PAGE_BYTES = 10 * 1024 * 1024
+/** Past this size a web page is not read: it holds its pictures, and the panel stands still for most of a second as one this large opens. */
+export const MAX_PAGE_BYTES = 25 * 1024 * 1024
 export const maxFileBytes = (type: FileType) => (type === 'text/html' ? MAX_PAGE_BYTES : MAX_TEXT_BYTES)
 
 /** One file of the question, as its card names it, and when it was attached: two of one name are told apart by that. */

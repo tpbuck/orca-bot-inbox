@@ -219,9 +219,11 @@ const en = {
     empty: 'this file is empty.',
     /** What to do about a page that is too large. */
     smaller: 'Ask its bot for a smaller page, or for pictures.',
+    late: 'It is still coming from the NAS: a large page can take up to a minute.',
     why: {
       waiting: () => "this file is not copied from the NAS yet, so it can't be shown. It is tried again by itself.",
       unreachable: () => "the NAS can't be reached.",
+      slow: () => 'the NAS took too long to send it.',
       failed: () => "this file couldn't be read.",
       size: (limit: string) => `this file can't be shown, it is over ${limit}.`,
       type: () => "this file can't be shown, only .md, .txt and .html files are.",
@@ -327,6 +329,7 @@ const en = {
     why: {
       waiting: 'not copied from the NAS yet. Try again in a minute.',
       unreachable: "the NAS can't be reached.",
+      slow: 'the NAS took too long to send it.',
       failed: "this picture couldn't be read.",
       size: "this picture can't be shown, it is over 10 MB.",
       type: "this picture can't be shown, only PNG, JPEG, GIF and WebP are.",
@@ -1115,10 +1118,12 @@ const fr: Strings = {
     sealed: 'Les liens et l’enregistrement ne font rien ici, et aucun bouton ici ne répond au bot',
     empty: 'ce fichier est vide.',
     smaller: 'Demande à son bot une page plus petite, ou des images.',
+    late: "Il arrive encore du NAS : une grande page peut prendre jusqu'à une minute.",
     why: {
       waiting: () =>
         "ce fichier n'est pas encore copié depuis le NAS et ne peut pas être affiché. Un nouvel essai se fait tout seul.",
       unreachable: () => 'le NAS est injoignable.',
+      slow: () => "le NAS a mis trop de temps à l'envoyer.",
       failed: () => "ce fichier n'a pas pu être lu.",
       size: (limit) => `ce fichier ne peut pas être affiché, il dépasse ${limit.replace('MB', 'Mo')}.`,
       type: () => 'ce fichier ne peut pas être affiché, seuls les fichiers .md, .txt et .html le sont.',
@@ -1217,6 +1222,7 @@ const fr: Strings = {
     why: {
       waiting: 'pas encore copiée depuis le NAS. Réessaie dans une minute.',
       unreachable: 'le NAS est injoignable.',
+      slow: "le NAS a mis trop de temps à l'envoyer.",
       failed: "cette image n'a pas pu être lue.",
       size: 'cette image ne peut pas être affichée, elle dépasse 10 Mo.',
       type: 'cette image ne peut pas être affichée, seuls PNG, JPEG, GIF et WebP le sont.',
@@ -1972,9 +1978,11 @@ const ko: Strings = {
     sealed: '여기서는 링크와 저장이 작동하지 않으며, 여기의 버튼은 봇에게 답하지 않습니다',
     empty: '이 파일은 비어 있습니다.',
     smaller: '봇에게 더 작은 페이지나 그림을 요청하세요.',
+    late: '아직 NAS에서 오는 중입니다. 큰 페이지는 1분까지 걸릴 수 있습니다.',
     why: {
       waiting: () => '이 파일은 아직 NAS에서 복사되지 않아 표시할 수 없습니다. 저절로 다시 시도합니다.',
       unreachable: () => 'NAS에 연결할 수 없습니다.',
+      slow: () => 'NAS에서 보내는 데 너무 오래 걸렸습니다.',
       failed: () => '이 파일을 읽지 못했습니다.',
       size: (limit) => `이 파일은 ${limit}를 넘어 표시할 수 없습니다.`,
       type: () => '이 파일은 표시할 수 없습니다. .md, .txt, .html 파일만 표시합니다.',
@@ -2069,6 +2077,7 @@ const ko: Strings = {
     why: {
       waiting: '아직 NAS에서 복사되지 않았습니다. 1분 뒤에 다시 시도하세요.',
       unreachable: 'NAS에 연결할 수 없습니다.',
+      slow: 'NAS에서 보내는 데 너무 오래 걸렸습니다.',
       failed: '이 그림을 읽지 못했습니다.',
       size: '이 그림은 10 MB를 넘어 표시할 수 없습니다.',
       type: '이 그림은 표시할 수 없습니다. PNG, JPEG, GIF, WebP만 표시합니다.',

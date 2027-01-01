@@ -53,21 +53,32 @@ export const FileButtons = ({
 /** The frame of a page that can be marked: while it is, it takes no press and no key, and Tab goes past it. */
 type PageFrame = { ref: { current: HTMLIFrameElement | null }; onLoad: () => void; isMarked: boolean }
 
+/** The NAS may take this long until it is said that it does. */
+const LATE_MS = 3_000
+/** Longer than the worker may take to read the item and then a file of the NAS (`FILE_TIMEOUT_MS`). */
+const FILE_ANSWER_MS = 80_000
+
 /** What an open file shows under its name: its content, that it is being read, or why it can't be shown. */
 export function FileContent({
   file,
   state,
+  isLate = false,
   onRetry,
   frame
 }: {
   file: QuestionFile
   state: FileState | undefined
+  /** It is on its way from the NAS for some time already. */
+  isLate?: boolean
   onRetry: (event: MouseEvent) => void
   /** Where the frame of a page is, and who hears that the page in it is there. */
   frame?: PageFrame
 }) {
   const strings = t().picture
-  if (state === undefined) return html`<p class="muted file-why" aria-busy="true">${strings.loading(file.name)}</p>`
+  if (state === undefined)
+    return html`<p class="muted file-why" aria-busy="true">
+      ${strings.loading(file.name)}${isLate ? ` ${t().file.late}` : null}
+    </p>`
   if (typeof state === 'string') {
     const tooLarge = state === 'size' && file.type === 'text/html' ? ` ${t().file.smaller}` : ''
     const why = `${t().file.why[state](`${maxFileBytes(file.type) / 1024 / 1024} MB`)}${tooLarge}`
@@ -118,13 +129,14 @@ function useFile(item: FileOf, file: QuestionFile) {
   const [read, setRead] = useState<{ id: string; state: FileState } | undefined>(undefined)
   const [tries, setTries] = useState(0)
   useEffect(() => setRead(undefined), [tries])
+  const [isLate, setLate] = useState(false)
   // attached anew under its name, the one read before stays until the new one is
   useEffect(() => {
     let open = true
     let again: ReturnType<typeof setTimeout> | undefined
     const load = async () => {
       const state = await loadFile(
-        (input) => orca.plugin.request('item.file', input),
+        (input) => orca.plugin.request('item.file', input, { timeoutMs: FILE_ANSWER_MS }),
         item,
         file.id,
         () => open
@@ -134,13 +146,17 @@ function useFile(item: FileOf, file: QuestionFile) {
       if (state === 'waiting') again = setTimeout(() => void load(), COPIED_MS)
     }
     void load()
+    setLate(false)
+    const late = item.server === null ? undefined : setTimeout(() => setLate(true), LATE_MS)
     return () => {
       open = false
+      clearTimeout(late)
       clearTimeout(again)
     }
   }, [tries, file.id])
   return {
     state: read?.state,
+    isLate,
     /** What is shown is that very file, not the one before it. */
     isIt: read?.id === file.id,
     retry: () => setTries(tries + 1)
@@ -240,7 +256,7 @@ const MAX_BAR_PX = 24
 /** What is open, the same over the panel and beside a card: its head, the file, and around a page what its marks need. */
 function useOpened({ item, here, open }: Omit<OpenFileProps, 'onClosed'>) {
   const { file, question, marking, onMarking, onNewer } = open
-  const { state, isIt, retry } = useFile(item, file)
+  const { state, isLate, isIt, retry } = useFile(item, file)
   const isPage = file.type === 'text/html'
   const { id, name, at } = file
   const marks = useMarking({
@@ -261,6 +277,7 @@ function useOpened({ item, here, open }: Omit<OpenFileProps, 'onClosed'>) {
         html`<${FileContent}
           file=${file}
           state=${state}
+          isLate=${isLate}
           frame=${frame}
           onRetry=${(event: MouseEvent) => {
             onRetry(event)

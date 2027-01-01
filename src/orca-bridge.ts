@@ -50,8 +50,12 @@ export function panelSide(host: MockHost) {
   }
   return {
     call,
-    async request(name: string, input?: unknown): Promise<unknown> {
-      const answer = await call('plugin.request', { name, ...(input === undefined ? {} : { input }) })
+    async request(name: string, input?: unknown, { timeoutMs }: { timeoutMs?: number } = {}): Promise<unknown> {
+      const answer = await call('plugin.request', {
+        name,
+        ...(input === undefined ? {} : { input }),
+        ...(timeoutMs === undefined ? {} : { timeoutMs })
+      })
       const { output } = answer as { output: unknown }
       carry(`the ${name} answer`, output, ANSWER_BYTES)
       return output

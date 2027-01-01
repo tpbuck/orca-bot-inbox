@@ -1047,7 +1047,7 @@ for (const [what, answer, line] of [
   [
     'too large',
     { state: 'unshown', reason: 'size' },
-    /it is over 10 MB\. Ask its bot for a smaller page, or for pictures\./
+    /it is over 25 MB\. Ask its bot for a smaller page, or for pictures\./
   ],
   ['empty', html(''), /is empty/],
   ['not copied yet', { state: 'waiting' }, /not copied from the NAS yet.*tried again by itself/]
@@ -1109,6 +1109,42 @@ test(
     )
   })
 )
+
+for (const server of [null, 'NAS'])
+  test(
+    `a page that takes long ${server ? 'from the NAS says so, and is given the time it may take' : 'here is only being read'}`,
+    inEnglish(async () => {
+      let arrives = () => {}
+      await panel(
+        [ask(1, { server })],
+        [pin(1)],
+        async (on) => {
+          await on.press('Open plan.html')
+          const line = () => inOpen(on, '.file-why')[0]!.text.replace(/\s+/g, ' ').trim()
+          assert.equal(line(), 'Reading plan.html…')
+          await on.settle(4_000)
+          assert.equal(
+            line(),
+            server
+              ? 'Reading plan.html… It is still coming from the NAS: a large page can take up to a minute.'
+              : 'Reading plan.html…'
+          )
+          const read = on.asked.find(({ name }) => name === 'item.file')!
+          assert.ok(read.timeoutMs! > 70_000, 'longer than the worker may take for the item and the file')
+          arrives()
+          await on.settle()
+          assert.ok(frame(on) && buttonOf(on, 'Mark up'))
+        },
+        {},
+        {},
+        {
+          opened: 1,
+          details: () => files(PAGE),
+          files: () => new Promise((done) => (arrives = () => done(html('<h1>Beds</h1>')))) as unknown as PicturePart
+        }
+      )
+    })
+  )
 
 test(
   'a page no question has is only looked at',

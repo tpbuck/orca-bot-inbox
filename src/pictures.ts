@@ -18,6 +18,8 @@ export type PicturePart =
   /** A NAS picture not copied yet, or only in part. */
   | { state: 'waiting' }
   | { state: 'unreachable' }
+  /** The NAS did not send all of it in time. */
+  | { state: 'slow' }
   | { state: 'unshown'; reason: 'size' | 'type' | 'missing' | 'server' }
 
 /** Past this size a picture is not read. */
