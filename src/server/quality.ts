@@ -315,7 +315,10 @@ export function qualityReader(
       const unknown = (pr: PrToRead) => results.get(prKey(pr)) === undefined || stale.has(prKey(pr))
       const urgent = ahead.then(() => readDue(first, async () => undefined, unknown))
       ahead = urgent.catch(() => undefined)
-      const next = queue.then(() => readList([...first, ...prs]))
+      // each once, and none read ahead just now: one that hangs is due again by its turn, and would hold up the others
+      const sooner = new Set(first.map(prKey))
+      const list = [...first.filter((pr) => !unknown(pr)), ...prs.filter((pr) => !sooner.has(prKey(pr)))]
+      const next = queue.then(() => readList(list))
       queue = next.catch(() => undefined)
       return [forgot, await urgent, await next].includes(true)
     }

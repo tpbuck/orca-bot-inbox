@@ -708,3 +708,52 @@ test('however many of those to be read first hang, the others are read, and thos
   await reader.refresh(prs, { first })
   assert.ok(calls.filter((number) => number === 1).length > 1, 'and the first again')
 })
+
+test('one to be read first stands once in the list: a hanging one is not tried twice before the others', async () => {
+  let now = 0
+  const pr = (number: number) => ({ repo: PR.repo, number, mergeOnly: true as const })
+  const first = Array.from({ length: 10 }, (_, at) => pr(at + 1))
+  const other = pr(21)
+  const calls: number[] = []
+  const reader = qualityReader(
+    async (args) => {
+      calls.push(Number(args[2]))
+      if (Number(args[2]) === 21) return JSON.stringify({ headRefOid: HEAD, isDraft: false, state: 'OPEN' })
+      // each hangs for as long as a call may take: the first is due again before the tenth is over
+      now += 20_000
+      throw new Error('timed out')
+    },
+    600_000,
+    () => now
+  )
+  await reader.refresh([...first, other], { first })
+  assert.deepEqual(calls.slice(10), [21])
+  // those that hang are tried again with the next list, each once
+  await reader.refresh([...first, other], { first })
+  assert.deepEqual(
+    calls.slice(11),
+    first.map(({ number }) => number)
+  )
+})
+
+test('a known one asked about anew goes ahead of a list being read', async () => {
+  let now = 0
+  const pr = (number: number) => ({ repo: PR.repo, number, mergeOnly: true as const })
+  const prs = [1, 2, 3, 4].map(pr)
+  const calls: number[] = []
+  const reader = qualityReader(
+    async (args) => {
+      calls.push(Number(args[2]))
+      return JSON.stringify({ headRefOid: HEAD, isDraft: false, state: 'OPEN' })
+    },
+    600_000,
+    () => now
+  )
+  await reader.refresh(prs)
+  now = 600_000
+  const pass = reader.refresh(prs)
+  reader.readAgain(prs[3]!)
+  await reader.refresh(prs, { first: [prs[3]!] })
+  await pass
+  assert.ok(calls.slice(4).indexOf(4) <= 1, calls.join())
+})
