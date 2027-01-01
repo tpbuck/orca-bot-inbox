@@ -182,3 +182,43 @@ test('the label in the head of an open thread has a room that does not go by its
   assert.match(block('.head-end'), /flex: 0 0 \d+%;/)
   assert.ok(STYLES.includes('.thread-head h3, .thread-head > .head-end { flex: 1 0 100%; }'), 'or a line of its own')
 })
+
+/** The declarations of a rule at the start of a line, or in the wide panel's part. */
+const wideRule = (selector: string) => {
+  const at = wide.indexOf(`\n  ${selector} {`)
+  return at < 0 ? '' : wide.slice(at, wide.indexOf('}', at))
+}
+
+test('a title keeps a width to read it in beside a label of any length, which gives way', () => {
+  // in an open thread each row divides its own width: in a column they share, the longest label takes the room of every title
+  for (const list of ['.thread-items ul', '.thread-items ul.bots-named'])
+    assert.match(
+      block(list),
+      /grid-template-columns: auto (fit-content\(150px\) )?minmax\((0|260px), 1fr\) auto;/,
+      list
+    )
+  assert.match(block('.entry > :is(.item-link, .item-name)'), /flex: 1 1 0; min-width: 1[4-9]\dpx/)
+  assert.match(block('.entry > :is(.turn, .row-end)'), /flex: 0 1 auto/)
+  assert.match(
+    block('.thread .line-main, .thread .item > .line-name'),
+    /min-width: 1[4-9]\dpx/,
+    'its row and its open item'
+  )
+  assert.match(block('.thread .name'), /flex: 0 1 auto/, "and a bot's long name gives way there too")
+  assert.match(wideRule('.pile-rows .item .title'), /min-width: 1[4-9]\dpx/, 'the list of all items')
+  assert.match(wideRule('.pile-rows .when'), /flex: 0 1 auto/)
+})
+
+test("a bot's name gives way too, and never stands under the words beside it or past the card", () => {
+  assert.match(block('.thread-items .name'), /max-width: 100%/)
+  assert.match(block('.thread-facts .name'), /max-width: 100%/)
+})
+
+test('under 600 px a list in an open thread has two lines for an item: a title and a label have no room in one', () => {
+  const narrow = STYLES.slice(STYLES.indexOf('@media (max-width: 599px)'))
+  assert.match(narrow, /\.thread-items ul:not\(\.bots-named\) :is\(\.item-link, \.item-name\) \{ grid-area: 2 \/ /)
+})
+
+test('the frame of the keyboard goes round the head of a card, clear of its words', () => {
+  assert.match(block('.thread.open .item:focus-visible'), /outline-offset: [3-5]px/)
+})
