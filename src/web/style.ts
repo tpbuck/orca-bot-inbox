@@ -252,6 +252,11 @@ html:has(dialog.large[open]) { overflow: hidden; }
 .note-pin.gone.box { border-color: #6b6b73; }
 .note-pin.elsewhere.box { border-style: dashed; }
 .note-pin.elsewhere b { border-style: dashed; border-color: #18181b; }
+/* the page shows something else there now: a press on the place is for that, so the number stands out of it */
+.note-pin.changed b { left: auto; top: auto; right: calc(100% + 11px + 24px * var(--beside)); bottom: calc(100% + 11px); border-style: dashed; border-color: #18181b; }
+.note-pin.changed.inward b { right: auto; bottom: auto; left: calc(100% + 11px + 24px * var(--beside)); top: calc(100% + 11px); }
+.note-pin.changed.box { border-style: dashed; background: none; }
+.note-pin.changed:not(.box)::before { content: ''; position: absolute; left: -6px; top: -6px; width: 12px; height: 12px; box-sizing: border-box; border: 2px dashed #c81e5b; border-radius: 50%; box-shadow: 0 0 0 1px #fff; pointer-events: none; }
 .mark-cross { position: absolute; width: 0; height: 0; pointer-events: none; }
 .mark-cross::before, .mark-cross::after { content: ''; position: absolute; background: #c81e5b; box-shadow: 0 0 0 1px #fff; }
 .mark-cross::before { left: -12px; top: -1px; width: 24px; height: 2px; }
@@ -261,7 +266,8 @@ html:has(dialog.large[open]) { overflow: hidden; }
 .note-at span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .note-box .note-claim { display: block; margin-top: 3px; overflow-wrap: anywhere; }
 .note-claim span { display: block; }
-.note-claim span:first-child::first-letter { text-transform: uppercase; }
+.note-claim span:not(.muted)::first-letter { text-transform: uppercase; }
+.note-box .note-other { display: block; margin-top: 3px; font-weight: 600; }
 .note-claim .muted { font-size: 11px; }
 .note-box .note-said { display: block; max-height: 140px; margin: 7px 0; overflow: auto; overflow-wrap: anywhere; white-space: pre-wrap; }
 .note-box textarea { box-sizing: border-box; width: 100%; max-height: 140px; margin: 7px 0; padding: 6px 8px; border: 1px solid var(--input); border-radius: 6px; background: transparent; color: var(--fg); font: inherit; font-size: 12.5px; resize: none; field-sizing: content; }
@@ -811,6 +817,8 @@ li:hover:not([data-at-hand]) > .line-acts > .icon-button:not(:focus-visible)::af
 .ev-body:focus, .open-file:focus { outline: none; }
 .ev-body[hidden] { display: none; }
 .open-file { flex: 1; display: flex; flex-direction: column; gap: 8px; min-width: 0; min-height: 0; padding: 10px 14px 14px; }
+dialog.open-file { position: static; width: auto; max-width: none; height: auto; max-height: none; margin: 0; border: 0; background: none; color: inherit; }
+.side.over, .side.over > .evidence { display: contents; }
 .side-none { margin: 0; padding: 14px 16px; border: 1px dashed var(--border); border-radius: 10px; font-size: 12.5px; }
 /* for the keyboard: it shows once Tab reaches it */
 .to-details:not(:focus) { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

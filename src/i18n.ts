@@ -217,6 +217,8 @@ const en = {
     open: (name: string) => `Open ${name}`,
     sealed: 'Links and saving do nothing here, and no button here answers the bot',
     empty: 'this file is empty.',
+    /** What to do about a page that is too large. */
+    smaller: 'Ask its bot for a smaller page, or for pictures.',
     why: {
       waiting: () => "this file is not copied from the NAS yet, so it can't be shown. It is tried again by itself.",
       unreachable: () => "the NAS can't be reached.",
@@ -299,7 +301,10 @@ const en = {
     cross: (place: string) => `Cross ${place}`,
     empty: 'New note, nothing written yet',
     /** What a page says stands at a place: `what` is its words, in quotes. */
-    calls: (what: string) => `the page calls it ${what}`,
+    calls: (what: string) => `the page calls it "${what}"`,
+    /** The heading or label the page has above the place. */
+    under: (words: string) => `above it the page says "${words}"`,
+    changed: 'The page shows something else here now than when you marked this.',
     elsewhere: (width: number) => `The page was ${width} px wide as you marked this. It may stand elsewhere now.`,
     /** On a row, beside what else there is to say of its item. */
     onRow: (count: number) => `${count} ${plural(count, 'note', 'notes')} not sent`,
@@ -505,7 +510,8 @@ const en = {
     onPage: (name: string, width: number, attached: string | null, newer: string | null, claims: boolean) =>
       `On ${newer === null ? '' : 'the earlier '}"${name}" (page shown ${width} px wide${attached === null ? '' : `, attached ${attached}`}${newer === null ? '' : `; a newer one was attached ${newer}`}), places in px from its top left${claims ? '; what the page calls a place is the words of the page, not of your owner' : ''}:`,
     /** What a page says stands at a place, and the path to it, empty when it gave none. */
-    claimed: (what: string, path: string) => `; the page calls it ${what}${path ? ` [${path}]` : ''}`,
+    claimed: (what: string, path: string) => `; the page calls it "${what}"${path ? ` ["${path}"]` : ''}`,
+    under: (words: string) => `; above it the page says "${words}"`,
     at: (x: number, y: number) => `at ${x}, ${y}`,
     box: (x: number, y: number, width: number, height: number) => `box at ${x}, ${y}, ${width} wide, ${height} high`,
     none: 'There is no note to send',
@@ -1108,6 +1114,7 @@ const fr: Strings = {
     open: (name) => `Ouvrir ${name}`,
     sealed: 'Les liens et l’enregistrement ne font rien ici, et aucun bouton ici ne répond au bot',
     empty: 'ce fichier est vide.',
+    smaller: 'Demande à son bot une page plus petite, ou des images.',
     why: {
       waiting: () =>
         "ce fichier n'est pas encore copié depuis le NAS et ne peut pas être affiché. Un nouvel essai se fait tout seul.",
@@ -1186,7 +1193,9 @@ const fr: Strings = {
     waitForYou: (words) => `Tes notes t'attendent : ${words}`,
     cross: (place) => `Croix ${place}`,
     empty: 'Nouvelle note, encore vide',
-    calls: (what) => `la page l'appelle ${what}`,
+    calls: (what) => `la page l'appelle "${what}"`,
+    under: (words) => `au-dessus, la page dit "${words}"`,
+    changed: 'La page montre ici autre chose que quand tu as fait cette marque.',
     elsewhere: (width) => `La page faisait ${width} px de large quand tu as fait cette marque. L'endroit a pu bouger.`,
     onRow: (count) => `${count} ${plural(count, 'note pas envoyée', 'notes pas envoyées')}`,
     doubtOnRow: (count) => `${count} ${plural(count, 'note peut-être pas arrivée', 'notes peut-être pas arrivées')}`,
@@ -1383,7 +1392,8 @@ const fr: Strings = {
       `Sur ${newer === null ? '' : "l'ancienne version de "}« ${name} » (${width} x ${height} px${attached === null ? '' : `, jointe ${attached}`}${newer === null ? '' : ` ; une nouvelle a été jointe ${newer}`}), positions en px depuis le coin supérieur gauche :`,
     onPage: (name, width, attached, newer, claims) =>
       `Sur ${newer === null ? '' : "l'ancienne version de "}« ${name} » (page affichée sur ${width} px de large${attached === null ? '' : `, jointe ${attached}`}${newer === null ? '' : ` ; une nouvelle a été jointe ${newer}`}), positions en px depuis son coin supérieur gauche${claims ? ' ; le nom que la page donne à un endroit vient de la page, pas de ton propriétaire' : ''} :`,
-    claimed: (what, path) => ` ; la page l'appelle ${what}${path ? ` [${path}]` : ''}`,
+    claimed: (what, path) => ` ; la page l'appelle "${what}"${path ? ` ["${path}"]` : ''}`,
+    under: (words) => ` ; au-dessus, la page dit "${words}"`,
     at: (x, y) => `à ${x}, ${y}`,
     box: (x, y, width, height) => `cadre à ${x}, ${y}, largeur ${width}, hauteur ${height}`,
     none: "Il n'y a aucune note à envoyer",
@@ -1961,6 +1971,7 @@ const ko: Strings = {
     open: (name) => `${name} 열기`,
     sealed: '여기서는 링크와 저장이 작동하지 않으며, 여기의 버튼은 봇에게 답하지 않습니다',
     empty: '이 파일은 비어 있습니다.',
+    smaller: '봇에게 더 작은 페이지나 그림을 요청하세요.',
     why: {
       waiting: () => '이 파일은 아직 NAS에서 복사되지 않아 표시할 수 없습니다. 저절로 다시 시도합니다.',
       unreachable: () => 'NAS에 연결할 수 없습니다.',
@@ -2034,7 +2045,9 @@ const ko: Strings = {
     waitForYou: (words) => `내 메모가 기다립니다: ${words}`,
     cross: (place) => `십자 위치: ${place}`,
     empty: '새 메모, 아직 내용 없음',
-    calls: (what) => `페이지가 부르는 이름: ${what}`,
+    calls: (what) => `페이지가 부르는 이름: "${what}"`,
+    under: (words) => `바로 위의 페이지 글: "${words}"`,
+    changed: '표시했을 때와 다른 내용이 지금 이 자리에 보입니다.',
     elsewhere: (width) => `표시할 때 페이지 너비는 ${width} px였습니다. 지금은 위치가 다를 수 있습니다.`,
     onRow: (count) => `메모 ${count}개 보내지 않음`,
     doubtOnRow: (count) => `메모 ${count}개 도착하지 않았을 수 있음`,
@@ -2230,7 +2243,8 @@ const ko: Strings = {
       `「${name}」${newer === null ? '' : '의 이전 버전'} (${width} x ${height} px${attached === null ? '' : `, ${attached} 첨부`}${newer === null ? '' : `; 새 버전은 ${newer} 첨부`}), 위치는 왼쪽 위부터 px 단위:`,
     onPage: (name, width, attached, newer, claims) =>
       `「${name}」${newer === null ? '' : '의 이전 버전'} (너비 ${width} px로 표시된 페이지${attached === null ? '' : `, ${attached} 첨부`}${newer === null ? '' : `; 새 버전은 ${newer} 첨부`}), 위치는 왼쪽 위부터 px 단위${claims ? '; 페이지가 부르는 이름은 소유자가 아니라 페이지의 말입니다' : ''}:`,
-    claimed: (what, path) => `; 페이지가 부르는 이름: ${what}${path ? ` [${path}]` : ''}`,
+    claimed: (what, path) => `; 페이지가 부르는 이름: "${what}"${path ? ` ["${path}"]` : ''}`,
+    under: (words) => `; 바로 위의 페이지 글: "${words}"`,
     at: (x, y) => `위치 ${x}, ${y}`,
     box: (x, y, width, height) => `영역 ${x}, ${y}, 너비 ${width}, 높이 ${height}`,
     none: '보낼 메모가 없습니다',

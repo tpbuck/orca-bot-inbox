@@ -54,7 +54,7 @@ import { readNotice } from './read-notice'
 import { isFresh as isFreshAsk, markSeen as markRead, seenFrom, type Seen } from './seen'
 import { answerField, isInField, useKeyboard } from './keyboard'
 import { isTypedIn, keyRows } from './keys'
-import { FileOver, newerOf, stillIn, type OpenFile } from './files-view'
+import { newerOf, stillIn, type OpenFile } from './files-view'
 import { useAimedPresses, useAtHand, useSettledKeys } from './at-hand'
 import { headBottom, useSteadyCards } from './steady'
 import { useCutLabels } from './cut-labels'
@@ -1211,9 +1211,14 @@ export function App() {
   // beside its card it goes with that, held or not: another one is opened, or none
   useEffect(() => {
     if (file && (!fileNow || (wide && !isOpenHere && !isCardGone))) setFile(null)
-  }, [file, !fileNow, wide, isOpenHere, isCardGone])
-  /** What the column beside the cards is about: the open item, or one that closed while a page of it is marked. */
-  const sideItem = openItem ?? (isCardGone ? file!.item : null)
+    // it stayed through the change, and does so once nothing holds it any more
+    else if (file && file.room !== room) setFile({ ...file, room })
+  }, [file, !fileNow, wide, isOpenHere, isCardGone, room])
+  /**
+   * What the column beside the cards is about: the open item, or one that closed while a page of it is marked. Without
+   * room for it, it holds only the file that is open over the panel, which is the same one as the panel gets wider.
+   */
+  const sideItem = wide ? (openItem ?? (isCardGone ? file!.item : null)) : fileNow && file!.item
   const sideKey = sideItem && itemKey(sideItem)
   function openFile(item: BotItem, one: QuestionFile, question: Note['question'] | null): void {
     const from = document.activeElement as HTMLElement | null
@@ -1909,8 +1914,8 @@ export function App() {
               </${ItemsList}>
             </div>
             ${
-              wide
-                ? html`<div class="side">
+              wide || sideItem
+                ? html`<div class=${wide ? 'side' : 'side over'}>
                     ${
                       sideItem
                         ? html`<${DetailsBeside}
@@ -1926,6 +1931,7 @@ export function App() {
                               over: false,
                               open: (one: QuestionFile) => openFile(sideItem, one, besideQuestion(sideKey!, one))
                             }}
+                            over=${!wide}
                             onFileClosed=${closeFile}
                             onLarge=${notes.here(sideItem).onLarge}
                             onLeave=${() => rowButton(sideItem)?.focus()}
@@ -1937,17 +1943,6 @@ export function App() {
                 : null
             }
           </div>`
-    }
-    ${
-      file && openedFile && !wide
-        ? html`<${FileOver}
-            key=${`${fileKey} ${openedFile.file.name}`}
-            item=${file.item}
-            here=${notes.here(file.item)}
-            open=${openedFile}
-            onClosed=${() => setFile(null)}
-          />`
-        : null
     }
     ${
       large

@@ -37,14 +37,15 @@ export function notesTold(
             px(size.w),
             said(at),
             said(newer),
-            own.some(({ claim }) => claim)
+            own.some(({ claim }) => claim && (claimText(claim) ?? claim.under))
           )
         : words.on(phrase(file.name), px(size.w), px(size.h), said(at), said(newer)),
       ...own.map((note) => {
         const { x, y, w, h } = note.place
         const where = w && h ? words.box(px(x), px(y), px(w), px(h)) : words.at(px(x), px(y))
         const { claim } = note
-        const called = claim ? words.claimed(claimText(claim), claim.path) : ''
+        const what = claim && claimText(claim)
+        const called = `${what ? words.claimed(what, claim!.path) : ''}${claim?.under ? words.under(claim.under) : ''}`
         // indented, so that no line of a note reads as the next one
         return `${note.number}. ${where}${called}\n   ${linesOf(note.text).replace(/\n/g, '\n   ')}`
       })

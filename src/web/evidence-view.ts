@@ -5,6 +5,7 @@ import { html, useState } from '../vendor/preact.mjs'
 import type { BotItem, FocusRequest, ItemDetail, LinkedPr, PrQuality } from '../protocol'
 import { briefParts, type Brief } from '../brief'
 import { plainText } from '../detail'
+import { itemKey } from '../items'
 import type { Note } from '../notes'
 import { language, t } from '../i18n'
 import type { QuestionPart } from '../question-parts'
@@ -12,14 +13,7 @@ import { descriptionOpensFirst, type DetailState } from './details'
 import { BriefFirst, BriefLater, BriefScope, BriefWhy } from './brief-view'
 import type { QuestionFile } from '../files'
 import type { Hue } from '../topic'
-import {
-  FileBeside,
-  QuestionFiles,
-  TextWithFiles,
-  withoutFileLines,
-  type FileOpener,
-  type OpenFile
-} from './files-view'
+import { FileView, QuestionFiles, TextWithFiles, withoutFileLines, type FileOpener, type OpenFile } from './files-view'
 import { asked } from './drafts'
 import { HistoryEvent } from './history-view'
 import { Icon } from './icon'
@@ -337,6 +331,7 @@ export function DetailsBeside({
   file,
   notes,
   opened,
+  over,
   onFileClosed,
   onLeave,
   colors,
@@ -350,6 +345,8 @@ export function DetailsBeside({
   notes: NotesHere
   /** Changes as the details are opened anew: they start at their top then, with their folds as asked. */
   opened: string
+  /** There is no room beside the card: only the file is there, over the panel. */
+  over: boolean
   onFileClosed: () => void
   /** Escape: the keyboard goes back to the card. */
   onLeave: () => void
@@ -358,8 +355,9 @@ export function DetailsBeside({
   const detail = state?.status === 'ready' ? state.detail : null
   const parts = detail && detail.decisions.length > 1 ? detail.parts?.parts : undefined
   const whole = detail && wholeOf(detail)
-  const body =
-    !detail || !whole
+  const body = over
+    ? null
+    : !detail || !whole
       ? state?.status === 'failed'
         ? null
         : html`<div class="skeleton small" role="status" aria-label=${t().panel.loadingItem}></div>`
@@ -400,18 +398,23 @@ export function DetailsBeside({
                 onLarge=${props.onLarge}
               /><${Rest} key=${`rest ${detail.questionId}`} item=${item} detail=${detail} ...${props} />`
   return html`<section class="evidence" aria-label=${t().turn.details}>
-    <div class="ev-head">
-      <${ItemNumber} number=${item.number} /><${NamePill}
-        name=${item.bot}
-        label=${room ? t().panel.inGroup(item.bot, room) : item.bot}
-        colors=${colors}
-      />
-      <b class="clamp2">${item.title}</b>
-    </div>
+    ${
+      over
+        ? null
+        : html`<div class="ev-head">
+            <${ItemNumber} number=${item.number} /><${NamePill}
+              name=${item.bot}
+              label=${room ? t().panel.inGroup(item.bot, room) : item.bot}
+              colors=${colors}
+            />
+            <b class="clamp2">${item.title}</b>
+          </div>`
+    }
     ${
       file
-        ? html`<${FileBeside}
-            key=${`file ${file.file.name}`}
+        ? html`<${FileView}
+            key=${`file ${itemKey(item)} ${file.file.name}`}
+            beside=${!over}
             item=${item}
             here=${notes}
             open=${file}
@@ -419,18 +422,22 @@ export function DetailsBeside({
           />`
         : null
     }
-    <div
-      key=${opened}
-      class="ev-body"
-      tabindex="-1"
-      hidden=${file !== null}
-      onKeyDown=${(event: KeyboardEvent) => {
-        if (event.key !== 'Escape') return
-        event.stopPropagation()
-        onLeave()
-      }}
-    >
-      ${body}
-    </div>
+    ${
+      over
+        ? null
+        : html`<div
+            key=${opened}
+            class="ev-body"
+            tabindex="-1"
+            hidden=${file !== null}
+            onKeyDown=${(event: KeyboardEvent) => {
+              if (event.key !== 'Escape') return
+              event.stopPropagation()
+              onLeave()
+            }}
+          >
+            ${body}
+          </div>`
+    }
   </section>`
 }

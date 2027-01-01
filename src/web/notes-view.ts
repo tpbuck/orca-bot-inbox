@@ -60,8 +60,12 @@ const px = Math.round
 export const placeText = ({ x, y, w, h }: Place): string =>
   w && h ? t().notes.box(px(x), px(y), px(w), px(h)) : t().notes.at(px(x), px(y))
 /** The file and the place: what the page calls it, in its words, or where it is. */
-const where = ({ file, place, claim }: DraftNote) =>
-  `${file.name}, ${claim ? `${t().marks.calls(claimText(claim))}${claim.path ? ` [${claim.path}]` : ''}` : placeText(place)}`
+const where = ({ file, place, claim }: DraftNote) => {
+  const what = claim && claimText(claim)
+  const called = what ? [`${t().marks.calls(what)}${claim!.path ? ` ["${claim!.path}"]` : ''}`] : []
+  const above = claim?.under ? [t().marks.under(claim.under)] : []
+  return [file.name, ...(called.length || above.length ? [...above, ...called] : [placeText(place)])].join(', ')
+}
 /** What all of the notes have in common, or null. */
 const shared = <T>(notes: readonly DraftNote[], of: (note: DraftNote) => T): T | null =>
   new Set(notes.map(of)).size === 1 ? of(notes[0]!) : null

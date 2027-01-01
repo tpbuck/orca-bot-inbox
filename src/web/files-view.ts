@@ -7,7 +7,6 @@ import { maxFileBytes, type QuestionFile } from '../files'
 import type { Note } from '../notes'
 import { t } from '../i18n'
 import { Icon } from './icon'
-import { keepKeysQuiet } from './keyboard'
 import { LargeDialog } from './large-dialog'
 import { inWrittenOrder } from './markdown'
 import { Markdown } from './markdown-view'
@@ -51,6 +50,9 @@ export const FileButtons = ({
       </p>`
   )
 
+/** The frame of a page that can be marked: while it is, it takes no press and no key, and Tab goes past it. */
+type PageFrame = { ref: { current: HTMLIFrameElement | null }; onLoad: () => void; isMarked: boolean }
+
 /** What an open file shows under its name: its content, that it is being read, or why it can't be shown. */
 export function FileContent({
   file,
@@ -62,12 +64,13 @@ export function FileContent({
   state: FileState | undefined
   onRetry: (event: MouseEvent) => void
   /** Where the frame of a page is, and who hears that the page in it is there. */
-  frame?: { ref: { current: HTMLIFrameElement | null }; onLoad: () => void }
+  frame?: PageFrame
 }) {
   const strings = t().picture
   if (state === undefined) return html`<p class="muted file-why" aria-busy="true">${strings.loading(file.name)}</p>`
   if (typeof state === 'string') {
-    const why = t().file.why[state](`${maxFileBytes(file.type) / 1024 / 1024} MB`)
+    const tooLarge = state === 'size' && file.type === 'text/html' ? ` ${t().file.smaller}` : ''
+    const why = `${t().file.why[state](`${maxFileBytes(file.type) / 1024 / 1024} MB`)}${tooLarge}`
     return html`<p class="muted file-why" role="status">
       ${strings.line(file.name, why)}${mayRetry(state) ? html` <button class="link" onClick=${onRetry}>${strings.retry}</button>` : null}
     </p>`
@@ -81,6 +84,7 @@ export function FileContent({
         sandbox=${PAGE_SANDBOX}
         referrerpolicy="no-referrer"
         srcdoc=${sealedPage(state.text)}
+        tabindex=${frame?.isMarked ? '-1' : undefined}
         ref=${frame?.ref}
         onLoad=${frame?.onLoad}
       ></iframe>`
@@ -144,24 +148,27 @@ function useFile(item: FileOf, file: QuestionFile) {
 }
 
 /**
- * The page in its frame, and over it the layer that takes the presses while it is marked, with the notes on it. `on`
+ * The page `text` in its frame, and over it the layer that takes the presses while it is marked, with the notes on it. `on`
  * says whether the page is there to mark: until then nothing lies over it.
  */
 function MarkedPage({
+  text,
   on,
   layer,
   children
 }: {
+  text: string | null
   on: boolean
   layer: ReturnType<typeof useMarking>['layer']
   /** Draws the page, given its frame. */
-  children: (frame: { ref: { current: HTMLIFrameElement | null }; onLoad: () => void }) => unknown
+  children: (frame: PageFrame) => unknown
 }) {
   const around = useRef<HTMLDivElement | null>(null)
   const frame = useRef<HTMLIFrameElement | null>(null)
   const [view, setView] = useState(TOP)
   const line = useRef<PageLine | null>(null)
-  line.current ??= new PageLine(setView)
+  const [stirs, setStirs] = useState(0)
+  line.current ??= new PageLine(setView, () => setStirs((times) => times + 1))
   const [size, setSize] = useState({ w: 0, h: 0 })
   useEffect(() => {
     const seen = new ResizeObserver(() => {
@@ -174,7 +181,10 @@ function MarkedPage({
       line.current!.close()
     }
   }, [])
-  // a page pressed before can take the keyboard by a script: while it is marked it goes back to what had it
+  // until a page is loaded the one before it is in the frame, or nothing: no place on that is for this one
+  const [loaded, setLoaded] = useState<string | null>(null)
+  const isLoaded = on && loaded === text
+  // a page can take the keyboard by a script, or put it on nothing: while it is marked it goes back to what had it
   const isMarked = on && layer.on
   const marked = useRef(isMarked)
   marked.current = isMarked
@@ -186,7 +196,8 @@ function MarkedPage({
     const lost = () =>
       setTimeout(() => {
         const page = frame.current
-        if (!page || document.activeElement !== page) return
+        const now = document.activeElement
+        if (!page || (now && now !== page && now !== document.body)) return
         const own = around.current!
         if (!marked.current && !own.querySelector('.note-box')) return
         const next = had?.isConnected && had !== document.body ? had : own.querySelector<HTMLElement>('.mark-layer')
@@ -203,13 +214,20 @@ function MarkedPage({
   const less = (all: number, said: number) => (said > all - MAX_BAR_PX && said < all ? said : all)
   const own = { w: less(size.w, view.w), h: less(size.h, view.h) }
   return html`<div class="mark-frame" ref=${around}>
-    ${children({ ref: frame, onLoad: () => line.current!.connect(frame.current!) })}
+    ${children({
+      ref: frame,
+      onLoad: () => {
+        line.current!.connect(frame.current!)
+        setLoaded(text)
+      },
+      isMarked
+    })}
     ${
-      on && size.w
+      isLoaded && size.w
         ? html`<${MarkLayer}
             key=${layer.file.id}
             ...${layer}
-            page=${{ view, line: line.current }}
+            page=${{ view, line: line.current, stirs }}
             drawn=${{ left: 0, top: 0, width: own.w, height: own.h, own, stage: { ...own, seen: own.w } }}
           />`
         : null
@@ -239,7 +257,7 @@ function useOpened({ item, here, open }: Omit<OpenFileProps, 'onClosed'>) {
   return {
     marks,
     draw: (close: () => void, onRetry: (event: MouseEvent) => void) => {
-      const content = (frame?: Parameters<typeof FileContent>[0]['frame']) =>
+      const content = (frame?: PageFrame) =>
         html`<${FileContent}
           file=${file}
           state=${state}
@@ -262,46 +280,21 @@ function useOpened({ item, here, open }: Omit<OpenFileProps, 'onClosed'>) {
               </div>`
             : null
         }
-        ${isPage && marks.tool ? html`<${MarkedPage} on=${isThere} layer=${marks.layer}>${content}<//>` : content()}
+        ${isPage && marks.tool ? html`<${MarkedPage} text=${isThere ? state.text : null} on=${isThere} layer=${marks.layer}>${content}<//>` : content()}
         ${marks.bar}`
     }
   }
 }
 
-/** One file in the place of the details: what is typed on it is not for the card, and Escape closes it. */
-export function FileBeside({ onClosed, ...props }: OpenFileProps) {
-  const { marks, draw } = useOpened(props)
-  const section = useRef<HTMLElement | null>(null)
-  // what is typed on for a file that closed is not for the panel, whatever closed it
-  useEffect(() => {
-    const shown = section.current!
-    return () => {
-      if (shown.contains(document.activeElement)) keepKeysQuiet()
-    }
-  }, [])
-  return html`<section
-    class="open-file"
-    ref=${section}
-    tabindex="-1"
-    aria-label=${props.open.file.name}
-    onKeyDown=${(event: KeyboardEvent) => {
-      event.stopPropagation()
-      if (!marks.onKey(event) && event.key === 'Escape') onClosed()
-    }}
-  >
-    ${draw(
-      onClosed,
-      // the button pressed goes, and would take the keyboard with it
-      () => section.current?.focus({ preventScroll: true })
-    )}
-  </section>`
-}
-
-/** One file over the panel, read when it opens and forgotten when it closes. */
-export function FileOver({ onClosed, ...props }: OpenFileProps) {
+/**
+ * One file over the panel, or beside its card where there is room for that; read when it opens and forgotten when it
+ * closes. A panel that gets wider or narrower takes it from one place to the other, with its page as it is.
+ */
+export function FileView({ beside, onClosed, ...props }: OpenFileProps & { beside: boolean }) {
   const { marks, draw } = useOpened(props)
   return html`<${LargeDialog}
     label=${props.open.file.name}
+    beside=${beside}
     keeps=${
       marks.isMarked
         ? '.large'
@@ -313,7 +306,7 @@ export function FileOver({ onClosed, ...props }: OpenFileProps) {
     ${(close: () => void) =>
       draw(close, (event) =>
         // the button pressed goes, and would take the keyboard out of the dialog
-        (event.target as HTMLElement).closest('dialog')?.focus()
+        (event.target as HTMLElement).closest('dialog')?.focus({ preventScroll: true })
       )}
   <//>`
 }

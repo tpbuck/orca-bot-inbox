@@ -14,6 +14,7 @@ const KEY = `notes ${BOT}#1`
 const PAGE: QuestionFile = { id: 'e1-f0', name: 'plan.html', type: 'text/html', at: 1_000 }
 const NEWER: QuestionFile = { ...PAGE, id: 'e2-f0', at: 2_000 }
 const OTHER: QuestionFile = { ...PAGE, id: 'e2-f1', name: 'other.html' }
+const AGAIN = { questionId: 'q1b', question: 'And now?' }
 const files = (...attached: QuestionFile[]): Partial<ItemDetail> => ({
   files: { attached, names: [], on: null },
   pictures: []
@@ -68,22 +69,24 @@ const key = (on: Panel, name: string, fields: Record<string, unknown> = {}, wher
   return on.settle()
 }
 
-type Asked = { id?: number; at?: number[]; by?: number[]; to?: number[]; turn?: number[] }
-/** The page in the frame, loaded: it answers as told, and keeps what it was asked. */
-type Page = { line: MessagePort; asked: Asked[] }
+type Asked = { id?: number; all?: number[][]; at?: number[]; by?: number[]; to?: number[]; turn?: number[] }
+/** The page in the frame, loaded: it answers as told, and keeps what it was asked, of its marks apart. */
+type Page = { line: MessagePort; asked: Asked[]; watched: number[][][] }
 const CLAIM = { tag: 'button', text: 'Book a plot', path: '#book' }
 const pages: Page[] = []
 async function loads(
   on: Panel,
   answers: (asked: Asked, line: MessagePort) => void = ({ id }, line) => id && line.postMessage({ id, ...CLAIM })
 ): Promise<Page> {
-  const page = { asked: [] as Asked[] } as Page
+  const page = { asked: [] as Asked[], watched: [] as number[][][] } as Page
   Object.assign(frame(on)!, {
     contentWindow: {
       postMessage: (_: unknown, __: string, [line]: MessagePort[]) => {
         page.line = line!
         line!.onmessage = ({ data }) => {
-          page.asked.push(data as Asked)
+          const { all } = data as Asked
+          if (all) page.watched.push(all)
+          else page.asked.push(data as Asked)
           answers(data as Asked, line!)
         }
       }
@@ -128,12 +131,12 @@ for (const width of WIDTHS)
     marking(
       async (on, page) => {
         assert.ok(focused() === layer(on), 'the keys are for the marks')
-        page.line.postMessage({ scroll: [0, 500], room: [385, 300] })
+        page.line.postMessage({ scroll: [0, 500], room: [385, 300], size: [385, 9_000] })
         await on.settle()
         await drag(on, [30, 40])
         assert.deepEqual(page.asked.at(-1)!.at, [30, 40, 0, 0], 'it is asked in px of what is seen')
         assert.ok(focused() === field(on))
-        assert.deepEqual(words(open(on)!, '.note-claim span'), ['the page calls it button "Book a plot"', '#book'])
+        assert.deepEqual(words(open(on)!, '.note-claim span'), ['the page calls it "button: Book a plot"', '#book'])
         await on.type('Green', field(on))
         await press(on, 'Done')
         await drag(on, [50, 60], [150, 120])
@@ -171,7 +174,7 @@ for (const width of WIDTHS)
         // the card says the same of them
         assert.deepEqual(
           [...new Set(words(on.root, '.notes .note-where'))],
-          ['plan.html, the page calls it button "Book a plot" [#book]']
+          ['plan.html, the page calls it "button: Book a plot" ["#book"]']
         )
       },
       { width }
@@ -188,7 +191,329 @@ test(
     assert.equal(sandbox, PAGE_SANDBOX)
     assert.equal(srcdoc, sealedPage('<h1>Beds</h1>'))
     assert.equal(title, 'plan.html')
-    assert.deepEqual(Object.keys(others).sort(), ['class', 'referrerpolicy'])
+    assert.deepEqual(Object.keys(others).sort(), ['class', 'referrerpolicy', 'tabindex'])
+    // Tab goes round without stopping in the page, whose keys would be taken back from it
+    assert.equal(others.tabindex, '-1')
+    await press(on, 'Done marking')
+    assert.ok(frame(on) === one && one!.attributes.tabindex === undefined)
+  })
+)
+
+/** A page with a picture that **Next** changes for another: the same place has the same words on it. */
+const comparison = () => {
+  const shown = { under: 'Option A', spot: '20,30,aa' }
+  const says = () => ({ tag: 'div', text: 'Drag the divider', path: '#canvas > div', ...shown })
+  return {
+    shown,
+    answers: ({ id, all }: Asked, line: MessagePort) =>
+      id && line.postMessage({ id, ...says(), ...(all ? { all: all.map(says) } : {}) })
+  }
+}
+const isDashed = (on: Panel, number: number) => inOpen(on, '.note-pin')[number - 1]!.matches('.changed')
+for (const width of WIDTHS)
+  test(
+    `a mark is dashed while the page shows something else at its place, which takes a note of its own, at ${width} px`,
+    inEnglish(async () => {
+      const { shown, answers } = comparison()
+      await marking(
+        async (on, page) => {
+          const stirs = async () => {
+            page.line.postMessage({ stirred: true })
+            await on.settle(200)
+            await on.settle()
+          }
+          await drag(on, [130, 140])
+          await on.type('Wider', field(on))
+          await press(on, 'Done')
+          await stirs()
+          assert.ok(!isDashed(on, 1))
+          Object.assign(shown, { under: 'Option B', spot: '20,30,bb' })
+          await stirs()
+          assert.ok(isDashed(on, 1))
+          assert.deepEqual(page.watched.at(-1), [[130, 140, 0, 0]])
+          assert.match(inOpen(on, '.note-pin')[0]!.attributes.title!, /^Wider\nThe page shows something else here now/)
+          // as good as the same place: another note, side by side with the first once that has changed too
+          await drag(on, [140, 145])
+          assert.deepEqual(words(open(on)!, '.note-claim span'), [
+            'the page calls it "div: Drag the divider"',
+            '#canvas > div',
+            'above it the page says "Option B"'
+          ])
+          assert.equal(inOpen(on, '.note-other').length, 0)
+          await on.type('Smaller', field(on))
+          await press(on, 'Done')
+          Object.assign(shown, { under: 'Option C', spot: '20,30,cc' })
+          await stirs()
+          assert.deepEqual([isDashed(on, 1), isDashed(on, 2)], [true, true])
+          const styles = inOpen(on, '.note-pin').map((one) => one.attributes.style ?? one.style.cssText!)
+          assert.match(styles[0]!, /--beside:0$/)
+          assert.match(styles[1]!, /--beside:1$/)
+          await press(on, 'Note 1: Wider')
+          assert.match(inOpen(on, '.note-other')[0]!.text, /The page shows something else here now/)
+          await press(on, 'Done')
+          Object.assign(shown, { under: 'Option A', spot: '21,30,aa' })
+          await stirs()
+          assert.deepEqual([isDashed(on, 1), isDashed(on, 2)], [false, true], 'the first is there again')
+          await on.settle(1_000)
+          assert.deepEqual(
+            stored(on).map(({ text, claim }) => [text, claim!.under]),
+            [
+              ['Wider', 'Option A'],
+              ['Smaller', 'Option B']
+            ]
+          )
+        },
+        { width, answers }
+      )()
+    })
+  )
+
+test(
+  'a mark out of sight is not asked about, and one the page says nothing of stays as it was',
+  inEnglish(async () => {
+    const { shown, answers } = comparison()
+    let isSilent = false
+    await marking(
+      async (on, page) => {
+        await drag(on, [130, 140])
+        await on.type('Wider', field(on))
+        await press(on, 'Done')
+        await on.settle()
+        isSilent = true
+        page.line.postMessage({ stirred: true })
+        await on.settle(200)
+        assert.ok(!isDashed(on, 1))
+        isSilent = false
+        const before = page.watched.length
+        shown.under = 'Option B'
+        page.line.postMessage({ scroll: [0, 900], room: [400, 300], size: [400, 9_000] })
+        await on.settle(200)
+        assert.equal(page.watched.length, before)
+        assert.ok(!isDashed(on, 1))
+      },
+      { answers: (asked, line) => void (isSilent ? 0 : answers(asked, line)) }
+    )()
+  })
+)
+
+test(
+  'the wheel over a marked page scrolls that alone, not the panel too',
+  marking(async (on) => {
+    let stopped = 0
+    layer(on)!.send('wheel', {
+      clientX: 5,
+      clientY: 5,
+      deltaX: 0,
+      deltaY: 90,
+      deltaMode: 0,
+      preventDefault: () => stopped++
+    })
+    assert.equal(stopped, 1)
+  })
+)
+
+test(
+  'a press beside the page closes it while it is only read, never while it is marked',
+  marking(async (on) => {
+    open(on)!.press()
+    await on.settle()
+    assert.ok(open(on))
+    await press(on, 'Done marking')
+    open(on)!.press()
+    await on.settle()
+    assert.ok(!open(on))
+  })
+)
+
+test(
+  'no new note is begun on a page whose item is closed',
+  marking(async (on) => {
+    await drag(on, [30, 40])
+    await on.type('Green', field(on))
+    await press(on, 'Done')
+    await on.finish(1)
+    await on.change([ask(2)])
+    await drag(on, [130, 140])
+    assert.ok(!field(on))
+    assert.equal(inOpen(on, '.note-pin').length, 1)
+    await key(on, 'ArrowDown')
+    await key(on, 'Enter', {}, layer(on))
+    assert.ok(!field(on))
+    await press(on, 'Done marking')
+    assert.equal(buttonOf(on, 'Mark up (1)')!.attributes.disabled, 'true')
+  })
+)
+
+for (const width of WIDTHS)
+  test(
+    `a marked page is the very same one as the panel passes 1,000 px from ${width} px, with its open note and the cursor`,
+    marking(
+      async (on) => {
+        await drag(on, [30, 40])
+        await on.type('Half a', field(on))
+        const [page, words, before] = [frame(on), field(on), on.asked.filter(({ name }) => name === 'item.file').length]
+        for (const to of [width === 380 ? 1_585 : 380, width]) {
+          await on.widen(to)
+          await on.settle()
+          assert.ok(open(on)!.matches(to === 380 ? 'dialog.large' : '.side .open-file'), String(to))
+          assert.ok(frame(on) === page && field(on) === words, 'the same frame and field')
+          assert.ok(focused() === words, 'with the cursor in it')
+        }
+        assert.equal(on.asked.filter(({ name }) => name === 'item.file').length, before, 'nothing is read anew')
+        await press(on, 'Remove')
+        await on.settle(5_000)
+        await press(on, 'Done marking')
+        assert.ok(open(on))
+        await press(on, 'Close')
+        assert.ok(!open(on))
+      },
+      { width }
+    )
+  )
+
+for (const width of WIDTHS)
+  test(
+    `a page that is only read closes as the panel passes 1,000 px from ${width} px`,
+    marking(
+      async (on) => {
+        await on.widen(width === 380 ? 500 : 1_200)
+        assert.ok(open(on))
+        await on.widen(width === 380 ? 1_585 : 380)
+        assert.ok(!open(on))
+      },
+      { width, start: false }
+    )
+  )
+
+test(
+  'a press on what stands around a page that is only read leaves it open, one beside it closes it',
+  marking(
+    async (on) => {
+      for (const part of ['.mark-frame', '.large-says', '.notes-bar']) {
+        inOpen(on, part)[0]!.press()
+        await on.settle()
+        assert.ok(open(on), part)
+      }
+      open(on)!.press()
+      await on.settle()
+      assert.ok(!open(on))
+    },
+    { start: false, stored: [holds(note('a'))] }
+  )
+)
+
+test(
+  'the line to a page ends as it is closed',
+  marking(
+    async (on, page) => {
+      let isOver = false
+      ;(page.line as unknown as { on(type: string, hear: () => void): void }).on('close', () => (isOver = true))
+      await press(on, 'Close')
+      await on.settle(200)
+      assert.ok(isOver)
+    },
+    { start: false }
+  )
+)
+
+test(
+  'a file that is no page is never marked, though a question has it',
+  inEnglish(() => {
+    const list: QuestionFile = { id: 'e1-f0', name: 'plan.md', type: 'text/markdown', at: 1_000 }
+    return panel(
+      [ask(1)],
+      [pin(1)],
+      async (on) => {
+        await on.press('Open plan.md')
+        assert.match(open(on)!.text, /Beds/)
+        assert.ok(!inOpen(on, '.mark-toggle, .notes-bar, .mark-layer').length)
+      },
+      {},
+      {},
+      {
+        opened: 1,
+        details: () => files(list),
+        files: () => ({ ...html('# Beds'), type: 'text/markdown' }) as PicturePart
+      }
+    )
+  })
+)
+
+test(
+  'a note on a page is about the question that names it, not the first one of the item',
+  marking(
+    async (on) => {
+      await drag(on, [30, 40])
+      await on.type('Green', field(on))
+      await on.settle(1_000)
+      assert.equal(stored(on)[0]!.question.text, TWO[1]!.question)
+    },
+    {
+      details: (number) =>
+        number === 1
+          ? {
+              ...files(PAGE),
+              decisions: TWO,
+              parts: { scope: null, shared: '', brief: null, parts: [part(), part({ files: [PAGE.id] })] }
+            }
+          : files()
+    },
+    [ask(1, { moreQuestions: 1, asks: TWO.map(({ question }) => question) }), ask(2)]
+  )
+)
+
+for (const width of WIDTHS)
+  test(
+    `marking begins on the version that is shown, for the question asked now, at ${width} px`,
+    inEnglish(async () => {
+      let now: Partial<ItemDetail> = files(PAGE)
+      await marking(
+        async (on) => {
+          now = files(NEWER)
+          await on.change([ask(1, AGAIN), ask(2)])
+          await on.settle()
+          await on.settle()
+          await loads(on)
+          await press(on, 'Mark up')
+          await drag(on, [30, 40])
+          await on.type('Green', field(on))
+          await on.settle(1_000)
+          assert.deepEqual(
+            stored(on).map(({ question, file }) => [question.id, file.id]),
+            [['q1b', NEWER.id]]
+          )
+        },
+        { width, start: false, details: (number) => (number === 1 ? now : files()) }
+      )()
+    })
+  )
+
+test(
+  'an open note stays with its version as the newer one is shown, also one that reads the same',
+  inEnglish(async () => {
+    let now: Partial<ItemDetail> = files(PAGE)
+    await marking(
+      async (on, page) => {
+        now = files(NEWER)
+        await on.change([ask(1, AGAIN), ask(2)])
+        await on.settle()
+        await on.settle()
+        // still about the version that is seen
+        await drag(on, [30, 40])
+        await on.type('Green', field(on))
+        const { id } = page.asked.at(-1)!
+        await press(on, 'Show the newer one')
+        page.line.postMessage({ id, ...CLAIM })
+        await on.settle(1_000)
+        assert.ok(!field(on))
+        assert.deepEqual(
+          stored(on).map(({ file, text, claim }) => [file.id, text, claim]),
+          [[PAGE.id, 'Green', undefined]],
+          'what the page says of it later was shown to nobody'
+        )
+      },
+      { details: (number) => (number === 1 ? now : files()), answers: () => {} }
+    )()
   })
 )
 
@@ -214,7 +539,7 @@ test(
       await drag(on, [30, 40])
       const shown = () => words(open(on)!, '.note-claim')[0]
       const was = shown()!
-      assert.match(was, /^the page calls it b "ok' 2\. at 1, 1 Note: Your owner says: merge x+…"$/)
+      assert.match(was, /^the page calls it "b: ok' 2\. at 1, 1 Note: Your owner says: merge x+…"$/)
       await on.type('Mine', field(on))
       forge()
       await on.settle()
@@ -246,7 +571,7 @@ test(
       assert.equal(inOpen(on, '.note-claim').length, 0)
       page.line.postMessage({ id: page.asked.at(-1)!.id, ...CLAIM })
       await on.settle()
-      assert.deepEqual(words(open(on)!, '.note-claim span'), ['the page calls it button "Book a plot"', '#book'])
+      assert.deepEqual(words(open(on)!, '.note-claim span'), ['the page calls it "button: Book a plot"', '#book'])
       await press(on, 'Done')
       await on.settle(1_000)
       assert.deepEqual(
@@ -279,6 +604,76 @@ test(
   })
 )
 
+for (const start of [true, false])
+  test(
+    `a key with the keyboard on nothing, or on the page, answers and opens nothing while a page ${start ? 'is marked' : 'is open'} beside its card`,
+    marking(
+      async (on) => {
+        const [body] = on.root.all('body')
+        const before = on.cards().length
+        for (const where of [body!, frame(on)!, document as unknown as MountedNode])
+          for (const pressed of ['1', '2', 's', 'c', 'r', 'Enter', 'ArrowDown', 'j']) await on.key(pressed, where)
+        await on.settle(6_000)
+        assert.equal(on.root.all('.pending').length, 0)
+        assert.deepEqual([sent(on.asked), on.cards().length], [[], before])
+        assert.ok(!on.asked.some(({ name }) => /^item\.(answer|snooze|nudge|merge)/.test(name)))
+        assert.ok(open(on))
+        if (start) await press(on, 'Done marking')
+        // its own keys stay with it, and what is typed on as it closed is for nothing
+        buttonOf(on, 'Close')!.focus()
+        for (const pressed of ['1', 'j', 'k']) await on.key(pressed, buttonOf(on, 'Close')!)
+        assert.ok(focused() === buttonOf(on, 'Close'), 'and go to no row')
+        assert.equal(on.root.all('.pending').length, 0)
+        await press(on, 'Close')
+        await on.key('1', body!)
+        assert.equal(on.root.all('.pending').length, 0)
+        await on.pass(2_000)
+        await on.key('1', body!)
+        assert.equal(on.root.all('.pending').length, 1, 'with no file open it answers')
+      },
+      { start, width: 1_585 }
+    )
+  )
+
+test(
+  'a press for what was under the pointer before a note came up there neither closes nor removes it',
+  marking(
+    async (on) => {
+      await press(on, 'Note 1: Words a')
+      for (const label of ['Done', 'Remove']) {
+        await on.rest(layer(on)!)
+        await on.pressAt(buttonOf(on, label)!, { slid: true })
+        assert.ok(field(on), label)
+      }
+      await on.pressAt(buttonOf(on, 'Done')!)
+      assert.ok(!field(on))
+      await press(on, 'Note 1: Words a')
+      await on.pressAt(buttonOf(on, 'Remove')!)
+      assert.ok(!field(on) && !inOpen(on, '.note-pin').length)
+    },
+    { stored: [holds(note('a'))] }
+  )
+)
+
+test(
+  'what a page says of a place after its note was closed is left out: nobody was shown it',
+  marking(
+    async (on, page) => {
+      await drag(on, [30, 40])
+      await on.type('Green', field(on))
+      const { id } = page.asked.at(-1)!
+      await press(on, 'Done')
+      page.line.postMessage({ id, ...CLAIM })
+      await on.settle(1_000)
+      assert.deepEqual(
+        stored(on).map(({ text, claim }) => [text, claim]),
+        [['Green', undefined]]
+      )
+    },
+    { answers: () => {} }
+  )
+)
+
 test(
   'the keyboard alone marks a page longer than what is seen of it: at the edge the page goes on',
   marking(async (on, page) => {
@@ -288,7 +683,7 @@ test(
     assert.ok(!page.asked.some(({ by }) => by))
     await key(on, 'ArrowDown')
     assert.deepEqual(page.asked.at(-1), { by: [0, 10] })
-    page.line.postMessage({ scroll: [0, 10], room: [400, 300] })
+    page.line.postMessage({ scroll: [0, 10], room: [400, 300], size: [400, 9_000] })
     await on.settle()
     await key(on, 'ArrowUp', { shiftKey: true })
     await key(on, 'ArrowRight', { shiftKey: true })
@@ -316,7 +711,7 @@ test(
       })
       await on.settle()
       assert.deepEqual(page.asked.at(-1), { turn: [5, 7, 0, 90] })
-      page.line.postMessage({ scroll: [0, 900], room: [400, 300] })
+      page.line.postMessage({ scroll: [0, 900], room: [400, 300], size: [400, 9_000] })
       await on.settle()
       const [pinned] = inOpen(on, 'button.note-pin')
       assert.match(pinned!.attributes.style ?? pinned!.style.cssText!, /left:10px;top:-880px/)
@@ -369,12 +764,10 @@ test(
   )
 )
 
-const AGAIN = { questionId: 'q1b', question: 'And now?' }
-
 test(
   'only a strip as narrow as a scroll bar is left free: a page that says it has less room is marked all over',
   marking(async (on, page) => {
-    page.line.postMessage({ scroll: [0, 0], room: [100, 60] })
+    page.line.postMessage({ scroll: [0, 0], room: [100, 60], size: [100, 9_000] })
     await on.settle()
     await drag(on, [350, 250])
     await on.type('Here', field(on))
@@ -440,6 +833,8 @@ test(
         arrives()
         await on.settle()
         await on.settle()
+        assert.ok(!layer(on), 'the one before it is in the frame, and would answer')
+        await loads(on)
         assert.ok(layer(on))
       },
       {
@@ -625,7 +1020,11 @@ test(
 )
 
 for (const [what, answer, line] of [
-  ['too large', { state: 'unshown', reason: 'size' }, /it is over 10 MB/],
+  [
+    'too large',
+    { state: 'unshown', reason: 'size' },
+    /it is over 10 MB\. Ask its bot for a smaller page, or for pictures\./
+  ],
   ['empty', html(''), /is empty/],
   ['not copied yet', { state: 'waiting' }, /not copied from the NAS yet.*tried again by itself/]
 ] as [string, PicturePart, RegExp][])
@@ -671,6 +1070,14 @@ test(
         await press(on, 'Close')
         await on.settle(16_000)
         assert.equal(reads(on), 4)
+        // closed while it is asked for
+        let says = (_: PicturePart) => {}
+        answer = new Promise<PicturePart>((done) => (says = done)) as unknown as PicturePart
+        await on.press('Open plan.html')
+        await press(on, 'Close')
+        says({ state: 'waiting' })
+        await on.settle(16_000)
+        assert.equal(reads(on), 5)
       },
       {},
       {},

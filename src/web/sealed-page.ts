@@ -51,6 +51,8 @@ const TELLER = `(() => {
   // a box means what it is drawn around: the largest thing within it, else the smallest that holds most of it
   const at = (x, y, w, h) => {
     let one = document.elementFromPoint(x + w / 2, y + h / 2)
+    const picture = one && pictureAt(x + w / 2, y + h / 2)
+    if (picture && one.contains(picture)) one = picture
     const isWithin = (other) => {
       const { width, left, top, right, bottom } = other.getBoundingClientRect()
       return width && left >= x - 4 && top >= y - 4 && right <= x + w + 4 && bottom <= y + h + 4
@@ -60,10 +62,75 @@ const TELLER = `(() => {
       const [wide, high] = [Math.min(right, x + w) - Math.max(left, x), Math.min(bottom, y + h) - Math.max(top, y)]
       return wide > 0 && high > 0 && wide * high >= 0.7 * w * h
     }
-    if (!w || !one) return one
-    if (isWithin(one)) while (one.parentElement && isWithin(one.parentElement)) one = one.parentElement
-    else while (one.parentElement && !holdsMost(one)) one = one.parentElement
-    return one
+    if (w && one) {
+      if (isWithin(one)) while (one.parentElement && isWithin(one.parentElement)) one = one.parentElement
+      else while (one.parentElement && !holdsMost(one)) one = one.parentElement
+    }
+    return { one, picture }
+  }
+  const say = ([x, y, w, h]) => {
+    const { one, picture } = at(x, y, w, h)
+    if (!one) return { tag: '' }
+    const head = above(one, x + w / 2, y)
+    const { left, top } = one.getBoundingClientRect()
+    const behind = getComputedStyle(one).backgroundImage
+    const look = picture ? picture.currentSrc || picture.src : behind === 'none' ? '' : behind
+    return {
+      tag: one.localName,
+      // of all that is on the page its words say nothing of an empty place
+      text: one === root || one === document.body ? '' : wordsOf(one).slice(0, 300),
+      path: pathTo(one),
+      under: head ? wordsOf(head).slice(0, 300) : '',
+      spot: Math.round(x - left) + ',' + Math.round(y - top) + (look ? ',' + markOf(look) : '')
+    }
+  }
+  const shows = (one) => {
+    const { width, height } = one.getBoundingClientRect()
+    return width > 0 && height > 0 && (!one.checkVisibility || one.checkVisibility({ opacityProperty: true, visibilityProperty: true }))
+  }
+  // a picture may lie under a part of the page that takes the presses, or let them through: it is what is seen there
+  let open = null
+  const pictureAt = (x, y) => {
+    const isOver = (one) => {
+      const { left, top, right, bottom } = one.getBoundingClientRect()
+      return left <= x && top <= y && right >= x && bottom >= y
+    }
+    if (![...document.images].some(isOver)) return null
+    if (!open) {
+      open = new CSSStyleSheet()
+      open.replaceSync('*{pointer-events:auto!important}')
+    }
+    const sheets = [...document.adoptedStyleSheets]
+    document.adoptedStyleSheets = [...sheets, open]
+    const found = document.elementsFromPoint(x, y).find((one) => one.localName === 'img' && shows(one))
+    document.adoptedStyleSheets = sheets
+    return found
+  }
+  // of an address of millions of signs some are enough to tell it from another
+  const markOf = (address) => {
+    let mark = address.length
+    const step = Math.max(1, Math.floor(address.length / 2000))
+    for (let at = 0; at < address.length; at += step) mark = (Math.imul(mark, 31) + address.charCodeAt(at)) >>> 0
+    return address.length.toString(36) + mark.toString(36)
+  }
+  const HEADS = 'h1,h2,h3,h4,h5,h6,[role=heading],legend,caption,summary'
+  // the label of a field, else the last heading before the element that stands above the place, the closest around it first
+  const above = (one, x, y) => {
+    if (one.closest(HEADS)) return null
+    const before = one.previousElementSibling
+    const label = (one.labels && one.labels[0]) || (before && before.matches('label,dt') ? before : null)
+    if (label && shows(label)) return label
+    for (let around = one; around; around = around.parentElement) {
+      const heads = [...around.querySelectorAll(HEADS)].reverse()
+      const isAbove = (head) => (around === one || head.compareDocumentPosition(one) & 4) && head.getBoundingClientRect().top <= y && shows(head)
+      const isOver = (head) => {
+        const { left, right } = head.getBoundingClientRect()
+        return left <= x && right >= x && isAbove(head)
+      }
+      const head = (around === one && heads.find(isOver)) || heads.find(isAbove)
+      if (head) return head
+    }
+    return null
   }
   const wordsOf = (one) => one.getAttribute('aria-label') || one.getAttribute('alt') || one.innerText || ''
   const turn = (x, y, by) => {
@@ -74,7 +141,7 @@ const TELLER = `(() => {
     }
     scrollBy(by)
   }
-  const tell = () => line && line.postMessage({ scroll: [scrollX, scrollY], room: [root.clientWidth, root.clientHeight] })
+  const tell = () => line && line.postMessage({ scroll: [scrollX, scrollY], room: [root.clientWidth, root.clientHeight], size: [root.scrollWidth, root.scrollHeight] })
   const asked = ({ data }) => {
     if (data.turn) {
       const [x, y, left, top] = data.turn
@@ -82,8 +149,16 @@ const TELLER = `(() => {
     }
     if (data.by) return scrollBy({ left: data.by[0], top: data.by[1], behavior: 'instant' })
     if (data.to) return scrollTo({ left: data.to[0], top: data.to[1], behavior: 'instant' })
-    const one = at(...data.at)
-    line.postMessage({ id: data.id, tag: one ? one.localName : '', text: one ? wordsOf(one).slice(0, 300) : '', path: one ? pathTo(one) : '' })
+    if (data.all) return line.postMessage({ id: data.id, all: data.all.map(say) })
+    line.postMessage({ id: data.id, ...say(data.at) })
+  }
+  // another picture, a box that scrolled, a menu that opened: the panel asks again what stands at its marks
+  let stirring = 0
+  const stir = () => {
+    stirring = stirring || setTimeout(() => {
+      stirring = 0
+      if (line) line.postMessage({ stirred: true })
+    }, 150)
   }
   addEventListener('message', (event) => {
     if (event.source !== parent || !event.ports[0]) return
@@ -92,6 +167,8 @@ const TELLER = `(() => {
     line.onmessage = asked
     tell()
   }, true)
+  new MutationObserver(stir).observe(root, { subtree: true, childList: true, attributes: true, characterData: true })
+  for (const type of ['scroll', 'load', 'transitionend', 'animationend']) addEventListener(type, stir, { capture: true, passive: true })
   addEventListener('scroll', tell, { passive: true })
   addEventListener('resize', tell)
 })()`

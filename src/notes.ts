@@ -4,8 +4,11 @@
 /** A place in px of the picture itself, or of the page as it was shown, from its top left; with `w` and `h` a box, else a point. */
 export type Place = { x: number; y: number; w?: number; h?: number }
 
-/** What a page says stands at a place: its words, which nobody has read. */
-export type Claim = { tag: string; text: string; path: string }
+/**
+ * What a page says stands at a place: its words, which nobody has read. `under` is the heading or label above it.
+ * `spot` is for the panel alone: where in that element the place is, and a mark of the picture there.
+ */
+export type Claim = { tag: string; text: string; path: string; under?: string; spot?: string }
 
 export type Note = {
   id: string
@@ -52,7 +55,8 @@ const MAX_WORDS = 80
 const MAX_PATH = 200
 /** What would hide, reorder or break a line: every control, format, unassigned and variation character. */
 const HIDDEN = /[\p{C}\p{Zl}\p{Zp}\p{Variation_Selector}]+/gu
-const QUOTES = /["“”„‟«»「」『』＂]/g
+/** All that is or looks like the end of the quotes around them; two single ones do too. */
+const QUOTES = /[\p{Quotation_Mark}\p{Pi}\p{Pf}❛-❠〝-〟｢｣״ʺˮ˝〃″-‷⁗`´]+/gu
 const plain = (value: unknown, most: number): string => {
   if (typeof value !== 'string') return ''
   const line = value.slice(0, 4_000).replace(HIDDEN, ' ').replace(/\s+/g, ' ').replace(QUOTES, "'").trim()
@@ -63,21 +67,43 @@ const plain = (value: unknown, most: number): string => {
 const STEP = '[a-z][a-z0-9-]{0,30}(?::nth-of-type\\(\\d{1,4}\\))?'
 const PATH = new RegExp(`^(?:#[\\w-]{1,40}|${STEP})(?: > ${STEP}){0,6}$`)
 
+/** How far the place is from the left and top of its element, and a mark of its picture. */
+const SPOT = /^(-?\d{1,7}),(-?\d{1,7})(?:,([0-9a-z]{1,24}))?$/
+/** They stand around all of a page: a place with nothing but one of them is an empty one. */
+const ALL = ['html', 'body', 'main']
+
 /** What a page answered of a place, as far as it has the shape of that; null for anything else. */
 export function claimFrom(answer: unknown): Claim | null {
   const one = answer as Partial<Record<keyof Claim, unknown>> | null | undefined
   const tag = plain(one?.tag, MAX_TAG).toLowerCase()
   if (!/^[a-z][a-z0-9-]*$/.test(tag)) return null
+  const isEmpty = ALL.includes(tag)
   const path = plain(one?.path, MAX_PATH)
-  return { tag, text: plain(one?.text, MAX_WORDS), path: PATH.test(path) ? path : '' }
+  const under = plain(one?.under, MAX_WORDS)
+  const spot = typeof one?.spot === 'string' && SPOT.test(one.spot) ? one.spot : ''
+  return {
+    tag,
+    text: isEmpty ? '' : plain(one?.text, MAX_WORDS),
+    path: !isEmpty && PATH.test(path) ? path : '',
+    ...(under ? { under } : {}),
+    ...(spot ? { spot } : {})
+  }
+}
+const PARTS = ['tag', 'text', 'path', 'under'] as const
+/** Whether the same stands there, as far as the page says: a px or two are of its rounding. */
+export function isSameClaim(a: Claim, b: Claim): boolean {
+  const [[, x, y, look] = [], [, otherX, otherY, otherLook] = []] = [a, b].map(({ spot = '' }) => SPOT.exec(spot) ?? [])
+  const isNear = (one = '0', other = '0') => Math.abs(Number(one) - Number(other)) <= 2
+  return PARTS.every((part) => a[part] === b[part]) && look === otherLook && isNear(x, otherX) && isNear(y, otherY)
 }
 /** It is as `claimFrom` gives it, whoever wrote it down. */
 const isClaim = (value: unknown): boolean => {
   const [one, clean] = [value as Partial<Claim> | null, claimFrom(value)]
-  return !!clean && one?.tag === clean.tag && one.text === clean.text && one.path === clean.path
+  return !!clean && ([...PARTS, 'spot'] as const).every((part) => one?.[part] === clean[part])
 }
-/** The element with its words in quotes. */
-export const claimText = ({ tag, text }: Claim): string => (text ? `${tag} "${text}"` : tag)
+/** The element with its words, all for one pair of quotes: its name can be any word too. Null for an empty place. */
+export const claimText = ({ tag, text }: Claim): string | null =>
+  ALL.includes(tag) ? null : text ? `${tag}: ${text}` : tag
 
 const isText = (value: unknown): value is string => typeof value === 'string'
 const isSize = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0
