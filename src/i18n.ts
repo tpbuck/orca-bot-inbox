@@ -1567,7 +1567,7 @@ const fr: Strings = {
     notNudged: (item, why) => `${item} : pas de relance : ${why}`,
     chatNotOpened: (item, line) => `${item} : ${line}`,
     keyKept: (from, now, isOver) =>
-      `${isOver ? `${from} a été fermé. Vous êtes maintenant sur ${now}` : `Vous êtes maintenant sur ${now}, et non plus sur ${from}`} : appuyez sur J ou Tab, ou cliquez, avant de répondre.`
+      `${isOver ? `${from} est close. Tu es sur ${now}` : `Tu es sur ${now}, plus sur ${from}`} : J, Tab ou un clic avant de répondre.`
   },
   whose: {
     leads: {
@@ -1845,7 +1845,7 @@ const fr: Strings = {
     undo: 'Annuler',
     undoTitle: (reply) => `Annuler l'envoi de « ${reply} » (4 s)`,
     sendingNow: 'Envoi en cours',
-    keyboardWent: (over, now) => `${over === null ? '' : `${over} a été fermé. `}Le clavier est maintenant sur ${now}.`,
+    keyboardWent: (over, now) => `${over === null ? '' : `${over} est close. `}Le clavier est maintenant sur ${now}.`,
     sentHere: 'Envoyée',
     sentShort: (bot) => `Envoyée à ${bot}`,
     replyTip: (reply, bot) => `Répondre « ${reply} » à ${bot}`,
