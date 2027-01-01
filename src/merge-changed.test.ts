@@ -14,8 +14,8 @@ import {
   showsItem,
   startWorker,
   stopWorker,
-  viewsPr,
-  VIEWS_PR
+  VIEWS_PR,
+  viewsPr
 } from './stand-in-worker'
 
 const BOT = 'Garden Builder'
