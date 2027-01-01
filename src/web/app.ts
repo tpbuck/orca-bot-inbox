@@ -12,6 +12,7 @@ import { failedChecks } from '../factory'
 import { plainText } from '../detail'
 import { Detail, type EvidenceHere, type MergeActions, type QuickState } from './card-view'
 import {
+  afterMerge,
   asksOn,
   begun,
   carried,
@@ -969,7 +970,7 @@ export function App() {
       stopAnswering(item)
       setAnswering((list) => [...list, itemKey(item)])
       goOnLater(item)
-      changeDraft(item, (draft) => unsentWords(draft, [], Date.now()))
+      changeDraft(item, (draft) => (draft ? afterMerge(draft, Date.now()) : null))
       void goOnAfter(item)
     } finally {
       mergingNow.current.delete(key)

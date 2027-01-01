@@ -11,6 +11,7 @@ export const givingWay = <Part>(parts: readonly Part[], stays: (part: Part) => b
 const LABELS = '.whose-said'
 const LEFT_OUT = 'data-left-out'
 const MORE = 'data-more'
+const TIGHT = 'data-tight'
 
 /** Whether all that is shown of it stands on its one line. */
 function fits(label: Element): boolean {
@@ -27,6 +28,7 @@ function cutLabels(): void {
   for (const label of labels) {
     if (!label.querySelector(`[${MORE}]`)) continue
     label.querySelector('.whose-more')!.removeAttribute(MORE)
+    label.removeAttribute(TIGHT)
     for (const part of [...label.querySelectorAll('.whose-part')]) part.removeAttribute(LEFT_OUT)
   }
   // all are measured before any is changed
@@ -37,6 +39,8 @@ function cutLabels(): void {
       part.setAttribute(LEFT_OUT, '')
       if (fits(label)) break
     }
+    // not even the first has room with the sign behind it: it is cut, the sign is not
+    if (!fits(label)) label.setAttribute(TIGHT, '')
   }
 }
 

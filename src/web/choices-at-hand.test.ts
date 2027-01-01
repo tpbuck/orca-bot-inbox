@@ -3,7 +3,7 @@
 import { assert, test } from 'orca/testing'
 import type { BotItem, ThreadChange } from '../protocol'
 import type { MountedNode } from './mounted'
-import { ask, inEnglish, panel, pin, type Panel } from './whole-panel'
+import { ask, BOT, inEnglish, panel, pin, type Panel } from './whole-panel'
 
 const LATER = Date.now() + 60_000
 /** The changes of the threads the panel asked for. */
@@ -12,7 +12,7 @@ const snoozes = ({ asked }: Panel) => asked.filter(({ name }) => name === 'item.
 const openKeys = ({ root }: Panel) => root.all('li.expanded').map((one) => one.attributes.id)
 const four = [1, 2, 3, 4].map((number) => ask(number))
 
-const choosing = (what: string, pins: ThreadChange[], opens: string, check: (on: Panel) => Promise<void>) =>
+const choosing = (what: string, pins: ThreadChange[], opens: string | null, check: (on: Panel) => Promise<void>) =>
   test(
     what,
     inEnglish(() =>
@@ -20,7 +20,7 @@ const choosing = (what: string, pins: ThreadChange[], opens: string, check: (on:
         four,
         pins,
         async (on) => {
-          await on.press(opens)
+          if (opens) await on.press(opens)
           await on.settle(200)
           await check(on)
         },
@@ -61,6 +61,39 @@ choosing('a day to snooze until is not the one that slid under the resting point
     on,
     (at) => on.root.all('.menu button')[at]!,
     () => snoozes(on)
+  )
+)
+
+for (const [label, pins] of [
+  ['Pin as a new thread', [pin(1), pin(2), pin(3)]],
+  ['Add to a thread', [pin(1), pin(2)]]
+] as const)
+  choosing(`"${label}" opens its choices only where the pointer was moved on it`, [...pins], null, (on) =>
+    onlyAimed(
+      on,
+      (at) => on.button(at ? label : 'Snooze until…')!,
+      () => on.root.all('.chooser').length
+    )
+  )
+
+test(
+  'an item is taken out of its thread only where the pointer was moved on its own button',
+  inEnglish(() =>
+    panel(
+      four.slice(0, 3),
+      [pin(1), ...[2, 3].map((number): ThreadChange => ({ do: 'add', thread: 't0-0', bot: BOT, number }))],
+      async (on) => {
+        await on.press('Edit thread Item 1')
+        await onlyAimed(
+          on,
+          (at) => on.button(`Take Item ${at + 2} out of this thread`)!,
+          () => changes(on).length
+        )
+      },
+      {},
+      {},
+      { opened: 1 }
+    )
   )
 )
 

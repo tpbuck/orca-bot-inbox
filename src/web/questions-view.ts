@@ -67,8 +67,8 @@ export function Questions({
   leaving: readonly Answer[]
   /** They can't be taken back any more. */
   sending: boolean
-  /** The bot asks something else since: nothing more is sent to these. */
-  replaced: boolean
+  /** That the bot asks something else since, as the card says it: nothing more is sent to these. */
+  replaced: string | null
   /** A merge of the item runs: what is picked meanwhile stays here, as it would reach the bot after it was told of the merge. */
   resting: boolean
   /** A press on a merge button is the one to make: no reply is recommended beside it. */
@@ -274,7 +274,7 @@ export function Questions({
         ? html`<p class="muted small one-note">${strings.oneForAll(item.bot, asks.length)}</p>`
         : null
     }
-    <${Why} item=${item} detail=${whole} newer=${replaced} onFile=${onFile} />
+    <${Why} item=${item} detail=${whole} newer=${replaced !== null} onFile=${onFile} />
     ${
       !detail.parts && detail.pictures.length
         ? html`<${SmallPictures}
@@ -539,13 +539,13 @@ export function Questions({
           }
         </p>
       </div>`
-    : html`<div class="send-bar" key="bar" id=${`send-${itemKey(item)}`}>
+    : html`<div class=${`send-bar${replaced ? ' stale' : ''}`} key="bar" id=${`send-${itemKey(item)}`}>
         <p role="status">
           <b
             >${toSend.length ? strings.pickedCount(toSend.length) : left ? (sent.length ? strings.sentCount(sent.length, of) : strings.nothing) : strings.allSent(of)}</b
           >
           <span
-            >${toSend.length || (sent.length && left) ? (left ? staying : strings.canChange) : left ? strings.howToSend : strings.canChangeSent}</span
+            >${/* the notice above the boxes may be out of sight */ replaced ?? (toSend.length || (sent.length && left) ? (left ? staying : strings.canChange) : left ? strings.howToSend : strings.canChangeSent)}</span
           >
         </p>
         ${
@@ -553,7 +553,7 @@ export function Questions({
             ? html`<button
                 class="answer send"
                 data-aimed="send"
-                disabled=${!toSend.length || replaced || resting}
+                disabled=${!toSend.length || replaced !== null || resting}
                 onClick=${send}
               >
                 ${toSend.length ? strings.send(toSend.length, toSend.length + left) : strings.sendNone}

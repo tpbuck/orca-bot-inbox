@@ -377,6 +377,17 @@ function unsentOf(draft: Draft, given: BotItem['yourAnswer']): Draft | null {
 }
 
 /**
+ * What is left of a draft once a merge has answered its question: words of the person's own, which no answer took. They
+ * are of that question alone, and not for one asked later in the same words.
+ */
+export function afterMerge(draft: Draft, at: number): Draft | null {
+  const name = Object.keys({ ...draft.typed, ...draft.held })[0]!
+  const words = looseWords(draft, []).join('\n')
+  // kept as if begun after the answer, so that it stays
+  return words ? { ...startDraft(null, [], Math.max(draft.at, at + 1)), typed: { [name]: words }, moved: name } : null
+}
+
+/**
  * The drafts less those of items answered since, or closed as far as their bot was read, and less what was sent; the
  * same object when nothing goes.
  */
@@ -386,6 +397,10 @@ export function stillWanted(drafts: Drafts, board: Pick<Board, 'items' | 'failur
   const next = all.flatMap(([key, draft]): [ItemKey, Draft][] => {
     const item = items.get(key)
     if (!item) return wasRead(board, key.slice(0, key.lastIndexOf('#'))) ? [] : [[key, draft]]
+    if (item.yourAnswer?.merged && item.yourAnswer.asked === draft.question) {
+      const left = afterMerge(draft, item.yourAnswer.at)
+      return left ? [[key, left]] : []
+    }
     // begun since, it is to change the answer that stands
     if (hasYourAnswer(item)) return (item.yourAnswer?.at ?? 0) < draft.at ? [[key, draft]] : []
     const left = unsentOf(draft, item.yourAnswer)

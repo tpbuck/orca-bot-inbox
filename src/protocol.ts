@@ -159,6 +159,8 @@ export type YourAnswer = {
   answers: { question: string; reply: string }[]
   /** Answered long enough ago, and the bot has written nothing on the item since. */
   noReply: boolean
+  /** A merge made from this panel gave it, which no other answer can take back. */
+  merged?: true
 }
 
 /** A pull request linked to an item; Orca fills its state when it has checked it, else only the ref. */

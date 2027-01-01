@@ -121,12 +121,19 @@ html { --head: 50px; scroll-padding-top: var(--head); }
 /* how far the work is, in a quiet outline: only what waits on the person is filled */
 .work { flex: none; padding: 0 6px; border: 1px solid var(--input); border-radius: 4px; font-size: 10.5px; line-height: 16px; color: var(--muted-fg); white-space: nowrap; }
 /* who has to act, at the end of a row: a filled label waits on the person, plain words do not */
-.whose { flex: 0 1 auto; display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; font-size: 12px; line-height: 20px; color: var(--muted-fg); }
+/* it gives way down to a width that still says who in every language, and what it stands in counts on no more than that */
+.whose { flex: 0 1 auto; display: inline-grid; grid-template-columns: minmax(0, max-content); align-items: center; gap: 6px; min-width: 78px; max-width: 100%; font-size: 12px; line-height: 20px; color: var(--muted-fg); }
+.whose.unknown { min-width: 110px; }
+.whose[data-short] { min-width: max-content; }
+.whose:has(> .has-pictures) { grid-template-columns: auto minmax(0, max-content); min-width: 98px; }
 /* one line of whole parts: one without room wraps to a line that is not shown */
 .whose-said { display: flex; flex-wrap: wrap; min-width: 0; max-width: 100%; height: 20px; overflow: hidden; }
 .whose-part { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
 .whose-part[data-left-out] { display: none; }
 .whose-more[data-more]::after { content: '…'; padding-left: 4px; }
+.whose-said[data-tight] { flex-wrap: nowrap; }
+.whose-said[data-tight] > .whose-part { text-overflow: clip; }
+.whose-said[data-tight] > .whose-more { flex: none; }
 .whose.you .whose-said { padding: 0 9px; border-radius: 999px; background: var(--needs); color: #18181b; font-weight: 600; }
 .whose .room { min-width: 0; grid-template-columns: minmax(0, max-content); justify-items: end; }
 .whose .room::after { padding: 0 9px; font-weight: 600; }
@@ -280,6 +287,7 @@ pre.large-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px
 .qb-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
 .act.more { align-self: flex-start; }
 .send-bar { position: sticky; bottom: 8px; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; min-height: 58px; box-sizing: border-box; padding: 10px 13px; border: 1px solid var(--input); border-radius: 10px; background: var(--muted); font-size: 13px; }
+.send-bar.stale { border-color: color-mix(in srgb, var(--needs) 60%, transparent); }
 .send-bar p { flex: 1 1 200px; margin: 0; overflow-wrap: anywhere; }
 .send-bar b { font-weight: 600; }
 .send-bar p > span { display: block; color: var(--muted-fg); font-size: 12px; }
@@ -367,6 +375,8 @@ textarea.own.inline { flex: 1; min-width: 0; min-height: 20px; padding: 0; borde
 .explanation .md { color: var(--muted-fg); }
 .explanation.news .md { color: var(--fg); }
 li.expanded .item:focus-visible { outline-offset: -2px; border-radius: 8px 8px 0 0; }
+/* the head of a card in a thread has no room of its own round its words: the frame stands in that of the card */
+.thread.open .item:focus-visible { outline-offset: 4px; border-radius: 4px; }
 .md > * { margin: 0 0 7px; }
 .md > *:last-child { margin-bottom: 0; }
 .md-h { font-weight: 600; margin-top: 10px; }
@@ -525,16 +535,19 @@ kbd { font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px;
 .thread .rows > li > :not(.item, .act, .small-button, .nudge) { flex: 1 0 100%; min-width: 0; }
 .thread li.expanded { background: none; border-radius: 0; }
 .thread.open .item { padding: 0; }
+/* as wide as its title at least: where that leaves the buttons no room beside it, they take the next line */
+.thread.open .rows > li > .item { min-width: 160px; }
 .thread.open .rows > li > .act { margin: 0; }
-.thread .name { flex: none; max-width: 45%; font-size: 12px; line-height: 19px; }
+/* beside a long label a bot's name gives way last, and the thread's never */
+.thread .name { flex: 0 1 auto; max-width: 45%; font-size: 12px; line-height: 19px; }
 .line-main { flex: 1 1 150px; display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.thread .line-main, .thread .item > .line-name { min-width: 160px; }
 .line-main .also { margin-left: auto; }
 .line-name { flex: 1 1 150px; min-width: 0; font-size: 14px; line-height: 1.4; overflow-wrap: anywhere; }
 .thread.open .line-name { font-weight: 600; }
 .thread.closed .line-name { color: var(--muted-fg); }
-.thread .item > .whose, .thread > .line > .whose { max-width: 52%; }
-/* the name beside it wraps before its words are cut; only a bot's own note gives way */
-.thread .item > .whose:not(.else), .thread > .line > .whose:not(.else) { flex-shrink: 0; }
+/* the title beside it wraps first, then the label gives way, long before the name of the bot */
+.thread .item > .whose, .thread > .line > .whose { flex-shrink: 10000; max-width: 52%; }
 .thread .detail { max-width: none; margin-top: 12px; padding: 0; }
 .thread .stallbar { margin: 8px 0 0; padding: 0; font-size: 12px; }
 .from { margin: 0; font-size: 12px; color: var(--muted-fg); overflow-wrap: anywhere; }
@@ -548,9 +561,9 @@ kbd { font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px;
 .thread-name:focus-visible, .older:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 /* a room of its own, as wide whatever the label says: the name beside it never wraps anew, which would move the card under it */
 .head-end { flex: 0 0 56%; display: inline-flex; align-items: center; justify-content: flex-end; gap: 14px; box-sizing: border-box; min-width: 0; }
-.thread-facts { flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; font-size: 12px; color: var(--muted-fg); }
-.thread-bots { display: inline-flex; flex-wrap: wrap; gap: 6px; }
-.thread-facts .name { max-width: none; }
+.thread-facts { flex: 1 0 100%; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; font-size: 12px; color: var(--muted-fg); }
+.thread-bots { display: inline-flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.thread-facts .name { max-width: 100%; }
 /* on the paper of a sheet, to read as well as there */
 .thread-facts .name, .thread-items .name { background: color-mix(in srgb, var(--hue) 16%, var(--surface)); }
 .bar { display: inline-block; width: 64px; height: 5px; border-radius: 3px; background: color-mix(in srgb, var(--fg) 20%, transparent); overflow: hidden; }
@@ -558,17 +571,20 @@ kbd { font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px;
 .parts .rows > li { margin-top: 12px; padding: 14px; border: 1px solid var(--input); border-radius: 9px; background: var(--surface); }
 .parts .thread-head > .edit-thread { margin: 6px 0 0; background: var(--surface); }
 /* over the end of the card, or of what can be seen of it: it comes and goes, and nothing moves for it */
-/* every item of the thread in one line, or in two on a narrow panel */
+/* every item of the thread in one line, or in two on a narrow panel. They share the columns of the numbers and the bots; each divides the rest between its own title and label, so that a long label takes nothing from the other lines */
 .thread-items { margin-top: 14px; font-size: 13px; }
 .thread-items h4, .thread-items .part { margin: 0; font-size: 12px; font-weight: 600; }
 .thread-items h4 span, .thread-items .part span { margin-left: 3px; font-weight: 400; color: var(--muted-fg); }
-.thread-items ul { list-style: none; margin: 6px -8px 0; padding: 0; display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; column-gap: 9px; }
-.thread-items ul.bots-named { grid-template-columns: auto auto minmax(0, 1fr) auto auto; }
+.thread-items ul { list-style: none; margin: 6px -8px 0; padding: 0; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 9px; }
+.thread-items ul.bots-named { grid-template-columns: auto fit-content(150px) minmax(316px, 1fr) auto; column-gap: 8px; }
 .thread-items li { position: relative; display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: baseline; padding: 6px 8px; border-radius: 7px; line-height: 1.4; }
-.thread-items li:has(> .item-link):hover { background: var(--hover); }
-.thread-items .name { justify-self: start; max-width: 150px; font-size: 11px; line-height: 18px; }
-.thread-items .item-name { min-width: 0; overflow-wrap: anywhere; }
-.thread-items .item-link { min-width: 0; text-decoration: none; font-size: 13px; }
+.entry { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.entry > :is(.item-link, .item-name) { flex: 1 1 0; min-width: 160px; }
+.entry > :is(.turn, .row-end) { flex: 0 1 auto; max-width: 60%; }
+.thread-items li:has(.item-link):hover { background: var(--hover); }
+.thread-items .name { justify-self: start; max-width: 100%; font-size: 11px; line-height: 18px; }
+.thread-items .item-name { overflow-wrap: anywhere; }
+.thread-items .item-link { text-decoration: none; font-size: 13px; }
 /* the whole line is the press, less its number, there to copy, and the way out */
 .thread-items .item-link::after { content: ''; position: absolute; inset: 0; border-radius: 7px; }
 .thread-items .item-link:focus-visible { outline: none; }
@@ -576,13 +592,13 @@ kbd { font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px;
 .thread-items .number, .thread-items li > .link:not(.item-link) { position: relative; z-index: 1; }
 .thread-items li > .link:not(.item-link) { padding: 0; font-size: 12px; }
 .thread-items :is(.turn, .row-end) { justify-self: end; text-align: right; }
-.row-end { display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; }
+.row-end { display: inline-flex; align-items: center; gap: 8px; }
 .row-end .nudge { position: relative; z-index: 1; flex: none; }
 .thread-items .row-arrow { align-self: center; min-width: 12px; color: var(--muted-fg); }
 .thread-items .here { background: color-mix(in srgb, var(--fg) 8%, transparent); }
 .thread-items .here .item-name { font-weight: 600; }
 .thread-items .here .turn { color: var(--fg); }
-.thread-items .over > .item-name, .thread-items .over .turn { color: var(--muted-fg); }
+.thread-items .over .item-name, .thread-items .over .turn { color: var(--muted-fg); }
 .thread-items .part { display: block; padding: 10px 8px 3px; color: var(--muted-fg); }
 .older { display: inline-flex; align-items: center; gap: 5px; min-height: 24px; margin-top: 4px; padding: 0; border: 0; border-radius: 3px; background: none; font-size: 12px; color: var(--muted-fg); cursor: pointer; }
 .older:hover { color: var(--fg); }
@@ -660,7 +676,7 @@ kbd { font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px;
 .pile-rows .unread { align-self: start; margin-top: 6px; }
 .pile-rows .name { grid-column: 3; justify-self: start; max-width: 150px; font-size: 11px; line-height: 18px; }
 .pile-rows .top { display: contents; }
-.pile-rows .when { grid-area: 1 / 4; justify-self: end; display: inline-flex; align-items: baseline; gap: 9px; min-width: 0; max-width: 100%; font-size: 12px; color: var(--muted-fg); white-space: nowrap; }
+.pile-rows .when { grid-area: 1 / 4; justify-self: end; display: inline-flex; align-items: baseline; gap: 9px; max-width: 100%; font-size: 12px; color: var(--muted-fg); white-space: nowrap; }
 .pile-rows .age { flex: none; min-width: 24px; text-align: right; }
 .pile-rows .row-arrow { grid-area: 1 / 5; align-self: start; display: inline-flex; align-items: center; justify-content: center; height: 18px; color: var(--muted-fg); transition: transform .12s; }
 .pile-rows .under.need { color: var(--waiting-ink); }
@@ -727,17 +743,32 @@ li:hover:not([data-at-hand]) > .line-acts > .icon-button:not(:focus-visible)::af
   .wide .evidence:has(> .open-file) { height: calc(100vh - 72px); }
   .wide .ev-head { flex: none; }
   .wide .ev-body { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
-  .pile-rows { display: grid; grid-template-columns: 12px auto auto minmax(0, 1fr) auto 12px; column-gap: 9px; }
+  .pile-rows { display: grid; grid-template-columns: 12px auto fit-content(150px) minmax(288px, 1fr) auto 12px; column-gap: 8px; }
   .pile-rows > .part { grid-column: 1 / -1; }
   .pile-rows > li:not(.part), .pile-rows .item { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; }
   .pile-rows > li > .machine-stall { grid-column: 1 / -1; }
+  ul.pile-rows .name { max-width: 100%; }
   ul.pile-rows .top { grid-column: 4 / 6; display: flex; align-items: baseline; gap: 9px; min-width: 0; }
-  .pile-rows .item .title { flex: 1 1 0; }
+  .pile-rows .item .title { flex: 1 1 0; min-width: 160px; }
   .pile-rows .under { grid-column: 4 / -1; }
-  .pile-rows .when { flex: none; max-width: 60%; }
+  .pile-rows .when { flex: 0 1 auto; max-width: 60%; }
   .pile-rows .row-arrow { grid-column: 6; }
   .pile-rows :is(.detail, .stallbar) { grid-column: 2 / -1; margin: 0; padding: 4px 8px 12px 0; }
   .pile-rows > li > .chooser { grid-column: 2 / -1; }
+}
+@media (min-width: 1000px) and (max-width: 1333px) {
+  /* a usual name is whole, and one much longer leaves the label its words */
+  .thread .item > .name, .thread > .line > .name { max-width: 130px; }
+}
+/* nor has the head of an open item room for its bot, its badge and its label beside the title */
+@media (min-width: 1000px) and (max-width: 1159px) {
+  .thread.open .item { flex-wrap: wrap; }
+  .thread.open .item > :is(.line-main, .line-name) { order: 1; flex: 1 0 100%; }
+  /* nor a row of a thread being edited, with its button to take it out */
+  .edit-thread .thread-items ul.bots-named { grid-template-columns: auto fit-content(150px) minmax(160px, 1fr) auto; }
+  .edit-thread .bots-named .entry { flex-wrap: wrap; }
+  .edit-thread .bots-named .entry > :is(.item-link, .item-name) { order: 1; flex: 1 0 100%; }
+  .edit-thread .bots-named .entry > :is(.turn, .row-end) { max-width: 100%; margin-left: auto; }
 }
 /* too narrow for a name and a label side by side: each has a line */
 @media (max-width: 1333px) {
@@ -758,8 +789,11 @@ li:hover:not([data-at-hand]) > .line-acts > .icon-button:not(:focus-visible)::af
   .parts > .rows:last-child > li { border-bottom: 0; border-radius: 0 0 9px 9px; }
   .parts .item { flex-wrap: wrap; }
   .parts .item .line-name { order: 1; flex: 1 0 100%; white-space: normal; }
-  .thread-items ul.bots-named li { grid-template-columns: auto auto minmax(0, 1fr) auto; column-gap: 8px; }
+  .thread-items ul.bots-named li { grid-template-columns: auto minmax(44px, 1fr) fit-content(60%) auto; column-gap: 8px; }
+  .bots-named .name { max-width: min(150px, 100%); }
   .thread-items ul.bots-named { display: block; }
+  .bots-named .entry { display: contents; }
+  .bots-named .entry > * { max-width: 100%; }
   .bots-named :is(.turn, .row-end) { grid-area: 1 / 3; }
   .bots-named .row-arrow, .bots-named li > .link:not(.item-link) { grid-area: 1 / 4; }
   .bots-named .item-link, .bots-named .item-name { grid-area: 2 / 2 / 3 / 5; }
@@ -799,6 +833,14 @@ li:hover:not([data-at-hand]) > .line-acts > .icon-button:not(:focus-visible)::af
   .said { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 11px; line-height: 14px; white-space: normal; overflow-wrap: anywhere; }
   .filter-hides { flex-wrap: wrap; }
   .filter-hides > span:first-child { flex: 1 0 100%; }
+  /* the lines of a thread of one bot too: its number and who has to act, then the title */
+  .thread-items ul:not(.bots-named) { display: block; }
+  .thread-items .entry { display: contents; }
+  .thread-items .entry > * { max-width: 100%; }
+  .thread-items ul:not(.bots-named) li:not(.part) { grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 8px; }
+  .thread-items ul:not(.bots-named) :is(.turn, .row-end) { grid-area: 1 / 2; }
+  .thread-items ul:not(.bots-named) :is(.row-arrow, li > .link:not(.item-link)) { grid-area: 1 / 3; }
+  .thread-items ul:not(.bots-named) :is(.item-link, .item-name) { grid-area: 2 / 2 / 3 / 4; }
 }
 @media (max-width: 460px) {
   .thread.open { padding: 10px 10px; }

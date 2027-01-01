@@ -182,3 +182,79 @@ test('the label in the head of an open thread has a room that does not go by its
   assert.match(block('.head-end'), /flex: 0 0 \d+%;/)
   assert.ok(STYLES.includes('.thread-head h3, .thread-head > .head-end { flex: 1 0 100%; }'), 'or a line of its own')
 })
+
+/** The declarations of a rule at the start of a line, or in the wide panel's part. */
+const wideRule = (selector: string) => {
+  const at = wide.indexOf(`\n  ${selector} {`)
+  return at < 0 ? '' : wide.slice(at, wide.indexOf('}', at))
+}
+
+test('a title keeps a width to read it in beside a label of any length, which gives way', () => {
+  // in an open thread each row divides its own width: in a column they share, the longest label takes the room of every title
+  for (const list of ['.thread-items ul', '.thread-items ul.bots-named'])
+    assert.match(
+      block(list),
+      /grid-template-columns: auto (fit-content\(150px\) )?minmax\((0|316px), 1fr\) auto;/,
+      list
+    )
+  assert.match(block('.entry > :is(.item-link, .item-name)'), /flex: 1 1 0; min-width: 1[4-9]\dpx/)
+  assert.match(block('.entry > :is(.turn, .row-end)'), /flex: 0 1 auto/)
+  assert.match(
+    block('.thread .line-main, .thread .item > .line-name'),
+    /min-width: 1[4-9]\dpx/,
+    'its row and its open item'
+  )
+  assert.match(block('.thread .name'), /flex: 0 1 auto/, "and a bot's long name gives way there too")
+  assert.match(wideRule('.pile-rows .item .title'), /min-width: 1[4-9]\dpx/, 'the list of all items')
+  assert.match(wideRule('.pile-rows .when'), /flex: 0 1 auto/)
+  // the bots have one column, whose longest name leaves that room
+  assert.match(
+    wideRule('.pile-rows'),
+    /grid-template-columns: 12px auto fit-content\(150px\) minmax\(288px, 1fr\) auto 12px/
+  )
+})
+
+test('a label gives way before the name of the bot, down to where it still says who has to act', () => {
+  const shrink = (rule: string) =>
+    Number(/flex: 0 (\d+) auto|flex-shrink: (\d+)/.exec(block(rule))?.slice(1).find(Boolean))
+  const label = '.thread .item > .whose, .thread > .line > .whose'
+  // a part of a pixel off a name already costs it a letter
+  assert.ok(shrink(label) >= 10_000 * shrink('.thread .name'), 'the label first, whoever it names')
+  assert.ok(!/\.whose:not\(\.else\)/.test(STYLES), 'no label is kept whole at the cost of a name')
+  // `À toi : …` and `내 차례: …` in their filled label, and the longest of the quiet ones, take that much
+  assert.match(block('.whose'), /min-width: 78px/)
+  assert.match(block('.whose.unknown'), /min-width: 110px/)
+  assert.match(block('.whose[data-short]'), /min-width: max-content/)
+  assert.match(
+    STYLES,
+    /\(max-width: 1159px\) \{\n  \.thread\.open \.item \{ flex-wrap: wrap; \}\n[^\n]*order: 1; flex: 1 0 100%;/,
+    'the title of an open item has its own line where there is no room for both'
+  )
+  const editing = STYLES.slice(STYLES.indexOf('\n  .edit-thread .thread-items ul.bots-named {'))
+  assert.match(
+    editing,
+    /^\n[^\n]*fit-content\(150px\) minmax\(160px, 1fr\) auto; \}\n  \.edit-thread \.bots-named \.entry \{ flex-wrap: wrap; \}\n[^\n]*order: 1; flex: 1 0 100%; \}/,
+    'and so has each title while its thread is edited, where a button to take it out stands beside it'
+  )
+  // what holds a label is never less wide than it and the button beside it
+  for (const rule of ['.row-end', '.pile-rows .when']) assert.ok(!/min-width: 0/.test(block(rule)), rule)
+  assert.match(block('.whose'), /grid-template-columns: minmax\(0, max-content\)/)
+})
+
+test('the title of an open card never sticks out under its buttons: they take the next line', () => {
+  assert.match(block('.thread.open .rows > li > .item'), /min-width: 160px/)
+})
+
+test("a bot's name gives way too, and never stands under the words beside it or past the card", () => {
+  assert.match(block('.thread-items .name'), /max-width: 100%/)
+  assert.match(block('.thread-facts .name'), /max-width: 100%/)
+})
+
+test('under 600 px a list in an open thread has two lines for an item: a title and a label have no room in one', () => {
+  const narrow = STYLES.slice(STYLES.indexOf('@media (max-width: 599px)'))
+  assert.match(narrow, /\.thread-items ul:not\(\.bots-named\) :is\(\.item-link, \.item-name\) \{ grid-area: 2 \/ /)
+})
+
+test('the frame of the keyboard goes round the head of a card, clear of its words', () => {
+  assert.match(block('.thread.open .item:focus-visible'), /outline-offset: [3-5]px/)
+})

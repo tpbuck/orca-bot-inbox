@@ -487,7 +487,8 @@ export function withAnswers(board: Board, answered: Answered, now: number): Boar
       at: sent.at,
       asked: sent.question,
       answers: sent.answers,
-      noReply: item.activityAt <= sent.at && until(item.bot) - sent.at >= NO_REPLY_AFTER
+      noReply: item.activityAt <= sent.at && until(item.bot) - sent.at >= NO_REPLY_AFTER,
+      ...(sent.merged ? { merged: sent.merged } : {})
     }
     const asks = item.status === 'needs_you' ? asksOf(item).map(clean) : []
     if (item.status !== 'needs_you' || item.questionId === null || sent.question !== item.questionId)

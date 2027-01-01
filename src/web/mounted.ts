@@ -101,14 +101,16 @@ export class MountedNode {
   matches(selector: string): boolean {
     return selector.split(', ').some((one) => {
       const parts = one.split(/ (?![^[]*\])/)
-      const last = [...parts.pop()!.matchAll(/^[\w-]+|\.([\w-]+)|\[([\w-]+)(?:="([^"]*)")?\]/g)]
-      const own = last.every(([whole, name, attribute, value]) =>
+      const last = [...parts.pop()!.matchAll(/^[\w-]+|\.([\w-]+)|\[([\w-]+)(?:(\^?)="([^"]*)")?\]/g)]
+      const own = last.every(([whole, name, attribute, starts, value]) =>
         name
           ? (this.attributes.class ?? '').split(' ').includes(name)
           : attribute
             ? value === undefined
               ? attribute in this.attributes
-              : this.attributes[attribute] === value
+              : starts
+                ? !!this.attributes[attribute]?.startsWith(value)
+                : this.attributes[attribute] === value
             : this.localName === whole
       )
       return own && (!parts.length || !!this.parentNode?.closest(parts.join(' ')))
