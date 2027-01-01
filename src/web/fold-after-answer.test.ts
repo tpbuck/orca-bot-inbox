@@ -3,22 +3,29 @@
 import { assert, test } from 'orca/testing'
 import type { BotItem } from '../protocol'
 import type { MountedNode } from './mounted'
+import { working } from './on-rows'
 import {
   ask,
   BOT,
+  four,
   inEnglish,
   isOff,
+  isOpen,
   mouse,
+  opened,
+  openRow,
   panel,
+  type Panel,
   pickIn,
   pin,
   repliesSent,
+  replyIn,
+  rowOf,
   sent,
   THREE,
   three,
-  words,
-  type Panel,
-  type World
+  undos,
+  words
 } from './whole-panel'
 
 /** The time to take an answer back, and for which its row says that it was sent. */
@@ -30,14 +37,7 @@ const PLAN = () => ({
 /** Longer than a press or a key too many is kept from what came under it. */
 const A_MOMENT = 1_000
 
-const four = () => [1, 2, 3, 4].map((number) => ask(number))
 const focused = () => document.activeElement as unknown as MountedNode
-const isOpen = ({ root }: Panel) => root.all('li.expanded').length > 0
-const openRow = ({ root }: Panel) => root.all('li.expanded button.item')[0]?.attributes['data-key'] ?? null
-const rowOf = ({ root }: Panel, number: number) => root.querySelector(`button.item[data-key="${BOT}#${number}"]`)!
-const undos = ({ root }: Panel) => root.all('button.row-undo')
-const replyIn = ({ root }: Panel, label: string) =>
-  root.all('li.expanded button.reply').find((one) => one.all('.label')[0]?.text === label)!
 const own = ({ root }: Panel) => root.all('li.expanded textarea.own')[0]!
 const useOwn = ({ root }: Panel) => root.all('li.expanded [data-aimed="own"]')[0]!
 const announced = ({ root }: Panel) => words(root, '.told .said')
@@ -55,9 +55,6 @@ const enter = async (here: Panel, button = focused(), repeat = false) => {
   if (!kept) button.send('click', { detail: 0 })
   await here.settle()
 }
-const opened = (check: (here: Panel) => Promise<void>, world: World = {}, items: BotItem[] = four(), pinned = false) =>
-  inEnglish(() => panel(items, pinned ? [pin(1)] : [], check, {}, {}, { opened: 1, ...world }))
-
 const WAYS: [string, string, (here: Panel) => Promise<void>][] = [
   ['the mouse', 'No', (here) => mouse(here, replyIn(here, 'No'))],
   [
@@ -227,18 +224,6 @@ for (const [what, find] of [
       assert.deepEqual(repliesSent(here.asked), [['No']])
     })
   )
-
-test(
-  'a hand that trembles on to another row between two quick presses opens nothing; a moment later it does',
-  opened(async (here) => {
-    await mouse(here, replyIn(here, 'No'))
-    await here.pressAt(rowOf(here, 2), { by: 10 })
-    assert.equal(isOpen(here), false)
-    await here.pass(A_MOMENT)
-    await here.pressAt(rowOf(here, 2), { by: 10 })
-    assert.equal(openRow(here), `${BOT}#2`)
-  })
-)
 
 test(
   'a board read while the answer leaves takes nothing from the card that Undo opens',
@@ -616,3 +601,150 @@ for (const by of ['mouse', 'key', 'digit with the keyboard on nothing'])
       assert.equal(page.scrollTop, at, 'and nothing moves as the answer leaves')
     })
   )
+
+const threadRow = ({ root }: Panel) => root.all('.threads button.item')[0]!
+test(
+  'the folded row of a thread says that the answer leaves while its Undo is there, then what else waits in it',
+  inEnglish(async () => {
+    for (const width of [380, 1585])
+      await panel(
+        [ask(1), ask(2), ask(3)],
+        [pin(1), ...[2, 3].map((number) => ({ do: 'add' as const, thread: 't0-0', bot: BOT, number }))],
+        async (here) => {
+          await mouse(here, replyIn(here, 'No'))
+          assert.equal(undos(here).length, 1)
+          assert.match(threadRow(here).text, /^item 1\D.*Bot: gets your answer in a few seconds/)
+          assert.ok(!threadRow(here).text.includes('You:'))
+          await mouse(here, undos(here)[0]!)
+          await here.settle(200)
+          assert.match(here.root.all('.thread-head')[0]!.text, /You: 3 questions/, 'taken back, all three wait')
+          await mouse(here, replyIn(here, 'No'))
+          await here.settle(LEAVES)
+          await here.change([ask(1, working), ask(2), ask(3)])
+          assert.equal(undos(here).length, 0)
+          assert.match(threadRow(here).text, /You: 2 questions/)
+        },
+        {},
+        {},
+        { width, opened: 1 }
+      )
+  })
+)
+
+test(
+  'opened again while its answer leaves, the thread says what else waits in it',
+  inEnglish(() =>
+    panel(
+      [ask(1), ask(2)],
+      [pin(1), { do: 'add', thread: 't0-0', bot: BOT, number: 2 }],
+      async (here) => {
+        await mouse(here, replyIn(here, 'No'))
+        await here.pass(A_MOMENT)
+        await here.pressAt(threadRow(here))
+        assert.ok(isOpen(here))
+        assert.match(here.root.all('.thread-head')[0]!.text, /You: question/)
+      },
+      {},
+      {},
+      { opened: 1 }
+    )
+  )
+)
+
+for (const pinned of [false, true])
+  test(
+    `the row keeps the question that was answered until the answer left or failed${pinned ? ', pinned' : ''}`,
+    inEnglish(async () => {
+      for (const refusal of [null, 'It asks something else now.']) {
+        let question = 'Ask 1?'
+        await opened(
+          async (here) => {
+            const row = () => rowOf(here, 1)
+            const tip = () => row().attributes.title!
+            await mouse(here, replyIn(here, 'No'))
+            question = 'Plant now?'
+            await here.change([
+              ask(1, { question, questionId: 'q1b', quickReply: null, moreQuestions: 2 }),
+              ...four().slice(1)
+            ])
+            assert.match(row().text, /gets your answer/)
+            assert.match(tip(), /Ask 1\?/)
+            assert.ok(!/Plant now|more question|New:/.test(row().text + tip()))
+            if (!pinned) assert.match(row().text, /Ask 1\?/)
+            assert.equal(row().all('.unread.on').length, 0, 'no mark of news beside it')
+            await here.settle(LEAVES)
+            assert.ok(!/gets your answer|Ask 1\?/.test(row().text + tip()))
+            assert.match(tip(), /Plant now\?/)
+            if (!pinned && !refusal) assert.match(row().text, /Plant now\?/)
+          },
+          { refuses: () => refusal },
+          four(),
+          pinned
+        )()
+      }
+    })
+  )
+
+test(
+  'Undo after the bot asked something else: the row has the new question at once',
+  opened(async (here) => {
+    await mouse(here, replyIn(here, 'No'))
+    await here.change([ask(1, { question: 'Plant now?', questionId: 'q1b', quickReply: null }), ...four().slice(1)])
+    await mouse(here, undos(here)[0]!)
+    assert.match(rowOf(here, 1).attributes.title!, /Plant now\?/)
+  })
+)
+
+test(
+  'the row keeps that question while the answer is being sent, with no mark of news; opened again, it has the new one',
+  inEnglish(async () => {
+    let isThere = () => {}
+    const answersTake = new Promise<void>((done) => (isThere = done))
+    await opened(
+      async (here) => {
+        const tip = () => rowOf(here, 1).attributes.title!
+        const news = () => rowOf(here, 1).all('.unread.on').length
+        await mouse(here, replyIn(here, 'No'))
+        await here.change([ask(1, { question: 'Plant now?', questionId: 'q1b', quickReply: null }), ...four().slice(1)])
+        await here.pass(A_MOMENT)
+        await here.pressAt(rowOf(here, 1))
+        assert.match(tip(), /Plant now\?/, 'an open card')
+        await here.pressAt(rowOf(here, 1))
+        assert.match(tip(), /Ask 1\?/)
+        await here.settle(LEAVES)
+        assert.equal(sent(here.asked).length, 1)
+        assert.match(tip(), /Ask 1\?/, 'on its way')
+        isThere()
+        await here.settle(200)
+        assert.match(tip(), /Plant now\?/)
+        await here.change([ask(1, { question: 'Dig now?', questionId: 'q1c', quickReply: null }), ...four().slice(1)])
+        assert.equal(news(), 1, 'a new question is marked')
+      },
+      { answersTake }
+    )()
+  })
+)
+
+test(
+  'the folded row of a thread says so too while the answer is being sent, however long that takes',
+  inEnglish(async () => {
+    let isThere = () => {}
+    const answersTake = new Promise<void>((done) => (isThere = done))
+    await panel(
+      [ask(1), ask(2)],
+      [pin(1), { do: 'add', thread: 't0-0', bot: BOT, number: 2 }],
+      async (here) => {
+        await mouse(here, replyIn(here, 'No'))
+        await here.settle(LEAVES)
+        assert.equal(undos(here).length, 0)
+        assert.match(threadRow(here).text, /^item 1\D.*Bot: gets your answer in a few seconds/)
+        isThere()
+        await here.change([ask(1, working), ask(2)])
+        assert.match(threadRow(here).text, /^item 2\D.*You: question/)
+      },
+      {},
+      {},
+      { opened: 1, answersTake }
+    )
+  })
+)

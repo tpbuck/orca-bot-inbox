@@ -112,6 +112,8 @@ const SAID_MS = 6_000
 const FIRST_READ_RETRIES = 3
 const RETRY_AFTER_MS = 3_000
 
+const rowId = (item: BotItem) => `item-${itemKey(item)}`
+
 export function Row({
   item,
   thread = null,
@@ -132,6 +134,7 @@ export function Row({
   quick,
   unsent,
   answers,
+  answeredAs,
   onToggle,
   onOpenChat,
   onSnooze,
@@ -175,6 +178,8 @@ export function Row({
   /** That an answer given to it did not leave, and why. */
   unsent: string | null
   answers: Answer[] | undefined
+  /** The item as it was answered, while the answer is on its way and its bot asks something else: the row says that. */
+  answeredAs: BotItem | null
   onToggle: (event: MouseEvent) => void
   onOpenChat: () => void
   onSnooze: (until: number | null) => void
@@ -194,8 +199,9 @@ export function Row({
 }) {
   // open in a thread of several, or of another name, it is a sheet on the ground of the thread, under the head of that
   const sheet = thread !== null && expanded && inParts(thread, item)
-  const ask = askOf(item, now)
-  return html`<li id=${`item-${itemKey(item)}`} class=${expanded ? 'expanded' : ''}>
+  const said = (!expanded && answeredAs) || item
+  const ask = askOf(said, now)
+  return html`<li id=${rowId(item)} class=${expanded ? 'expanded' : ''}>
     <button
       class="item"
       data-key=${itemKey(item)}
@@ -203,7 +209,7 @@ export function Row({
       data-order=${order}
       data-aimed=${thread ? undefined : 'open'}
       aria-expanded=${expanded}
-      title=${`${item.number} ${item.title}${ask ? `\n${ask}` : ''}`}
+      title=${`${item.number} ${said.title}${ask ? `\n${ask}` : ''}`}
       onClick=${onToggle}
     >
       ${
@@ -212,9 +218,9 @@ export function Row({
           : thread
             ? html`<${ThreadLine} view=${thread} item=${item} room=${room} label=${label} colors=${colors} />`
             : html`<${ListLine}
-                item=${item}
+                item=${said}
                 group=${group}
-                fresh=${fresh}
+                fresh=${fresh && said === item}
                 expanded=${expanded}
                 unsent=${unsent}
                 failed=${failedChecks(item, quality)}
@@ -267,6 +273,7 @@ type RowActions = {
   quick: (item: BotItem) => QuickState | undefined
   unsent: (item: BotItem) => string | null
   answers: (item: BotItem) => Answer[] | undefined
+  answeredAs: (item: BotItem) => BotItem | null
   onAnswer: (item: BotItem, answers: Answer[], question: string | null) => void
   onUndo: (item: BotItem) => void
   onFold: () => void
@@ -331,6 +338,7 @@ function rowOf(
     quick=${actions.quick(item)}
     unsent=${actions.unsent(item)}
     answers=${actions.answers(item)}
+    answeredAs=${actions.answeredAs(item)}
     onToggle=${thread ? actions.atHand(toggle) : toggle}
     onOpenChat=${() => actions.onOpenChat(item)}
     onSnooze=${(until: number | null) => actions.onSnooze(item, until)}
@@ -385,8 +393,8 @@ function useStored<Value>(
 }
 const NO_DRAFTS: Drafts = {}
 
-/** An answer on its way: the question it is for, and the one the board said was asked when it was given. */
-type Leaving = { state: QuickState; answers: Answer[]; question: string | null; board: string | null }
+/** An answer on its way: the question it is for, and the item as the board had it when it was given. */
+type Leaving = { state: QuickState; answers: Answer[]; question: string | null; item: BotItem }
 
 /** An item's row button, which the keyboard moves between. */
 const rowButton = (item: BotItem) =>
@@ -459,7 +467,7 @@ export function App() {
   const holdCards = useSteadyCards(asked)
   const atHand = useAtHand()
   useAimedPresses()
-  const onePress = useOnePress()
+  const onePress = useOnePress(UNDO_MS)
   /** The new questions of threads out of sight beside an open card, in words. */
   const [asksAway, setAsksAway] = useState<string | null>(null)
   /** Brings the first of them into view. */
@@ -476,8 +484,8 @@ export function App() {
   })
   const oneKey = useSettledKeys(keyboard.isGiven, () => setKeyKept(true))
   /** A press or a key folds or opens a card by an answer or its Undo: twice, it does no more than once. */
-  const onlyOnce = () => {
-    onePress()
+  const onlyOnce = (folded?: BotItem) => {
+    onePress(folded && rowId(folded))
     oneKey()
   }
   const [board, setBoard] = useState<Board | null>(null)
@@ -733,12 +741,12 @@ export function App() {
   const quickOf = (item: BotItem): QuickState | undefined => {
     const leaving = quick[itemKey(item)]
     if (!leaving) return undefined
-    const { state, question, board: asks } = leaving
+    const { state, question } = leaving
     if (state === 'pending' || state === 'sending') return state
     const onBoard = item.answeredAt !== null || (item.questionId === question && isSent(item, leaving.answers))
     if (state === 'sent' && onBoard) return undefined
     const refused = typeof state === 'object' && drafts[itemKey(item)]?.question === question
-    return refused || item.questionId === question || item.questionId === asks ? state : undefined
+    return refused || item.questionId === question || item.questionId === leaving.item.questionId ? state : undefined
   }
   /** The board shows those answers among the ones sent to the questions asked now. */
   const isSent = (item: BotItem, answers: readonly Answer[]) => {
@@ -748,6 +756,12 @@ export function App() {
   const setState = (key: ItemKey, state: QuickState) =>
     setQuick((all) => (all[key] ? { ...all, [key]: { ...all[key], state } } : all))
   const isLeaving = (item: BotItem) => quickOf(item) === 'pending'
+  /** The item as its answer was given, while that is on its way and the bot asks something else; null otherwise. */
+  const answeredAs = (item: BotItem): BotItem | null => {
+    const state = quickOf(item)
+    const was = state === 'pending' || state === 'sending' ? quick[itemKey(item)]!.item : item
+    return was.questionId === item.questionId ? null : was
+  }
   const repliesOf = (answers: readonly Answer[]) => answers.map((answer) => answer.reply).join(', ')
   /** That an answer given to what the item asks did not leave, and why where that is known; null when none is left behind. */
   const unsentOf = (item: BotItem): string | null => {
@@ -819,9 +833,9 @@ export function App() {
         ? { spot: place.spot, details: place.details, file: isOpenHere ? file : null, at: keyboardIn(item) }
         : null
     })
-    onlyOnce()
+    onlyOnce(folds ? item : undefined)
     setAnswering((list) => [...list, key])
-    setQuick((all) => ({ ...all, [key]: { state: 'pending', answers, question, board: item.questionId } }))
+    setQuick((all) => ({ ...all, [key]: { state: 'pending', answers, question, item } }))
     const marked = withNotes ? notes.withAnswer.begin(item, answers, question) : []
     // those on an earlier question stay, and all do where they are not in sight
     const stay = notes.left(key).unsent
@@ -1472,7 +1486,7 @@ export function App() {
     if (focus.open?.length) moveTo({ details: true })
     // with the head of its thread, which stands over it
     setTimeout(() => {
-      const row = document.getElementById(`item-${itemKey(item)}`)
+      const row = document.getElementById(rowId(item))
       ;(row?.closest('.thread') ?? row)?.scrollIntoView({ block: 'start' })
     }, 100)
   }, [focus, board, placeRead])
@@ -1656,7 +1670,11 @@ export function App() {
     }
   }
   const labelOf = (item: BotItem) => itemLabel(item, heldOf(item), now)
-  const labelOfThread = (view: ThreadView) => threadLabel(view, heldOf, now)
+  /** Folded by an answer it says that this one leaves until it has; what else waits in the thread comes back after. */
+  const labelOfThread = (view: ThreadView) => {
+    const item = shownIn(view)
+    return threadLabel(view, heldOf, now, item && !isOpen(item) && heldOf(item).leaving ? item : null)
+  }
   /** The button that nudges the item's bot from a row, while that is the person's to do. */
   const nudgeButton = (item: BotItem) =>
     isSilent(item) && !isSnoozed(item, now)
@@ -1808,6 +1826,7 @@ export function App() {
     quick: quickOf,
     unsent: unsentOf,
     answers: (item: BotItem) => quick[itemKey(item)]?.answers,
+    answeredAs,
     onAnswer: (item: BotItem, answers: Answer[], question: string | null) => void sendAnswer(item, answers, question),
     onUndo: undoQuick,
     // the page is held by what is drawn with the whole panel (steady.ts)
