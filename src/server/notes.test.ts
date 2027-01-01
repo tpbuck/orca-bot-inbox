@@ -567,7 +567,10 @@ test(
       const { on, sender } = await inDoubt()
       if (isRead) on.whileRead = async () => void (await sender.arrived('s1'))
       await sender.press(request('s2', [note('a')], { again: true }))
-      if (!isRead) assert.deepEqual(await sender.arrived('s1'), { settled: true })
+      if (!isRead) {
+        assert.deepEqual(await sender.arrived('s1'), { settled: true })
+        assert.deepEqual(states(sender), [['sent', 'a', 'b']], 'the press is taken back at once')
+      }
       await pause(UNDO_MS * 3)
       assert.equal(on.went.length, 1)
       assert.deepEqual(states(sender), [['sent', 'a', 'b']])
