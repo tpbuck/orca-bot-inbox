@@ -2,7 +2,7 @@
 // of its own thread too: an
 // answer that left moves its row and sends its thread to the bots, and a press on its way to a reply must not land on
 // the one beside it. A row pressed open stays under the pointer too, whatever card folds over it, and a question
-// box stays where it is as it folds, or comes into view when its top was over the panel.
+// box or a card stays where it is as it folds, or comes into view when its top was over the panel.
 import { useEffect, useLayoutEffect, useRef } from '../vendor/preact.mjs'
 
 const CARD = '.left li.expanded'
@@ -10,7 +10,7 @@ const CARD = '.left li.expanded'
 const BODY = '.detail'
 /** What a press is in, the nearest first: a question box, the card under its head, a thread, or a row of the list. */
 const PRESSED_IN = ['.qb', BODY, '.thread, .pile-rows > li']
-/** How far under the header a box that folded out of view is put. */
+/** How far under the header a box or a row that folded out of view is put. */
 const EDGE_PX = 8
 /** For how long what is drawn after a press or a key counts as done by it. */
 const BY_HAND_MS = 100
@@ -39,6 +39,8 @@ export const unseen = (room: number, outOfSight: number): number => Math.max(0, 
 /** Where what stays in sight at the top of the panel ends: what is scrolled under it can't be seen. */
 export const headBottom = () => document.querySelector('.header')?.getBoundingClientRect().bottom ?? 0
 const topOf = (element: Element) => element.getBoundingClientRect().top
+/** It is a card that is open, or a thread with one. */
+const isUnfolded = (on: Element) => on.matches('.expanded') || on.querySelector('.expanded') !== null
 /** Where a card stands, and where its body does. */
 const placeOf = (card: Element) => {
   const body = card.querySelector(BODY)
@@ -56,7 +58,7 @@ type Added = { side: 'paddingTop' | 'paddingBottom'; own: number; px: number }
  * the changes a press asked for that are not drawn yet: a card they put elsewhere did not move by itself.
  */
 export function useSteadyCards(asked: { current: number }): () => void {
-  const pressed = useRef<{ on: Element | null; at: number }>({ on: null, at: -BY_HAND_MS })
+  const pressed = useRef<{ on: Element | null; at: number; key?: boolean }>({ on: null, at: -BY_HAND_MS })
   const added = useRef(new Map<HTMLElement, Added>())
   const roomIn = (to: HTMLElement) => added.current.get(to)?.px ?? 0
   const add = (to: HTMLElement, side: Added['side'], px: number) => {
@@ -67,7 +69,7 @@ export function useSteadyCards(asked: { current: number }): () => void {
   }
   useEffect(() => {
     const heard = (event: Event) => {
-      pressed.current = { on: event.target as Element, at: Date.now() }
+      pressed.current = { on: event.target as Element, at: Date.now(), key: event.type === 'keydown' }
     }
     // the only way room goes by itself: what of it was scrolled out of sight, so that nothing moves
     const scrolled = () => {
@@ -95,11 +97,15 @@ export function useSteadyCards(asked: { current: number }): () => void {
   // read while the panel is still drawn as it was: what was pressed, else the open card
   const byHand = Date.now() - pressed.current.at < BY_HAND_MS
   const card = document.querySelector<HTMLElement>(CARD)
-  const places = byHand
-    ? PRESSED_IN.map((part) => pressed.current.on?.closest(part))
-    : [card?.closest('.thread') ?? card]
+  // a digit answers the open card with the keyboard on nothing
+  const places =
+    byHand && pressed.current.on !== document.body
+      ? PRESSED_IN.map((part) => pressed.current.on?.closest(part))
+      : [card?.closest('.thread') ?? card]
   const before = {
     places: places.flatMap((on) => (on ? [{ on, top: topOf(on) }] : [])),
+    // pressed in its body, or by a key that may come from anywhere: its row may be out of view
+    inCard: byHand && card !== null && (pressed.current.key || !!pressed.current.on?.closest(BODY)),
     id: card?.id,
     place: card && placeOf(card),
     width: globalThis.innerWidth
@@ -118,7 +124,8 @@ export function useSteadyCards(asked: { current: number }): () => void {
     const pressedOn = () => {
       if (!held) return 0
       // its choices were on screen, its top was not: folded, all of it would be out of view
-      const top = held.on.matches('.qb.shut') ? Math.max(held.top, headBottom() + EDGE_PX) : held.top
+      const isShut = held.on.matches('.qb.shut') || (before.inCard && !isUnfolded(held.on))
+      const top = isShut ? Math.max(held.top, headBottom() + EDGE_PX) : held.top
       return topOf(held.on) - top
     }
     // an open card that went to another place by itself, into a thread or out of it, is held as it was

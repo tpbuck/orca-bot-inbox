@@ -128,7 +128,7 @@ test(
 test(
   'an Undo that comes under the resting pointer takes nothing back until the pointer moves',
   one(async (on) => {
-    const undo = () => on.root.all('.pending button')[0]!
+    const undo = () => on.root.all('.row-undo')[0]!
     await on.pressAt(reply(on, 'Yes'))
     await on.pressAt(undo(), { slid: true, count: 2 })
     assert.ok(undo(), 'it still leaves')

@@ -272,6 +272,7 @@ test(
   'an answer takes the notes along, its Undo brings both back',
   withNotes(async (on) => {
     await on.press('Yes')
+    await pressLine(on, 0)
     assert.deepEqual(parts(on), ['2 notes leaving with your answer'])
     assert.equal(on.root.all('.note-row-acts button').length, 0, 'locked')
     await on.press('Undo')
@@ -315,6 +316,7 @@ test(
     async (on) => {
       await on.press('Yes')
       await on.settle(LEAVES)
+      await pressLine(on, 0)
       assert.deepEqual(parts(on), ['2 notes not sent yet'])
     },
     { refuses: () => 'It asks something else' }

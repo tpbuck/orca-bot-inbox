@@ -7,7 +7,7 @@ import { t } from '../i18n'
 import type { QuestionFile } from '../files'
 import type { Board, BotItem, FocusRequest, PrQuality, ThreadChange } from '../protocol'
 import { detailsAfterBoardRead, detailsReading, type DetailState } from './details'
-import { afterAnswer } from './answering'
+import { afterAnswer, foldsOnAnswer } from './answering'
 import { failedChecks } from '../factory'
 import { plainText } from '../detail'
 import { Detail, type EvidenceHere, type MergeActions, type QuickState } from './card-view'
@@ -55,7 +55,7 @@ import { isFresh as isFreshAsk, markSeen as markRead, seenFrom, type Seen } from
 import { answerField, isInField, useKeyboard } from './keyboard'
 import { isTypedIn, keyRows } from './keys'
 import { newerOf, stillIn, type OpenFile } from './files-view'
-import { useAimedPresses, useAtHand, useSettledKeys } from './at-hand'
+import { useAimedPresses, useAtHand, useOnePress, useSettledKeys } from './at-hand'
 import { headBottom, useSteadyCards } from './steady'
 import { useCutLabels } from './cut-labels'
 import { cut, named, ToldBar, type Undo } from './told-view'
@@ -389,6 +389,28 @@ type Leaving = { state: QuickState; answers: Answer[]; question: string | null; 
 const rowButton = (item: BotItem) =>
   document.querySelector<HTMLButtonElement>(`button.item[data-key="${CSS.escape(itemKey(item))}"]`)
 
+/** An element of an open card by what names it there, and what the card asked then: the same one drawn anew. */
+type InCard = { by: string; name: string; asked: string | null; caret: [number, number] | null }
+const askedAround = (element: Element) => element.closest('[data-asked]')?.getAttribute('data-asked') ?? null
+/** Where the keyboard is in the card of the item; null outside it, and on what has no name. */
+function keyboardIn(item: BotItem): InCard | null {
+  const on = document.activeElement as (HTMLElement & Partial<HTMLTextAreaElement>) | null
+  const by = ['data-field', 'data-aimed'].find((name) => on?.matches(`[${name}]`))
+  if (!on || !by || !on.closest('.detail') || on.closest('li[id^="item-"]') !== rowButton(item)?.closest('li'))
+    return null
+  const caret =
+    typeof on.selectionStart === 'number' ? ([on.selectionStart, on.selectionEnd!] as [number, number]) : null
+  return { by, name: on.getAttribute(by)!, asked: askedAround(on), caret }
+}
+function findIn(item: BotItem, { by, name, asked, caret }: InCard): HTMLElement | null {
+  const card = rowButton(item)?.closest('li')
+  const found = [...(card?.querySelectorAll<HTMLElement>(`[${by}]`) ?? [])].find(
+    (one) => one.getAttribute(by) === name && askedAround(one) === asked
+  )
+  if (found && caret) Object.assign(found, { selectionStart: caret[0], selectionEnd: caret[1] })
+  return found ?? null
+}
+
 /** Every row that can be seen, top to bottom. */
 const drawnRows = () => [...document.querySelectorAll<HTMLButtonElement>('button.item[data-key]')]
 /** Whether the middle of it can be seen, under what stays at the top of the panel. */
@@ -431,6 +453,7 @@ export function App() {
   const holdCards = useSteadyCards(asked)
   const atHand = useAtHand()
   useAimedPresses()
+  const onePress = useOnePress()
   /** The new questions of threads out of sight beside an open card, in words. */
   const [asksAway, setAsksAway] = useState<string | null>(null)
   /** Brings the first of them into view. */
@@ -440,7 +463,12 @@ export function App() {
   /** That the keyboard went on to another item by itself, in words, until the person goes on from there. */
   const [keyboardWent, setKeyboardWent] = useState('')
   const keyboard = useKeyboard(asked, (given) => setKeyboardWent(given ? wentOn(given) : ''))
-  useSettledKeys(keyboard.isGiven)
+  const oneKey = useSettledKeys(keyboard.isGiven)
+  /** A press or a key folds or opens a card by an answer or its Undo: twice, it does no more than once. */
+  const onlyOnce = () => {
+    onePress()
+    oneKey()
+  }
   const [board, setBoard] = useState<Board | null>(null)
   // time goes by between two reads, and a saved board may be days old: what counts by age or snooze goes by the clock
   const now = Date.now()
@@ -609,7 +637,8 @@ export function App() {
       setBoard(next)
       // an open card keeps its detail while it is read again; the others are read when they open
       const shown = latest.current.openKey
-      setDetails((all) => detailsAfterBoardRead(all, next.items, shown))
+      const back = [...before.current].flatMap(([key, was]) => (was.card ? [key] : []))
+      setDetails((all) => detailsAfterBoardRead(all, next.items, shown === null ? back : [shown, ...back]))
       for (const item of next.items) if (itemKey(item) === shown) void readDetail(item)
       setError(null)
     } catch (failure) {
@@ -767,7 +796,16 @@ export function App() {
     if (isOpen(item)) sawQuestion(item, question)
     stopAnswering(item)
     if (!threadOf(key)) spots.current.set(key, (isOpen(item) ? place.spot : null) ?? held.get(key) ?? spotOf(item))
-    delete beforeQuick.current[key]
+    const folds = foldsOnAnswer(openKey, key)
+    before.current.set(key, {
+      // what is picked and typed to several questions stays on the card as they are sent, and goes on there
+      ...(folds && asksNow(item).length < 2 ? { draft: drafts[key] ?? null } : {}),
+      quick: quick[key],
+      card: folds
+        ? { spot: place.spot, details: place.details, file: isOpenHere ? file : null, at: keyboardIn(item) }
+        : null
+    })
+    onlyOnce()
     setAnswering((list) => [...list, key])
     setQuick((all) => ({ ...all, [key]: { state: 'pending', answers, question, board: item.questionId } }))
     const marked = withNotes ? notes.withAnswer.begin(item, answers, question) : []
@@ -777,22 +815,49 @@ export function App() {
     // an open card says it itself while it is in sight
     tell(key, [t().told.leaves(cut(repliesOf(answers)), cut(item.title)), ...ofNotes].filter(Boolean).join(', '), true)
     timers.current[key] = setTimeout(() => void deliver(item, key, answers, question, marked), UNDO_MS)
+    if (folds) {
+      fold(key)
+      // a row is not its Undo: the key that answered may be pressed once more
+      focusSoon(() => intoView(rowButton(item)), keyboard.afterPress(), 0)
+    }
     return true
   }
-  // what a card held before the one press on its row, for its Undo
-  const beforeQuick = useRef<Record<ItemKey, Draft | null>>({})
+  /**
+   * By item whose answer can be taken back, what Undo brings back: the `draft`, unless it stayed as it was, what was
+   * said of an answer before, and the card that folded, with where the keyboard was in it.
+   */
+  const before = useRef(
+    new Map<
+      ItemKey,
+      {
+        draft?: Draft | null
+        quick: Leaving | undefined
+        card: (Pick<Place, 'spot' | 'details'> & { file: OpenedFile | null; at: InCard | null }) | null
+      }
+    >()
+  )
+  /** What the card of the item asks as it is drawn. */
+  const asksNow = (item: BotItem) => {
+    const state = details[itemKey(item)]
+    return state?.status === 'ready' ? asksOn(drafts[itemKey(item)], state.detail).asks : []
+  }
+  /** The element, once it is in view. */
+  const intoView = (element: HTMLElement | null) => {
+    if (element && !isInView(element)) element.scrollIntoView({ block: 'center' })
+    return element
+  }
   /** Gives the recommended reply from the item's row, with the keyboard on its Undo. */
   function quickAnswer(item: BotItem): void {
     if (!item.quickReply) return
     const key = itemKey(item)
     const { question, label } = item.quickReply
     const answers = [{ question: plainText(question), reply: plainText(label) }]
-    const before = drafts[key]
+    const draft = drafts[key]
     const asks = [{ question, replies: [{ label, recommended: true }] }]
     if (!sendAnswer(item, answers, item.questionId, false)) return
-    beforeQuick.current[key] = before ?? null
+    before.current.get(key)!.draft = draft ?? null
     // words typed in its card stay beside the reply
-    const from = before ?? startDraft(item.questionId, asks, Date.now())
+    const from = draft ?? startDraft(item.questionId, asks, Date.now())
     setDraft(item, {
       ...(from.question === item.questionId ? from : carried(from, item.questionId, asks, Date.now())),
       held: { [answers[0]!.question]: answers[0]!.reply },
@@ -819,22 +884,29 @@ export function App() {
     const key = itemKey(item)
     clearTimeout(timers.current[key])
     delete timers.current[key]
+    onlyOnce()
     stopAnswering(item)
     notes.withAnswer.stays(key)
     holdCards()
     if (inSight(item)) endTold(({ id }) => id === key)
     else tell(key, t().told.takenBack(cut(repliesOf(quick[key]?.answers ?? [])), cut(item.title)))
-    if (key in beforeQuick.current) setDraft(item, beforeQuick.current[key]!)
-    delete beforeQuick.current[key]
+    const was = before.current.get(key)
+    before.current.delete(key)
+    if (was?.draft !== undefined) setDraft(item, was.draft)
     setQuick((all) => {
-      const next = { ...all }
-      delete next[key]
-      return next
+      const { [key]: _, ...others } = all
+      return was?.quick ? { ...others, [key]: was.quick } : others
     })
     // an unfolded card puts the keyboard back on the question itself
+    if (isOpen(item)) return
+    if (was?.card) {
+      const { spot, details: open, file: beside, at } = was.card
+      setPlace((all) => ({ ...opened(all, key, spot), details: open }))
+      if (beside) setFile(beside)
+      return void focusSoon(() => intoView(at && findIn(item, at)) ?? rowButton(item), keyboard.afterPress(), 0)
+    }
     const thread = threadOf(key)
-    if (!isOpen(item))
-      (rowButton(item) ?? (thread && inCard(thread.id, '.item')))?.focus({ preventScroll: openKey !== null })
+    ;(rowButton(item) ?? (thread && inCard(thread.id, '.item')))?.focus({ preventScroll: openKey !== null })
   }
   async function deliver(
     item: BotItem,
@@ -844,12 +916,11 @@ export function App() {
     marked: readonly DraftNote[]
   ): Promise<void> {
     delete timers.current[key]
+    const fromCard = !!before.current.get(key)?.card
+    before.current.delete(key)
     holdCards()
     setState(key, 'sending')
     notes.withAnswer.leaves(key)
-    const rows = drawnRows()
-    const mayMove = keyboard.byItself()
-    const at = rows.findIndex((row) => row.dataset.key === itemKey(item))
     const refused = (error: string) => {
       notes.withAnswer.stays(key)
       setState(key, { error })
@@ -882,28 +953,11 @@ export function App() {
       const left = stay ? `${t().marks.onRow(stay)}${stayed.length === stay ? `: ${stayed[0]!.reason}` : ''}. ` : ''
       tell(key, left + t().told.sent(cut(repliesOf(answers)), cut(item.title), item.bot))
       goOnLater(item)
-      // with questions left open the card stays: what is next is on it
-      if (latest.current.leavesOpen(key, question, answers)) {
-        if (latest.current.openKey === key) await refresh()
-        return
-      }
-      const wasOpen = goOnAfter(item)
-      // the keyboard stays on its row, which keeps its place until it is left. Once the card has folded, the row after
-      // it is in view, and so is its own
-      const open = latest.current.openKey
-      if (wasOpen && !rows[at]?.closest('.thread') && mayMove() && (open === null || open === key))
-        setTimeout(() => [rows[at + 1], rows[at]].forEach((row) => row?.scrollIntoView({ block: 'nearest' })))
+      // a card opened again meanwhile stays open: only the person folds it
+      if (afterAnswer(latest.current.openKey, key, fromCard).readBoard) await refresh()
     } catch (failure) {
       refused(failure instanceof Error ? failure.message : String(failure))
     }
-  }
-
-  /** After an answer sent, its open card folds and the board is read again; null when it was folded, and the list stays. */
-  function goOnAfter(item: BotItem): Promise<void> | null {
-    const { readBoard } = afterAnswer(latest.current.openKey, itemKey(item))
-    if (!readBoard) return null
-    fold(itemKey(item))
-    return refresh()
   }
 
   async function toggleItem(item: BotItem): Promise<void> {
@@ -1103,7 +1157,9 @@ export function App() {
       setAnswering((list) => [...list, itemKey(item)])
       goOnLater(item)
       changeDraft(item, (draft) => (draft ? afterMerge(draft, Date.now()) : null))
-      void goOnAfter(item)
+      if (latest.current.openKey !== itemKey(item)) return
+      fold(itemKey(item))
+      void refresh()
     } finally {
       mergingNow.current.delete(key)
     }
@@ -1237,7 +1293,11 @@ export function App() {
     return () => subscription.dispose()
   }, [])
   /** The item a thread's row is about: the one open in it, else the one that matters most. */
-  const shownIn = (view: ThreadView) => itemOnCard(view, isLeaving, openKey)
+  const shownIn = (view: ThreadView) => {
+    const leaving = view.entries.flatMap(({ item }) => (item && isLeaving(item) ? [itemKey(item)] : []))
+    const last = answering.filter((key) => leaving.includes(key)).at(-1)
+    return itemOnCard(view, (item) => itemKey(item) === last, openKey)
+  }
   /** The details of the open item stand beside its card, not in it. */
   const wide = room === 'wide'
   // a file open beside its card, or over the panel where there is no room for that, and what had the keyboard as it
@@ -1360,18 +1420,8 @@ export function App() {
 
   // the keyboard walks the rows on screen, top to bottom; a row's own keys act on the one the keyboard is on
   const [keysShown, setKeysShown] = useState(false)
-  /** Whether the item still asks something once those answers left: its card knows all its questions. */
-  function leavesOpen(key: ItemKey, question: string | null, answers: readonly Answer[]): boolean {
-    const state = details[key]
-    const item = board?.items.find((one) => itemKey(one) === key)
-    const shown = state?.status === 'ready' && state.detail.questionId === question ? state.detail : null
-    const asked = shown ? shown.decisions.length + shown.moreDecisions : (item?.asks.length ?? 0)
-    if (asked < 2) return false
-    const before = item?.questionId === question ? sentOn(item) : []
-    return new Set([...before, ...answers].map((one) => one.question)).size < asked
-  }
-  const latest = useRef({ board, openKey, details, drafts, leavesOpen, notesLeft: notes.left })
-  latest.current = { board, openKey, details, drafts, leavesOpen, notesLeft: notes.left }
+  const latest = useRef({ board, openKey, details, drafts, notesLeft: notes.left })
+  latest.current = { board, openKey, details, drafts, notesLeft: notes.left }
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement
@@ -1708,6 +1758,7 @@ export function App() {
       if (!isOpen(item) && isLeaving(item))
         return html`<button
           class="small-button row-undo"
+          data-aimed=${before.current.get(itemKey(item))?.card ? 'undo' : undefined}
           aria-label=${strings.undoLabel(repliesOf(quick[itemKey(item)]!.answers))}
           title=${strings.undoTitle(repliesOf(quick[itemKey(item)]!.answers))}
           onClick=${atHand(() => undoQuick(item))}

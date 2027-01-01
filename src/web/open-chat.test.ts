@@ -74,6 +74,9 @@ onCard(
     await on.press(LABEL)
     await on.press('Yes')
     await on.settle(6_000)
+    rowOf(on, 1).press()
+    await on.settle()
+    await on.press(LABEL)
     assert.deepEqual(
       on.root.all('.decision .note.error').map((note) => note.text),
       ['The bot could not be reached']

@@ -324,14 +324,6 @@ export function Detail({
   }
   function undo(): void {
     onUndo()
-    if (sentHere || item.answeredAt !== null) {
-      // the answer sent before stands again; what was ticked and written to change it is back on the card
-      const ofOne = (answers ?? []).filter(({ question }) => !isSeveral(asks.find((ask) => asked(ask) === question)))
-      const back = { ...draft, held: {}, changed: [], typed: unsentWords(draft, ofOne, now)?.typed ?? {}, at: now }
-      return onDraft(begun(back) ? back : null)
-    }
-    // all answered, the last one reopens; sent early, the first left open does
-    save({ reopened: complete ? textAt(asks.length - 1) : null })
     setFocusNext('open')
   }
   const sentReply = (index: number) => sentHere?.answers.find((answer) => answer.question === textAt(index))?.reply

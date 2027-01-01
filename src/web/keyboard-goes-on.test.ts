@@ -311,24 +311,6 @@ test(
 )
 
 test(
-  'once an answer given in a card has left, its row is in view after the one that follows it',
-  inList(
-    async (here) => {
-      await goTo(here, 2)
-      await here.key('ArrowRight')
-      await here.settle(A_MOMENT)
-      const seen: number[] = []
-      for (const number of [1, 2, 3, 4, 5]) rowOf(here, number).scrollIntoView = () => void seen.push(number)
-      await here.key('1')
-      await here.settle(LEAVES)
-      assert.deepEqual(seen.slice(-2), [3, 2])
-    },
-    five(),
-    { width: 380 }
-  )
-)
-
-test(
   'an item that closes while its answer is typed gives the keyboard to no row: the letters typed on do nothing',
   inList(async (here) => {
     await goTo(here, 2)

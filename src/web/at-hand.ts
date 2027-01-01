@@ -168,6 +168,58 @@ const ACTS = /^(?:[1-9rc ]|Enter|ArrowRight)$/i
 
 const DIGIT = /^[1-9]$/
 
+/** How near to a press the next one is the same hand pressing again, while that may still be meant for the first. */
+const AGAIN_PX = 24
+
+/**
+ * Keeps a second press from what came under the pointer as the first one folded or opened a card: a double one, one
+ * more because nothing seemed to happen, and, until the pointer moves, any later one. The function it returns says,
+ * during a press, that the card changes by it. A finger that comes down again later is a press of its own.
+ */
+export function useOnePress(): () => void {
+  const pressing = useRef<{ x: number; y: number } | null>(null)
+  const done = useRef<{ x: number; y: number; at: number } | null>(null)
+  useEffect(() => {
+    const isAgain = ({ detail, clientX, clientY }: MouseEvent) => {
+      const one = done.current
+      if (!one || !detail) return false
+      const near = Date.now() - one.at < SETTLE_MS ? AGAIN_PX : TREMBLE_PX
+      return Math.hypot(clientX - one.x, clientY - one.y) <= near
+    }
+    // it takes the keyboard nowhere either
+    const down = (event: MouseEvent) => {
+      if (isAgain(event)) event.preventDefault()
+    }
+    const clicked = (event: MouseEvent) => {
+      if (isAgain(event)) {
+        event.preventDefault()
+        event.stopPropagation()
+        return
+      }
+      if (!event.detail) return
+      done.current = null
+      pressing.current = { x: event.clientX, y: event.clientY }
+      setTimeout(() => (pressing.current = null))
+    }
+    const moved = ({ clientX, clientY }: PointerEvent) => {
+      const one = done.current
+      if (!one || Date.now() - one.at < SETTLE_MS) return
+      if (Math.hypot(clientX - one.x, clientY - one.y) > TREMBLE_PX) done.current = null
+    }
+    document.addEventListener('mousedown', down, true)
+    document.addEventListener('click', clicked, true)
+    document.addEventListener('pointermove', moved)
+    return () => {
+      document.removeEventListener('mousedown', down, true)
+      document.removeEventListener('click', clicked, true)
+      document.removeEventListener('pointermove', moved)
+    }
+  }, [])
+  return () => {
+    if (pressing.current) done.current = { ...pressing.current, at: Date.now() }
+  }
+}
+
 /** The item's row or card that a key acts on: the one the keyboard is in, or with the keyboard on nothing the open one. */
 function keyedRow(): Element | null {
   const on = document.activeElement
@@ -196,14 +248,18 @@ const isOther = (before: readonly (string | null)[], now: readonly (string | nul
  * ones before, and may be pressed twice. A key held down never acts again. While `isGiven`, the panel gave the keyboard
  * to another item and the person has not gone on from there: no time ends that wait. Runs after the keyboard was put
  * back where it was (keyboard.ts).
+ *
+ * The function it returns says that a key just folded or opened a card: pressed twice, it does nothing there either.
  */
-export function useSettledKeys(isGiven: () => boolean): void {
+export function useSettledKeys(isGiven: () => boolean): () => void {
   const about = useRef<(string | null)[]>([])
   /** What the person is doing something with just now. */
   const byHand = useRef<'key' | 'pointer' | null>(null)
-  /** The wait is for the questions a key brought. */
+  /** The wait is for what a key brought: Enter waits in a field too. */
   const byKey = useRef(false)
   const settling = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  /** The last thing the person used was the keyboard. */
+  const withKeys = useRef(false)
   const refused = useRef<Element | null>(null)
   const unmark = () => {
     refused.current?.removeAttribute(KEY_REFUSED)
@@ -229,6 +285,7 @@ export function useSettledKeys(isGiven: () => boolean): void {
     const hand = (by: 'key' | 'pointer') => {
       if (settling.current === undefined && !isGiven()) unmark()
       byHand.current = by
+      withKeys.current = by === 'key'
       // by then a key or a press has moved the keyboard, and drawn what it changed here
       setTimeout(() => {
         look()
@@ -282,4 +339,10 @@ export function useSettledKeys(isGiven: () => boolean): void {
       document.removeEventListener('focusin', look)
     }
   }, [])
+  return () => {
+    if (!withKeys.current) return
+    settled()
+    byKey.current = true
+    settling.current = setTimeout(settled, SETTLE_MS)
+  }
 }
