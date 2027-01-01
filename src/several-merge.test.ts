@@ -7,7 +7,6 @@ import {
   listBots,
   listItems,
   LOGS_GH,
-  READ_TRIES,
   sentMail,
   showsItem,
   startWorker,
@@ -78,7 +77,7 @@ async function card() {
   return [readyPrs(items[0]!, read).map((pr) => pr.number), waitingPrs(items[0]!, read).map((one) => one.why)]
 }
 async function offered(): Promise<void> {
-  for (let tries = 0; tries < READ_TRIES && !(await card())[0]!.length; tries++)
+  for (let tries = 0; tries < 120 && !(await card())[0]!.length; tries++)
     await new Promise((done) => setTimeout(done, 25))
   assert.deepEqual(await card(), [[42], []])
 }

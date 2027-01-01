@@ -2,8 +2,10 @@
 // too, and the home folder is empty, so nothing of this machine is read and nothing leaves it.
 import { mockHost, mountWorker, type MockHostOptions, type TestWorker } from 'orca/testing'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { execFile } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
+import { promisify } from 'node:util'
 import type { Board } from './protocol'
 import { itemKey } from './items'
 import { waitingPrs } from './merge'
@@ -24,12 +26,18 @@ const waits = new Set<ReturnType<typeof setTimeout>>()
 const home = mkdtempSync(join(tmpdir(), 'bot-inbox-'))
 process.once('exit', () => rmSync(home, { recursive: true, force: true }))
 
+const FIRST_START = '--first-start'
 function script(name: string, body: string): string {
   const file = join(home, name)
-  writeFileSync(file, `#!/bin/sh\n${body}\n`)
+  writeFileSync(file, `#!/bin/sh\n[ "$1" = ${FIRST_START} ] && exit\n${body}\n`)
   chmodSync(file, 0o755)
   return file
 }
+/**
+ * Starts a stand-in once, for nothing. macOS checks a program newly written before its first start, which takes
+ * seconds while other programs run their tests: the waits of a test are for the worker alone.
+ */
+const startsOnce = (file: string) => promisify(execFile)(file, [FIRST_START])
 const answer = (name: string, result: unknown) =>
   writeFileSync(join(home, `${name}.json`), JSON.stringify({ ok: true, result }))
 
@@ -118,9 +126,8 @@ export async function startWorker({
 > = {}): Promise<TestWorker> {
   answer('none', { items: [], nextCursor: null })
   if (!existsSync(join(home, 'environments.json'))) answer('environments', { environments: [] })
-  script('ssh', ssh)
-  script('gh', gh)
-  process.env.ORCA_CLI_COMMAND = script(
+  const others = [script('ssh', ssh), script('gh', gh)]
+  const orca = script(
     'orca',
     `cd "${home}"
 on=$ORCA_ENVIRONMENT
@@ -152,6 +159,8 @@ case "$*" in
 *) exit 1 ;;
 esac`
   )
+  await Promise.all([orca, ...others].map(startsOnce))
+  process.env.ORCA_CLI_COMMAND = orca
   process.env.HOME = home
   process.env.ORCA_USER_DATA_PATH = home
   process.env.PATH = [home, realEnv.PATH].join(delimiter)
@@ -183,15 +192,9 @@ export async function readThrough(worker: TestWorker): Promise<Board> {
   return board
 }
 
-/**
- * How many times, 25 ms apart, a test looks for what a stand-in told the worker. macOS checks a program newly written
- * before its first start, which takes seconds while other programs run their tests.
- */
-export const READ_TRIES = 1_200
-
 /** The board once the pull requests its bots call ready were read: before that no card offers a merge. */
 export async function readPrs(worker: TestWorker): Promise<Board> {
-  for (let tries = 0; tries < READ_TRIES; tries++) {
+  for (let tries = 0; tries < 200; tries++) {
     const board = await worker.request('board.latest')
     const waits = board.items.flatMap((item) => waitingPrs(item, board.quality[itemKey(item)] ?? []))
     if (!waits.some(({ why }) => why === 'checking')) return board

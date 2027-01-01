@@ -10,7 +10,6 @@ import {
   listBots,
   listItems,
   LOGS_GH,
-  READ_TRIES,
   sentMail,
   showsItem,
   startWorker,
@@ -89,7 +88,7 @@ const becomes = (item: object) => {
   showsItem(7, item)
 }
 async function until(check: () => Promise<unknown>, what: string): Promise<void> {
-  for (let tries = 0; tries < READ_TRIES; tries++) {
+  for (let tries = 0; tries < 120; tries++) {
     if (await check()) return
     await new Promise((done) => setTimeout(done, 25))
   }
