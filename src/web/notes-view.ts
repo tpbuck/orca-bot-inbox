@@ -97,7 +97,8 @@ export function GroupActs({
   const strings = t().marks
   const { stand, notes } = group
   const { bot } = here.item
-  const wrap = (content: unknown) => html`<div class="notes-go" data-asked=${aboutNotes(here, group)}>${content}</div>`
+  const wrap = (content: unknown, more = '') =>
+    html`<div class=${`notes-go${more}`} data-asked=${aboutNotes(here, group)}>${content}</div>`
   if (stand.is === 'unsent') {
     if (here.closed) return html`<${CopyNotes} here=${here} notes=${notes} />`
     return html`<${Reasons} here=${here} group=${group} />${wrap(
@@ -111,28 +112,6 @@ export function GroupActs({
             ${(withAnswer === null ? strings.sendAnyway : strings.sendNow)(notes.length)}</button
           >${withAnswer ? html`<span class="muted">${strings.orWithAnswer}</span>` : null}`
       )}`
-  }
-  if (stand.is === 'waiting') {
-    // with an answer, the line of that has the Undo of both
-    if (stand.sending.answer) return null
-    const other = here.asks !== null && here.asks !== stand.sending.question.id
-    return wrap(
-      html`<span role="status"
-          >${strings.leaves(
-            notes.length,
-            shared(notes, ({ file }) => file.name),
-            attached(notes)
-          )}${' '}
-          ${other ? html`<b>${strings.askedSince(bot)}</b>` : here.asks === null ? null : strings.staysOpen}</span
-        ><button
-          class="small-button"
-          data-aimed="undo notes"
-          aria-label=${strings.undoLabel(notes.length)}
-          onClick=${() => here.onUndo(stand.sending.id)}
-        >
-          ${strings.undo}
-        </button>`
-    )
   }
   if (stand.is === 'unknown')
     return wrap(
@@ -151,7 +130,29 @@ export function GroupActs({
           ${strings.arrived}
         </button>`
     )
-  return null
+  // with an answer, the line of that has the Undo of both
+  if (here.closed || stand.sending?.answer) return null
+  const isWaiting = stand.is === 'waiting'
+  const isOver = here.asks !== null && here.asks !== notes[0]!.question.id
+  const name = shared(notes, ({ file }) => file.name)
+  // the same words in the same room once their Undo is over: the answers under them stay where they are
+  return wrap(
+    html`<span class="notes-on" role="status"
+        >${name === null ? null : `${strings.on(name, attached(notes))} `}${
+          isOver ? html`<b>${strings.askedSince(bot)}</b>` : here.asks === null ? null : strings.staysOpen
+        }</span
+      ><button
+        class=${`small-button${isWaiting ? '' : ' over'}`}
+        data-aimed="undo notes"
+        aria-label=${strings.undoLabel(notes.length)}
+        aria-hidden=${isWaiting ? undefined : 'true'}
+        disabled=${!isWaiting}
+        onClick=${() => isWaiting && here.onUndo(stand.sending.id)}
+      >
+        ${strings.undo}
+      </button>`,
+    ' steady'
+  )
 }
 
 /** For an item that is closed: its notes can still be taken elsewhere. */
@@ -189,7 +190,7 @@ export function standText(here: NotesHere, { stand, notes }: NoteGroup): string 
   if (stand.is === 'unknown') return strings.unknown
   if (stand.is === 'sent') return (stand.sending?.answer ? strings.sentWithAnswer : strings.sent)(bot, notes.length)
   if (stand.sending.answer) return strings.withAnswer
-  return stand.is === 'waiting' ? '' : strings.sending
+  return stand.is === 'waiting' ? strings.leaving : strings.sending
 }
 
 function NoteRow({ here, note, number, fixed }: { here: NotesHere; note: DraftNote; number: number; fixed: boolean }) {
@@ -202,31 +203,29 @@ function NoteRow({ here, note, number, fixed }: { here: NotesHere; note: DraftNo
   }
   return html`<li ref=${row}>
     <b class=${`mark-n${fixed ? ' gone' : ''}`} aria-hidden="true">${number}</b>
-    <div>
-      <span class="muted small note-where" title=${where(note)}>${where(note)}</span>
-      ${
-        isOpen
-          ? html`<textarea
-              class="own"
-              rows="2"
-              maxlength=${MAX_NOTE}
-              aria-label=${strings.words(number)}
-              data-field=${noteField(note.id)}
-              value=${note.text}
-              onInput=${(event: Event) => here.onPut({ ...note, text: (event.target as HTMLTextAreaElement).value })}
-              onKeyDown=${(event: KeyboardEvent) => {
-                event.stopPropagation()
-                if (event.isComposing || !(event.key === 'Escape' || (event.key === 'Enter' && !event.shiftKey))) return
-                event.preventDefault()
-                end()
-                // the next keys are for nothing: a digit would answer the question
-                keepKeysQuiet()
-                setTimeout(() => row.current?.querySelector('button')?.focus({ preventScroll: true }))
-              }}
-            ></textarea>`
-          : html`<span class="note-text" title=${note.text}>${note.text}</span>`
-      }
-    </div>
+    <span class="muted small note-where" title=${where(note)}>${where(note)}</span>
+    ${
+      isOpen
+        ? html`<textarea
+            class="own"
+            rows="2"
+            maxlength=${MAX_NOTE}
+            aria-label=${strings.words(number)}
+            data-field=${noteField(note.id)}
+            value=${note.text}
+            onInput=${(event: Event) => here.onPut({ ...note, text: (event.target as HTMLTextAreaElement).value })}
+            onKeyDown=${(event: KeyboardEvent) => {
+              event.stopPropagation()
+              if (event.isComposing || !(event.key === 'Escape' || (event.key === 'Enter' && !event.shiftKey))) return
+              event.preventDefault()
+              end()
+              // the next keys are for nothing: a digit would answer the question
+              keepKeysQuiet()
+              setTimeout(() => row.current?.querySelector('button')?.focus({ preventScroll: true }))
+            }}
+          ></textarea>`
+        : html`<span class="note-text" title=${note.text}>${note.text}</span>`
+    }
     ${
       fixed
         ? null

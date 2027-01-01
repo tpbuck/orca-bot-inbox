@@ -467,7 +467,7 @@ export function App() {
     setBoard,
     drafts,
     setDrafts,
-    tell: (key, text, undo) => tell(key, text, false, undo, true),
+    tell: (key, text, undo) => tell(key, text, false, undo, !!undo),
     untell: (key) => endTold((one) => one.id === key),
     onLarge: setLarge
   })

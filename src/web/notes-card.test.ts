@@ -2,14 +2,12 @@
 // it says of those that stayed, left, or may not have arrived.
 import { assert, test } from 'orca/testing'
 import type { ItemKey } from '../items'
-import type { NoteRequest } from '../protocol'
-import type { BotItem } from '../protocol'
+import type { BotItem, NoteRequest } from '../protocol'
 import type { DraftNote, StoredNotes } from './draft-notes'
 import {
   ask,
   BOT,
   inEnglish,
-  openBox,
   panel,
   pickIn,
   pin,
@@ -69,10 +67,7 @@ test(
       question: note('a').question,
       notes: [note('a'), note('b')]
     } as NoteRequest)
-    assert.match(
-      words(on.root, '.notes-go')[0]!,
-      /^2 notes on Bed map leave in a few seconds\. The question stays open\./
-    )
+    assert.match(words(on.root, '.notes-go')[0]!, /^On Bed map\. The question stays open\. ?Undo$/)
     await on.settle(LEAVES)
     await on.notesBecome('sent')
     assert.deepEqual(parts(on), [`2 notes sent to ${BOT}`])
@@ -167,7 +162,7 @@ test(
   withNotes(
     async (on) => {
       await on.press('Send 2 notes now')
-      assert.deepEqual(parts(on), ['1 note not sent yet', '1 note'])
+      assert.deepEqual(parts(on), ['1 note not sent yet', '1 note leaving in a few seconds'])
       assert.ok(words(on.root, '.notes .error').includes('Note 1 was not sent. Its words are not stored yet'))
       await on.press('Send note now')
       assert.deepEqual(
@@ -365,6 +360,17 @@ test(
 )
 
 test(
+  'notes that leave after the bot asked something else are no more on the card: the panel says that they went',
+  withNotes(async (on) => {
+    await on.press('Send 2 notes now')
+    await on.change([ask(1, { questionId: 'q9', question: 'Another?' }), ask(2)])
+    await on.notesBecome('sent')
+    assert.equal(on.root.all('.notes').length, 0)
+    assert.deepEqual(words(on.root, '.told .said'), [`1, Item 1: 2 notes were sent to ${BOT}`])
+  })
+)
+
+test(
   'a quick reply on a row goes alone: the notes stay, the row and the Undo line say so',
   withNotes(
     async (on) => {
@@ -404,10 +410,7 @@ test(
       await pickIn(on, 0, 'Yes')
       assert.ok(on.root.all('.qb')[0]!.text.includes('1 note goes with it'), on.root.all('.qb')[0]!.text)
       await pickIn(on, 1, 'No')
-      await openBox(on, 1).catch(() => undefined)
-      const send = on.root.all('.send-all, .send').at(-1) ?? on.button('Send both')
-      assert.ok(send, words(on.root, 'button').join(' | '))
-      send.press()
+      on.root.all('.answer.send')[0]!.press()
       await on.settle(LEAVES)
       await on.settle()
       const [answer] = sent(on.asked) as { notes: DraftNote[] }[]
@@ -473,9 +476,7 @@ test(
           words(on.root, '.error').join()
         )
         assert.deepEqual(
-          on.root
-            .all('.notes textarea')
-            .map((one) => one.attributes.value ?? (one as unknown as { value: string }).value),
+          on.root.all('.notes textarea').map((one) => one.attributes.value),
           ['New words']
         )
       },

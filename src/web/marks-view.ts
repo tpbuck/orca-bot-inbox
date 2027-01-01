@@ -320,19 +320,16 @@ function NotesBar({ here, question, full }: { here: NotesHere; question: Note['q
   const notes = here.notes.filter((note) => isSameQuestion(note.question, question) && note.text.trim())
   const isAsked = here.asks === question.id
   const line = here.state === 'unsaved' ? strings.unsaved : full && !roomFor(here) ? strings.full : null
-  if (!notes.length && !line && !here.said) return null
   return html`<div class="notes-bar">
     ${[line, here.said].map((words) => (words ? html`<p class="error" role="alert">${words}</p>` : null))}
     ${groupsOf(notes, here.sendings).map((group) => {
       const { stand } = group
-      const isSent = stand.is === 'sent' && !stand.sending?.answer
       return html`<div key=${group.key} class="notes-bar-part">
         ${
-          stand.is === 'unsent' || (stand.is === 'waiting' && !stand.sending.answer)
+          stand.is === 'unsent'
             ? null
             : html`<span class="muted" role="status"
-                >${strings.count(group.notes.length)} ${standText(here, group)}.${' '}
-                ${isSent && isAsked ? strings.staysOpen : null}</span
+                >${strings.count(group.notes.length)} ${standText(here, group)}.</span
               >`
         }
         <${GroupActs} here=${here} group=${group} withAnswer=${isAsked ? true : here.asks === null ? false : null} />
@@ -430,6 +427,7 @@ export function LargePictures({
             ? html`<button
                 class=${`large-button mark-toggle${isMarked ? ' on' : ''}`}
                 aria-pressed=${isMarked}
+                title=${strings.keysHint}
                 disabled=${!isReady}
                 onClick=${() => setMarking(!marking)}
               >

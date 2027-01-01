@@ -257,9 +257,11 @@ const en = {
     sendAnyway: (count: number) => (count === 1 ? 'Send it anyway' : `Send ${count} anyway`),
     sendTip: 'Sends them by themselves: the question stays open (⌘ Enter in a note)',
     orWithAnswer: 'or with your answer',
-    /** `time` is when the picture was attached; null for notes on several. */
-    leaves: (count: number, name: string | null, time: string | null) =>
-      `${count === 1 ? 'The note' : `${count} notes`}${name === null ? '' : ` on ${name}${time === null ? '' : ` of ${time}`}`} ${plural(count, 'leaves', 'leave')} in a few seconds.`,
+    leaves: (count: number) => `${count === 1 ? 'the note leaves' : `${count} notes leave`} in a few seconds`,
+    leaving: 'leaving in a few seconds',
+    left: (count: number, bot: string) => `${count === 1 ? 'the note was' : `${count} notes were`} sent to ${bot}`,
+    /** `time` is when that picture was attached. */
+    on: (name: string, time: string | null) => `On ${name}${time === null ? '' : `, attached ${time}`}.`,
     about: (question: string) => `About "${question}"`,
     staysOpen: 'The question stays open.',
     askedSince: (bot: string) => `${bot} has asked something else since.`,
@@ -1128,8 +1130,10 @@ const fr: Strings = {
     sendAnyway: (count) => (count === 1 ? "L'envoyer quand même" : `Envoyer les ${count} quand même`),
     sendTip: 'Les envoie seules : la question reste ouverte (⌘ Entrée dans une note)',
     orWithAnswer: 'ou avec ta réponse',
-    leaves: (count, name, time) =>
-      `${count === 1 ? 'La note' : `${count} notes`}${name === null ? '' : ` sur ${name}${time === null ? '' : ` de ${time}`}`} ${plural(count, 'part', 'partent')} dans quelques secondes.`,
+    leaves: (count) => `${count === 1 ? 'la note part' : `${count} notes partent`} dans quelques secondes`,
+    leaving: 'départ dans quelques secondes',
+    left: (count, bot) => `${count === 1 ? 'la note est partie' : `${count} notes sont parties`} chez ${bot}`,
+    on: (name, time) => `Sur ${name}${time === null ? '' : `, jointe à ${time}`}.`,
     about: (question) => `Sur « ${question} »`,
     staysOpen: 'La question reste ouverte.',
     askedSince: (bot) => `${bot} a demandé autre chose depuis.`,
@@ -1966,8 +1970,10 @@ const ko: Strings = {
     sendAnyway: (count) => `그래도 ${count}개 보내기`,
     sendTip: '메모만 보냅니다. 질문은 그대로 열려 있습니다(메모에서 ⌘ Enter).',
     orWithAnswer: '또는 답변과 함께',
-    leaves: (count, name, time) =>
-      `${name === null ? '' : `${name}${time === null ? '' : `(${time} 첨부)`}의 `}메모 ${count}개가 몇 초 뒤 나갑니다.`,
+    leaves: (count) => `메모 ${count}개가 몇 초 뒤 나갑니다`,
+    leaving: '몇 초 뒤 나갑니다',
+    left: (count, bot) => `메모 ${count}개를 ${bot}에게 보냈습니다`,
+    on: (name, time) => `${name}${time === null ? '' : ` (${time} 첨부)`}.`,
     about: (question) => `「${question}」에 대해`,
     staysOpen: '질문은 그대로 열려 있습니다.',
     askedSince: (bot) => `그 뒤 ${bot}이(가) 다른 질문을 했습니다.`,

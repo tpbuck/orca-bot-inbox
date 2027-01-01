@@ -332,3 +332,23 @@ test('the pointer on a thread has every item in full, a silent bot too', () =>
     assert.equal(text, 'You: question, 1 to nudge')
     assert.match(tip, /^2 You: nudge it, missed \w+, \w+ \d+ \d+:\d\d [AP]M$/m)
   }))
+
+test('notes not sent stand in the label of a question in place of "question", and beside what else there is to say', () =>
+  inLanguage('en', () => {
+    const notes = { unsent: 2, unknown: 0 }
+    assert.equal(textOf(garden(1), { notes }), 'You: 2 notes not sent')
+    assert.equal(textOf(garden(1), { notes: { unsent: 0, unknown: 1 } }), 'You: 1 note may not have arrived')
+    assert.equal(textOf(garden(1), { notes, fresh: true }), 'You: new question, 2 notes not sent')
+    assert.equal(textOf(garden(1, { moreQuestions: 2 }), { notes }), 'You: 3 questions, 2 notes not sent')
+    assert.equal(
+      textOf(garden(1, { ...quiet, status: 'in_progress' }), { notes: { unsent: 1, unknown: 1 } }),
+      'Bot: working, 1 note not sent, 1 note may not have arrived'
+    )
+    assert.equal(textOf(garden(1)), 'You: question')
+  }))
+
+test('a thread sums the notes of its items', () =>
+  inLanguage('en', () => {
+    const label = thread([garden(1), garden(2)], [], () => ({ notes: { unsent: 1, unknown: 0 } }))
+    assert.match(label.text, /2 notes not sent/)
+  }))

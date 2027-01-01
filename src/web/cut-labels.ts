@@ -24,11 +24,13 @@ function fits(label: Element): boolean {
 
 /** Leaves out of every label what has no room, and says that it does. */
 function cutLabels(): void {
-  const labels = [...document.querySelectorAll(LABELS)].filter((label) => label.querySelector('.whose-more'))
+  const all = [...document.querySelectorAll(LABELS)]
+  // also of one that has a single part by now, which leaves nothing out: the next parts it gets are measured anew
+  for (const label of all) if (label.getAttribute(TIGHT) !== null) label.removeAttribute(TIGHT)
+  const labels = all.filter((label) => label.querySelector('.whose-more'))
   for (const label of labels) {
     if (!label.querySelector(`[${MORE}]`)) continue
     label.querySelector('.whose-more')!.removeAttribute(MORE)
-    label.removeAttribute(TIGHT)
     for (const part of [...label.querySelectorAll('.whose-part')]) part.removeAttribute(LEFT_OUT)
   }
   // all are measured before any is changed

@@ -1,6 +1,6 @@
 // The notes on pictures as the whole panel holds them: kept in the drafts and the store (stored-notes.ts), locked from
 // the press that sends them on, and what the worker said of each since. The views get them by item (notes-view.ts).
-import { useRef, useState } from '../vendor/preact.mjs'
+import { useEffect, useRef, useState } from '../vendor/preact.mjs'
 import { t } from '../i18n'
 import { asksForYou, itemKey, wasRead, type ItemKey } from '../items'
 import { UNDO_MS } from '../notes'
@@ -41,8 +41,8 @@ export function useNotes({
   setBoard: (board: Board) => void
   drafts: Drafts
   setDrafts: (change: (all: Drafts) => Drafts) => void
-  /** Says over the panel that notes leave, with their Undo: their card may be folded. */
-  tell: (key: ItemKey, text: string, undo: Undo) => void
+  /** Says it over the panel. That notes leave, with their Undo, is left to their card while that is in sight. */
+  tell: (key: ItemKey, text: string, undo?: Undo) => void
   untell: (key: ItemKey) => void
   onLarge: (large: Large) => void
 }) {
@@ -55,6 +55,20 @@ export function useNotes({
   const sendings = withPressed(board?.sendings ?? [], pressed)
   const sendingsNow = () => withPressed(board?.sendings ?? [], pressedNow.current)
   const stored = useStoredNotes(drafts, setDrafts, sendings)
+
+  /** What is said of notes of the item over the panel, by its number and title. */
+  const sayOf = (key: ItemKey, number: number, words: string) => `${number}, ${cut(titleOf(board, key))}: ${words}`
+  // a card shows notes that were sent until its bot asks something else: when it does so first, this says they went
+  const followed = useRef(new Set<string>())
+  useEffect(() => {
+    for (const { id, state, number, bot, question, notes } of board?.sendings ?? []) {
+      if (!followed.current.has(id) || state === 'waiting' || state === 'sending') continue
+      followed.current.delete(id)
+      const key = itemKey({ bot, number })
+      const asked = board!.items.find((one) => itemKey(one) === key)?.questionId
+      if (state === 'sent' && asked !== question.id) tell(key, sayOf(key, number, t().marks.left(notes.length, bot)))
+    }
+  }, [board?.sendings])
 
   const [editing, setEditing] = useState<string | null>(null)
   /** Why notes stayed, by their id, and by item what came of an Undo that did not just take them back. */
@@ -121,7 +135,8 @@ export function useNotes({
       }
       setStayed(ids, answer.stayed)
       const went = ids.length - answer.stayed.length
-      tell(key, `${number}, ${cut(titleOf(board, key))}: ${t().marks.leaves(went, null, null)}`, {
+      followed.current.add(id)
+      tell(key, sayOf(key, number, t().marks.leaves(went)), {
         label: t().marks.undoLabel(went),
         act: () => void undo(key, id)
       })

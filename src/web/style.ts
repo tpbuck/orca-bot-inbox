@@ -256,7 +256,9 @@ pre.large-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px
 .mark-toggle.on, .mark-toggle.on:hover { background: #c81e5b; border-color: #c81e5b; color: #fff; }
 .mark-toggle:disabled { opacity: .55; cursor: default; }
 .mark-hint { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; margin: 0; font-size: 11.5px; line-height: 1.4; overflow-wrap: anywhere; }
-.notes-bar { flex: none; max-height: 30%; overflow: auto; padding: 2px; font-size: 12px; }
+@media (max-width: 999px) { .mark-keys { display: none; } }
+/* keeps its room while it is empty: the picture stands still as the first note is written */
+.notes-bar { flex: none; box-sizing: border-box; min-height: 28px; max-height: 30%; overflow: auto; padding: 2px; font-size: 12px; }
 .notes-bar p { margin: 0 0 4px; }
 .notes-bar-part { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .notes-bar-part + .notes-bar-part { margin-top: 6px; }
@@ -264,13 +266,18 @@ pre.large-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px
 .notes.old { border-left-color: #6b6b73; }
 .notes p { margin: 0; }
 .notes p.error { margin-bottom: 6px; }
+.notes .error, .notes-bar .error, .mark-hint.error { color: var(--danger-ink); }
 .notes ol { list-style: none; display: grid; gap: 7px; max-height: 300px; margin: 7px 0; padding: 0; overflow: auto; }
-.notes li { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
-.notes li > div { flex: 1; min-width: 0; display: grid; gap: 1px; }
+.notes li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 1px 8px; }
+.notes li > .mark-n { grid-row: 1 / 3; align-self: start; }
+.notes li > .note-text, .notes li > .own { grid-column: 2 / 4; }
 .note-where { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .note-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }
-.note-row-acts { flex: none; display: flex; gap: 12px; }
-.notes-go { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.note-row-acts { grid-area: 1 / 3; flex: none; display: flex; gap: 12px; }
+.notes-go { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-height: 24px; }
+.notes-go.steady { flex-wrap: nowrap; }
+.notes-on { min-width: 0; overflow-wrap: anywhere; }
+.small-button.over { visibility: hidden; }
 .small-button.notes-now { background: #c81e5b; border-color: #c81e5b; color: #fff; font-weight: 600; }
 .small-button.notes-now:hover { background: #a8164a; }
 .closed-notes { margin: 0 4px; font-size: 12px; }
