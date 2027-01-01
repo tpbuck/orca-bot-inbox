@@ -2,6 +2,7 @@
 // does with a scroll on the side that has it, in the whole panel on made-up boards.
 import { assert, test } from 'orca/testing'
 import { MountedNode } from './mounted'
+import { focused, on as onItem, but, five, working } from './on-rows'
 import { ask, BOT, inEnglish, NOW, panel, pin, TWO, type Panel } from './whole-panel'
 
 type Change = Parameters<typeof panel>[2]
@@ -571,3 +572,30 @@ test(
     { width: 999 }
   )
 )
+
+for (const key of ['ArrowDown', 'ArrowUp'])
+  test(
+    `${key} in the details scrolls them, also once the row of their card went to another place`,
+    inEnglish(() =>
+      panel(
+        five(),
+        [pin(1), pin(2), pin(3)],
+        async (on) => {
+          const order = () =>
+            on.root.all('.threads button.item').map((one) => one.attributes['data-key']!.split('#')[1])
+          await on.fire('window pointerdown', { target: details(on) })
+          details(on).focus()
+          await on.change(but(five(), { 2: working }))
+          assert.deepEqual(order(), ['1', '3', '2'], 'the thread of the open card went down')
+          assert.ok(!(await takes(on, key, details(on))), 'the browser scrolls what the keyboard is in')
+          assert.equal(focused(), details(on))
+          // J still goes on from where the row stood
+          await on.key('j', details(on))
+          assert.equal(onItem(), 3)
+        },
+        {},
+        {},
+        { width: 1585, opened: 2 }
+      )
+    )
+  )

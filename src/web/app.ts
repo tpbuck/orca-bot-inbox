@@ -1464,8 +1464,8 @@ export function App() {
         next.scrollIntoView({ block: 'nearest' })
       }
       const key = event.key.length === 1 ? event.key.toLowerCase() : event.key
-      // arrows scroll the panel as usual until a card has the focus; J and K start from the top
-      const onRow = at >= 0 || keyboard.hasPlace()
+      // arrows scroll the panel as usual until a card has the focus, and the details always; J and K start from the top
+      const onRow = at >= 0 || (keyboard.hasPlace() && !detailsBody()?.contains(target))
       if (key === 'j' || (key === 'ArrowDown' && onRow)) move(1)
       else if (key === 'k' || (key === 'ArrowUp' && onRow)) move(-1)
       else if (key === '?') setKeysShown((shown) => !shown)
