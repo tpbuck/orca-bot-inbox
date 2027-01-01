@@ -468,10 +468,10 @@ declare module 'orca' {
     'item.picture': { input: ItemAt & { id: string; part: number }; output: PicturePart }
     /** One part of a file `item.show` named, base64, or why it can't be shown. */
     'item.file': { input: ItemAt & { id: string; part: number }; output: PicturePart }
-    /** Shows the bot's workspace holding this chat, where the person answers. */
+    /** Shows the bot's workspace holding this chat, or its Home Chat when this one is closed. */
     'chat.open': {
       input: { chatId: string; bot?: string; server?: string | null }
-      output: { opened: boolean; reason?: string }
+      output: { opened: boolean }
     }
     /** Unfolds one item in every open panel: what a command or `orca plugin dev request` uses to show it. */
     'item.focus': { input: FocusRequest; output: { posted: boolean } }

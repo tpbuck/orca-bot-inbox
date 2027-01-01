@@ -607,8 +607,8 @@ const en = {
   /** Of the items that wait, how many more, or how many, may turn out to be ready to merge. */
   mayMerge: (count: number, more: boolean) => `checking whether ${count} ${more ? 'more' : 'of them'} can be merged`,
   mergeUnread: (count: number) => `could not check whether ${count} of them can be merged`,
+  orcaUnclear: "Bot Inbox did not understand Orca's answer",
   alreadyAnswered: (bot: string) => `You already answered; ${bot} has not read it yet`,
-  chatGone: 'This chat is no longer open in Orca',
   readingYourAnswer: (bot: string, time: string) => `${bot} to read your answer, sent at ${time}`,
   unreadable: (bots: readonly string[]) =>
     bots.length === 1 ? `${bots[0]} unreadable` : `${bots.length} bots unreadable`,
@@ -680,7 +680,8 @@ const en = {
     notSnoozed: (item: string, why: string) => `${item}: not snoozed: ${why}`,
     notAwake: (item: string, why: string) => `${item}: still snoozed: ${why}`,
     nudged: (item: string, bot: string) => `${item}: ${bot} was nudged`,
-    notNudged: (item: string, why: string) => `${item}: not nudged: ${why}`
+    notNudged: (item: string, why: string) => `${item}: not nudged: ${why}`,
+    chatNotOpened: (item: string, line: string) => `${item}: ${line}`
   },
   /** Who has to act on an item or a thread, and what for: the label at the end of its row. */
   whose: {
@@ -978,7 +979,7 @@ const en = {
     answerLeaves: (reply: string) => `"${reply}" leaves in a few seconds`,
     withPictures: (count: number) => `${count} ${plural(count, 'picture', 'pictures')} with the question`,
     itemWord: 'item',
-    chatNotOpened: 'The chat could not be opened',
+    chatNotOpened: (why: string | null) => `The chat could not be opened${why === null ? '.' : `: ${why}`}`,
     refresh: 'Refresh',
     readFailed: 'The items could not be read.',
     reading: 'Reading the items…',
@@ -1490,8 +1491,8 @@ const fr: Strings = {
   toMerge: (count) => `dont ${count} à fusionner`,
   mayMerge: (count, more) => `${count} ${more ? 'de plus ' : ''}peut-être à fusionner, vérification en cours`,
   mergeUnread: (count) => `${count} peut-être à fusionner, vérification impossible`,
+  orcaUnclear: "Bot Inbox n'a pas compris la réponse d'Orca",
   alreadyAnswered: (bot) => `Tu as déjà répondu ; ${bot} ne l'a pas encore lu`,
-  chatGone: "Ce chat n'est plus ouvert dans Orca",
   readingYourAnswer: (bot, time) => `que ${bot} lise ta réponse, envoyée à ${time}`,
   unreadable: (bots) => (bots.length === 1 ? `${bots[0]} illisible` : `${bots.length} bots illisibles`),
   tooltipNothing: (missing) => `Bot Inbox : rien ne t'attend${missing}`,
@@ -1558,7 +1559,8 @@ const fr: Strings = {
     notSnoozed: (item, why) => `${item} : pas reportée : ${why}`,
     notAwake: (item, why) => `${item} : toujours reportée : ${why}`,
     nudged: (item, bot) => `${item} : ${bot} a été relancé`,
-    notNudged: (item, why) => `${item} : pas de relance : ${why}`
+    notNudged: (item, why) => `${item} : pas de relance : ${why}`,
+    chatNotOpened: (item, line) => `${item} : ${line}`
   },
   whose: {
     leads: {
@@ -1849,7 +1851,7 @@ const fr: Strings = {
     answerLeaves: (reply) => `« ${reply} » part dans quelques secondes`,
     withPictures: (count) => `${count} ${plural(count, 'image', 'images')} avec la question`,
     itemWord: 'carte',
-    chatNotOpened: "Le chat n'a pas pu être ouvert",
+    chatNotOpened: (why) => `Le chat n'a pas pu être ouvert${why === null ? '.' : ` : ${why}`}`,
     refresh: 'Rafraîchir',
     readFailed: "Les cartes n'ont pas pu être lues.",
     reading: 'Lecture des cartes…',
@@ -2343,8 +2345,8 @@ const ko: Strings = {
   toMerge: (count) => `그중 병합할 항목 ${count}개`,
   mayMerge: (count, more) => `병합할 수 있는지 확인 중인 항목 ${more ? '추가 ' : ''}${count}개`,
   mergeUnread: (count) => `병합할 수 있는지 확인하지 못한 항목 ${count}개`,
+  orcaUnclear: 'Orca의 응답을 이해하지 못했습니다.',
   alreadyAnswered: (bot) => `이미 답변을 보냈습니다. 아직 ${bot}에서 읽지 않았습니다.`,
-  chatGone: 'Orca에서 채팅이 더 이상 열려 있지 않습니다.',
   readingYourAnswer: (bot, time) => `${bot}의 내 답변 확인 (${time} 전송)`,
   unreadable: (bots) => (bots.length === 1 ? `읽지 못한 봇: ${bots[0]}` : `읽지 못한 봇 ${bots.length}개`),
   tooltipNothing: (missing) => `봇 받은편지함 · 확인할 항목 없음${missing}`,
@@ -2411,7 +2413,8 @@ const ko: Strings = {
     notSnoozed: (item, why) => `${item}: 미루지 못했습니다: ${why}`,
     notAwake: (item, why) => `${item}: 아직 미뤄져 있습니다: ${why}`,
     nudged: (item, bot) => `${item}: ${bot}에게 재촉을 보냈습니다`,
-    notNudged: (item, why) => `${item}: 재촉하지 못했습니다: ${why}`
+    notNudged: (item, why) => `${item}: 재촉하지 못했습니다: ${why}`,
+    chatNotOpened: (item, line) => `${item}: ${line}`
   },
   whose: {
     leads: { you: '내 차례: ', bot: '봇: ', else: '기다림: ', nobody: '할 일 없음: ', unknown: '알 수 없음: ' },
@@ -2672,7 +2675,7 @@ const ko: Strings = {
     answerLeaves: (reply) => `「${reply}」 답변이 몇 초 뒤 전송됩니다.`,
     withPictures: (count) => `질문에 그림 ${count}개`,
     itemWord: '항목',
-    chatNotOpened: '채팅을 열지 못했습니다.',
+    chatNotOpened: (why) => `채팅을 열지 못했습니다${why === null ? '.' : `: ${why}`}`,
     refresh: '새로 고침',
     readFailed: '항목을 읽지 못했습니다.',
     reading: '항목을 읽는 중…',
