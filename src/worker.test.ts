@@ -177,9 +177,12 @@ test("a chat of a group's room opens the group's home, where Orca shows the room
   const opened: string[] = []
   const room = { id: 'g1', name: 'Dev Group', memberIds: [], workspaceId: 'w1', sessionIds: ['bot-group-member-1'] }
   const runner = async () => envelope({ agents: [] })
-  assert.deepEqual(await openChat(runner, async (id) => void opened.push(id), 'bot-group-member-1', [room]), {
-    opened: true
-  })
+  assert.deepEqual(
+    await openChat(runner, async (id) => void opened.push(id), { chatId: 'bot-group-member-1' }, [room]),
+    {
+      opened: true
+    }
+  )
   assert.deepEqual(opened, ['w1'])
   // its home deleted, the chat opens where Orca still lists it
   const listed = async () => envelope({ agents: [{ orcaSessionId: 'bot-group-member-1', worktreeId: 'w2' }] })
@@ -187,21 +190,92 @@ test("a chat of a group's room opens the group's home, where Orca shows the room
     if (id === 'w1') throw new Error('workspace not found')
     opened.push(id)
   }
-  assert.deepEqual(await openChat(listed, refuseHome, 'bot-group-member-1', [room]), { opened: true })
+  assert.deepEqual(await openChat(listed, refuseHome, { chatId: 'bot-group-member-1' }, [room]), { opened: true })
   assert.deepEqual(opened, ['w1', 'w2'])
 })
 
-test("opens the workspace that holds the item's chat, and says so when it is gone", async () => {
-  const runner = async () =>
-    envelope({ agents: [{ orcaSessionId: 'chat-1', worktreeId: 'folder:abc' }, { orcaSessionId: 'other' }] })
+/** An Orca with those chats running where they can be seen, and those bots' chats as `orca bot chats` lists them. */
+const chatsRunner = (shown: Record<string, string>, chats: Record<string, unknown[]>, calls: string[][] = []) => {
+  return async (args: string[]) => {
+    calls.push(args)
+    if (args[0] === 'agent')
+      return envelope({
+        agents: Object.entries(shown).map(([orcaSessionId, worktreeId]) => ({ orcaSessionId, worktreeId }))
+      })
+    const bot = args[args.indexOf('--bot') + 1]!
+    return envelope({ bot, chats: chats[bot] ?? [] })
+  }
+}
+const GARDEN_CHATS = [
+  { id: 'task-chat', home: false, closed: false },
+  { id: 'garden-home', home: true, closed: false }
+]
+
+test("opens the workspace that holds the item's chat, without a look at the bot's other chats", async () => {
+  const calls: string[][] = []
   const opened: string[] = []
+  const runner = chatsRunner(
+    { 'garden-home': 'folder:home', 'chat-1': 'folder:abc' },
+    { 'Garden Builder': GARDEN_CHATS },
+    calls
+  )
   const open = async (id: string) => void opened.push(id)
-  assert.deepEqual(await openChat(runner, open, 'chat-1'), { opened: true })
+  assert.deepEqual(await openChat(runner, open, { chatId: 'chat-1', bot: 'Garden Builder' }), { opened: true })
   assert.deepEqual(opened, ['folder:abc'])
-  assert.deepEqual(await openChat(runner, open, 'gone'), {
-    opened: false,
-    reason: "Ce chat n'est plus ouvert dans Orca"
-  })
+  assert.deepEqual(calls, [['agent', 'list', '--environment', 'local', '--json']])
+})
+
+test("a chat that is closed, or open and shown nowhere, opens its own bot's Home Chat on the bot's computer", async () => {
+  const shown = { 'seed-home': 'folder:seeds', 'garden-home': 'folder:home' }
+  const chats = {
+    'Seed Keeper': [{ id: 'seed-home', home: true, closed: false }],
+    'Garden Builder': GARDEN_CHATS
+  }
+  for (const chatId of ['closed-chat', 'task-chat'])
+    for (const [environment, named] of [
+      [null, 'local'],
+      ['NAS', 'NAS']
+    ] as const) {
+      const calls: string[][] = []
+      const opened: string[] = []
+      const open = async (id: string) => void opened.push(id)
+      assert.deepEqual(
+        await openChat(chatsRunner(shown, chats, calls), open, { chatId, bot: 'Garden Builder' }, [], environment),
+        { opened: true }
+      )
+      assert.deepEqual(opened, ['folder:home'])
+      // only ever read: a closed chat is not opened again
+      assert.deepEqual(calls, [
+        ['agent', 'list', '--environment', named, '--json'],
+        ['bot', 'chats', '--bot', 'Garden Builder', '--environment', named, '--json']
+      ])
+    }
+})
+
+test('with no Home Chat to show nothing is opened, and an error of Orca is passed on', async () => {
+  const shown = { 'seed-home': 'folder:seeds', 'old-home': 'folder:old', 'task-chat': 'folder:task' }
+  const never = async () => assert.fail('nothing is opened')
+  const gone = { chatId: 'gone', bot: 'Garden Builder' }
+  for (const chats of [
+    [],
+    [{ id: 'task-chat', home: false, closed: false }],
+    [{ id: 'garden-home', home: true, closed: false }],
+    [{ id: 'old-home', home: true, closed: true }]
+  ])
+    assert.deepEqual(await openChat(chatsRunner(shown, { 'Garden Builder': chats }), never, gone), { opened: false })
+  assert.deepEqual(await openChat(chatsRunner(shown, {}), never, { chatId: 'gone' }), { opened: false })
+
+  const list = chatsRunner(shown, {})
+  const failing = async (args: string[]) => {
+    if (args[0] === 'bot') throw new Error('Orca is starting')
+    return list(args)
+  }
+  await assert.rejects(openChat(failing, never, gone), /Orca is starting/)
+  const refuses = async () => {
+    throw new Error('workspace not found')
+  }
+  const home = chatsRunner({ 'garden-home': 'folder:home' }, { 'Garden Builder': GARDEN_CHATS })
+  await assert.rejects(openChat(home, refuses, gone), /workspace not found/)
 })
 
 test("a snooze kept here holds until its date and wins over Orca's earlier one; an ended one is ignored", async () => {
@@ -1285,13 +1359,13 @@ test("a paired server's chat is found on that server and opened here, a Git work
       hostId: 'runtime:470a'
     }
   ]
-  assert.deepEqual(await openChat(runner, open, 'bot-chat', [], 'build-mac', list), { opened: true })
+  assert.deepEqual(await openChat(runner, open, { chatId: 'bot-chat' }, [], 'build-mac', list), { opened: true })
   assert.deepEqual(calls[0], ['agent', 'list', '--environment', 'build-mac', '--json'])
-  assert.deepEqual(await openChat(runner, open, 'worker-chat', [], 'build-mac', list), { opened: true })
+  assert.deepEqual(await openChat(runner, open, { chatId: 'worker-chat' }, [], 'build-mac', list), { opened: true })
   assert.deepEqual(opened, ['folder:4034f436', 'identity:runtime:470a|repo-1::/Users/alice/projects/demo-app'])
   // a worktree this Orca does not list is tried by the server's own id
   opened.length = 0
-  await openChat(runner, open, 'worker-chat', [], 'build-mac', async () => [])
+  await openChat(runner, open, { chatId: 'worker-chat' }, [], 'build-mac', async () => [])
   assert.deepEqual(opened, ['repo-1::/Users/alice/projects/demo-app'])
 })
 

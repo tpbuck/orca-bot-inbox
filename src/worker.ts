@@ -360,19 +360,32 @@ export async function localWorkspaceId(workspaceId: string, list?: ListWorkspace
   return row?.id ?? workspaceId
 }
 
+/** The id of the bot's current Home Chat, on the computer the bot lives on; null when none is open. */
+async function homeChatOf(runner: Runner, bot: string, environment: Environment): Promise<string | null> {
+  const { chats } = await cli<{ chats?: { id?: unknown; home?: unknown; closed?: unknown }[] }>(
+    runner,
+    onServer(['bot', 'chats', '--bot', bot], environment)
+  )
+  const id = chats?.find((chat) => chat.home === true && chat.closed !== true)?.id
+  return typeof id === 'string' ? id : null
+}
+
 /**
  * The chat's workspace shown in Orca, where the person answers: a group's home for a chat of its
  * room, where Orca opens the room, else the workspace `orca agent list` names for the chat. A chat
  * of a bot on a paired server is listed by that server (`--environment`), and opened here.
+ *
+ * A chat that list does not name is closed, or runs without being shown. Its bot's current Home Chat is
+ * shown instead: `orca bot chats open` would bring a closed chat back.
  */
 export async function openChat(
   runner: Runner,
   open: OpenWorkspace,
-  chatId: string,
+  { chatId, bot }: { chatId: string; bot?: string },
   groups: readonly StoredGroup[] = [],
   environment: Environment = null,
   list?: ListWorkspaces
-): Promise<{ opened: boolean; reason?: string }> {
+): Promise<{ opened: boolean }> {
   const home = groups.find((group) => group.sessionIds.includes(chatId))?.workspaceId
   // a group whose home is gone falls back to the chat's own workspace, if Orca still lists it
   if (
@@ -387,8 +400,12 @@ export async function openChat(
     runner,
     onServer(['agent', 'list'], environment)
   )
-  const workspaceId = agents?.find((agent) => agent.orcaSessionId === chatId)?.worktreeId
-  if (typeof workspaceId !== 'string') return { opened: false, reason: t().chatGone }
+  const workspaceOf = (id: unknown) => {
+    const found = agents?.find((agent) => agent.orcaSessionId === id)?.worktreeId
+    return typeof found === 'string' ? found : null
+  }
+  const workspaceId = workspaceOf(chatId) ?? (bot ? workspaceOf(await homeChatOf(runner, bot, environment)) : null)
+  if (workspaceId === null) return { opened: false }
   await open(environment ? await localWorkspaceId(workspaceId, list) : workspaceId)
   return { opened: true }
 }
@@ -1726,7 +1743,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     openChat(
       orcaCli,
       (workspaceId) => orca.host.call('workspace.open', { workspaceId }),
-      chatId,
+      { chatId, bot },
       groups,
       await where({ bot, server, chatId }),
       async () => (await orca.host.call('workspace.list', undefined)).workspaces

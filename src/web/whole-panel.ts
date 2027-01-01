@@ -111,6 +111,8 @@ export type World = {
   nudgesTake?: () => Promise<void> | undefined
   /** Why a snooze fails, when it does. */
   snoozeFails?: string
+  /** Whether the chat of an item, or its bot's Home Chat, is opened; the error when Orca gives one. */
+  chatOpens?: () => boolean | string
   /** The bots still being read. */
   reading?: () => string[]
   /** The time it is when the panel opens. */
@@ -158,6 +160,7 @@ export async function panel(
     nudgeRefused = () => null,
     nudgesTake,
     snoozeFails,
+    chatOpens = () => true,
     reading = () => [],
     at,
     readAt,
@@ -278,7 +281,11 @@ export async function panel(
       const reason = nudgeRefused()
       return reason === null ? { sent: true } : { sent: false, reason }
     }
-    if (name === 'chat.open') return { opened: true }
+    if (name === 'chat.open') {
+      const opened = chatOpens()
+      if (typeof opened === 'string') throw new Error(opened)
+      return { opened }
+    }
     if (name === 'pr.merge') return merged
     if (name === 'item.picture') return picture
     if (name === 'item.file') return files((input as { id: string }).id)

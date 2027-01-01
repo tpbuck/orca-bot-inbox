@@ -559,6 +559,7 @@ a:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; border-ra
 .events li { display: grid; grid-template-columns: 46px minmax(0, 1fr); gap: 6px; }
 .note { margin: 0; font-size: 11px; }
 .note.error { color: var(--danger-ink); }
+.chat-note { flex: 1 0 100%; color: var(--muted-fg); font-size: 12px; overflow-wrap: anywhere; }
 .skeleton.small { height: 34px; margin: 0; }
 .rows > li { position: relative; }
 .snoozed-head { display: flex; align-items: center; gap: 6px; align-self: flex-start; padding: 4px 6px; border: 0; border-radius: 6px; background: transparent; color: var(--muted-fg); font-size: 11.5px; cursor: pointer; }

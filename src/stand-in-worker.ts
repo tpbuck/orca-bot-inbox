@@ -55,6 +55,14 @@ export function listBots(bots: { name: string; server?: string }[], unreachable:
 /** The open items of a bot as `orca bot item list` gives them; null when they can't be read. */
 export const listItems = (bot: string, items: unknown[] | null) =>
   items ? answer(bot, { items, nextCursor: null }) : rmSync(join(home, `${bot}.json`), { force: true })
+/**
+ * A bot's running chats as `orca bot chats` gives them, on this computer or on the paired server given, each in
+ * a workspace there (`folder:<id>`) as `orca agent list` names it. Replaces what was listed there before.
+ */
+export function listChats(bot: string, chats: { id: string; home: boolean }[], server = 'here'): void {
+  answer(`chats-${server}-${bot}`, { bot, chats: chats.map((chat) => ({ ...chat, closed: false })) })
+  answer(`agents-${server}`, { agents: chats.map(({ id }) => ({ orcaSessionId: id, worktreeId: `folder:${id}` })) })
+}
 /** One item as `orca bot item show` gives it, on this computer or on the paired server given. */
 export const showsItem = (number: number, item: unknown, server = 'here', events: unknown[] = []) =>
   answer(`show-${server}-${number}`, { item, events })
@@ -135,10 +143,11 @@ case "$*" in
 'bot list'*) [ "$on" = here ] && exec cat bots.json; exec cat "bots-$on.json" ;;
 *done,canceled*) exec cat none.json ;;
 'bot item list'*) exec cat "$bot.json" ;;
+'bot chats'*) [ -f "chats-$on-$bot.json" ] && exec cat "chats-$on-$bot.json"; echo '{"ok":true,"result":{"bot":"'"$bot"'","chats":[]}}' ;;
 'bot item show'*) exec cat "show-$on-$4.json" ;;
 'plugin list'*) echo '{"ok":true,"result":{"plugins":[{"pluginKey":"example.bot-inbox"}]}}' ;;
 'plugin open'*) echo "$*" >> opened.log; echo '{"ok":true,"result":{}}' ;;
-'agent list'*) echo '{"ok":true,"result":{"agents":[]}}' ;;
+'agent list'*) [ -f "agents-$on.json" ] && exec cat "agents-$on.json"; echo '{"ok":true,"result":{"agents":[]}}' ;;
 'orchestration send'*) printf '%s\\0' "$*" >> sent.log; echo '{"ok":true,"result":{}}' ;;
 *) exit 1 ;;
 esac`
