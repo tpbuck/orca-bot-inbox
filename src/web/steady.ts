@@ -4,6 +4,7 @@
 // the one beside it. A row pressed open stays under the pointer too, whatever card folds over it, and a question
 // box stays where it is as it folds, or comes into view when its top was over the panel.
 import { useEffect, useLayoutEffect, useRef } from '../vendor/preact.mjs'
+import { keyRows } from './keys'
 import type { Room } from './layout'
 import { isListScroll, listScroller, scrollerTop, listViewTop } from './sides'
 
@@ -67,8 +68,8 @@ const STUCK = '.send-bar, .to-replies'
  */
 type PlaceInView = { on: Element | null; into: number; under: number; scrolled: number }
 /**
- * The head of the open card where it is in view, else the first that begins there, else what goes on over the whole of
- * it, such as a long paragraph; null at the very top, which stays the top.
+ * The row the keyboard is in where that is in view, else the head of the open card, else the first that begins there,
+ * else what goes on over the whole of it, such as a long paragraph; null at the very top, which stays the top.
  */
 const placeInView = (): PlaceInView | null => {
   const scrolled = listScroller().scrollTop
@@ -76,9 +77,10 @@ const placeInView = (): PlaceInView | null => {
   const from = listViewTop()
   const begins = (one: Element | null) => !!one && topOf(one) >= from && topOf(one) < globalThis.innerHeight
   const goesOn = (one: Element) => topOf(one) < from && one.getBoundingClientRect().bottom > from
+  const keyed = document.activeElement && keyRows(document.activeElement as HTMLElement).own
   const open = document.querySelector(`${CARD} button.item`)
   const all = [...document.querySelectorAll(READ)].filter((one) => !one.closest(STUCK))
-  const first = begins(open) ? open : all.find(begins)
+  const first = [keyed, open].find(begins) ?? all.find(begins)
   if (first) return { on: first, into: 0, under: topOf(first) - from, scrolled }
   // the innermost of those one in another
   const around = all.filter(goesOn).at(-1)
@@ -121,10 +123,13 @@ export function useSteadyCards(asked: { current: number }, room: Room): () => vo
     const heard = (event: Event) => {
       pressed.current = { on: event.target as Element, at: Date.now() }
     }
+    const look = () => {
+      if (last.current.width === globalThis.innerWidth) last.current.place = placeInView()
+    }
     // the only way room goes by itself: what of it was scrolled out of sight, so that nothing moves
     const scrolled = (event: Event) => {
       if (!isListScroll(event)) return
-      if (last.current.width === globalThis.innerWidth) last.current.place = placeInView()
+      look()
       const page = listScroller()
       const below = roomIn(under(), 'paddingBottom')
       const past = below && unseen(below, page.scrollHeight - page.clientHeight - page.scrollTop)
@@ -139,11 +144,13 @@ export function useSteadyCards(asked: { current: number }, room: Room): () => vo
     }
     document.addEventListener('click', heard, true)
     document.addEventListener('keydown', heard, true)
+    document.addEventListener('focusin', look)
     // a side tells of its scroll only on the way down to it
     document.addEventListener('scrollend', scrolled, true)
     return () => {
       document.removeEventListener('click', heard, true)
       document.removeEventListener('keydown', heard, true)
+      document.removeEventListener('focusin', look)
       document.removeEventListener('scrollend', scrolled, true)
     }
   }, [])

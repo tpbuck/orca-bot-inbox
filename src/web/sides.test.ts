@@ -174,6 +174,32 @@ for (const [from, to] of [
     })
   )
 
+for (const [from, to] of [
+  [999, 1_000],
+  [1_000, 999]
+] as const)
+  test(
+    `the row the keyboard is on stays where it is as the panel goes from ${from} to ${to} px, however high the rows over it become`,
+    walked(from, async (on) => {
+      const isNarrow = () => globalThis.innerWidth < 1_000
+      const scroller = () => (isNarrow() ? page() : side(on))
+      const edge = () => (isNarrow() ? on.root.all('.header')[0]!.getBoundingClientRect().bottom : 50)
+      for (const number of [6, 7, 8, 9])
+        row(on, number).getBoundingClientRect = () => {
+          const top = 2_000 + (number - 6) * (isNarrow() ? 72 : 52) - scroller().scrollTop
+          return { left: 0, right: 100, width: 100, height: 40, top, bottom: top + 40 }
+        }
+      scroller().scrollTop = 1_900
+      await on.scrolls('scrollend')
+      // a key goes there, which scrolls and draws nothing
+      row(on, 9).focus()
+      await on.fire('document focusin', {})
+      const was = row(on, 9).getBoundingClientRect().top - edge()
+      await on.widen(to)
+      assert.equal(row(on, 9).getBoundingClientRect().top - edge(), was)
+    })
+  )
+
 const gone = { above: 0 }
 test(
   'a notice that comes over both sides leaves the rows where they are on a list that is scrolled',
