@@ -1,0 +1,451 @@
+// An open card that is answered folds at once, with the Undo on its row: what folds it, what Undo brings back, and that
+// a press or a key too many reaches nothing that came under it.
+import { assert, test } from 'orca/testing'
+import type { BotItem } from '../protocol'
+import type { MountedNode } from './mounted'
+import {
+  ask,
+  BOT,
+  choice,
+  inEnglish,
+  isOff,
+  mouse,
+  panel,
+  pickIn,
+  pin,
+  repliesSent,
+  sent,
+  THREE,
+  three,
+  words,
+  type Panel,
+  type World
+} from './whole-panel'
+
+/** The time to take an answer back, and for which its row says that it was sent. */
+const LEAVES = 4_500
+const SAID = 6_000
+/** Longer than a press or a key too many is kept from what came under it. */
+const A_MOMENT = 1_000
+
+const four = () => [1, 2, 3, 4].map((number) => ask(number))
+const focused = () => document.activeElement as unknown as MountedNode
+const isOpen = ({ root }: Panel) => root.all('li.expanded').length > 0
+const openRow = ({ root }: Panel) => root.all('li.expanded button.item')[0]?.attributes['data-key'] ?? null
+const rowOf = ({ root }: Panel, number: number) => root.querySelector(`button.item[data-key="${BOT}#${number}"]`)!
+const undos = ({ root }: Panel) => root.all('button.row-undo')
+const replyIn = ({ root }: Panel, label: string) =>
+  root.all('li.expanded button.reply').find((one) => one.all('.label')[0]?.text === label)!
+const own = ({ root }: Panel) => root.all('li.expanded textarea.own')[0]!
+const announced = ({ root }: Panel) => words(root, '.told .said')
+/** Enter on a button: the key, then the click without a count that a browser makes of it unless it was kept. */
+const enter = async (here: Panel, button = focused(), repeat = false) => {
+  let kept = false
+  const keep = () => void (kept = true)
+  await here.fire('window keydown', {
+    key: 'Enter',
+    target: button,
+    repeat,
+    preventDefault: keep,
+    stopPropagation: keep
+  })
+  if (!kept) button.send('click', { detail: 0 })
+  await here.settle()
+}
+const opened = (check: (here: Panel) => Promise<void>, world: World = {}, items: BotItem[] = four(), pinned = false) =>
+  inEnglish(() => panel(items, pinned ? [pin(1)] : [], check, {}, {}, { opened: 1, ...world }))
+
+const WAYS: [string, string, (here: Panel) => Promise<void>][] = [
+  ['the mouse', 'No', (here) => mouse(here, replyIn(here, 'No'))],
+  [
+    'Enter on a reply',
+    'No',
+    async (here) => {
+      replyIn(here, 'No').focus()
+      await enter(here)
+    }
+  ],
+  ['a digit', 'No', (here) => here.key('2')],
+  [
+    'Enter in the field of own words',
+    'Not before May',
+    async (here) => {
+      own(here).focus()
+      await here.type('Not before May', own(here))
+      await here.key('Enter', own(here))
+    }
+  ],
+  [
+    'the button beside own words',
+    'Not before May',
+    async (here) => {
+      await here.type('Not before May', own(here))
+      await mouse(here, here.button('Use this')!)
+    }
+  ]
+]
+for (const [how, reply, give] of WAYS)
+  for (const width of [380, 1585])
+    for (const pinned of [false, true])
+      test(
+        `a card answered by ${how} folds at once, with one Undo on its row (${width} px${pinned ? ', pinned' : ''})`,
+        opened(
+          async (here) => {
+            await give(here)
+            assert.equal(isOpen(here), false)
+            assert.equal(undos(here).length, 1)
+            assert.ok(undos(here)[0]!.attributes['aria-label']!.includes(reply))
+            assert.ok(rowOf(here, 1).text.includes('gets your answer'), rowOf(here, 1).text)
+            assert.equal(focused(), rowOf(here, 1), 'the keyboard is on its row, not on Undo')
+            assert.deepEqual(sent(here.asked), [], 'it can still be taken back')
+            await here.settle(LEAVES)
+            assert.deepEqual(repliesSent(here.asked), [[reply]])
+            assert.equal(undos(here).length, 0)
+            assert.equal(isOpen(here), false)
+          },
+          { width },
+          four(),
+          pinned
+        )
+      )
+
+for (const pinned of [false, true])
+  for (const [how, reply, give] of WAYS)
+    test(
+      `Undo after ${how} opens the card as it was before the press${pinned ? ', pinned' : ''}`,
+      opened(
+        async (here) => {
+          // where the keyboard is as the answer is given
+          let before: string | undefined
+          const typed = reply === 'Not before May'
+          await give({
+            ...here,
+            key: (key, on, repeat) => ((before = place()), here.key(key, on, repeat)),
+            fire: (event, payload) => ((before = place()), here.fire(event, payload)),
+            pressAt: (element, options) => ((before = place()), here.pressAt(element, options))
+          })
+          await mouse(here, undos(here)[0]!)
+          await here.settle(200)
+          assert.equal(openRow(here), `${BOT}#1`)
+          assert.equal(own(here).attributes.value ?? '', typed ? reply : '')
+          assert.deepEqual(words(here.root, 'li.expanded .reply.chosen'), [], 'nothing was given before the press')
+          assert.equal(place(), before, 'the keyboard is where it was')
+          await here.settle(LEAVES + SAID)
+          assert.deepEqual(sent(here.asked), [])
+          assert.equal(openRow(here), `${BOT}#1`, 'and it stays open')
+          assert.ok(!rowOf(here, 1).text.includes('Not sent'))
+        },
+        {},
+        four(),
+        pinned
+      )
+    )
+const place = () => {
+  const on = focused()
+  return on?.attributes['data-field'] ?? on?.attributes['data-aimed'] ?? on?.attributes['data-key']
+}
+
+test(
+  'several questions: no pick folds the card, the button that sends them does, and Undo brings every pick back',
+  opened(
+    async (here) => {
+      await pickIn(here, 0, 'No')
+      await pickIn(here, 1, 'Yes')
+      assert.ok(isOpen(here))
+      await mouse(here, here.root.all('.send-bar .send')[0]!)
+      assert.equal(isOpen(here), false)
+      assert.equal(undos(here).length, 1)
+      assert.equal(focused(), rowOf(here, 1))
+      await mouse(here, undos(here)[0]!)
+      await here.settle(200)
+      assert.ok(isOpen(here))
+      assert.ok(focused().matches('.send'), 'the keyboard is on the button that sends them')
+      assert.ok(!isOff(focused()))
+      assert.ok(choice(here.root, 0, 'No').matches('.picked'))
+      assert.ok(choice(here.root, 1, 'Yes').matches('.picked'))
+      await mouse(here, here.root.all('.send-bar .send')[0]!)
+      await here.settle(LEAVES)
+      assert.deepEqual(repliesSent(here.asked), [['No', 'Yes']])
+      assert.equal(isOpen(here), false, 'with a question left open too')
+    },
+    { details: () => ({ decisions: THREE, moreDecisions: 0 }) },
+    [three(), ask(2)]
+  )
+)
+
+test(
+  'words typed to another question while the answers leave are kept by Undo',
+  opened(
+    async (here) => {
+      await pickIn(here, 0, 'No')
+      await mouse(here, here.root.all('.send-bar .send')[0]!)
+      await mouse(here, rowOf(here, 1))
+      const field = here.root.all('.qb textarea')[1]!
+      await here.type('Two metres', field)
+      await mouse(here, here.root.all('.send-bar .undo')[0]!)
+      await here.settle(200)
+      assert.ok(here.root.all('.qb textarea').some((one) => one.attributes.value === 'Two metres'))
+      assert.deepEqual(sent(here.asked), [])
+    },
+    { details: () => ({ decisions: THREE, moreDecisions: 0 }) },
+    [three(), ask(2)]
+  )
+)
+
+test(
+  'a double click on a reply gives one answer, and its second press reaches nothing that came under the pointer',
+  opened(async (here) => {
+    await mouse(here, replyIn(here, 'No'))
+    for (const under of [rowOf(here, 2), undos(here)[0]!, here.root.all('.line-acts .send')[0]!, rowOf(here, 1)]) {
+      await here.pressAt(under, { slid: true, count: 2 })
+      await here.pressAt(under, { slid: true })
+    }
+    assert.equal(isOpen(here), false)
+    assert.equal(undos(here).length, 1)
+    // the hand rests there: nothing acts however late it presses again
+    await here.pass(A_MOMENT)
+    for (const under of [rowOf(here, 2), undos(here)[0]!, here.root.all('.line-acts .send')[0]!])
+      await here.pressAt(under, { slid: true })
+    assert.equal(isOpen(here), false)
+    assert.equal(undos(here).length, 1)
+    await here.settle(LEAVES)
+    assert.deepEqual(repliesSent(here.asked), [['No']])
+  })
+)
+
+test(
+  'a pointer that moved on to another row opens it',
+  opened(async (here) => {
+    await mouse(here, replyIn(here, 'No'))
+    await here.pressAt(rowOf(here, 2))
+    assert.equal(openRow(here), `${BOT}#2`)
+    await here.settle(LEAVES)
+    assert.deepEqual(repliesSent(here.asked), [['No']])
+    assert.equal(openRow(here), `${BOT}#2`, 'and it stays open as the first one leaves')
+  })
+)
+
+test(
+  'Enter pressed twice, or held, gives one answer and presses nothing else; later it opens the card',
+  opened(async (here) => {
+    replyIn(here, 'No').focus()
+    await enter(here)
+    assert.equal(focused(), rowOf(here, 1))
+    await enter(here)
+    await enter(here, focused(), true)
+    assert.equal(isOpen(here), false)
+    assert.equal(undos(here).length, 1)
+    await here.settle(LEAVES)
+    assert.deepEqual(repliesSent(here.asked), [['No']])
+    await enter(here, rowOf(here, 1))
+    assert.ok(isOpen(here))
+  })
+)
+
+test(
+  'Enter pressed twice on the check of a folded row does not press the Undo that takes its place',
+  inEnglish(() =>
+    panel(
+      four(),
+      [],
+      async (here) => {
+        const check = rowOf(here, 2).parentNode!.all('.line-acts .send')[0]!
+        check.focus()
+        await enter(here, check)
+        await here.settle(200)
+        await enter(here)
+        assert.equal(undos(here).length, 1)
+        await here.settle(LEAVES)
+        assert.equal(sent(here.asked).length, 1)
+      },
+      {},
+      {},
+      { width: 1585 }
+    )
+  )
+)
+
+test(
+  'Undo by a key opens the card with the keyboard on the reply, which a second Enter does not press',
+  opened(async (here) => {
+    replyIn(here, 'No').focus()
+    await enter(here)
+    await here.settle(A_MOMENT)
+    undos(here)[0]!.focus()
+    await enter(here)
+    await here.settle(50)
+    assert.ok(isOpen(here))
+    await enter(here)
+    assert.ok(isOpen(here), 'the second press gave no answer')
+    await here.settle(LEAVES)
+    assert.deepEqual(sent(here.asked), [])
+  })
+)
+
+test(
+  'an answer refused is said on the folded row, and its card offers it again; Undo of that brings the refusal back',
+  inEnglish(async () => {
+    let why: string | null = 'The bot is asleep.'
+    for (const pinned of [false, true]) {
+      why = 'The bot is asleep.'
+      await opened(
+        async (here) => {
+          await own(here).focus()
+          await here.type('Not before May', own(here))
+          await here.key('Enter', own(here))
+          await here.settle(LEAVES)
+          assert.equal(isOpen(here), false)
+          const row = () => rowOf(here, 1).parentNode!.text
+          assert.ok(row().includes('The bot is asleep.'), row())
+          await here.settle(SAID * 2)
+          assert.ok(row().includes('The bot is asleep.'), 'for as long as it is so')
+          await here.pressAt(rowOf(here, 1))
+          assert.ok(here.button('Send again'), 'the card offers to send it again')
+          assert.ok(here.root.text.includes('Not before May'))
+          await mouse(here, here.button('Send again')!)
+          assert.equal(isOpen(here), false)
+          await mouse(here, undos(here)[0]!)
+          await here.settle(200)
+          assert.ok(here.button('Send again'), 'as it was before')
+          assert.ok(here.root.all('li.expanded .error').some((one) => one.text.includes('The bot is asleep.')))
+          why = null
+          await mouse(here, here.button('Send again')!)
+          await here.settle(LEAVES)
+          assert.deepEqual(repliesSent(here.asked), [['Not before May'], ['Not before May']])
+          assert.ok(!row().includes('asleep'))
+        },
+        { refuses: () => why },
+        four(),
+        pinned
+      )()
+    }
+  })
+)
+
+test(
+  'the bot asks something else while an answer leaves: Undo keeps the words, and the keyboard is on no new reply',
+  inEnglish(async () => {
+    let question = 'Ask 1?'
+    await opened(
+      async (here) => {
+        own(here).focus()
+        await here.type('Not before May', own(here))
+        await here.key('Enter', own(here))
+        question = 'Plant now?'
+        await here.change([ask(1, { question, questionId: 'q1b', quickReply: null }), ...four().slice(1)])
+        assert.equal(undos(here).length, 1, 'it can still be taken back')
+        await mouse(here, undos(here)[0]!)
+        await here.settle(300)
+        assert.ok(isOpen(here))
+        assert.ok(
+          here.root.all('li.expanded textarea').some((one) => one.attributes.value === 'Not before May'),
+          'the words are on the card'
+        )
+        assert.ok(!focused().matches('button.reply'))
+        await here.settle(LEAVES)
+        assert.deepEqual(sent(here.asked), [])
+      },
+      {
+        details: (number) =>
+          number === 1 ? { decisions: [{ question, replies: [{ label: 'Yes', recommended: true }] }] } : {}
+      }
+    )()
+  })
+)
+
+test(
+  'the page that closes while an answer leaves: the row says it was not sent, and the words are in its card',
+  opened(async (here) => {
+    await here.type('Not before May', own(here))
+    await mouse(here, here.button('Use this')!)
+    await here.settle(500)
+    await here.reopen()
+    assert.equal(isOpen(here), false)
+    assert.ok(rowOf(here, 1).parentNode!.text.includes('Not sent'), rowOf(here, 1).parentNode!.text)
+    await here.pressAt(rowOf(here, 1))
+    await here.settle()
+    assert.ok(here.root.text.includes('Not before May'))
+    assert.deepEqual(sent(here.asked), [])
+  })
+)
+
+test(
+  'a change of an answer already sent folds the card too, and Undo leaves the one sent',
+  opened(
+    async (here) => {
+      await mouse(here, here.root.all('li.expanded button.reply').find((one) => one.text.includes('No'))!)
+      assert.equal(isOpen(here), false)
+      assert.equal(undos(here).length, 1)
+      await mouse(here, undos(here)[0]!)
+      await here.settle(200)
+      assert.ok(isOpen(here))
+      assert.ok(here.root.all('li.expanded .reply.chosen')[0]?.text.includes('Yes'), 'what was sent stands')
+      await here.settle(LEAVES)
+      assert.deepEqual(sent(here.asked), [])
+    },
+    {},
+    [
+      ask(1, {
+        answeredAt: Date.now() - 5_000,
+        yourAnswer: {
+          at: Date.now() - 5_000,
+          answers: [{ question: 'Ask 1?', reply: 'Yes' }],
+          asked: 'q1',
+          noReply: false
+        }
+      }),
+      ask(2)
+    ]
+  )
+)
+
+test(
+  'it is announced once that an answer leaves, and once that it was sent',
+  opened(async (here) => {
+    await mouse(here, replyIn(here, 'No'))
+    const leaving = announced(here)
+    assert.equal(leaving.length, 1)
+    assert.ok(leaving[0]!.includes('No'))
+    const live = () => here.root.all('[role="status"]').filter((one) => /\bNo\b/.test(one.text))
+    assert.equal(live().length, 1)
+    await here.settle(LEAVES)
+    assert.equal(live().length, 1)
+    assert.notDeepEqual(announced(here), leaving)
+  })
+)
+
+test(
+  'the board is read again once an answer given in a card has left, as before, unless another card is open by then',
+  inEnglish(async () => {
+    const reads = ({ asked }: Panel) => asked.filter(({ name }) => name === 'board.load').length
+    await opened(async (here) => {
+      await mouse(here, replyIn(here, 'No'))
+      const before = reads(here)
+      await here.settle(LEAVES)
+      assert.equal(reads(here), before + 1)
+    })()
+    await opened(async (here) => {
+      await mouse(here, replyIn(here, 'No'))
+      await here.pressAt(rowOf(here, 3))
+      const before = reads(here)
+      await here.settle(LEAVES)
+      assert.equal(reads(here), before)
+    })()
+  })
+)
+
+test(
+  'details opened in the card are open again after Undo',
+  opened(
+    async (here) => {
+      const details = () => here.root.all('li.expanded .evidence-link')[0]!
+      await mouse(here, details())
+      assert.equal(details().attributes['aria-expanded'], 'true')
+      await mouse(here, replyIn(here, 'No'))
+      await mouse(here, undos(here)[0]!)
+      await here.settle(200)
+      assert.equal(details().attributes['aria-expanded'], 'true')
+    },
+    { details: () => ({ description: 'A bed along the south wall.' }) }
+  )
+)
