@@ -100,6 +100,39 @@ test(
   )
 )
 
+for (const width of [380, 1585])
+  test(
+    `a new question out of sight beside an open card is named in the header until its row is in sight, at ${width} px`,
+    inEnglish(() =>
+      panel(
+        [ask(1), ask(2, working), ask(3, working)],
+        [pin(1), pin(2), pin(3)],
+        async (on) => {
+          const line = () => words(on.root, '.header .asks-away')
+          const row = (number: number) =>
+            on.root.all('.threads .thread').find((one) => one.text.includes(`Item ${number}`))!
+          await openItem(on, 2)
+          for (const number of [1, 3]) row(number).away = true
+          await on.change([ask(1), ask(2, working), ask(3, working)])
+          assert.deepEqual(line(), [], 'one that was read is not news')
+          await on.change([ask(1), ask(2, working), ask(3, { createdAt: NOW, questionId: 'q3b' })])
+          assert.deepEqual(line(), ['New question: 3, Item 3'])
+          row(3).away = false
+          await on.fire('window scroll', {})
+          assert.deepEqual(line(), [])
+          row(3).away = true
+          await on.fire('window scroll', {})
+          assert.equal(line().length, 1)
+          await openItem(on, 2)
+          assert.deepEqual(line(), [], 'nor with no card open')
+        },
+        {},
+        {},
+        { width, stored: [['seen', { [`${BOT}#1`]: 'q1' }]] }
+      )
+    )
+  )
+
 test(
   'no row moves while a field of theirs has the keyboard, until it goes elsewhere',
   inEnglish(() =>

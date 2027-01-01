@@ -445,14 +445,28 @@ test('a snooze ended by hand brings back a silent bot without a notification', a
 test('a nudge sent before an answer is none for that answer', async () => {
   listBots([{ name: BOT }])
   listItems(BOT, [row()])
+  answersAs(`case "$*" in 'orchestration send'*) echo "mail is down" >&2; exit 1 ;; esac`)
   const nudges = { [KEY]: { at: START - 20 * MINUTE, bot: BOT } }
   const board = await start({ answers: answeredAt(START - 10 * MINUTE), nudges })
   assert.equal(board.items[0]!.stalled, null)
-  await later(25 * MINUTE)
-  await until(() => sentMail().length === 1, 'its own reminder leaves')
-  await later(MINUTE)
-  const { stalled } = (await worker!.request('board.latest')).items[0]!
-  assert.deepEqual([stalled?.kind, stalled?.autoNudged], ['no_reply', true])
+  const { stalled } = (await later(25 * MINUTE)).items[0]!
+  assert.deepEqual([stalled?.kind, stalled?.nudgedAt], ['no_reply', null], 'its own reminder could not leave')
+})
+
+test('silent while snoozed, an item is not told as its snooze ends while its computer is away', async () => {
+  listBots([{ name: BOT, server: 'NAS' }])
+  listItems(BOT, [wakes(START + MINUTE)])
+  await start()
+  await worker!.request('item.snooze', { number: 7, bot: BOT, until: START + HOUR })
+  await later(50 * MINUTE)
+  serverAway('NAS')
+  for (let tries = 0; tries < 60 && !(await asleep(20_000)).unreached.length; tries++)
+    await new Promise((next) => setTimeout(next, 50))
+  await later(30 * MINUTE)
+  const board = await worker!.request('board.latest')
+  assert.deepEqual([board.unreached.length, board.items[0]!.stalled?.yours], [1, true])
+  await new Promise((next) => setTimeout(next, 300))
+  assert.deepEqual(told(), [])
 })
 
 test('a quiet item nudged without result can be nudged again after 2 hours', async () => {

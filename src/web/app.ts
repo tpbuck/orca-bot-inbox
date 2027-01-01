@@ -377,6 +377,9 @@ export function App() {
   const orderHeld = useRef(false)
   const holdCards = useSteadyCards(asked)
   const atHand = useAtHand()
+  /** The new questions of threads out of sight beside an open card, in words. */
+  const [asksAway, setAsksAway] = useState<string | null>(null)
+  const lookAway = useRef(() => {})
   const keyboard = useKeyboard(asked)
   const [board, setBoard] = useState<Board | null>(null)
   // time goes by between two reads, and a saved board may be days old: what counts by age or snooze goes by the clock
@@ -1237,6 +1240,25 @@ export function App() {
     if (!document.querySelector('.threads')) pointerOn.current = false
     if (orderHeld.current && !handOnThreads()) letGo()
   })
+  lookAway.current = () => {
+    const away =
+      openKey === null
+        ? []
+        : threads.flatMap((view) => {
+            const fresh = view.entries.find(({ item }) => item && itemKey(item) !== openKey && isFresh(item))?.item
+            const row = fresh && document.querySelector(`.thread[data-thread="${view.id}"]`)?.getBoundingClientRect()
+            if (!row) return []
+            const middle = (row.top + row.bottom) / 2
+            return middle < headBottom() || middle > globalThis.innerHeight ? [named(fresh)] : []
+          })
+    setAsksAway(away.length ? t().turn.asksAway(away.length, away[0]!) : null)
+  }
+  useEffect(() => lookAway.current())
+  useEffect(() => {
+    const look = () => lookAway.current()
+    globalThis.addEventListener('scroll', look, { passive: true })
+    return () => globalThis.removeEventListener('scroll', look)
+  }, [])
   useEffect(() => {
     // by then the keyboard is where it went, which may be another field of theirs
     const left = () => setTimeout(() => orderHeld.current && letGo())
@@ -1611,6 +1633,7 @@ export function App() {
         onPick=${switchTab}
       />
       <div class="status-place">
+        ${asksAway ? html`<span class="asks-away" title=${asksAway}>${asksAway}</span>` : null}
         <${StatusLine} status=${status} open=${statusOpen} onToggle=${() => setStatusOpen(!statusOpen)} />
         <${ToldBar} told=${toldNow} />
       </div>

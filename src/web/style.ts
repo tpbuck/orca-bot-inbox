@@ -62,6 +62,8 @@ main { padding: 10px 8px 16px; display: flex; flex-direction: column; gap: 12px;
 /* it stays in sight as the page scrolls, with the place of what was just done in it: a bar of its own would lie over a row */
 html { --head: 50px; scroll-padding-top: var(--head); }
 .header:has(> .status-place) { position: sticky; top: 0; z-index: 7; flex-wrap: nowrap; margin: -10px 0 -4px; padding-block: 10px 4px; background: var(--surface); }
+/* plain words: nothing to press comes where the status line was */
+.asks-away { flex: 0 1 auto; max-width: 60%; padding: 0 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--waiting-ink); }
 .status-place { position: relative; flex: 1 1 0; display: flex; align-items: center; min-width: 0; min-height: 28px; }
 .icon-button { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border: 0; border-radius: 6px; background: transparent; color: var(--muted-fg); cursor: pointer; }
 .icon-button:hover { background: var(--hover); color: var(--fg); }
@@ -528,6 +530,8 @@ kbd { font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px;
 .thread.open .line-name { font-weight: 600; }
 .thread.closed .line-name { color: var(--muted-fg); }
 .thread .item > .whose, .thread > .line > .whose { max-width: 52%; }
+/* the name beside it wraps before its words are cut; only a bot's own note gives way */
+.thread .item > .whose:not(.else), .thread > .line > .whose:not(.else) { flex-shrink: 0; }
 .thread .detail { max-width: none; margin-top: 12px; padding: 0; }
 .thread .stallbar { margin: 8px 0 0; padding: 0; font-size: 12px; }
 .from { margin: 0; font-size: 12px; color: var(--muted-fg); overflow-wrap: anywhere; }
