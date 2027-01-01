@@ -3,7 +3,7 @@
 import { assert, test } from 'orca/testing'
 import { letterAt, wordsSent } from '../test-fixtures'
 import type { ItemKey } from '../items'
-import type { BotItem, NoteRequest, NoteSending } from '../protocol'
+import type { Board, BotItem, NoteRequest, NoteSending } from '../protocol'
 import type { DraftNote, StoredNotes } from './draft-notes'
 import type { MountedNode } from './mounted'
 import {
@@ -17,6 +17,7 @@ import {
   repliesSent,
   sent,
   three,
+  toMerge,
   TWO,
   words,
   type Panel,
@@ -48,9 +49,14 @@ const parts = (on: Panel) => words(on.root, '.notes .notes-h')
 const buttons = (on: Panel) => words(on.root, '.notes .notes-go button')
 
 /** The panel with the card of item 1 open and the notes `a` and `b` on its question, unless it holds others. */
-const withNotes = (check: (on: Panel) => Promise<void>, world: World = {}, items: BotItem[] = [ask(1), ask(2)]) =>
+const withNotes = (
+  check: (on: Panel) => Promise<void>,
+  world: World = {},
+  items: BotItem[] = [ask(1), ask(2)],
+  quality: Board['quality'] = {}
+) =>
   inEnglish(() =>
-    panel(items, [pin(1)], check, {}, {}, { opened: 1, stored: [holds(1, note('a'), note('b'))], ...world })
+    panel(items, [pin(1)], check, quality, {}, { opened: 1, stored: [holds(1, note('a'), note('b'))], ...world })
   )
 
 test(
@@ -824,5 +830,72 @@ test(
         }
       }
     )()
+  })
+)
+
+test(
+  'a press meant for what was there before removes no note, and a second one on Remove is none of its own',
+  withNotes(async (on) => {
+    await on.rest(on.button('Yes')!)
+    await on.pressAt(on.button('Remove note 1')!, { slid: true })
+    assert.ok(on.button('Remove note 1'), 'it was not aimed at')
+    await on.pressAt(on.button('Remove note 1')!)
+    // the row of the second note slid to where the first was
+    await on.pressAt(on.button('Remove note 2')!, { slid: true })
+    await on.pressAt(on.button('Remove note 2')!, { slid: true, count: 2 })
+    assert.ok(on.button('Remove note 2'))
+    await on.pressAt(on.button('Remove note 2')!)
+    assert.ok(on.button('Undo removing note 2'))
+  })
+)
+
+test(
+  'the notes of a closed item are removed, and all brought back, only by a press that was aimed',
+  withNotes(async (on) => {
+    /** The one in the place of the button, not the one said over the panel. */
+    const undo = () => on.root.all('[data-notes-do="restore all"]')[0]!
+    await on.finish(1)
+    await on.change([ask(2)])
+    on.root.all('.closed-notes-head')[0]!.press()
+    await on.settle()
+    await on.rest(on.button('Copy')!)
+    await on.pressAt(on.button('Remove them')!, { slid: true })
+    assert.ok(on.button('Remove them'))
+    await on.pressAt(on.button('Remove them')!)
+    assert.ok(!on.button('Remove them'))
+    await on.pressAt(undo(), { slid: true })
+    assert.ok(!on.button('Remove them'), 'the Undo in its place was not aimed at')
+    await on.pressAt(undo())
+    assert.ok(on.button('Remove them'))
+  })
+)
+
+test(
+  'no notes leave while a merge of the item runs',
+  inEnglish(async () => {
+    let over = () => {}
+    const { item, quality } = toMerge(1)
+    await withNotes(
+      async (on) => {
+        await on.press('Merge example/garden-app#42')
+        await on.press('Merge')
+        const send = on.root.all('[data-notes-do="send"]')[0]!
+        assert.equal(send.attributes.disabled, 'true')
+        over()
+      },
+      { mergeTakes: new Promise((done) => (over = done)) },
+      [item, ask(2)],
+      quality
+    )()
+  })
+)
+
+test(
+  'the question stays as it is while the cursor is in a note on it, and the next one comes after',
+  withNotes(async (on) => {
+    await on.press('Change note 1')
+    await on.change([ask(1, { questionId: 'q1b', question: 'And now?' }), ask(2)])
+    assert.equal(on.root.all('.notes textarea').length, 1)
+    assert.ok(!parts(on)[0]!.includes('on the earlier version'), 'the card still asks what the note is on')
   })
 )
