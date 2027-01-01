@@ -16,6 +16,7 @@ test(
         await pickIn(on, 0, 'Yes')
         await on.press('Send 1 of 3 answers')
         await on.settle(5_000)
+        await openFirst(on)
         assert.deepEqual(repliesSent(on.asked), [['Yes']])
         decisions = TWO.slice(0, 1)
         await on.change([three({ questionId: 'q2', asks: ['Snap to the grid?'], moreQuestions: 0 })])

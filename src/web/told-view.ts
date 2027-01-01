@@ -11,9 +11,12 @@ export const cut = (words: string) => (words.length > LONGEST ? `${words.slice(0
 /** The item as it is named where its number is not said apart. */
 export const named = ({ number, title }: { number: number; title: string }) => `${number}, ${cut(title)}`
 
+/** The place for why a key did nothing, as the item of what is told. */
+export const KEPT = 'keyboard'
+
 export type Undo = { label: string; act: () => void }
 export type Told = {
-  /** The item it is about, by key; empty for anything else. */
+  /** The item it is about, by key; empty for anything else, and `KEPT`. */
   id: string
   /** Its number, which is never cut; null for anything else. */
   number: number | null
@@ -34,7 +37,7 @@ export function ToldBar({ told }: { told: readonly Told[] }) {
       ({ id, number, text, undo }, at) =>
         html`<p
           key=${id}
-          class="announce"
+          class=${`announce ${id === KEPT ? 'kept' : ''}`}
           style=${placeOf(at, told.length)}
           title=${number === null ? text : `${number}, ${text}`}
         >

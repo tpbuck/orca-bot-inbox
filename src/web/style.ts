@@ -225,6 +225,9 @@ li.expanded .item .title { font-size: 13px; font-weight: 600; }
 .large-stage { flex: 1; min-height: 0; display: flex; overflow: auto; }
 .large-stage img { max-width: 100%; max-height: 100%; margin: auto; object-fit: contain; }
 .large-stage.actual img { max-width: none; max-height: none; }
+/* a picture scrolls both ways: the bar under it is as thin as the one beside it, and nothing is drawn where they meet */
+.large-stage::-webkit-scrollbar { height: 10px; }
+.large-stage::-webkit-scrollbar-corner { background: transparent; }
 /* an opened file: a text in a column wide enough to read, a page in all the room there is */
 .large-text { box-sizing: border-box; width: 100%; max-width: 820px; height: max-content; margin: 0 auto; padding: 4px 8px 24px; }
 pre.large-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; line-height: 1.5; }
@@ -242,9 +245,9 @@ html:has(dialog.large[open]) { overflow: hidden; }
 .mark-layer.on { pointer-events: auto; cursor: crosshair; touch-action: none; box-shadow: 0 0 0 2px #e0356f; }
 .mark-layer:focus { outline: none; }
 .mark-layer.on:focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
-.note-pin { position: absolute; padding: 0; border: 0; background: none; color: #fff; cursor: pointer; pointer-events: auto; }
+.note-pin { position: absolute; scroll-margin: 16px; padding: 0; border: 0; background: none; color: #fff; cursor: pointer; pointer-events: auto; }
 .note-pin b, .mark-n { flex: none; display: inline-grid; place-items: center; box-sizing: border-box; min-width: 22px; height: 22px; padding: 0 3px; border: 2px solid #fff; border-radius: 11px; background: #c81e5b; color: #fff; font-size: 11.5px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
-.note-pin b { position: absolute; left: -11px; top: -11px; box-shadow: 0 1px 4px rgb(0 0 0 / .45); pointer-events: auto; }
+.note-pin b { position: absolute; left: var(--left, -11px); top: var(--top, -11px); box-shadow: 0 1px 4px rgb(0 0 0 / .45); pointer-events: auto; }
 .note-pin.box { box-sizing: border-box; border: 2px solid #c81e5b; border-radius: 3px; background: rgb(200 30 91 / .08); box-shadow: 0 0 0 1px #fff; pointer-events: none; }
 .note-pin.open b, .note-pin:focus-visible b { outline: 3px solid rgb(200 30 91 / .5); }
 .note-pin:focus-visible { outline: none; }
@@ -253,10 +256,10 @@ html:has(dialog.large[open]) { overflow: hidden; }
 .note-pin.elsewhere.box { border-style: dashed; }
 .note-pin.elsewhere b { border-style: dashed; border-color: #18181b; }
 /* the page shows something else there now: a press on the place is for that, so the number stands out of it */
-.note-pin.changed b { left: var(--left); top: var(--top); border-style: dashed; border-color: #18181b; }
+.note-pin.changed b { border-style: dashed; border-color: #18181b; }
 .note-pin.changed.box { border-style: dashed; background: none; }
 .note-pin.changed:not(.box)::before { content: ''; position: absolute; left: -6px; top: -6px; width: 12px; height: 12px; box-sizing: border-box; border: 2px dashed #c81e5b; border-radius: 50%; box-shadow: 0 0 0 1px #fff; pointer-events: none; }
-.mark-cross { position: absolute; width: 0; height: 0; pointer-events: none; }
+.mark-cross { position: absolute; width: 0; height: 0; scroll-margin: 16px; pointer-events: none; }
 .mark-cross::before, .mark-cross::after { content: ''; position: absolute; background: #c81e5b; box-shadow: 0 0 0 1px #fff; }
 .mark-cross::before { left: -12px; top: -1px; width: 24px; height: 2px; }
 .mark-cross::after { left: -1px; top: -12px; width: 2px; height: 24px; }
@@ -275,11 +278,28 @@ html:has(dialog.large[open]) { overflow: hidden; }
 .mark-toggle:disabled { opacity: .55; cursor: default; }
 .mark-hint { display: flex; align-items: center; gap: 8px; width: 100%; margin: 0; font-size: 11.5px; line-height: 16px; overflow-wrap: anywhere; }
 .mark-hint > span { min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-/* what is said over and under a picture keeps its room, or lies over the edge: the picture never moves under a press */
+/* what is said over and under a picture or page that is marked keeps its room, or lies over the edge: it never moves under a press */
 .large-says { flex: none; display: flex; align-items: center; height: 32px; }
 @media (max-width: 999px) { .mark-keys { display: none; } .large-says { height: 48px; } .mark-hint > span { -webkit-line-clamp: 3; } }
+/* a picture has all the height: what is said over it stands in its head, under that on a narrow panel, and the notes beside its steps */
+@media (max-width: 999px) { .large-head:has(.large-says) { flex-wrap: wrap; } .large-head .large-says { order: 1; flex: 0 0 100%; height: 32px; } .large-head .mark-hint > span { -webkit-line-clamp: 2; } }
+@media (min-width: 1000px) {
+  .large-head:has(.large-says) .large-name { flex: 0 1 auto; max-width: 30%; }
+  .large-head .large-says { flex: 1; min-width: 0; height: 24px; }
+  .large-head .mark-hint > span { -webkit-line-clamp: 1; }
+}
+.large-foot { flex: none; display: flex; align-items: center; gap: 8px; }
+/* the arrows are in the centre, with notes beside them or none: those have the room before them, and grow over the picture */
+.large-foot:has(> .large-step) { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
+.large-foot > .large-step { grid-column: 2; }
+.large-foot > .notes-bar { flex: 1; min-width: 0; }
+.large:not(:has(.mark-layer.on)) .large-foot:not(:has(.large-step)):has(.notes-bar-in:empty) { display: none; }
 .notes-bar { flex: none; position: relative; z-index: 2; height: 28px; font-size: 12px; }
 .notes-bar-in { position: absolute; left: 0; right: 0; bottom: 0; max-height: 40vh; overflow: auto; padding: 2px; background: var(--surface); }
+/* before the arrows there may be room for no more than the button: its words take a second line, in the room around the bar */
+.large-foot:has(> .large-step) .notes-bar-in { bottom: -8px; box-sizing: border-box; min-height: 44px; display: grid; align-content: center; padding-block: 0; }
+.large-foot:has(> .large-step) .notes-bar-in :is(.notes-bar-part, .notes-go) { row-gap: 0; min-width: 0; }
+.large-foot:has(> .large-step) .notes-bar-in .small-button { flex-shrink: 1; white-space: normal; text-align: left; }
 .notes-bar p { margin: 0 0 4px; }
 .notes-bar-part:focus, .notes:focus { outline: none; }
 .notes-bar-part:focus-visible, .notes:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
@@ -578,6 +598,8 @@ a:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; border-ra
 .announce .number { min-width: 0; font-weight: 600; color: inherit; }
 .announce:not(:has(button)) { padding-left: 9px; }
 .said { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* why a key did nothing ends in what helps: where one line is short of it, it has two */
+.announce.kept .said { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 11px; line-height: 13px; white-space: normal; overflow-wrap: anywhere; }
 kbd { font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px; border: 1px solid var(--border); border-radius: 3px; color: inherit; opacity: .6; }
 .keys { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: -4px 4px 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--muted); font-size: 11.5px; }
 .keys dt { white-space: nowrap; }

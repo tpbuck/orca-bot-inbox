@@ -5,7 +5,19 @@ import { assert, test } from 'orca/testing'
 import { toItemDetail } from '../detail'
 import { readyLines } from '../ready-lines'
 import type { BotItem, ItemDetail, PrQuality } from '../protocol'
-import { ask, BOT, inEnglish, panel, repliesSent, toMerge, words, type Panel, type World } from './whole-panel'
+import {
+  ask,
+  BOT,
+  inEnglish,
+  mouse,
+  panel,
+  pin,
+  repliesSent,
+  toMerge,
+  words,
+  type Panel,
+  type World
+} from './whole-panel'
 import { asksOnlyToMerge } from './merge-view'
 import { MountedNode } from './mounted'
 
@@ -40,6 +52,7 @@ type Given = {
   detail?: Partial<ItemDetail>
   quality?: PrQuality
   world?: World
+  pinned?: boolean
   /** What comes of a merge. */
   merged?: Record<string, unknown>
 }
@@ -59,7 +72,7 @@ const card = (given: Given, check: Check): Promise<void> => {
   const read = readOf(decision, questions)
   return panel(
     [one],
-    [],
+    given.pinned ? [pin(1)] : [],
     (on) =>
       check(on, async (now, changed = {}) => {
         quality[KEY] = [now]
@@ -248,12 +261,67 @@ test(
       assert.equal(replies!.attributes['aria-label'], ASK)
       assert.equal(replies!.attributes.title, ASK)
       await on.press('Not yet: I write why')
-      // beside the answer on its way it stands in full
+      // the card folded; opened again, it has the question in full beside the answer on its way
+      assert.deepEqual(on.root.all('li.expanded'), [])
+      await on.settle(1_000)
+      await mouse(on, on.root.querySelector(`button.item[data-key="${KEY}"]`)!)
+      await on.settle()
       sees(on, [ASK])
       await on.settle(6_000)
       assert.deepEqual(repliesSent(on.asked), [['Not yet: I write why']])
       const [sent] = on.asked.filter(({ name }) => name === 'item.answer')
       assert.equal((sent!.input as { answers: { question: string }[] }).answers[0]!.question, ASK)
+    })
+  )
+)
+
+for (const width of [380, 1585])
+  for (const pinned of [false, true])
+    test(
+      `answered, it folds, and Undo on its row opens it as it was, the question left out (${width} px${pinned ? ', pinned' : ''})`,
+      inEnglish(async () => {
+        for (const label of ['I merged it', 'Not yet: I write why'])
+          for (const typed of ['', 'Too wet'])
+            await card({ world: { width }, pinned }, async (on) => {
+              const open = () => on.root.all('li.expanded')
+              const replyOf = () => on.root.all('.reply').find((one) => one.text.includes(label))!
+              const shown = () => open().map((one) => one.text.replace(/\s+/g, ' '))
+              if (typed) await on.type(typed, on.root.all('.own')[0])
+              const before = shown()
+              await mouse(on, replyOf())
+              assert.deepEqual(open(), [])
+              const undos = on.root.all('button.row-undo')
+              assert.equal(undos.length, 1)
+              await on.settle(1_000)
+              await mouse(on, undos[0]!)
+              await on.settle(1_000)
+              assert.deepEqual(shown(), before)
+              sees(on, [])
+              assert.equal(merges(on), 1)
+              assert.equal(on.root.all('.own')[0]!.attributes.value ?? '', typed)
+              assert.equal(document.activeElement, replyOf() as never)
+              await on.settle(6_000)
+              assert.deepEqual(repliesSent(on.asked), [])
+              await mouse(on, replyOf())
+              await on.settle(6_000)
+              assert.deepEqual(repliesSent(on.asked).length, 1)
+              assert.deepEqual(open(), [])
+            })
+      })
+    )
+
+test(
+  'a merge from the card that answers its question folds it, with nothing to take back',
+  inEnglish(() =>
+    card({ merged: { merged: true, told: true, answered: true } }, async (on) => {
+      for (let press = 0; press < 2; press++) {
+        await mouse(on, on.root.all('.merge-button')[0]!)
+        await on.settle(1_000)
+      }
+      assert.deepEqual(on.root.all('li.expanded'), [])
+      assert.deepEqual(on.root.all('button.row-undo'), [])
+      assert.deepEqual(repliesSent(on.asked), [])
+      assert.equal(on.asked.filter(({ name }) => name === 'pr.merge').length, 1)
     })
   )
 )

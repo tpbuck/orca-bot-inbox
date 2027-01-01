@@ -1,10 +1,17 @@
-// What the list does once an answer given from the panel is sent, kept out of the panel so its rule is tested in Node.
+// What a card and the list do about an answer given from the panel, kept out of the panel so its rules are tested in Node.
 import type { ItemKey } from '../items'
 
 /**
- * An answer sent from an open card folds it and reads the board again, so the item takes the
- * place the list now gives it and the counts follow; one sent from a folded row leaves the list as it is.
+ * A card folds as soon as the answer is given on it, and its row holds the Undo. The one place that decides so; one
+ * given from a folded row leaves the card open elsewhere as it is.
  */
-export const afterAnswer = (open: ItemKey | null, key: ItemKey): { readBoard: boolean } => ({
-  readBoard: open === key
+export const foldsOnAnswer = (open: ItemKey | null, key: ItemKey): boolean => open === key
+
+/**
+ * Once the answer left, the board is read again when it was given on a card or that is open again, so the item takes
+ * the place the list now gives it and the counts follow; not over another card opened since. One sent from a folded
+ * row leaves the list as it is.
+ */
+export const afterAnswer = (open: ItemKey | null, key: ItemKey, fromCard: boolean): { readBoard: boolean } => ({
+  readBoard: open === key || (fromCard && open === null)
 })

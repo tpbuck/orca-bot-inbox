@@ -28,6 +28,7 @@ export const NOW = Date.now()
 /** The panel's timers run this much faster, so no test waits out the seconds an answer can be undone. */
 export const FASTER = 10
 export const wait = globalThis.setTimeout
+const stop = globalThis.clearTimeout
 export const BOT = 'Garden Builder'
 export const ask = (number: number, fields: Partial<BotItem> = {}) =>
   item({
@@ -83,7 +84,7 @@ export type Panel = {
   /** The item's bot is done with it, and says so. */
   finish: (number: number) => Promise<void>
   /** A press of the pointer there, which moved there first unless what is there slid under it. */
-  pressAt: (element: MountedNode, how?: { slid?: boolean; count?: number }) => Promise<void>
+  pressAt: (element: MountedNode, how?: { slid?: boolean; count?: number; by?: number }) => Promise<void>
 }
 export type World = {
   width?: number
@@ -95,8 +96,12 @@ export type World = {
   details?: (number: number, bot: string) => Partial<ItemDetail>
   /** What a part of a file is answered with. */
   files?: (id: string) => PicturePart
+  /** Why the read of an item fails; null when it does not. */
+  itemUnread?: () => string | null
   /** Until when the reads of an item take. */
   itemsRead?: Promise<void>
+  /** The same, asked at each of them. */
+  itemReads?: () => Promise<void> | undefined
   /** Until when an answer takes to leave. */
   answersTake?: Promise<void>
   /** Until when a merge is under way. */
@@ -109,6 +114,8 @@ export type World = {
   nudgeRefused?: () => string | null
   /** Until when a nudge takes to leave. */
   nudgesTake?: () => Promise<void> | undefined
+  /** Until when a snooze takes. */
+  snoozesTake?: () => Promise<void> | undefined
   /** Why a snooze fails, when it does. */
   snoozeFails?: string
   /** Whether the chat of an item, or its bot's Home Chat, is opened; the error when Orca gives one. */
@@ -154,13 +161,16 @@ export async function panel(
     stored: before = [],
     details = () => ({}),
     files = () => ({ state: 'waiting' }),
+    itemUnread = () => null,
     itemsRead,
+    itemReads,
     answersTake,
     mergeTakes,
     boardRead,
     refuses = () => null,
     nudgeRefused = () => null,
     nudgesTake,
+    snoozesTake,
     snoozeFails,
     chatOpens = () => true,
     chatsTake,
@@ -220,7 +230,6 @@ export async function panel(
   const ticks = new Set<() => void>()
   const root = new MountedNode('root')
   const timers = new Set<ReturnType<typeof setTimeout>>()
-  const slow = new Set<ReturnType<typeof setTimeout>>()
   const drawing = new Set<ReturnType<typeof setTimeout>>()
   const answerTo = (name: string, input: unknown, timeoutMs?: number): unknown => {
     asked.push({ name, input, ...(timeoutMs === undefined ? {} : { timeoutMs }) })
@@ -316,12 +325,16 @@ export async function panel(
     results: {
       'plugin.request': async ({ name, input, timeoutMs }: { name: string; input: unknown; timeoutMs?: number }) => {
         if (name === 'item.show') await itemsRead
+        if (name === 'item.show') await itemReads?.()
+        const unread = name === 'item.show' ? itemUnread() : null
+        if (unread !== null) throw new Error(unread)
         if (name === 'board.load') await boardRead?.()
         if (name === 'item.snooze' && snoozeFails) throw new Error(snoozeFails)
         const output = await answerTo(name, input, timeoutMs)
         if (name === 'item.answer') await answersTake
         if (name === 'pr.merge') await mergeTakes
         if (name === 'item.nudge') await nudgesTake?.()
+        if (name === 'item.snooze') await snoozesTake?.()
         if (name === 'chat.open') await chatsTake?.()
         return { output }
       },
@@ -374,10 +387,10 @@ export async function panel(
     setTimeout: (run: () => void, ms = 0) => {
       const timer = wait(() => (drawing.delete(timer), run()), ms / FASTER)
       timers.add(timer)
-      if (ms >= 1_000) slow.add(timer)
       if (ms <= 100) drawing.add(timer)
       return timer
     },
+    clearTimeout: (timer: ReturnType<typeof setTimeout>) => (drawing.delete(timer), stop(timer)),
     // the panel reads the board again every few minutes, which no test waits for; its clock runs by `pass`
     setInterval: (run: () => void, ms: number) => (ms <= 60_000 && ticks.add(run), run),
     clearInterval: (run: () => void) => void ticks.delete(run),
@@ -449,7 +462,7 @@ export async function panel(
       },
       key: async (key, on = document.activeElement as unknown as MountedNode, repeat = false) => {
         const fields = { key, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, repeat }
-        const event = { ...fields, target: on, defaultPrevented: false, preventDefault: () => {} }
+        const event = { ...fields, type: 'keydown', target: on, defaultPrevented: false, preventDefault: () => {} }
         event.preventDefault = () => void (event.defaultPrevented = true)
         // what listens on the window hears it first, and can keep it from all others
         let kept = false
@@ -531,9 +544,9 @@ export async function panel(
         }))
         await tell('board.changed', null)
       },
-      pressAt: async (element, { slid = false, count = 1 } = {}) => {
+      pressAt: async (element, { slid = false, count = 1, by = 50 } = {}) => {
         Object.assign(document, { elementFromPoint: () => element })
-        if (!slid) pointer.clientX += 50
+        if (!slid) pointer.clientX += by
         if (!slid) await tell('document pointermove', { ...pointer, target: element })
         heard.get('document pointerdown')?.forEach((hear) => hear({ ...pointer, target: element } as never))
         // what listens to the document hears the press before the element, and can keep it from it
@@ -548,9 +561,14 @@ export async function panel(
     })
     assert.deepEqual(host.refusals, [], 'Orca takes all the panel sends')
   } finally {
-    // an answer still on its way must not reach the next panel; what draws is left to end
-    slow.forEach((timer) => clearTimeout(timer))
     render(null as never, page as unknown as HTMLElement)
+    // an answer still on its way must not reach the next panel; what draws ends while its page is there
+    const stopAnswers = () => timers.forEach((timer) => drawing.has(timer) || stop(timer))
+    do {
+      stopAnswers()
+      await new Promise((done) => wait(done))
+    } while (drawing.size)
+    stopAnswers()
     Date.now = realNow
     for (const [name, was] of own)
       if (was) Object.defineProperty(globalThis, name, was)

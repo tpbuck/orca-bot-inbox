@@ -79,6 +79,8 @@ async function loads(
   answers: (asked: Asked, line: MessagePort) => void = ({ id }, line) => id && line.postMessage({ id, ...CLAIM })
 ): Promise<Page> {
   const page = { asked: [] as Asked[], watched: [] as number[][][] } as Page
+  // drawn a moment after the press, later on a busy computer
+  for (let tries = 0; tries < 40 && !frame(on); tries++) await on.settle()
   Object.assign(frame(on)!, {
     contentWindow: {
       postMessage: (_: unknown, __: string, [line]: MessagePort[]) => {
@@ -761,7 +763,7 @@ for (const start of [true, false])
         for (const where of [body!, frame(on)!, document as unknown as MountedNode])
           for (const pressed of ['1', '2', 's', 'c', 'r', 'Enter', 'ArrowDown', 'j']) await on.key(pressed, where)
         await on.settle(6_000)
-        assert.equal(on.root.all('.pending').length, 0)
+        assert.equal(on.root.all('.pending, .row-undo').length, 0)
         assert.deepEqual([sent(on.asked), on.cards().length], [[], before])
         assert.ok(!on.asked.some(({ name }) => /^item\.(answer|snooze|nudge|merge)/.test(name)))
         assert.ok(open(on))
@@ -770,13 +772,13 @@ for (const start of [true, false])
         buttonOf(on, 'Close')!.focus()
         for (const pressed of ['1', 'j', 'k']) await on.key(pressed, buttonOf(on, 'Close')!)
         assert.ok(focused() === buttonOf(on, 'Close'), 'and go to no row')
-        assert.equal(on.root.all('.pending').length, 0)
+        assert.equal(on.root.all('.pending, .row-undo').length, 0)
         await press(on, 'Close')
         await on.key('1', body!)
-        assert.equal(on.root.all('.pending').length, 0)
+        assert.equal(on.root.all('.pending, .row-undo').length, 0)
         await on.pass(2_000)
         await on.key('1', body!)
-        assert.equal(on.root.all('.pending').length, 1, 'with no file open it answers')
+        assert.equal(on.root.all('.row-undo').length, 1, 'with no file open it answers')
       },
       { start, width: 1_585 }
     )
@@ -796,10 +798,10 @@ test(
         await on.settle()
         assert.ok(!open(on))
         await on.key('1', body!)
-        assert.equal(on.root.all('.pending').length, 0)
+        assert.equal(on.root.all('.pending, .row-undo').length, 0)
         await on.pass(2_000)
         await on.key('1', body!)
-        assert.equal(on.root.all('.pending').length, 1)
+        assert.equal(on.root.all('.row-undo').length, 1)
       },
       { width: 1_585, start: false, details: (number) => (number === 1 ? now : files()) }
     )()

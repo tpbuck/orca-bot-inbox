@@ -324,14 +324,6 @@ export function Detail({
   }
   function undo(): void {
     onUndo()
-    if (sentHere || item.answeredAt !== null) {
-      // the answer sent before stands again; what was ticked and written to change it is back on the card
-      const ofOne = (answers ?? []).filter(({ question }) => !isSeveral(asks.find((ask) => asked(ask) === question)))
-      const back = { ...draft, held: {}, changed: [], typed: unsentWords(draft, ofOne, now)?.typed ?? {}, at: now }
-      return onDraft(begun(back) ? back : null)
-    }
-    // all answered, the last one reopens; sent early, the first left open does
-    save({ reopened: complete ? textAt(asks.length - 1) : null })
     setFocusNext('open')
   }
   const sentReply = (index: number) => sentHere?.answers.find((answer) => answer.question === textAt(index))?.reply
@@ -814,6 +806,7 @@ export function Detail({
             : null
       }
       ${openNote ? html`<p class="note error" role="status">${openNote}</p>` : null} ${mergedReply}
+      ${state?.status === 'ready' && state.unread !== undefined ? html`<p class="note error unread-again" role="status">${strings.unreadAgain(state.unread)}</p>` : null}
       ${/* under what was answered and its Undo, which leave in seconds */ openIndex === null && !inBoxes ? reasons : null}
     </section>
     <div class="acts">
