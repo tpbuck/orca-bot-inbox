@@ -108,6 +108,11 @@ async function until(state: NoteSending['state'], id = 's1'): Promise<NoteSendin
   }
   throw new Error(`never ${state}: ${JSON.stringify(await sendings())}`)
 }
+/** Waits until a mail is written down: its command starts a while after the worker says that it is on its way. */
+async function mailTaken(): Promise<void> {
+  for (let tries = 0; tries < 400 && !sentMail().length; tries++) await new Promise((done) => setTimeout(done, 25))
+  assert.equal(sentMail().length, 1)
+}
 const answer = (notes?: Note[]) =>
   worker!.request('item.answer', {
     number: 7,
@@ -343,6 +348,8 @@ test('of notes on their way as the plugin stopped it is not known whether they a
   answersAs(HANGS)
   await send()
   await until('sending')
+  // a command that starts after the restart would count as a mail sent by that
+  await mailTaken()
   await restart()
   await until('unknown')
   await new Promise((done) => setTimeout(done, 900))
