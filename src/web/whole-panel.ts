@@ -28,6 +28,7 @@ export const NOW = Date.now()
 /** The panel's timers run this much faster, so no test waits out the seconds an answer can be undone. */
 export const FASTER = 10
 export const wait = globalThis.setTimeout
+const stop = globalThis.clearTimeout
 export const BOT = 'Garden Builder'
 export const ask = (number: number, fields: Partial<BotItem> = {}) =>
   item({
@@ -229,7 +230,6 @@ export async function panel(
   const ticks = new Set<() => void>()
   const root = new MountedNode('root')
   const timers = new Set<ReturnType<typeof setTimeout>>()
-  const slow = new Set<ReturnType<typeof setTimeout>>()
   const drawing = new Set<ReturnType<typeof setTimeout>>()
   const answerTo = (name: string, input: unknown, timeoutMs?: number): unknown => {
     asked.push({ name, input, ...(timeoutMs === undefined ? {} : { timeoutMs }) })
@@ -387,10 +387,10 @@ export async function panel(
     setTimeout: (run: () => void, ms = 0) => {
       const timer = wait(() => (drawing.delete(timer), run()), ms / FASTER)
       timers.add(timer)
-      if (ms >= 1_000) slow.add(timer)
       if (ms <= 100) drawing.add(timer)
       return timer
     },
+    clearTimeout: (timer: ReturnType<typeof setTimeout>) => (drawing.delete(timer), stop(timer)),
     // the panel reads the board again every few minutes, which no test waits for; its clock runs by `pass`
     setInterval: (run: () => void, ms: number) => (ms <= 60_000 && ticks.add(run), run),
     clearInterval: (run: () => void) => void ticks.delete(run),
@@ -561,9 +561,14 @@ export async function panel(
     })
     assert.deepEqual(host.refusals, [], 'Orca takes all the panel sends')
   } finally {
-    // an answer still on its way must not reach the next panel; what draws is left to end
-    slow.forEach((timer) => clearTimeout(timer))
     render(null as never, page as unknown as HTMLElement)
+    // an answer still on its way must not reach the next panel; what draws ends while its page is there
+    const stopAnswers = () => timers.forEach((timer) => drawing.has(timer) || stop(timer))
+    do {
+      stopAnswers()
+      await new Promise((done) => wait(done))
+    } while (drawing.size)
+    stopAnswers()
     Date.now = realNow
     for (const [name, was] of own)
       if (was) Object.defineProperty(globalThis, name, was)
