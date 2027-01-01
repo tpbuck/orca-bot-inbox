@@ -94,6 +94,8 @@ import type { Hue } from '../topic'
 import { askOf, machineStallsOf, snoozeChoices, statusView, waitsOnYou, standingText } from './view'
 
 const REFRESH_EVERY_MS = 3 * 60_000
+/** How long after its item could not be read again an open card waits for the next list: as often as the worker reads one. */
+const UNREAD_AGAIN_MS = 45_000
 /** How often the counts and ages follow the clock while nothing is read. */
 const CLOCK_EVERY_MS = 30_000
 const SEEN_KEY = 'seen'
@@ -936,6 +938,16 @@ export function App() {
       void readDetail(item)
     }
   }, [board, details, openKey])
+
+  // the worker tells of a list only when it changed: while the open card can't be read, the panel asks for the next one
+  const openState = openKey === null ? undefined : details[openKey]
+  useEffect(() => {
+    if (openState?.status !== 'ready' || openState.unread === undefined) return
+    const timer = setTimeout(() => {
+      if (document.visibilityState === 'visible') void refresh(FIRST_READ_RETRIES)
+    }, UNREAD_AGAIN_MS)
+    return () => clearTimeout(timer)
+  }, [openState])
 
   /** Reads what the item's card shows; one read at a time for an item, and one more after it when asked meanwhile. */
   async function readDetail(item: BotItem, listed: Board | null = latest.current.board): Promise<void> {

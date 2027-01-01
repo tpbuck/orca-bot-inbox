@@ -177,21 +177,21 @@ test(
   'a card that can’t be read is tried once with each list, however often the board is sent again',
   inEnglish(async () => {
     let unread: string | null = null
+    let tries = 0
     await panel(
       [ask(1)],
       [],
       async (on) => {
         unread = BUSY
-        await on.change([ask(1, ANEW)])
-        const before = shows(on)
-        for (let times = 0; times < 4; times++) await on.change([ask(1, ANEW)])
+        const before = tries
+        for (let times = 0; times < 5; times++) await on.change([ask(1, ANEW)])
         await on.settle(5_000)
-        assert.equal(shows(on), before)
+        assert.equal(tries, before + 1)
       },
       {},
       undefined,
       // every board tells of the same read of the bots
-      { opened: 1, itemUnread: () => unread, readAt: Date.now() }
+      { opened: 1, itemUnread: () => (tries++, unread), readAt: Date.now() }
     )
   })
 )
@@ -253,6 +253,38 @@ test(
         refuses: () => `${BOT} asks something else now: nothing was sent`,
         readAt: Date.now()
       }
+    )
+  })
+)
+
+test(
+  'the panel asks for the next list by itself while the open card is unread, as the worker tells only of a changed one',
+  inEnglish(async () => {
+    let unread: string | null = null
+    let tries = 0
+    await panel(
+      [ask(1)],
+      [],
+      async (on) => {
+        const lists = () => on.asked.filter(({ name }) => name === 'board.load').length
+        unread = BUSY
+        await on.change([ask(1, ANEW)])
+        const [read, listed] = [tries, lists()]
+        await on.settle(40_000)
+        assert.deepEqual([tries, lists()], [read, listed], 'not at once')
+        await on.settle(8_000)
+        assert.deepEqual([tries, lists()], [read + 1, listed + 1])
+        assert.deepEqual(lines(on.root), [LINE])
+        unread = null
+        await on.settle(48_000)
+        assert.deepEqual(lines(on.root), [])
+        assert.deepEqual(words(on.root, '.detail .q'), ['And the fence?'])
+        await on.settle(48_000)
+        assert.equal(lists(), listed + 2, 'and no more once it is read')
+      },
+      {},
+      undefined,
+      { opened: 1, itemUnread: () => (tries++, unread), readAt: Date.now() }
     )
   })
 )
