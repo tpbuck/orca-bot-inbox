@@ -3,8 +3,11 @@
 import { html, render } from '../vendor/preact.mjs'
 
 const lines: MountedNode[] = []
-/** The element drawn at that height, as `document.elementFromPoint` finds it. */
-export const elementAt = (_: number, y: number): MountedNode | null => lines[Math.floor(y / 10)] ?? null
+/** The element drawn at that height, as `document.elementFromPoint` finds it: never one that is only read aloud. */
+export const elementAt = (_: number, y: number): MountedNode | null => {
+  const at = lines[Math.floor(y / 10)] ?? null
+  return at?.closest('.visually-hidden')?.parentNode ?? at
+}
 
 export class MountedNode {
   childNodes: MountedNode[] = []

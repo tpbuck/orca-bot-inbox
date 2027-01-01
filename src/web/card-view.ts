@@ -468,6 +468,7 @@ export function Detail({
   // the title and the button say what such a question does
   const saysOnlyMerge = !replaced && asksOnlyToMerge(item, detail, quality, merge.entries)
   const mergeButtons = html`<${MergeButtons}
+      title=${item.title}
       ready=${readyPrs({ ...item, merged: [] }, quality)}
       merges=${merge.entries}
       merged=${item.merged}

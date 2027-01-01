@@ -28,6 +28,7 @@ function drawn(ready: MergeablePr[], merges: MergeEntry[] = []) {
   const asked: string[] = []
   const nodes = draw(
     MergeButtons({
+      title: 'Garden planner',
       ready,
       merges,
       onAsk: (pr) => asked.push(`ask ${pr.repo}#${pr.number}`),
@@ -79,6 +80,7 @@ test('a confirm names and sends what was pressed, not what the pull request beca
   const asked: MergeablePr[] = []
   const nodes = draw(
     MergeButtons({
+      title: 'Garden planner',
       ready: [{ ...PR, base: 'release', head: 'ffff999' }],
       merges: [{ pr: PR, asks: [null], state: 'confirming' }],
       onAsk: () => undefined,

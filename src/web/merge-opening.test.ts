@@ -310,6 +310,77 @@ for (const width of [380, 1585])
       })
     )
 
+/** The item's row, where the keyboard is as the card was opened; or nothing. */
+const rowIn = ({ root }: Panel) => root.querySelector(`button.item[data-key="${KEY}"]`)!
+const repliesIn = ({ root }: Panel) => root.all('.detail .replies')[0]!
+const SHOWN = 'Merge the trays and empty the shed for good?'
+for (const width of [380, 1087, 1585])
+  for (const question of [ASK, SHOWN])
+    test(
+      `the number keys answer and go to the own words, with the question ${question === ASK ? 'left out' : 'shown'} (${width} px)`,
+      inEnglish(async () => {
+        for (const from of ['its row', 'nothing'])
+          for (const [key, reply] of [
+            ['1', 'I merged it'],
+            ['2', 'Not yet: I write why'],
+            ['3', null],
+            ['4', null]
+          ] as const)
+            await card({ questions: [question], world: { width } }, async (on) => {
+              sees(on, question === ASK ? [] : [SHOWN])
+              const target = from === 'nothing' ? on.root.all('body')[0]! : rowIn(on)
+              target.focus()
+              await on.key(key, target)
+              const isInField = document.activeElement === (on.root.all('.own')[0] as never)
+              assert.equal(isInField, key === '3', `${key} from ${from}`)
+              await on.settle(6_000)
+              assert.deepEqual(repliesSent(on.asked), reply === null ? [] : [[reply]], `${key} from ${from}`)
+            })
+      })
+    )
+
+test(
+  'with the question left out a number key needs its reply in sight, and nothing else; with it shown, both',
+  inEnglish(async () => {
+    const sentBy = async (question: string, hide: (on: Panel) => MountedNode[]) => {
+      let sent: string[][] = []
+      await card({ questions: [question] }, async (on) => {
+        for (const one of hide(on)) one.away = true
+        rowIn(on).focus()
+        await on.key('1', rowIn(on))
+        await on.settle(6_000)
+        sent = repliesSent(on.asked)
+      })
+      return sent
+    }
+    // all over the replies is scrolled off
+    const over = ({ root }: Panel) =>
+      ['.q', '.merge', '.scope', '.brief-situation', '.brief-risk'].flatMap((match) => root.all(`.detail ${match}`))
+    assert.deepEqual(await sentBy(ASK, over), [['I merged it']])
+    assert.deepEqual(await sentBy(SHOWN, over), [])
+    for (const question of [ASK, SHOWN]) {
+      assert.deepEqual(await sentBy(question, (on) => [repliesIn(on)]), [], 'all replies out of sight')
+      assert.deepEqual(await sentBy(question, (on) => [repliesIn(on).childNodes[0]!]), [], 'its reply out of sight')
+    }
+  })
+)
+
+test(
+  'the confirm names the item where the title of the pull request is not known',
+  inEnglish(async () => {
+    for (const title of [null, 'Repair the pump']) {
+      const [own] = toMerge(1).item.prs
+      await card({ item: { prs: [{ ...own!, title }] } }, async (on) => {
+        const what = () => words(on.root, '.merge-what')
+        assert.deepEqual(what(), [])
+        on.root.all('.merge-button')[0]!.press()
+        await on.settle()
+        assert.deepEqual(what(), [title ?? 'Garden planner: seeds dry out'])
+      })
+    }
+  })
+)
+
 test(
   'a merge from the card that answers its question folds it, with nothing to take back',
   inEnglish(() =>

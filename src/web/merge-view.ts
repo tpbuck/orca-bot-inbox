@@ -151,6 +151,7 @@ export async function requestMerge(
 }
 
 export function MergeButtons({
+  title,
   ready,
   merges,
   merged = [],
@@ -159,6 +160,8 @@ export function MergeButtons({
   onCancel,
   onLook
 }: {
+  /** The item's, which the confirm names where that of the pull request is not known. */
+  title: string
   /** The item's pull requests ready to merge now. */
   ready: readonly MergeablePr[]
   /** The merges this card asked about; one no longer ready still says merged, merging, or why it failed. */
@@ -201,9 +204,7 @@ export function MergeButtons({
       if (state === 'confirming') {
         const seen = entryOf(pr)!.pr
         return html`<p class="merge-line merge-confirm">
-          <span
-            >${strings.confirm(ref, seen.base)}${pr.title ? html`<span class="merge-what">${pr.title}</span>` : null}</span
-          >
+          <span>${strings.confirm(ref, seen.base)}<span class="merge-what">${pr.title || title}</span></span>
           <button class="merge-button" data-aimed=${step('confirm', seen)} onClick=${() => onConfirm(seen)}>
             ${strings.yes}
           </button>
