@@ -25,17 +25,17 @@ export const UNREAD_AFTER = 2 * HOUR
  * Whether the silence of a stuck item's bot is the person's to act on. A missed wake-up is at once: nothing else wakes
  * the bot. An answer with no reply is once `UNREAD_AFTER` went by, in which its bot was reminded with time left to react,
  * or the reminder could not be sent (`unsent`). Once the person nudged, it is again after as long without a reaction.
- * An item that is only quiet never is: what it waits for is not known. All of it is counted from `readSince` at the
- * earliest: while its computer slept or was away, the bot could not react.
+ * An item that is only quiet never is: what it waits for is not known. All of it is counted less the times its computer
+ * was `away`: the bot could not react then.
  */
 export function isYours(
   stall: Stall,
   nudge: { at: number; auto?: true } | null,
   unsent: boolean,
   now: number,
-  readSince?: number
+  away?: readonly Away[]
 ): boolean {
-  const waited = (at: number) => waitedSince(at, now, readSince)
+  const waited = (at: number) => waitedSince(at, now, away)
   if (stall.kind === 'quiet') return false
   if (nudge && !nudge.auto) return waited(nudge.at) >= UNREAD_AFTER
   if (stall.kind === 'missed_wake') return waited(stall.at) >= STALL_AFTER.missedWake
@@ -43,8 +43,20 @@ export function isYours(
   return nudge ? waited(nudge.at) >= UNREAD_AFTER - AUTO_NUDGE_AFTER : unsent
 }
 
-/** How long its bot had to react to what happened at that time; `readSince`: since when its computer is read without a gap. */
-export const waitedSince = (at: number, now: number, readSince = at) => now - Math.max(at, readSince)
+/** A time in which a computer slept, or answered nothing: none of its bots could react. */
+export type Away = { from: number; to: number }
+
+/** How long its bot had to react to what happened at that time: what went by, less the times its computer was `away`. */
+export function waitedSince(at: number, now: number, away: readonly Away[] = []): number {
+  let waited = 0
+  let from = at
+  for (const gap of [...away].sort((a, b) => a.from - b.from)) {
+    if (gap.from >= now) break
+    waited += Math.max(0, gap.from - from)
+    from = Math.max(from, gap.to)
+  }
+  return waited + Math.max(0, now - from)
+}
 
 type StallInput = Pick<BotItem, 'status' | 'activityAt' | 'progress' | 'yourAnswer'>
 

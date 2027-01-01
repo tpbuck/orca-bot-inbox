@@ -72,9 +72,15 @@ const later = async (ms: number): Promise<Board> => {
 const calls = <T>(name: string) => worker!.host.callsOf(name) as T[]
 const bar = () => calls<{ text: string }>('statusBar.update').at(-1)?.text
 const told = () => calls<{ title: string; body: string }>('notifications.show')
-const until = async (done: () => boolean, what: string) => {
-  for (let tries = 0; tries < 200 && !done(); tries++) await new Promise((next) => setTimeout(next, 20))
-  assert.ok(done(), what)
+/** Waits for what ends by itself, however busy the machine is: only what never comes takes the whole minute. */
+const until = async (done: () => boolean | Promise<boolean>, what: string) => {
+  for (const end = realNow() + MINUTE; !(await done()); await new Promise((next) => setTimeout(next, 20)))
+    assert.ok(realNow() < end, what)
+}
+/** Reads again and waits until every bot was: a computer slow to answer is read on after the board is there. */
+const readAll = async (ms: number) => {
+  await asleep(ms)
+  await until(async () => !(await worker!.request('board.latest')).due?.length, 'every bot read')
 }
 const nudge = (number = 7, bot = BOT, server: string | null = null) =>
   worker!.request('item.nudge', { number, bot, server })
@@ -324,7 +330,7 @@ test('a wake-up missed while the computer slept is no silence until its bot had 
   assert.deepEqual([await counts(), titles()], [all(4), ['4 new items need you']])
 })
 
-test('a reminder sent just before the computer slept leaves its bot the same time awake to react', async () => {
+test('a reminder sent just before the computer slept leaves its bot an hour and a half awake to react', async () => {
   listBots(FOUR.map((name) => ({ name })))
   for (const name of FOUR) listItems(name, [row()])
   const answers = Object.fromEntries(
@@ -335,7 +341,7 @@ test('a reminder sent just before the computer slept leaves its bot the same tim
   await until(() => sentMail().length === 4, 'reminded')
   await asleep(9 * HOUR)
   assert.deepEqual([await counts(), titles()], [all(0), []])
-  await later(115 * MINUTE)
+  await later(85 * MINUTE)
   assert.deepEqual([await counts(), titles()], [all(0), []])
   await later(10 * MINUTE)
   assert.deepEqual([await counts(), titles(), sentMail().length], [all(4), ['4 new items need you'], 4])
@@ -371,36 +377,26 @@ test('the time a server was away is not counted for its bots, and is for those o
   listItems(BOT, [wakes(START + HOUR)])
   listItems(FAR, [wakes(START + HOUR)])
   await start()
-  /** Reads on until as many servers are found not to answer: that takes real seconds. */
-  const unreached = async (count: number) => {
-    for (let tries = 0; tries < 60; tries++) {
-      const { unreached, due } = await asleep(20_000)
-      if (unreached.length === count && (count || !due?.length)) return
-      await new Promise((next) => setTimeout(next, 50))
-    }
-    assert.fail('the server was not tried')
-  }
   serverAway('NAS')
-  await unreached(1)
+  await asleep(20_000)
+  await until(async () => (await worker!.request('board.latest')).unreached.length === 1, 'found not to answer')
   await later(3 * HOUR)
   assert.deepEqual(titles(), ['Garden Builder is silent: nudge it'])
+  assert.deepEqual(await counts(), all(1), 'the one on the server is not counted either')
   serverAway(null)
-  await unreached(0)
-  await later(20 * MINUTE)
+  // the round that found it away may still be under way: the next one reads it
+  await until(async () => !(await asleep(1_000)).unreached.length, 'answering again')
+  for (let read = 0; read < 20; read++) await readAll(MINUTE)
   assert.equal(titles().length, 1)
-  await later(15 * MINUTE)
-  // read on until its round, which takes real seconds, has told it
-  for (let tries = 0; tries < 60 && titles().length < 2; tries++) {
-    await asleep(20_000)
-    await new Promise((next) => setTimeout(next, 50))
-  }
+  for (let read = 0; read < 15; read++) await readAll(MINUTE)
+  await until(() => titles().length > 1, 'told')
   assert.deepEqual(titles().slice(1), ['Weeder is silent: nudge it'])
 })
 
-test('Orca closed for the night is a gap too, and closed for a moment is none', async () => {
+test('Orca closed for the night is left out too, closed for a moment is not, and what was waited before is kept', async () => {
   for (const [closed, count] of [
     [9 * HOUR, 0],
-    [MINUTE, 1]
+    [4 * MINUTE, 1]
   ] as const) {
     listBots([{ name: BOT }])
     listItems(BOT, [wakes(START + 10 * MINUTE)])
@@ -416,10 +412,49 @@ test('Orca closed for the night is a gap too, and closed for a moment is none', 
     ahead = before + closed
     Date.now = () => realNow() + ahead
     await start(storage)
-    await later(3 * MINUTE)
     assert.deepEqual(await counts(), all(count))
+    await later(3 * MINUTE)
+    assert.deepEqual(await counts(), all(1), '28 minutes before and 3 after')
     await back()
   }
+})
+
+test('a silence once counted stays so over a sleep and a restart right after, and is told once', async () => {
+  listBots([{ name: BOT }])
+  listItems(BOT, [wakes(START)])
+  await start()
+  await later(31 * MINUTE)
+  assert.deepEqual([await counts(), titles().length], [all(1), 1])
+  const data = () => worker!.host.data() as { storage: Record<string, unknown> }
+  await until(() => ((data().storage.board as { at?: number } | undefined)?.at ?? 0) > Date.now() - MINUTE, 'saved')
+  for (const gap of [6 * MINUTE, 9 * HOUR]) {
+    await asleep(gap)
+    assert.deepEqual([await counts(), titles().length], [all(1), 1])
+  }
+  const { storage } = data()
+  const before = ahead
+  await back()
+  ahead = before + 6 * MINUTE
+  Date.now = () => realNow() + ahead
+  await start(storage)
+  assert.deepEqual([await counts(), titles()], [all(1), []])
+})
+
+test('a server is taken to run on while only this computer sleeps: what its first read shows is told then, all at once', async () => {
+  const FAR = ['Weeder', 'Composter', 'Pruner']
+  listBots([{ name: BOT }, ...FAR.map((name) => ({ name, server: 'NAS' }))])
+  listItems(BOT, [wakes(START + HOUR)])
+  for (const name of FAR) listItems(name, [wakes(START + HOUR)])
+  await start()
+  await readAll(MINUTE)
+  // the server is slow to answer after the night: until it does, nothing is said of its bots
+  serverAway('NAS')
+  await asleep(9 * HOUR)
+  assert.deepEqual([await counts(), titles()], [all(0), []])
+  serverAway(null)
+  await until(async () => !(await asleep(1_000)).unreached.length, 'answering')
+  await until(() => titles().length > 0, 'told')
+  assert.deepEqual([await counts(), titles()], [all(3), ['3 new items need you']])
 })
 
 test('silent when they are first read, as after an update, bots bring no notification', async () => {

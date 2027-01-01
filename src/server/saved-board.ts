@@ -3,7 +3,7 @@
 // bots and says when each was read. The store is one file written whole, so only what changed is stored.
 import { createHash } from 'node:crypto'
 import type { BotItem, ClosedItem, MachineWatchdog } from '../protocol.ts'
-import type { BotCopy } from './bot-reads.ts'
+import type { BotCopy, Gaps } from './bot-reads.ts'
 
 /** Raised with every change to what a copy or an item holds: copies of another shape are not read. */
 const FORMAT = 7
@@ -16,10 +16,12 @@ const TIMES_EVERY_MS = 60_000
 export type Saved = {
   at: number
   copies: BotCopy[]
+  /** When each computer slept or was away. */
+  gaps: Gaps
   closed: ClosedItem[]
   watchdogs: MachineWatchdog[]
 }
-type Index = { format: number; at: number; bots: Omit<BotCopy, 'items'>[] } & Pick<Saved, 'watchdogs'>
+type Index = { format: number; at: number; bots: Omit<BotCopy, 'items'>[] } & Pick<Saved, 'watchdogs' | 'gaps'>
 
 type Store = {
   get(key: string): Promise<unknown>
@@ -135,11 +137,13 @@ export function savedBoard(store: Store, now: () => number = () => Date.now()) {
       return {
         at: index.at,
         copies: copies.flat(),
+        gaps: index.gaps ?? [],
         closed,
         watchdogs: index.watchdogs ?? []
       }
     },
-    async save({ at, copies, closed, watchdogs }: Saved): Promise<void> {
+    /** `exact`: with the times as they are now, however lately they were stored. */
+    async save({ at, copies, gaps, closed, watchdogs }: Saved, exact = false): Promise<void> {
       // a bot never read well has nothing to save
       const read = copies.filter((copy) => copy.at !== null)
       const keys = new Set([CLOSED_KEY, ...read.map(keyOf)])
@@ -147,9 +151,9 @@ export function savedBoard(store: Store, now: () => number = () => Date.now()) {
       await put(CLOSED_KEY, fitting(closed))
       const gone = [...held.keys()].filter((key) => key !== INDEX_KEY && !keys.has(key))
       const bots = read.map(({ items: _, ...bot }) => bot)
-      const names = JSON.stringify(bots.map(({ at: _, ...bot }) => bot))
-      if (held.get(INDEX_KEY) !== names || now() - timesAt >= TIMES_EVERY_MS) {
-        await store.set(INDEX_KEY, { format: FORMAT, at, bots, watchdogs } satisfies Index as never)
+      const names = JSON.stringify([bots.map(({ at: _, ...bot }) => bot), gaps])
+      if (exact || held.get(INDEX_KEY) !== names || now() - timesAt >= TIMES_EVERY_MS) {
+        await store.set(INDEX_KEY, { format: FORMAT, at, bots, gaps, watchdogs } satisfies Index as never)
         held.set(INDEX_KEY, names)
         timesAt = now()
       }

@@ -163,7 +163,7 @@ test('a long run of bots read one after another is no gap, and a server that was
     await reads.read()
     await reads.rest()
   }
-  assert.deepEqual(reads.board().readSince, {})
+  assert.deepEqual(reads.gaps(), [])
   state.answers = null
   for (const end = now() + 6 * 60_000; now() < end; await wait(20_000)) await reads.read()
   await reads.rest()
@@ -171,11 +171,12 @@ test('a long run of bots read one after another is no gap, and a server that was
   const began = now()
   await reads.read()
   await reads.rest()
-  const since = reads.board().readSince!
-  assert.deepEqual(Object.keys(since).sort(), [...NAS].sort())
-  assert.ok(Object.values(since).every((at) => at >= began && at === since.Weeder))
-  // what was read is kept with it, for the next start
+  const [[, [gap]], ...others] = reads.gaps() as [[string, [{ from: number; to: number }]]]
+  assert.equal(others.length, 0, 'none for this computer, which ran on')
+  assert.ok(gap.to >= began && gap.to - gap.from > 5 * 60_000)
+  assert.deepEqual([reads.awayOf('Weeder'), reads.awayOf(LAPTOP)], [[gap], []])
+  // what was away is kept with what was read, for the next start
   const again = setup({ answers: 1 })
-  await again.reads.restore(reads.copies(), now())
-  assert.deepEqual(again.reads.board().readSince, since)
+  await again.reads.restore(reads.copies(), now(), reads.gaps())
+  assert.deepEqual(again.reads.gaps(), reads.gaps())
 })

@@ -48,7 +48,8 @@ import {
   isYours,
   stallLabel,
   stallOf,
-  waitedSince
+  waitedSince,
+  type Away
 } from './stall.ts'
 import { laptopWatchdog, nasWatchdog } from './server/watchdogs.ts'
 import { readCodeHealth } from './server/codehealth.ts'
@@ -581,9 +582,16 @@ export function nudgesFrom(stored: unknown): Nudges {
 /**
  * Each item that looks stuck carries the rule that caught it, the nudge sent to its bot since while
  * the bot has done nothing on the item, and whether it is yours to nudge it. `unsent` holds the items whose automatic
- * nudge did not leave. Runs after `withAnswers`, whose flag is one rule.
+ * nudge did not leave, `awayOf` says when the computer of a bot slept or was away. Runs after `withAnswers`, whose flag
+ * is one rule.
  */
-export function withStalls(board: Board, nudges: Nudges, now: number, unsent: ReadonlySet<ItemKey> = new Set()): Board {
+export function withStalls(
+  board: Board,
+  nudges: Nudges,
+  now: number,
+  unsent: ReadonlySet<ItemKey> = new Set(),
+  awayOf: (bot: string) => readonly Away[] = () => []
+): Board {
   // an item kept from an earlier read is not found stuck for the time its computer has been away
   const until = asOf(board, now)
   const items = board.items.map((item) => {
@@ -592,11 +600,11 @@ export function withStalls(board: Board, nudges: Nudges, now: number, unsent: Re
     const nudge = nudges[itemKey(item)]
     // one sent before the answer, or before the wake-up it missed, was about something else
     const own = nudge && nudge.at > Math.max(item.activityAt, stall.at) ? nudge : null
-    const since = board.readSince?.[item.bot]
+    const away = awayOf(item.bot)
     // one that brought nothing on a quiet item is over after a while: nothing else would offer the next
-    const over = stall.kind === 'quiet' && own && waitedSince(own.at, until(item.bot), since) >= UNREAD_AFTER
+    const over = stall.kind === 'quiet' && own && waitedSince(own.at, until(item.bot), away) >= UNREAD_AFTER
     const shown = over ? null : own
-    const yours = isYours(stall, shown, unsent.has(itemKey(item)), until(item.bot), since)
+    const yours = isYours(stall, shown, unsent.has(itemKey(item)), until(item.bot), away)
     return {
       ...item,
       stalled: {
@@ -729,14 +737,15 @@ export async function autoNudge(
   now: number,
   where: (item: BotItem) => Promise<Environment>,
   log: (line: string) => void,
-  onUnsent: (key: ItemKey) => void = () => undefined
+  onUnsent: (key: ItemKey) => void = () => undefined,
+  awayOf: (bot: string) => readonly Away[] = () => []
 ): Promise<Nudges> {
   const due = board.items.filter((item) => {
     const answer = item.yourAnswer
     if (isOld(board, item.bot, now) || board.due?.includes(item.bot)) return false
     // one with questions left open still needs the person, so it is no stalled item, but its bot may not have read the rest
     const unread = item.stalled?.kind === 'no_reply' || (item.part !== null && answer?.noReply)
-    if (!unread || !answer || waitedSince(answer.at, now, board.readSince?.[item.bot]) < AUTO_NUDGE_AFTER) return false
+    if (!unread || !answer || waitedSince(answer.at, now, awayOf(item.bot)) < AUTO_NUDGE_AFTER) return false
     const last = nudges[itemKey(item)]
     return !last || last.at < answer.at
   })
@@ -1146,7 +1155,7 @@ export default function activate(orca: OrcaWorkerApi): void {
       if (own) read[itemKey(item)] = withNewCommits(item, own, asked, awaited)
     }
     const board = {
-      ...withStalls(answeredBoard, await nudges(), now, unreminded),
+      ...withStalls(answeredBoard, await nudges(), now, unreminded, reads.awayOf),
       areas,
       colors,
       watchdogs,
@@ -1186,6 +1195,8 @@ export default function activate(orca: OrcaWorkerApi): void {
       ...arrivals(known, waiting),
       ...silent.filter((item) => !isFirst && !before.has(itemKey(item)))
     ])
+    // a silence once counted stays so over a restart: what it was counted from is saved with it
+    if (silent.length) save(true)
     known = nextKnown(known, waiting, unread)
     if (note) await orca.host.call('notifications.show', note).catch(() => undefined)
     const print = fingerprint(board)
@@ -1226,7 +1237,8 @@ export default function activate(orca: OrcaWorkerApi): void {
           Date.now(),
           async (item) => item.server,
           (line) => orca.log(line),
-          (key) => unreminded.add(key)
+          (key) => unreminded.add(key),
+          reads.awayOf
         )
         Object.keys(left).forEach((key) => unreminded.delete(key))
         if (Object.keys(left).length) await keepNudges(left)
@@ -1267,10 +1279,10 @@ export default function activate(orca: OrcaWorkerApi): void {
     }
   })
 
-  /** The board saved for the next start, one save at a time. */
-  function save(): void {
+  /** The board saved for the next start, one save at a time; `exact` with the times as they are now. */
+  function save(exact = false): void {
     saving = saving
-      .then(() => saved.save({ at: Date.now(), copies: reads.copies(), closed, watchdogs }))
+      .then(() => saved.save({ at: Date.now(), copies: reads.copies(), gaps: reads.gaps(), closed, watchdogs }, exact))
       .catch((error: unknown) => orca.log(`board not saved: ${reasonOf(error)}`))
   }
   let saving: Promise<void> = Promise.resolve()
@@ -1339,7 +1351,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     try {
       closed = before.closed
       watchdogs = before.watchdogs
-      await reads.restore(before.copies, before.at)
+      await reads.restore(before.copies, before.at, before.gaps)
       latestRead = reads.board()
       await publish()
     } catch (error) {
@@ -1493,11 +1505,14 @@ export default function activate(orca: OrcaWorkerApi): void {
       try {
         const now = await itemNow(item)
         const alone = { ...latest!, items: now ? [now] : [], readAt: {} }
-        item = withStalls(withAnswers(alone, await answered(), at), await nudges(), at, unreminded).items[0] ?? null
+        item =
+          withStalls(withAnswers(alone, await answered(), at), await nudges(), at, unreminded, reads.awayOf).items[0] ??
+          null
       } catch (error) {
         return { sent: false, reason: t().notSentTo(bot, server, reasonOf(error)) }
       }
-    } else if (item) item = withStalls({ ...latest!, items: [item] }, await nudges(), at, unreminded).items[0]!
+    } else if (item)
+      item = withStalls({ ...latest!, items: [item] }, await nudges(), at, unreminded, reads.awayOf).items[0]!
     if (!item?.stalled) return { sent: false, reason: t().noLongerStalled }
     const { nudgedAt, autoNudged } = item.stalled
     if (nudgedAt !== null && (nudgedAt !== shown || !(autoNudged || isSilent(item))))

@@ -28,10 +28,9 @@ const copy = (name: string, fields: Partial<BotCopy> = {}): BotCopy => ({
   items: [item({ number: 1, bot: name })],
   cut: false,
   at: NOW,
-  since: null,
   ...fields
 })
-const board = (copies: BotCopy[], at = NOW) => ({ at, copies, closed: [], watchdogs: [] })
+const board = (copies: BotCopy[], at = NOW) => ({ at, copies, gaps: [], closed: [], watchdogs: [] })
 
 test('a saved board comes back as it was, bots of the same name on two computers apart', async () => {
   const kept = store()
@@ -115,4 +114,20 @@ test('a saved list with a damaged part is no board: an item, a closed item, or a
     )
     assert.equal(await savedBoard(kept).load(), null)
   }
+})
+
+test('the times a computer was away come back, and a save told to be exact does not wait for its minute', async () => {
+  const kept = store()
+  const saved = savedBoard(kept, () => NOW)
+  const away = {
+    ...board([copy('Weeder')]),
+    gaps: [[null, [{ from: 1, to: 2 }]] as [null, { from: number; to: number }[]]]
+  }
+  await saved.save(board([copy('Weeder')]))
+  await saved.save(away)
+  assert.deepEqual(await savedBoard(kept).load(), away)
+  await saved.save({ ...away, at: NOW + 5 })
+  assert.equal((await savedBoard(kept).load())!.at, NOW)
+  await saved.save({ ...away, at: NOW + 5 }, true)
+  assert.equal((await savedBoard(kept).load())!.at, NOW + 5)
 })
