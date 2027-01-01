@@ -15,8 +15,9 @@ export function keyRows(target: HTMLElement): {
   own: HTMLButtonElement | null
   from: HTMLButtonElement | null
 } {
-  const around = target.closest('li')
-  const own = around?.matches('.thread') ? null : (around?.querySelector<HTMLButtonElement>(ROW) ?? null)
+  // each reply of a card stands in an `li` of its own
+  const around = target.closest('li[id^="item-"]')
+  const own = around?.querySelector<HTMLButtonElement>(ROW) ?? null
   const from = own ?? target.closest('li.thread')?.querySelector<HTMLButtonElement>(ROW) ?? null
   return { own, from }
 }

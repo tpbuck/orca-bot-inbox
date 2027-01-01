@@ -601,6 +601,8 @@ a:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; border-ra
 .announce .number { min-width: 0; font-weight: 600; color: inherit; }
 .announce:not(:has(button)) { padding-left: 9px; }
 .said { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* why a key did nothing ends in what helps: where one line is short of it, it has two */
+.announce.kept .said { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 11px; line-height: 13px; white-space: normal; overflow-wrap: anywhere; }
 kbd { font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px; border: 1px solid var(--border); border-radius: 3px; color: inherit; opacity: .6; }
 .keys { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: -4px 4px 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--muted); font-size: 11.5px; }
 .keys dt { white-space: nowrap; }

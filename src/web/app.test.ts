@@ -168,17 +168,19 @@ test(
 
 for (const width of [380, 1390, 2880])
   test(
-    `once an answer has left no other card opens, and the keyboard goes on with the next thread of yours, at ${width} px`,
+    `once an answer has left no other card opens, and J goes on with the thread that came after it, at ${width} px`,
     inEnglish(() =>
       panel(
         [ask(1), ask(2)],
         [pin(1), pin(2)],
-        async ({ root, press, settle, change }) => {
+        async ({ root, press, settle, change, key }) => {
           await press('Yes')
           root.all('.threads .thread.open .item')[0]!.focus()
           await change([answered(1), ask(2)], false)
           await settle(6_000)
           assert.equal(root.all('li.expanded').length, 0)
+          assert.equal((document.activeElement as unknown as MountedNode).attributes['data-key'], `${BOT}#1`)
+          await key('j')
           assert.equal((document.activeElement as unknown as MountedNode).attributes['data-key'], `${BOT}#2`)
           assert.match(lines(root, 'yours')[0]!, /Item 2 ?You: (new )?question/)
         },
@@ -2543,7 +2545,7 @@ test(
 )
 
 test(
-  'an item opened in the list is answered there, and the keyboard goes on to the next',
+  'an item opened in the list is answered there, and J goes on to the next',
   inEnglish(async () => {
     for (const width of [380, 1585])
       await panel(
@@ -2557,6 +2559,8 @@ test(
           await key('1')
           await settle(5_000)
           assert.deepEqual(answeredBy(asked), [2])
+          assert.equal((document.activeElement as unknown as MountedNode).attributes['data-key'], `${BOT}#2`)
+          await key('j')
           assert.equal((document.activeElement as unknown as MountedNode).attributes['data-key'], `${BOT}#3`)
         },
         {},
@@ -4465,6 +4469,8 @@ test(
       await on.settle()
       assert.deepEqual(didTo(on), ['reply 4'])
       root.querySelector(`button.item[data-key="${BOT}#5"]`)!.focus()
+      await on.fire('document focusin', {})
+      await on.settle(1_000)
       await change(six())
       await key('r')
       assert.deepEqual(didTo(on), ['reply 4', 'snooze 5'])
