@@ -122,7 +122,7 @@ test('the large view names the picture, says which of how many, and steps, sizes
   assert.equal(findAll(nodes, (node) => node.type === 'img')[0]!.props.alt, 'garden beds.png')
   for (const button of findAll(nodes, (node) => node.type === 'button')) {
     assert.ok(button.props['aria-label'] || textOf([button]).trim(), 'every button has a name')
-    ;(button.props.onClick as () => void)()
+    ;(button.props.onClick as (event: object) => void)({ detail: 0 })
   }
   assert.deepEqual(pressed, ['size', 'close', 'step -1', 'step 1'])
   // alone, there is nothing to step to
