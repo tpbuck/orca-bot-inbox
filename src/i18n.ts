@@ -242,6 +242,13 @@ const en = {
     }
   },
   merge: {
+    /** Of the items counted as ready to merge, those whose number is not known yet. */
+    count: {
+      checking: (count: number, more: boolean) => `checking ${count}${more ? ' more' : ''}`,
+      unread: (count: number) => `couldn't check ${count}`,
+      reading: 'still reading bots',
+      away: "couldn't read all bots"
+    },
     section: 'Merge',
     button: (pr: string) => `Merge ${pr}`,
     tip: (pr: string, base: string) => `Merge ${pr} into ${base} on GitHub, with your gh login, once you confirm`,
@@ -283,7 +290,8 @@ const en = {
       cancelled: 'Not ready yet: a check was cancelled',
       running: 'Not ready yet: its checks are still running',
       changes: 'Not ready yet: a review asks for changes',
-      unread: 'Not ready yet: its checks or merge state could not be read'
+      unread: 'Not ready yet: its checks or merge state could not be read',
+      unsure: 'Not ready yet: it is not known which commit the bot asked about'
     } as Record<NotReady | 'closed', string>,
     /** What the card says of one its bot still calls ready once it is over. */
     over: {
@@ -437,6 +445,9 @@ const en = {
     `Nothing was sent${bot ? ` to ${bot}` : ''}: ${server ?? 'this computer'} can't be reached (${reason}). Try again once it answers`,
   asksSomethingElse: (bot: string) => `${bot} asks something else now: nothing was sent`,
   toMerge: (count: number) => `${count} of them to merge`,
+  /** Of the items that wait, how many more, or how many, may turn out to be ready to merge. */
+  mayMerge: (count: number, more: boolean) => `checking whether ${count} ${more ? 'more' : 'of them'} can be merged`,
+  mergeUnread: (count: number) => `could not check whether ${count} of them can be merged`,
   alreadyAnswered: (bot: string) => `You already answered; ${bot} has not read it yet`,
   chatGone: 'This chat is no longer open in Orca',
   readingYourAnswer: (bot: string, time: string) => `${bot} to read your answer, sent at ${time}`,
@@ -580,6 +591,10 @@ const en = {
     begun: 'Answer begun',
     notSent: 'Answered, not sent',
     notRead: (time: string) => `Answered at ${time}, not read yet`,
+    /** Of a thread that asks for merges with none to make now: they are read, could not be, or GitHub does not agree. */
+    mergeChecking: 'Checking merge',
+    mergeUnread: "Couldn't check merge",
+    mergeNo: 'Not ready yet',
     ready: 'Ready to merge',
     leaving: 'Leaves in a few seconds',
     working: 'Working',
@@ -652,13 +667,21 @@ const en = {
     },
     filters: 'Filters',
     anyTopic: 'Any topic',
-    of: (shown: number, all: number) => `${shown} of ${all}`,
+    of: (shown: number | string, all: number) => `${shown} of ${all}`,
     showAll: (all: number) => `Show all ${all}`,
     hides: (count: number, fresh: number) =>
       `This filter hides ${count} that ${plural(count, 'needs', 'need')} you${fresh ? (count === 1 ? ', a new one' : `, ${fresh} of them new`) : ''}.`,
     hidesNone: 'This filter hides nothing that needs you.',
     noMatch: (name: string) => `Nothing matches ${name}`,
     staysOn: 'The filter stays on until you clear it.',
+    stillChecking: 'Still checking what can be merged',
+    notChecked: 'Could not check what can be merged',
+    notAllRead: 'Not all bots could be read',
+    /** What is not known yet of the number ready to merge. */
+    toMerge: (words: string) => `To merge: ${words}`,
+    triedAgain: 'It is tried again every few minutes.',
+    /** `count`: how many of them are ready to merge, or may be, in words. */
+    pinnedMaybe: (count: string) => `In your pinned threads: ${count}.`,
     pinnedToo: (count: number) => `${count} more ${plural(count, 'is', 'are')} in your pinned threads.`,
     allPinned: 'Every open item is pinned.'
   },
@@ -935,6 +958,12 @@ const fr: Strings = {
     }
   },
   merge: {
+    count: {
+      checking: (count, more) => `${count} ${more ? 'de plus ' : ''}en vérification`,
+      unread: (count) => `${count} non ${plural(count, 'vérifiée', 'vérifiées')}`,
+      reading: 'lecture des bots en cours',
+      away: 'bots pas tous lus'
+    },
     section: 'Fusion',
     button: (pr) => `Fusionner ${pr}`,
     tip: (pr, base) => `Fusionner ${pr} dans ${base} sur GitHub, avec ta connexion gh, une fois confirmé`,
@@ -974,7 +1003,8 @@ const fr: Strings = {
       cancelled: 'Pas encore prête : une vérification a été annulée',
       running: 'Pas encore prête : ses vérifications sont encore en cours',
       changes: 'Pas encore prête : une revue demande des changements',
-      unread: "Pas encore prête : ses vérifications ou son état de fusion n'ont pas pu être lus"
+      unread: "Pas encore prête : ses vérifications ou son état de fusion n'ont pas pu être lus",
+      unsure: 'Pas encore prête : on ne sait pas sur quel commit le bot a posé sa question'
     },
     over: {
       merged: 'Déjà fusionnée',
@@ -1123,6 +1153,8 @@ const fr: Strings = {
     `Rien n'a été envoyé${bot ? ` à ${bot}` : ''} : ${server ?? 'cet ordinateur'} est injoignable (${reason}). Réessaie quand il répondra`,
   asksSomethingElse: (bot) => `${bot} demande autre chose maintenant : rien n'a été envoyé`,
   toMerge: (count) => `dont ${count} à fusionner`,
+  mayMerge: (count, more) => `${count} ${more ? 'de plus ' : ''}peut-être à fusionner, vérification en cours`,
+  mergeUnread: (count) => `${count} peut-être à fusionner, vérification impossible`,
   alreadyAnswered: (bot) => `Tu as déjà répondu ; ${bot} ne l'a pas encore lu`,
   chatGone: "Ce chat n'est plus ouvert dans Orca",
   readingYourAnswer: (bot, time) => `que ${bot} lise ta réponse, envoyée à ${time}`,
@@ -1264,6 +1296,9 @@ const fr: Strings = {
     begun: 'Réponse commencée',
     notSent: 'Répondu, pas envoyé',
     notRead: (time) => `Répondu à ${time}, pas encore lu`,
+    mergeChecking: 'Vérification de la fusion',
+    mergeUnread: 'Fusion non vérifiée',
+    mergeNo: 'Pas encore prête',
     ready: 'Prête à fusionner',
     leaving: 'Part dans quelques secondes',
     working: 'Au travail',
@@ -1344,6 +1379,12 @@ const fr: Strings = {
     hidesNone: "Ce filtre ne cache rien qui t'attend.",
     noMatch: (name) => `Rien ne correspond à ${name}`,
     staysOn: "Le filtre reste actif jusqu'à ce que tu l'enlèves.",
+    stillChecking: 'Vérification en cours de ce qui peut être fusionné',
+    notChecked: 'Impossible de vérifier ce qui peut être fusionné',
+    notAllRead: "Les bots n'ont pas tous pu être lus",
+    toMerge: (words) => `À fusionner : ${words}`,
+    triedAgain: 'Nouvel essai toutes les quelques minutes.',
+    pinnedMaybe: (count) => `Dans tes fils épinglés : ${count}.`,
     pinnedToo: (count) => `${count} de plus dans tes fils épinglés.`,
     allPinned: 'Toutes les cartes ouvertes sont épinglées.'
   },
@@ -1606,6 +1647,12 @@ const ko: Strings = {
     }
   },
   merge: {
+    count: {
+      checking: (count, more) => `${count}개 ${more ? '추가 ' : ''}확인 중`,
+      unread: (count) => `${count}개 확인 못 함`,
+      reading: '봇 읽는 중',
+      away: '읽지 못한 봇 있음'
+    },
     section: '병합',
     button: (pr) => `${pr} 병합`,
     tip: (pr, base) => `확인하면 내 gh 로그인으로 GitHub에서 ${pr}을(를) ${base}에 병합합니다`,
@@ -1645,7 +1692,8 @@ const ko: Strings = {
       cancelled: '아직 준비 안 됨: 취소된 검사가 있습니다',
       running: '아직 준비 안 됨: 검사가 아직 실행 중입니다',
       changes: '아직 준비 안 됨: 리뷰에서 변경을 요청했습니다',
-      unread: '아직 준비 안 됨: 검사나 병합 상태를 읽지 못했습니다'
+      unread: '아직 준비 안 됨: 검사나 병합 상태를 읽지 못했습니다',
+      unsure: '아직 준비 안 됨: 봇이 어느 커밋에 대해 질문했는지 알 수 없습니다'
     },
     over: {
       merged: '이미 병합됨',
@@ -1788,6 +1836,8 @@ const ko: Strings = {
     `${server ?? '이 컴퓨터'}에 연결할 수 없어${bot ? ` ${bot}에게` : ''} 아무것도 보내지 않았습니다 (${reason}). 응답하면 다시 시도하세요.`,
   asksSomethingElse: (bot) => `${bot}에서 이제 다른 질문을 합니다. 아무것도 보내지 않았습니다.`,
   toMerge: (count) => `그중 병합할 항목 ${count}개`,
+  mayMerge: (count, more) => `병합할 수 있는지 확인 중인 항목 ${more ? '추가 ' : ''}${count}개`,
+  mergeUnread: (count) => `병합할 수 있는지 확인하지 못한 항목 ${count}개`,
   alreadyAnswered: (bot) => `이미 답변을 보냈습니다. 아직 ${bot}에서 읽지 않았습니다.`,
   chatGone: 'Orca에서 채팅이 더 이상 열려 있지 않습니다.',
   readingYourAnswer: (bot, time) => `${bot}의 내 답변 확인 (${time} 전송)`,
@@ -1915,6 +1965,9 @@ const ko: Strings = {
     begun: '답변 작성 중',
     notSent: '답변함, 보내지 않음',
     notRead: (time) => `${time}에 답변함, 아직 읽지 않음`,
+    mergeChecking: '병합 확인 중',
+    mergeUnread: '병합 확인 못 함',
+    mergeNo: '아직 준비 안 됨',
     ready: '병합 가능',
     leaving: '몇 초 뒤 전송',
     working: '작업 중',
@@ -1985,6 +2038,12 @@ const ko: Strings = {
     hidesNone: '이 필터가 숨긴 답변 대기 항목은 없습니다.',
     noMatch: (name) => `${name}에 맞는 항목이 없습니다`,
     staysOn: '필터는 직접 해제할 때까지 유지됩니다.',
+    stillChecking: '병합할 수 있는 항목을 확인하는 중입니다',
+    notChecked: '병합할 수 있는 항목을 확인하지 못했습니다',
+    notAllRead: '일부 봇을 읽지 못했습니다',
+    toMerge: (words) => `병합: ${words}`,
+    triedAgain: '몇 분마다 다시 시도합니다.',
+    pinnedMaybe: (count) => `고정된 스레드: ${count}.`,
     pinnedToo: (count) => `고정된 스레드에 ${count}개가 더 있습니다.`,
     allPinned: '열린 항목이 모두 고정되어 있습니다.'
   },

@@ -2,7 +2,7 @@
 // rules and stores them; the panel works out from the board what each card shows.
 import type { Board, BotItem, Thread, ThreadChange, ThreadItem } from './protocol'
 import { asksForYou, hasYourAnswer, isSnoozed, itemKey, unreadBots, type ItemKey } from './items.ts'
-import { readyPrs } from './merge.ts'
+import { readyPrs, waitingPrs, type Unsettled } from './merge.ts'
 
 export const MAX_THREADS = 3
 /** The longest name a card takes. */
@@ -214,6 +214,8 @@ export type ThreadView = {
   questions: number
   /** How many pull requests of its items are ready to merge. */
   ready: number
+  /** How many of its items ask for a merge, how many of those have one to make now, and how many may yet. */
+  merges: { asked: number; ready: number; unsettled: Unsettled }
   /** How many of its items can't be read now. */
   unread: number
   /** Every item is closed. */
@@ -229,6 +231,45 @@ export type ThreadView = {
 /** The item's pull requests to merge now: none while it is set aside. */
 export const readyOn = (item: BotItem, board: Pick<Board, 'quality' | 'loadedAt'>) =>
   isSnoozed(item, board.loadedAt) ? [] : readyPrs(item, board.quality[itemKey(item)])
+
+/** What is known of the merge an item's bot asks for: `no` when GitHub does not agree. */
+type MergeStand = 'ready' | 'checking' | 'unread' | 'no'
+
+/** Where the merge stands that the item's bot asks for now; null when it asks for none, or the item is set aside. */
+function mergeStandOf(item: BotItem, board: Pick<Board, 'quality' | 'loadedAt'>): MergeStand | null {
+  if (isSnoozed(item, board.loadedAt)) return null
+  if (readyOn(item, board).length) return 'ready'
+  const waits = waitingPrs(item, board.quality[itemKey(item)] ?? [])
+    .map(({ why }) => why)
+    .filter((why) => why !== 'merged' && why !== 'closed' && why !== 'answered' && why !== 'unclear')
+  if (!waits.length) return null
+  if (waits.includes('checking')) return 'checking'
+  // GitHub that did not work a merge out in time has not said that it can't be made
+  return waits.some((why) => why === 'unread' || why === 'unsure' || why === 'unknown') ? 'unread' : 'no'
+}
+
+/** How many of the items have nothing to merge as far as is known, but a pull request that may be ready. */
+export function unsettledOf(items: readonly BotItem[], board: Pick<Board, 'quality' | 'loadedAt'>): Unsettled {
+  const stands = items.map((item) => mergeStandOf(item, board))
+  const checking = stands.filter((stand) => stand === 'checking').length
+  const unread = stands.filter((stand) => stand === 'unread').length
+  return { ...(checking ? { checking } : {}), ...(unread ? { unread } : {}) }
+}
+
+/**
+ * Whether bots that were not read may ask for a merge the board does not show: of all bots, those of a computer that
+ * never answered among them, or of those `among` picks.
+ */
+export function unreadOf(
+  board: Pick<Board, 'reading' | 'failures' | 'unreached'>,
+  among: ((bot: string) => boolean) | null = null
+): Unsettled {
+  const picked = (bot: string) => among === null || among(bot)
+  const reading = (board.reading ?? []).some(picked)
+  const away =
+    board.failures.some(({ bot }) => picked(bot)) || (!among && board.unreached.some(({ bots }) => !bots.length))
+  return { ...(reading ? { reading } : {}), ...(away ? { away } : {}) }
+}
 
 function turnOf(item: BotItem, board: Board): TurnState {
   if (isSnoozed(item, board.loadedAt)) return 'snoozed'
@@ -263,6 +304,7 @@ export function threadView(thread: Thread, board: Board, answering: readonly Ite
         .sort((a, b) => (state === 'you' ? a.createdAt - b.createdAt : b.activityAt - a.activityAt))
   const active = entries.flatMap((one) => one.item?.activityAt ?? [])
   const botTitle = entries[0]!.title
+  const items = entries.flatMap((one) => one.item ?? [])
   return {
     id: thread.id,
     name: thread.name ?? botTitle,
@@ -273,6 +315,11 @@ export function threadView(thread: Thread, board: Board, answering: readonly Ite
     needsYou: entries.filter((one) => one.state === 'you').length,
     questions: entries.reduce((sum, one) => sum + (one.state === 'you' ? 1 + one.item!.moreQuestions : 0), 0),
     ready: entries.reduce((sum, one) => sum + one.ready, 0),
+    merges: {
+      asked: items.filter((item) => mergeStandOf(item, board) !== null).length,
+      ready: entries.filter((one) => one.ready).length,
+      unsettled: unsettledOf(items, board)
+    },
     unread: entries.filter((one) => one.state === 'unread').length,
     done: entries.every((one) => one.state === 'closed'),
     closedAt: Math.max(0, ...entries.map((one) => one.closed?.at ?? 0)),

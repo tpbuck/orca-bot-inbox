@@ -11,16 +11,27 @@ import { prKey, type PrRef } from './quality.ts'
 /**
  * Why a pull request is not ready to merge: `checking` while it is read or GitHub still works it out, `unread`
  * when what the rule needs could not be read, `cancelled` when checks were and none failed, `commits` when it has
- * new ones since its bot called it ready.
+ * new ones since its bot called it ready, `unsure` when it can't be known whether it has.
  */
 export type NotReady =
-  'checking' | 'draft' | 'commits' | 'conflict' | 'unknown' | 'checks' | 'cancelled' | 'running' | 'changes' | 'unread'
+  | 'checking'
+  | 'draft'
+  | 'commits'
+  | 'conflict'
+  | 'unknown'
+  | 'checks'
+  | 'cancelled'
+  | 'running'
+  | 'changes'
+  | 'unread'
+  | 'unsure'
 
 /** Why GitHub, as last read, does not find the pull request ready to merge, or null when it does. */
 export function notReady(quality: PrQuality): NotReady | null {
   if (quality.state === 'draft') return 'draft'
   if (quality.state === 'reading' || quality.checking) return 'checking'
   if (quality.newCommits) return 'commits'
+  if (quality.unsure) return 'unsure'
   if (!quality.checks || !quality.merge?.head) return 'unread'
   if (quality.merge.mergeable === 'CONFLICTING') return 'conflict'
   if (quality.merge.mergeable !== 'MERGEABLE') return 'unknown'
@@ -111,6 +122,39 @@ export function waitingPrs(
     return why ? [{ pr, why }] : []
   })
 }
+
+/**
+ * What keeps the number of items ready to merge from being known: how many more may be, `checking` while a pull
+ * request its bot calls ready is read, `unread` when it could not be; and bots that may have called others ready since,
+ * `reading` while some are read for the first time since the start, `away` when some can't be. What is not so is left out.
+ */
+export type Unsettled = { checking?: number; unread?: number; reading?: true; away?: true }
+
+/** What is not known of that number, in words; `more` when some are known. */
+export function unsettledWords({ checking, unread, reading, away }: Unsettled, more: boolean): string {
+  const strings = t().merge.count
+  const parts = [
+    checking ? strings.checking(checking, more) : null,
+    unread ? strings.unread(unread) : null,
+    reading ? strings.reading : null,
+    away ? strings.away : null
+  ]
+  return parts.filter((part) => part !== null).join(', ')
+}
+
+/** How many items are ready to merge, in words that never give a number not known yet as 0. */
+export function readyCount(count: number, unsettled: Unsettled): string {
+  const words = unsettledWords(unsettled, count > 0)
+  return [count || !words ? String(count) : null, words || null].filter((part) => part !== null).join(', ')
+}
+
+/** The same in a sign or two, for where the number has little room: "2…" while more may come, "2?" when it can't be told. */
+export function readyMark(count: number, { checking, unread, reading, away }: Unsettled): string {
+  const sign = checking || reading ? '…' : unread || away ? '?' : ''
+  return `${count || !sign ? count : ''}${sign}`
+}
+/** The longest mark of any number likely: what holds a mark keeps this room, so that nothing beside it ever moves. */
+export const MARK_ROOM = '88…'
 
 /** A pull request as people and `gh` name it: `owner/repo#12`. */
 export const prRef = (pr: PrRef) => `${pr.repo}#${pr.number}`

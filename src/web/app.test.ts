@@ -2434,11 +2434,16 @@ test(
       async (on) => {
         const { root, change } = on
         await choose(on, /^\s*Ready to merge/)
-        for (const undecided of [() => ({ checking: true as const }), unknown]) {
+        for (const [undecided, bar] of [
+          // asked again within seconds: until then no number is known
+          [() => ({ checking: true as const }), /^… of 10 ?Ready to merge/],
+          // not decided in time: it could not be checked, which is no 0
+          [unknown, /^\? of 10 ?Ready to merge/]
+        ] as const) {
           say(undecided)
           await change(items)
           assert.deepEqual(rowsIn(root), [])
-          assert.match(words(root, '.filter-bar')[0]!, /^0 of 10 ?Ready to merge/)
+          assert.match(words(root, '.filter-bar')[0]!, bar)
           say(() => ({}))
           await change(items)
           assert.deepEqual(rowsIn(root), [4, 5])
@@ -2447,7 +2452,7 @@ test(
         say(unknown)
         await change(items)
         assert.deepEqual(rowsIn(root), [4])
-        assert.match(words(root, '.filter-bar')[0]!, /^0 of 10/, 'what is open stays, and is not ready')
+        assert.match(words(root, '.filter-bar')[0]!, /^\? of 10/, 'what is open stays, and is not counted as ready')
         // counted or not, its row is there: a press on the card's words leaves the keys to the card
         const around = root.all('li.expanded .q')[0]!.closest('[tabindex]') ?? root.all('body')[0]
         assert.ok(!around?.matches('.items-list'), 'the list does not take the keyboard')

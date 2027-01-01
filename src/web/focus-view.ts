@@ -4,6 +4,7 @@ import { html } from '../vendor/preact.mjs'
 import { MAX_NAME, MAX_THREADS, inOrder, isYourTurn, type ThreadEntry, type ThreadView, type TurnState } from '../focus'
 import { asksForYou, itemKey, type ItemKey } from '../items'
 import type { BotItem, PrQuality } from '../protocol'
+import { readyCount, readyMark, unsettledWords } from '../merge'
 import { stageStep } from '../request-lines'
 import { clock } from '../stall'
 import type { Hue } from '../topic'
@@ -37,7 +38,39 @@ function stateLabel(one: Pick<ThreadEntry, 'state' | 'ready' | 'closed' | 'item'
 }
 
 /** What a closed thread says at the end of its line, the most pressing first; an ask in amber, a merge in green. */
-export type LinePart = { text: string; tone: 'need' | 'go' | null }
+export type LinePart = {
+  text: string
+  tone: 'need' | 'go' | null
+  /** All it may come to say, a line each: it keeps the room of the longest, so that a line of the thread is never added or lost. */
+  room?: string
+  /** The same in full, for a pointer held on it. */
+  title?: string
+}
+
+/** Where the merges a thread asks for stand; null when it asks for none. */
+function mergesPart({ asked, ready, unsettled }: ThreadView['merges']): LinePart | null {
+  if (!asked) return null
+  const strings = t().turn
+  const words = unsettledWords(unsettled, ready > 0)
+  const room = [strings.ready, strings.mergeChecking, strings.mergeUnread, strings.mergeNo]
+  // with others not known, at most all but one of those asked for are ready
+  for (let known = 1; known < asked; known++) room.push(`${strings.ready} ${known}…`, `${strings.ready} ${known}?`)
+  const text = ready
+    ? words
+      ? `${strings.ready} ${readyMark(ready, unsettled)}`
+      : strings.ready
+    : unsettled.checking
+      ? strings.mergeChecking
+      : unsettled.unread
+        ? strings.mergeUnread
+        : strings.mergeNo
+  return {
+    text,
+    tone: ready ? 'go' : null,
+    room: room.join('\n'),
+    ...(words ? { title: readyCount(ready, unsettled) } : {})
+  }
+}
 
 /** Where a thread stands, in the few words its line has room for. */
 export function lineParts(
@@ -90,7 +123,7 @@ export function lineParts(
   const parts = [
     gone ? plain(t().several.countNoLongerAsked(gone)) : null,
     questions ? need(unread ? strings.newQuestions(unread, questions) : strings.questions(questions)) : null,
-    view.ready ? { text: strings.ready, tone: 'go' as const } : null,
+    mergesPart(view.merges),
     fresh ? need(strings.newItems(fresh)) : null,
     view.entries.some((one) => one.state === 'stalled') ? need(t().stall.group) : null
   ].filter((part) => part !== null)
@@ -138,12 +171,12 @@ const botsOf = (view: ThreadView) => [...new Set(view.entries.map((one) => one.b
 
 const Parts = ({ parts, pictures }: { parts: LinePart[]; pictures: number }) =>
   html`<span class="line-state"
-    ><${PictureMark} count=${pictures} />${parts.map(
-      (part) =>
-        html`<span class=${part.tone ?? ''}
-          >${part.tone === 'go' ? html`<${Icon} name="prMerged" size=${13} />` : null}${part.text}</span
-        >`
-    )}</span
+    ><${PictureMark} count=${pictures} />${parts.map(({ text, tone, room, title }) => {
+      const said = html`<span class=${tone ?? ''}
+        >${tone === 'go' ? html`<${Icon} name="prMerged" size=${13} />` : null}${text}</span
+      >`
+      return room ? html`<span class="room" data-room=${room} title=${title}>${said}</span>` : said
+    })}</span
   >`
 
 /** A thread in one line, as the row of the item it opens says it: the item's number, its bot, its name, where it stands. */

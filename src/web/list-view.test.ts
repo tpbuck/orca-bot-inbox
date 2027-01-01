@@ -23,6 +23,8 @@ const listed = (more: Partial<Listed> = {}): Listed => ({
   hidden: [],
   pinned: 8,
   pinnedToo: 0,
+  unsettled: {},
+  pinnedUnsettled: {},
   ...more
 })
 const NAME = 'Ready to merge, Tool Shed'
@@ -164,3 +166,67 @@ test('a row gives the bot once, the title, and when it moved, with its question 
     assert.deepEqual(arrows({ expanded: true }), ['row-arrow chevron up'])
     assert.equal(findAll(draw(ListLine(props)), withClass('unread')).length, 1)
   }))
+
+/** What the list says of what is ready to merge, `count` of it known, with the filter on and off. */
+const readySaid = (count: number, unsettled: Listed['unsettled']) => {
+  const more = { shown: count, kinds: [{ kind: 'ready' as const, count, ...unsettled }], unsettled }
+  const drawn = list({ kind: 'ready' }, more)
+  const off = list({}, more)
+  const [chip] = chips(drawn)
+  const [bar] = findAll(findAll(drawn, withClass('filter-bar')), (node) => node.type === 'b')
+  const [number] = findAll([chip!], withClass('n'))
+  const strips = [off, drawn].map((one) => findAll(one, withClass('to-merge')))
+  return {
+    chip: textOf([number!]),
+    label: chip!.props['aria-label'],
+    tip: chip!.props.title,
+    grey: withClass('none')(chips(off)[0]!),
+    bar: textOf([bar!]),
+    words: strips.map((one) => textOf(one)),
+    strips: strips.map((one) => one.length),
+    empty: textOf(findAll(drawn, (node) => node.type === 'strong')),
+    room: [number!, bar!].map((one) => withClass('room')(one) && one.props['data-room'])
+  }
+}
+
+test('a count of what is ready to merge that is not known yet is no 0, and says why in words', () =>
+  inLanguage('en', () => {
+    const { room: _, strips: __, ...checking } = readySaid(0, { checking: 2, reading: true })
+    assert.deepEqual(checking, {
+      chip: '…',
+      label: 'Ready to merge: checking 2, still reading bots',
+      tip: 'checking 2, still reading bots',
+      grey: false,
+      bar: '… of 170',
+      words: ['To merge: checking 2, still reading bots', 'To merge: checking 2, still reading bots'],
+      empty: 'Still checking what can be merged'
+    })
+    assert.equal(readySaid(3, { unread: 1 }).chip, '3?')
+    assert.equal(readySaid(3, { unread: 1, checking: 1 }).chip, '3…')
+    assert.equal(readySaid(0, { away: true }).empty, 'Not all bots could be read')
+    assert.equal(readySaid(0, { away: true, unread: 1 }).empty, 'Could not check what can be merged')
+    const known = readySaid(0, {})
+    assert.deepEqual([known.chip, known.bar, known.words, known.grey], ['0', '0 of 170', ['', ''], true])
+    const named = list(
+      { kind: 'ready' },
+      { bots: [{ name: 'Tool Shed', count: 1, checking: 1 }], pinnedToo: 1, pinnedUnsettled: { unread: 1 } }
+    )
+    assert.equal(textOf([findAll(named, (node) => node.type === 'option').at(-1)!]), 'Tool Shed (1, checking 1 more)')
+    assert.match(says(named), /In your pinned threads: 1, couldn't check 1\./)
+  }))
+
+test('the number of what is ready to merge has the same room whatever it says, so that no filter moves', async () => {
+  for (const language of ['en', 'fr', 'ko'] as const)
+    await inLanguage(language, () => {
+      const states = [{}, { checking: 2 }, { unread: 1 }, { checking: 1, unread: 1, reading: true }, { away: true }]
+      const all = [0, 1, 12].flatMap((count) => states.map((one) => readySaid(count, one as Listed['unsettled'])))
+      for (const { chip, room, strips } of all) {
+        assert.deepEqual(room, all[0]!.room)
+        assert.deepEqual(strips, [1, 1], 'the words have their place also when there is nothing to say')
+        assert.ok(typeof room[0] === 'string' && room[0].length >= chip.length, chip)
+      }
+      const { chip, words, bar } = readySaid(0, { checking: 2 })
+      assert.ok(!/0/.test(chip) && !/(^|\D)0/.test(bar) && words[0]!.includes('2'))
+      assert.ok(language === 'en' || !/checking|merge/.test(words[0]!), words[0])
+    })
+})

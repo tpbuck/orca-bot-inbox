@@ -351,6 +351,8 @@ export type PrQuality = {
   checking?: true
   /** Its last commit is not the one its bot called ready. */
   newCommits?: true
+  /** The commit its bot called ready is not known, and no read under way will tell. */
+  unsure?: true
 } & (
   | { state: 'measured'; head: string; metrics: QualityMetric[] }
   /** A draft runs no check. */

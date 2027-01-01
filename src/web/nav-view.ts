@@ -39,7 +39,7 @@ export function ViewSwitch({
   </div>`
 }
 
-type Option = { value: string; label: string; count: number }
+type Option = { value: string; label: string; count: string }
 
 /** A filter with many choices: a native menu under a chip's face, each choice with what it would show. */
 export function ChipMenu({
