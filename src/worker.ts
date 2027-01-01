@@ -271,7 +271,7 @@ export async function answerItem(
   runner: Runner,
   number: number,
   answers: readonly Answer[],
-  earlier: Pick<Answered[string], 'question' | 'at' | 'answers'> | null = null,
+  earlier: Pick<Answered[string], 'question' | 'at' | 'answers' | 'merged'> | null = null,
   environment: Environment = null,
   asked?: string,
   bot?: string
@@ -305,6 +305,7 @@ export async function answerItem(
   const question = typeof item.question?.eventId === 'string' ? item.question.eventId : ''
   if (asked !== undefined && asked !== question) return { sent: false, reason: t().asksSomethingElse(owner) }
   const changes = question !== '' && question === earlier?.question
+  if (changes && earlier.merged) return { sent: false, reason: t().merge.hasAnswered(owner) }
   const title = typeof item.title === 'string' ? item.title : ''
   const asks = askedIn(item)
   if (asks.length > 1) {
@@ -424,11 +425,12 @@ export function withSnoozes(board: Board, snoozes: Snoozes, now: number, asked: 
 /**
  * Answers sent from this panel, by item key (bot and number): the question they answered, when they left, the bot
  * whose item it is, and the replies, which only this record keeps (Orca lets only bots write on items). Of
- * several questions, `answers` are all those given so far, and `open` names the others.
+ * several questions, `answers` are all those given so far, and `open` names the others. `merged`: a merge gave it, which
+ * no other reply can take back.
  */
 export type Answered = Record<
   ItemKey,
-  { question: string; at: number; bot: string; answers: Answer[]; open?: string[] }
+  { question: string; at: number; bot: string; answers: Answer[]; open?: string[]; merged?: true }
 >
 
 const isAnswer = (value: unknown): value is Answer =>
@@ -447,6 +449,7 @@ export function answeredFrom(stored: unknown): Answered {
         typeof entry.bot === 'string' &&
         Array.isArray(entry.answers) &&
         entry.answers.every(isAnswer) &&
+        (entry.merged === undefined || entry.merged === true) &&
         (entry.open === undefined || (Array.isArray(entry.open) && entry.open.every((one) => typeof one === 'string')))
     )
   ) as Answered
@@ -486,7 +489,8 @@ export function withAnswers(board: Board, answered: Answered, now: number): Boar
       at: sent.at,
       asked: sent.question,
       answers: sent.answers,
-      noReply: item.activityAt <= sent.at && until(item.bot) - sent.at >= NO_REPLY_AFTER
+      noReply: item.activityAt <= sent.at && until(item.bot) - sent.at >= NO_REPLY_AFTER,
+      ...(sent.merged ? { merged: sent.merged } : {})
     }
     const asks = item.status === 'needs_you' ? asksOf(item).map(clean) : []
     if (item.status !== 'needs_you' || item.questionId === null || sent.question !== item.questionId)
@@ -1480,8 +1484,12 @@ export default function activate(orca: OrcaWorkerApi): void {
   // one answer at a time for an item: a panel that closed while its answer left may send it again on its return
   const answersLeaving = new Map<string, Promise<unknown>>()
   const leavingKey = ({ bot, number }: { bot?: string; number: number }) => `${bot ?? ''}#${number}`
-  orca.panels.handle('item.answer', (request) => {
+  /** The item whose merge is being made: nothing holds it any more. */
+  let mergeMade: string | null = null
+  orca.panels.handle('item.answer', async (request) => {
     const key = leavingKey(request)
+    // a page opened since the confirm does not know of the merge: its bot is to hear one thing
+    if (key === mergeMade) return { sent: false, reason: t().merge.stillMerging }
     const next = (answersLeaving.get(key) ?? Promise.resolve()).then(() => answerFrom(request))
     const settled = next
       .catch(() => undefined)
@@ -1533,8 +1541,8 @@ export default function activate(orca: OrcaWorkerApi): void {
       const about = askedCommit(commits, asking, { repo, number: pr })
       return about === head ? null : t().merge.notReady[about === undefined ? 'unread' : 'commits']
     }
-    /** Reads the item again, for its bot's word of now: why its merge is not to be made, or null. */
-    const holds = async (): Promise<string | null> => {
+    /** Reads the item again, for its bot's word of now: why its merge is not to be made, or null. `last`: it is made next. */
+    const holds = async (last = false): Promise<string | null> => {
       try {
         const now = await itemNow({ number, bot, server: environment })
         const alone = { ...latestRead!, items: now ? [now] : [] }
@@ -1548,7 +1556,11 @@ export default function activate(orca: OrcaWorkerApi): void {
               : asking.questionId !== asked
                 ? t().merge.askedSince(bot)
                 : otherCommit(asking)
-        if (reason === null) item = asking!
+        if (reason === null) {
+          item = asking!
+          // in the same step as the look at what leaves: a reply either holds the merge or is refused
+          if (last) mergeMade = leavingKey({ bot, number })
+        }
         // the card is to say so too
         else void read().catch(log)
         return reason
@@ -1565,7 +1577,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     let asksNow: string | null = null
     const mergedBefore = new Set(before && item && mergedWhileAsking(before, item.questionId) ? before.prs : [])
     const result = await mergeAndTell(
-      (linked) => mergePr(gh, { repo: linked.repo, number: linked.number, head, base }, holds),
+      (linked) => mergePr(gh, { repo: linked.repo, number: linked.number, head, base }, () => holds(true)),
       orcaCli,
       item,
       { repo, number: pr },
@@ -1595,7 +1607,7 @@ export default function activate(orca: OrcaWorkerApi): void {
       await keep(MERGES_KEY, merges, (kept) => recordOpen(kept, latestRead, number, entry))
     }
     if (result.told && result.answered) {
-      const entry = { ...result.answered, at: result.at, bot }
+      const entry: Answered[string] = { ...result.answered, at: result.at, bot, merged: true }
       await keep(ANSWERS_KEY, answered, (kept) => recordOpen(kept, latestRead, number, entry))
     }
     // the card says so before the bots are read again
@@ -1608,7 +1620,7 @@ export default function activate(orca: OrcaWorkerApi): void {
       : { merged: true as const, told: false, answered: false, reason: result.reason }
   }
   orca.panels.handle('pr.merge', (request) => {
-    const next = merging.then(() => mergeFrom(request))
+    const next = merging.then(() => mergeFrom(request)).finally(() => (mergeMade = null))
     merging = next.catch(() => undefined)
     return next
   })

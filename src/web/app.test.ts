@@ -34,7 +34,8 @@ import {
   partly,
   part,
   type Panel,
-  type World
+  type World,
+  toMerge
 } from './whole-panel'
 
 const STALLED: BotItem['stalled'] = { kind: 'quiet', at: NOW - DAY, nudgedAt: null, autoNudged: false }
@@ -408,27 +409,6 @@ test(
   })
 )
 
-/** An item with a pull request ready to merge, and the board's read of it. */
-const toMerge = (number: number, fields: Partial<BotItem> = {}) => {
-  const pr = { repo: 'example/garden-app', number: 42 }
-  return {
-    item: ask(number, {
-      prs: [{ ...pr, url: 'https://github.com/example/garden-app/pull/42', title: null, state: 'open', checks: null }],
-      saidReady: ['example/garden-app#42'],
-      ...fields
-    }),
-    quality: {
-      [`${BOT}#${number}`]: [
-        {
-          ...pr,
-          state: 'none' as const,
-          checks: [],
-          merge: { base: 'main', head: 'abc', mergeable: 'MERGEABLE' as const, changesRequested: false }
-        }
-      ]
-    }
-  }
-}
 const YES = { question: 'Ask 1?', reply: 'I merged it' }
 const mergedNow = (number: number) =>
   ask(number, {

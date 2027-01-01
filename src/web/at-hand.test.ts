@@ -44,6 +44,31 @@ test(
   })
 )
 
+test(
+  'a reply whose edge slid up to the pointer is not given by the tremble of a hand over that edge',
+  one(async (on) => {
+    const [no, yes] = [reply(on, 'No'), reply(on, 'Yes')]
+    await on.rest(no)
+    await on.fire('document pointermove', { clientX: 900, clientY: 50, target: no })
+    const was = no.getBoundingClientRect()
+    no.getBoundingClientRect = () => ({ ...was, top: was.top + 9 })
+    await on.fire('document pointermove', { clientX: 900, clientY: 51, target: yes })
+    assert.equal(yes.attributes['data-at-hand'], undefined)
+    await on.fire('document pointermove', { clientX: 900, clientY: 56, target: yes })
+    assert.equal(yes.attributes['data-at-hand'], '', 'a real move takes it')
+  })
+)
+
+test(
+  'the pointer goes from one reply to the next by a single px while both stand still',
+  one(async (on) => {
+    await on.rest(reply(on, 'No'))
+    await on.fire('document pointermove', { clientX: 900, clientY: 50, target: reply(on, 'No') })
+    await on.fire('document pointermove', { clientX: 900, clientY: 51, target: reply(on, 'Yes') })
+    assert.equal(reply(on, 'Yes').attributes['data-at-hand'], '')
+  })
+)
+
 for (const changed of ['the question', 'the other reply'])
   test(
     `a reply under the resting pointer is not given once ${changed} changed`,

@@ -3,6 +3,8 @@
 // nothing else was pressed since. Every move that is not the press itself asks here first. A text field is stricter: it
 // gives the keyboard only to itself, drawn anew, and when it is gone the letters typed on do nothing.
 import { useEffect, useLayoutEffect, useRef } from '../vendor/preact.mjs'
+import { itemKey } from '../items'
+import type { BotItem } from '../protocol'
 import { isTypedIn } from './keys'
 
 const CARD = 'li.expanded'
@@ -35,19 +37,22 @@ const onNothing = () => {
   const on = holder()
   return !on || on === document.body || !on.isConnected
 }
+const FIELD = 'data-field'
 /**
- * `data-field` names a field, one of a kind in the panel, however often it is drawn anew. `data-question` names the
- * question it answers: asked again among others or alone, it has another field, and what is typed goes on there.
+ * The name of the field that answers a question, by the words of that question: asked again among others or alone it is
+ * the same one, and what is typed goes on there. The field of another question never is.
  */
-const isSame = (one: HTMLElement | null, other: HTMLElement | null) =>
-  one === other ||
-  ['data-field', 'data-question'].some((name) => {
-    const named = one?.getAttribute(name)
-    return !!named && named === other?.getAttribute(name)
-  })
+export const answerField = (question: string, item: BotItem) => `answer to ${question} of ${itemKey(item)}`
+/** `data-field` names a field, one of a kind in the panel, however often it is drawn anew. */
+const isSame = (one: HTMLElement | null, other: HTMLElement | null) => {
+  const name = one?.getAttribute(FIELD)
+  return one === other || (!!name && name === other?.getAttribute(FIELD))
+}
+/** Whether the person is in the field of that name now. */
+export const isInField = (name: string) => !onNothing() && holder()!.getAttribute(FIELD) === name
 /** The field where it is drawn now. */
 const drawnNow = (field: HTMLElement) =>
-  [...document.querySelectorAll<HTMLElement>('[data-field]')].find((one) => isSame(one, field))
+  [...document.querySelectorAll<HTMLElement>(`[${FIELD}]`)].find((one) => isSame(one, field))
 
 type MayMove = () => boolean
 

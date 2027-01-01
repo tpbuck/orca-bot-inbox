@@ -27,6 +27,8 @@ export type Draft = {
   moved?: string | null
   /** The questions whose words are no answer: a choice picked over them was sent. They stay until they are used or cleared. */
   unused?: string[]
+  /** Its questions stay on the card even with nothing said to them: the person was in their field as the bot asked others. */
+  stays?: true
   at: number
 }
 export type Drafts = Record<ItemKey, Draft>
@@ -159,11 +161,11 @@ export function asksOn(
 ): { asks: Asks; question: string | null; replaced: boolean } {
   const replaced =
     now.decisions.length > 0 &&
-    said(draft) &&
+    !!draft &&
     draft.question !== null &&
     draft.question !== now.questionId &&
     draft.asks.length > 0 &&
-    !isAllAskedAgain(draft, now.decisions)
+    (!!draft.stays || (said(draft) && !isAllAskedAgain(draft, now.decisions)))
   return replaced
     ? { asks: draft.asks, question: draft.question, replaced }
     : { asks: now.decisions, question: now.questionId, replaced }
@@ -183,6 +185,24 @@ export function draftOn(
     asks,
     replaced
   }
+}
+
+/**
+ * The draft of a card whose bot is found to ask something else, while the person is in the field of one of its questions
+ * (`isIn`): what they write next is for that one, so it stays until they say when to go on. Null when it is asked again
+ * as it was, or nothing is.
+ */
+export function stayingOn(
+  draft: Draft | undefined,
+  was: Pick<ItemDetail, 'questionId' | 'decisions'>,
+  now: Pick<ItemDetail, 'questionId' | 'decisions'>,
+  isIn: (question: string) => boolean,
+  at: number
+): Draft | null {
+  const { draft: shown, asks } = draftOn(draft, was, at)
+  const ask = asks.find((one) => isIn(asked(one)))
+  if (!ask || !now.decisions.length || now.questionId === shown.question) return null
+  return now.decisions.some((one) => isSame(one, ask)) ? null : { ...shown, stays: true }
 }
 
 /** What explains one of the questions begun on, when the bot asks that very one again among others; else null. */
@@ -354,6 +374,17 @@ function unsentOf(draft: Draft, given: BotItem['yourAnswer']): Draft | null {
 }
 
 /**
+ * What is left of a draft once a merge has answered its question: words of the person's own, which no answer took. They
+ * are of that question alone, and not for one asked later in the same words.
+ */
+export function afterMerge(draft: Draft, at: number): Draft | null {
+  const name = Object.keys({ ...draft.typed, ...draft.held })[0]!
+  const words = looseWords(draft, []).join('\n')
+  // kept as if begun after the answer, so that it stays
+  return words ? { ...startDraft(null, [], Math.max(draft.at, at + 1)), typed: { [name]: words }, moved: name } : null
+}
+
+/**
  * The drafts less those of items answered since, or closed as far as their bot was read, and less what was sent; the
  * same object when nothing goes.
  */
@@ -363,6 +394,10 @@ export function stillWanted(drafts: Drafts, board: Pick<Board, 'items' | 'failur
   const next = all.flatMap(([key, draft]): [ItemKey, Draft][] => {
     const item = items.get(key)
     if (!item) return wasRead(board, key.slice(0, key.lastIndexOf('#'))) ? [] : [[key, draft]]
+    if (item.yourAnswer?.merged && item.yourAnswer.asked === draft.question) {
+      const left = afterMerge(draft, item.yourAnswer.at)
+      return left ? [[key, left]] : []
+    }
     // begun since, it is to change the answer that stands
     if (hasYourAnswer(item)) return (item.yourAnswer?.at ?? 0) < draft.at ? [[key, draft]] : []
     const left = unsentOf(draft, item.yourAnswer)
@@ -410,6 +445,7 @@ const isDraft = (value: unknown): value is Draft => {
     one.changed.every(isText) &&
     (one.moved === undefined || one.moved === null || isText(one.moved)) &&
     (one.unused === undefined || (Array.isArray(one.unused) && one.unused.every(isText))) &&
+    (one.stays === undefined || one.stays === true) &&
     typeof one.at === 'number'
   )
 }

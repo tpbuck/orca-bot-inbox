@@ -287,6 +287,7 @@ pre.large-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px
 .qb-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
 .act.more { align-self: flex-start; }
 .send-bar { position: sticky; bottom: 8px; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; min-height: 58px; box-sizing: border-box; padding: 10px 13px; border: 1px solid var(--input); border-radius: 10px; background: var(--muted); font-size: 13px; }
+.send-bar.stale { border-color: color-mix(in srgb, var(--needs) 60%, transparent); }
 .send-bar p { flex: 1 1 200px; margin: 0; overflow-wrap: anywhere; }
 .send-bar b { font-weight: 600; }
 .send-bar p > span { display: block; color: var(--muted-fg); font-size: 12px; }
@@ -706,8 +707,11 @@ li:hover:not([data-at-hand]) :is(.line-acts, .rows > li, .row-end) > .nudge:not(
 li:hover:not([data-at-hand]) > .row-undo:not(.gone, :focus-visible), li:hover:not([data-at-hand]) > .line-acts > .icon-button:not(:focus-visible) { opacity: .35; cursor: default; }
 li:hover:not([data-at-hand]) > .line-acts > .icon-button:not(:focus-visible)::after { display: none; }
 /* a button for an aimed press alone, which slid under the pointer or came to mean something else there: it takes none, and shows the one it did not take */
-[data-aimed]:hover:not([data-at-hand], :focus-visible, :disabled) { opacity: .35; cursor: default; }
+[data-aimed]:not(.item):hover:not([data-at-hand], :focus-visible, :disabled) { opacity: .35; cursor: default; }
 [data-aimed][data-refused]:hover:not([data-at-hand]) { opacity: .5; outline: 2px dashed var(--ring); outline-offset: -2px; cursor: not-allowed; }
+/* a row stays readable under the pointer, and shows a key that came too soon for what it is about now */
+.item[data-aimed][data-refused]:hover:not([data-at-hand]) { opacity: 1; }
+[data-key-refused] { outline: 2px dashed var(--ring); outline-offset: -2px; }
 .row-undo.gone { border-color: transparent; color: var(--sent-ink); cursor: default; }
 .row-undo.gone:hover { background: var(--surface); }
 .icon-button.send { position: relative; color: var(--fg); }

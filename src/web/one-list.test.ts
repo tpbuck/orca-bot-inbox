@@ -565,6 +565,25 @@ test(
   )
 )
 
+for (const [what, type, event] of [
+  ['the menu of a right click opens', 'contextmenu', {}],
+  ['the pointer moves with no button down', 'pointermove', { clientX: 90, clientY: 5, buttons: 0 }]
+] as const)
+  test(
+    `a press whose release is never told holds the order of the threads no longer than until ${what}`,
+    inEnglish(() =>
+      panel([ask(1), ask(2, working), ask(3, working), ask(4)], [pin(1), pin(2), pin(3)], async (on) => {
+        const target = on.root.all('.items-list button.item')[0]!
+        await on.fire('document pointerdown', { clientX: 5, clientY: 5, button: 2, target })
+        await on.change([ask(1, working), ask(2), ask(3), ask(4)])
+        assert.deepEqual(order(on), [1, 2, 3])
+        await on.fire(`document ${type}`, { ...event, target })
+        await on.settle()
+        assert.deepEqual(order(on), [2, 3, 1])
+      })
+    )
+  )
+
 for (const width of [380, 1585])
   test(
     `a question of another item of the open thread is named only while that item and the head are out of sight, at ${width} px`,

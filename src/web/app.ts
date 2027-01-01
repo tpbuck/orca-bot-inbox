@@ -12,6 +12,7 @@ import { failedChecks } from '../factory'
 import { plainText } from '../detail'
 import { Detail, type EvidenceHere, type MergeActions, type QuickState } from './card-view'
 import {
+  afterMerge,
   asksOn,
   begun,
   carried,
@@ -23,6 +24,7 @@ import {
   sentOn,
   standingOf,
   startDraft,
+  stayingOn,
   stillWanted,
   unsentWords,
   within,
@@ -45,10 +47,10 @@ import { Icon } from './icon'
 import { followBoard } from './live-updates'
 import { readNotice } from './read-notice'
 import { isFresh as isFreshAsk, markSeen as markRead, seenFrom, type Seen } from './seen'
-import { useKeyboard } from './keyboard'
+import { answerField, isInField, useKeyboard } from './keyboard'
 import { isTypedIn, keyRows } from './keys'
 import { stillIn } from './files-view'
-import { useAimedPresses, useAtHand } from './at-hand'
+import { useAimedPresses, useAtHand, useSettledKeys } from './at-hand'
 import { headBottom, useSteadyCards } from './steady'
 import { useCutLabels } from './cut-labels'
 import { cut, named, ToldBar, type Undo } from './told-view'
@@ -180,6 +182,8 @@ export function Row({
     <button
       class="item"
       data-key=${itemKey(item)}
+      data-asks=${item.questionId ?? undefined}
+      data-aimed=${thread ? undefined : 'open'}
       aria-expanded=${expanded}
       title=${`${item.number} ${item.title}${ask ? `\n${ask}` : ''}`}
       onClick=${onToggle}
@@ -396,6 +400,7 @@ export function App() {
   const showAway = useRef(() => {})
   const lookAway = useRef(() => {})
   const keyboard = useKeyboard(asked)
+  useSettledKeys()
   const [board, setBoard] = useState<Board | null>(null)
   // time goes by between two reads, and a saved board may be days old: what counts by age or snooze goes by the clock
   const now = Date.now()
@@ -802,6 +807,8 @@ export function App() {
     pressed.current = key
     const spot = threadOf(key) ? null : (held.get(key) ?? spotOf(item))
     setPlace((all) => opened(all, key, spot))
+    // nothing was said to what it showed when it was folded: it opens on what is asked now
+    changeDraft(item, (draft) => (begun(draft) ? draft : null))
     setOpenNote(null)
     if (details[key]?.status !== 'ready') await readDetail(item)
   }
@@ -841,6 +848,11 @@ export function App() {
         bot: item.bot,
         server: item.server
       })
+      const { details: shown, drafts: kept } = latest.current
+      const was = shown[key]
+      const isIn = (question: string) => isInField(answerField(question, item))
+      const staying = was?.status === 'ready' ? stayingOn(kept[key], was.detail, detail, isIn, Date.now()) : null
+      if (staying) setDraft(item, staying)
       setDetails((all) => ({ ...all, [key]: { status: 'ready', detail } }))
     } catch (failure) {
       const reason = failure instanceof Error ? failure.message : String(failure)
@@ -964,7 +976,7 @@ export function App() {
       stopAnswering(item)
       setAnswering((list) => [...list, itemKey(item)])
       goOnLater(item)
-      changeDraft(item, (draft) => unsentWords(draft, [], Date.now()))
+      changeDraft(item, (draft) => (draft ? afterMerge(draft, Date.now()) : null))
       void goOnAfter(item)
     } finally {
       mergingNow.current.delete(key)
@@ -1192,8 +1204,8 @@ export function App() {
     const before = item?.questionId === question ? sentOn(item) : []
     return new Set([...before, ...answers].map((one) => one.question)).size < asked
   }
-  const latest = useRef({ board, openKey, leavesOpen })
-  latest.current = { board, openKey, leavesOpen }
+  const latest = useRef({ board, openKey, details, drafts, leavesOpen })
+  latest.current = { board, openKey, details, drafts, leavesOpen }
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement
@@ -1290,15 +1302,21 @@ export function App() {
         pressing.current = false
         if (orderHeld.current) letGo()
       })
+    const moved = ({ buttons }: PointerEvent) => void (buttons === 0 && pressing.current && up())
     document.addEventListener('focusout', left)
     document.addEventListener('pointerdown', down)
     document.addEventListener('pointerup', up)
     document.addEventListener('pointercancel', up)
+    // the menu of a right click takes the release of the button with it, and so may a window outside the panel
+    document.addEventListener('contextmenu', up)
+    document.addEventListener('pointermove', moved)
     return () => {
       document.removeEventListener('focusout', left)
       document.removeEventListener('pointerdown', down)
       document.removeEventListener('pointerup', up)
       document.removeEventListener('pointercancel', up)
+      document.removeEventListener('contextmenu', up)
+      document.removeEventListener('pointermove', moved)
     }
   }, [])
 

@@ -189,7 +189,12 @@ export function ItemList({
       >
       ${
         onTakeOut
-          ? html`<button class="link" onClick=${() => onTakeOut(one)} aria-label=${strings.takeOutItem(one.title)}>
+          ? html`<button
+              class="link"
+              data-aimed=${`take out ${itemKey(one)}`}
+              onClick=${() => onTakeOut(one)}
+              aria-label=${strings.takeOutItem(one.title)}
+            >
               ${t().turn.takeOut}
             </button>`
           : html`<span class="row-arrow">${opens ? html`<${Icon} name="chevron" size=${12} />` : null}</span>`
@@ -250,11 +255,17 @@ export function Strays({
               <${Whose} label=${labelOf(item)} />
             </p>
             <span class="stray-actions">
-              <button class="nudge" aria-label=${strings.addStrayItem(item.title)} onClick=${() => onAdd(item)}>
+              <button
+                class="nudge"
+                data-aimed=${`add ${itemKey(item)}`}
+                aria-label=${strings.addStrayItem(item.title)}
+                onClick=${() => onAdd(item)}
+              >
                 ${strings.addStray}
               </button>
               <button
                 class="nudge plain"
+                data-aimed=${`leave out ${itemKey(item)}`}
                 aria-label=${strings.leaveOutItem(item.title)}
                 onClick=${() => onLeaveOut(item)}
               >
@@ -458,6 +469,7 @@ export function RowActs({
   const act = (kind: Choosing, asks: boolean, label: string, onPress: () => void) =>
     html`<button
       class=${`act${choosing === kind ? ' on' : ''}`}
+      data-aimed=${kind}
       aria-expanded=${asks ? choosing === kind : undefined}
       onClick=${onPress}
     >
@@ -503,7 +515,12 @@ export function ThreadChooser({
     </p>
     ${threads.map(
       (thread, at) =>
-        html`<button class="chooser-thread" aria-keyshortcuts=${String(at + 1)} onClick=${() => onPick(thread.id)}>
+        html`<button
+          class="chooser-thread"
+          data-aimed=${`${kind} ${thread.id}`}
+          aria-keyshortcuts=${String(at + 1)}
+          onClick=${() => onPick(thread.id)}
+        >
           <span class="k key tabular" aria-hidden="true">${at + 1}</span><span>${thread.name}</span>
         </button>`
     )}
