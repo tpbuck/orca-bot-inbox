@@ -1,4 +1,4 @@
-// A card whose bot asks only for the merge its button makes, and writes nothing under "Your decision": it leaves the
+// A card whose bot asks "Merge this pull request?", and writes nothing under "Your decision": it leaves the
 // question out, and shows it as soon as that button is not there. Every word the bot does write there is shown. What
 // changes by itself moves no button from under the pointer.
 import { assert, test } from 'orca/testing'
@@ -9,7 +9,8 @@ import { ask, BOT, inEnglish, panel, repliesSent, toMerge, words, type Panel, ty
 import { asksOnlyToMerge } from './merge-view'
 import { MountedNode } from './mounted'
 
-const ASK = 'Merge the repair of the seed trays (Garden planner 1.4.2)?'
+/** The one sentence a bot uses for it. */
+const ASK = 'Merge this pull request?'
 const LINE = 'Ready to merge: https://github.com/example/garden-app/pull/42'
 /** The comment as a bot writes it, with this under "Your decision". */
 const comment = (decision: string) => `## Your decision
@@ -97,7 +98,7 @@ test(
         for (const part of ['plan.html', 'Seeds dry out.', 'damp trays.', 'Not yet'])
           assert.ok(text.includes(part), part)
       })
-    for (const question of ['Merge it?', 'merge pull request 42?', 'Merge'])
+    for (const question of ['merge this pull request?', '  MERGE this Pull Request? '])
       await card({ questions: [question] }, async (on) => sees(on, [], question))
   })
 )
@@ -136,12 +137,29 @@ test(
 )
 
 test(
-  'a question that does not start with "Merge", one of several, or one without a brief is shown',
+  'every question but that one sentence is shown, whatever it starts with',
   inEnglish(async () => {
     for (const question of [
-      'Will you merge the trays?',
-      'Merged the trays already?',
-      'Shall I merge it?',
+      'Merge the trays and empty the shed for good?',
+      'Merge pull request 43?',
+      'Merge with which colours?',
+      'Merge without the review?',
+      'Merge 12 or 14?',
+      'Merge, then deploy tonight?',
+      'Merge although two tests fail?',
+      'Merge the trays? It deletes all old photos.',
+      'Merge both pull requests?',
+      'Merge conflict: keep mine or yours?',
+      'Merge this pull request? It deletes all old photos.',
+      'Merge this pull request and the next?',
+      'Merge this pull request',
+      'Merge pull request 42?',
+      'Merge it?',
+      'Merge',
+      'Merge the repair of the seed trays (Garden planner 1.4.2)?',
+      'Shall I merge this pull request?',
+      'Merger les bacs?',
+      'Merge jetzt?',
       '병합할까요?'
     ])
       await card({ questions: [question] }, async (on) => {
@@ -149,6 +167,46 @@ test(
         sees(on, [question])
         assert.equal(on.root.all('.replies')[0]!.attributes.title, undefined)
       })
+  })
+)
+
+test(
+  'that sentence shows when the merge does not answer it, by the rule the worker goes by',
+  inEnglish(async () => {
+    const replies = (...labels: string[]) => labels.map((label, at) => ({ label, recommended: at === 0 }))
+    for (const [decision, seen] of [
+      [{ replies: replies('Yes', 'No') }, [ASK]],
+      [{ replies: replies('Green', 'Red') }, [ASK]],
+      [{ replies: replies('I merged it', 'Merge it') }, [ASK]],
+      [{ replies: REPLIES, several: true as const }, [ASK]],
+      [{ replies: replies('Merge it', 'Not yet') }, []]
+    ] as const)
+      await card({ detail: { decisions: [{ question: ASK, ...decision }] as ItemDetail['decisions'] } }, async (on) => {
+        assert.equal(merges(on), 1)
+        sees(on, [...seen], JSON.stringify(decision))
+      })
+    // another pull request of the item is left to merge, or one that is over
+    const other = { repo: READY.repo, number: 43, url: 'https://github.com/example/garden-app/pull/43', title: null }
+    const [own] = toMerge(1).item.prs
+    for (const [state, seen] of [
+      ['open', [ASK]],
+      [null, [ASK]],
+      ['merged', []],
+      ['closed', []]
+    ] as const)
+      await card({ item: { prs: [own!, { ...other, state, checks: null }] } }, async (on) => {
+        assert.equal(merges(on), 1)
+        sees(on, [...seen], `${state}`)
+      })
+    // merged from this panel, Orca not knowing yet
+    const merged = ['example/garden-app#43']
+    await card({ item: { prs: [own!, { ...other, state: 'open', checks: null }], merged } }, async (on) => sees(on, []))
+  })
+)
+
+test(
+  'one of several questions, or one without a brief, is shown',
+  inEnglish(async () => {
     await card({ questions: [ASK, 'Merge the shed?'] }, async (on) =>
       assert.ok(!on.root.all('.q').some(isHidden) && on.root.text.includes(ASK))
     )

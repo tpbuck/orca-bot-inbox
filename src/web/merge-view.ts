@@ -7,7 +7,7 @@ import { html } from '../vendor/preact.mjs'
 import type { BotItem, ItemDetail, MergeOutcome, MergeRequest, PrQuality } from '../protocol'
 import { plainText } from '../detail'
 import { prKey, type PrRef } from '../quality'
-import { changedSince, prRef, readyPrs, waitingPrs, type MergeablePr, type NotReady } from '../merge'
+import { changedSince, mergeAnswer, prRef, readyPrs, waitingPrs, type MergeablePr, type NotReady } from '../merge'
 import { t } from '../i18n'
 import { Icon } from './icon'
 
@@ -33,10 +33,13 @@ export type MergeEntry = {
 /** Whether one of the card's merges is under way. */
 export const isMerging = (entries: readonly MergeEntry[]) => entries.some((entry) => entry.state === 'merging')
 
+/** The one sentence a bot asks a merge by when its card needs no more words: no other is taken for it. */
+const ONLY_MERGE = 'merge this pull request?'
+
 /**
- * Whether the card asks for the merge its button makes and for nothing else, by the word of its bot: one question that
- * starts with "Merge", nothing under "Your decision" but the scope and the line that calls one pull request ready, and
- * the button for that one there, not under way, made or called off.
+ * Whether the card asks for the merge its button makes and for nothing else, by the word of its bot: `ONLY_MERGE` as its
+ * one question, which that merge answers, nothing under "Your decision" but the scope and the line that calls one pull
+ * request ready, and the button for that one there, not under way, made or called off.
  */
 export function asksOnlyToMerge(
   item: BotItem,
@@ -44,16 +47,37 @@ export function asksOnlyToMerge(
   quality: readonly PrQuality[],
   merges: readonly MergeEntry[]
 ): boolean {
+  const [ready, ...others] = readyPrs(item, quality)
   return (
     questionId === item.questionId &&
     decisions.length === 1 &&
-    /^merge(?![\p{L}\p{N}])/iu.test(plainText(decisions[0]!.question)) &&
+    decisions[0]!.question.trim().toLowerCase() === ONLY_MERGE &&
     !!brief?.saysNothing &&
     item.saidReady.length === 1 &&
-    readyPrs(item, quality).length === 1 &&
+    !!ready &&
+    !others.length &&
+    isAnsweredBy(ready, item, decisions) &&
     merges.every(({ state }) => state === 'confirming' || (typeof state === 'object' && 'error' in state))
   )
 }
+
+/** Whether the merge of `pr` answers what is asked, as the worker finds once it is made; a state nobody knows is open. */
+const isAnsweredBy = (pr: PrRef, item: BotItem, decisions: ItemDetail['decisions']): boolean =>
+  mergeAnswer(
+    decisions.map(({ question, replies, several }) => ({
+      several,
+      question: plainText(question),
+      replies: replies.map(({ label }) => plainText(label))
+    })),
+    item.prs.map((one) => {
+      const isMerged = prKey(one) === prKey(pr) || one.state === 'merged' || item.merged.includes(prKey(one))
+      return {
+        repo: one.repo,
+        number: one.number,
+        state: isMerged ? 'merged' : one.state === 'closed' ? 'closed' : 'open'
+      }
+    })
+  ) !== null
 
 /** A step of a merge from the card: the press that asks to confirm, the confirm, taking the ask back, or looking again at what changed. */
 export type MergeStep = 'ask' | 'confirm' | 'cancel' | 'look'
