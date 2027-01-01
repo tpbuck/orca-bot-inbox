@@ -2,7 +2,7 @@
 import { assert, test } from 'orca/testing'
 import type { BotItem, ThreadChange } from '../protocol'
 import { MountedNode } from './mounted'
-import { ask, BOT, inEnglish, NOW, panel, pin, words, type Panel, type World } from './whole-panel'
+import { ask, BOT, inEnglish, NOW, panel, pin, words, scrollerAt, type Panel, type World } from './whole-panel'
 
 const HOUR = 3_600_000
 const working: Partial<BotItem> = { status: 'in_progress', question: null, questionId: null, quickReply: null }
@@ -441,7 +441,7 @@ for (const width of [380, 1087])
           const label = () => words(on.root, '.thread-head .whose')[0]!
           const short = label()
           // the name over it wraps to one more line once the label beside it is longer
-          const top = () => 300 + (label() === short ? 0 : 46) - document.documentElement.scrollTop
+          const top = () => 300 + (label() === short ? 0 : 46) - scrollerAt(on.root, width).scrollTop
           body.getBoundingClientRect = () => ({
             left: 0,
             top: top(),

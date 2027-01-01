@@ -4,6 +4,8 @@
 // the one beside it. A row pressed open stays under the pointer too, whatever card folds over it, and a question
 // box stays where it is as it folds, or comes into view when its top was over the panel.
 import { useEffect, useLayoutEffect, useRef } from '../vendor/preact.mjs'
+import type { Room } from './layout'
+import { isListScroll, listScroller, scrollerTop, listViewTop } from './sides'
 
 const CARD = '.left li.expanded'
 /** What of a card is read and pressed: its head over it may grow by itself. */
@@ -36,33 +38,47 @@ export function takeUp(
 /** How much of an added room can go without anything moving: what of it is out of sight. */
 export const unseen = (room: number, outOfSight: number): number => Math.max(0, Math.min(room, Math.floor(outOfSight)))
 
-/** Where what stays in sight at the top of the panel ends: what is scrolled under it can't be seen. */
-export const headBottom = () => document.querySelector('.header')?.getBoundingClientRect().bottom ?? 0
 const topOf = (element: Element) => element.getBoundingClientRect().top
 /** Where a card stands, and where its body does. */
 const placeOf = (card: Element) => {
   const body = card.querySelector(BODY)
   return { card: topOf(card), body: body && topOf(body) }
 }
-/** How far the page can be scrolled; less than nothing where it ends over the end of the panel, by what is free there. */
+/** What ends with the last row, where room under everything is added: not what scrolls, whose sticky lines that moves. */
+const under = () =>
+  listScroller() === document.documentElement ? document.body : document.querySelector<HTMLElement>('.left')!
+/** How far it can be scrolled; less than nothing where it ends over the end of the panel, by what is free there. */
 const canScroll = (page: HTMLElement) =>
   page.scrollHeight > page.clientHeight
     ? page.scrollHeight - page.clientHeight
-    : document.body.getBoundingClientRect().bottom + page.scrollTop - page.clientHeight
-type Added = { side: 'paddingTop' | 'paddingBottom'; own: number; px: number }
+    : under().getBoundingClientRect().bottom - scrollerTop() + page.scrollTop - page.clientHeight
+type Side = 'paddingTop' | 'paddingBottom'
+type Added = { to: HTMLElement; own: number; px: number }
+/** The first row that can be seen, and where it stands under the edge of what can. */
+const firstInView = () => {
+  const from = listViewTop()
+  const on = [...document.querySelectorAll('.left button.item')].find((row) => topOf(row) >= from)
+  return on && { on, under: topOf(on) - from }
+}
 
 /**
  * Holds the open card; the function it returns says that what is drawn next is not done by the last press. `asked` counts
- * the changes a press asked for that are not drawn yet: a card they put elsewhere did not move by itself.
+ * the changes a press asked for that are not drawn yet: a card they put elsewhere did not move by itself. Another `room`
+ * may have another scroll: what was in view there is in view here.
  */
-export function useSteadyCards(asked: { current: number }): () => void {
+export function useSteadyCards(asked: { current: number }, room: Room): () => void {
+  const lastRoom = useRef(room)
   const pressed = useRef<{ on: Element | null; at: number }>({ on: null, at: -BY_HAND_MS })
-  const added = useRef(new Map<HTMLElement, Added>())
-  const roomIn = (to: HTMLElement) => added.current.get(to)?.px ?? 0
-  const add = (to: HTMLElement, side: Added['side'], px: number) => {
-    const own = added.current.get(to)?.own ?? parseFloat(getComputedStyle(to)[side])
-    if (px) added.current.set(to, { side, own, px })
-    else added.current.delete(to)
+  const added = useRef(new Map<Side, Added>())
+  const addedTo = (to: HTMLElement, side: Side) => {
+    const one = added.current.get(side)
+    return one?.to === to ? one : null
+  }
+  const roomIn = (to: HTMLElement, side: Side) => addedTo(to, side)?.px ?? 0
+  const add = (to: HTMLElement, side: Side, px: number) => {
+    const own = addedTo(to, side)?.own ?? parseFloat(getComputedStyle(to)[side])
+    if (px) added.current.set(side, { to, own, px })
+    else added.current.delete(side)
     to.style[side] = px ? `${own + px}px` : ''
   }
   useEffect(() => {
@@ -70,14 +86,15 @@ export function useSteadyCards(asked: { current: number }): () => void {
       pressed.current = { on: event.target as Element, at: Date.now() }
     }
     // the only way room goes by itself: what of it was scrolled out of sight, so that nothing moves
-    const scrolled = () => {
-      const page = document.documentElement
-      const below = roomIn(document.body)
-      const under = below && unseen(below, page.scrollHeight - page.clientHeight - page.scrollTop)
-      if (under) add(document.body, 'paddingBottom', below - under)
+    const scrolled = (event: Event) => {
+      if (!isListScroll(event)) return
+      const page = listScroller()
+      const below = roomIn(under(), 'paddingBottom')
+      const past = below && unseen(below, page.scrollHeight - page.clientHeight - page.scrollTop)
+      if (past) add(under(), 'paddingBottom', below - past)
       const left = document.querySelector<HTMLElement>('.left')
-      const gap = left ? roomIn(left) : 0
-      const over = left && gap ? unseen(gap, -topOf(left)) : 0
+      const gap = left ? roomIn(left, 'paddingTop') : 0
+      const over = left && gap ? unseen(gap, scrollerTop() - topOf(left)) : 0
       if (!left || !over) return
       const to = page.scrollTop - over
       add(left, 'paddingTop', gap - over)
@@ -85,11 +102,12 @@ export function useSteadyCards(asked: { current: number }): () => void {
     }
     document.addEventListener('click', heard, true)
     document.addEventListener('keydown', heard, true)
-    document.addEventListener('scrollend', scrolled)
+    // a side tells of its scroll only on the way down to it
+    document.addEventListener('scrollend', scrolled, true)
     return () => {
       document.removeEventListener('click', heard, true)
       document.removeEventListener('keydown', heard, true)
-      document.removeEventListener('scrollend', scrolled)
+      document.removeEventListener('scrollend', scrolled, true)
     }
   }, [])
   // read while the panel is still drawn as it was: what was pressed, else the open card
@@ -102,13 +120,26 @@ export function useSteadyCards(asked: { current: number }): () => void {
     places: places.flatMap((on) => (on ? [{ on, top: topOf(on) }] : [])),
     id: card?.id,
     place: card && placeOf(card),
-    width: globalThis.innerWidth
+    width: globalThis.innerWidth,
+    edge: scrollerTop(),
+    row: card || lastRoom.current === room ? null : firstInView()
   }
   useLayoutEffect(() => {
+    lastRoom.current = room
     const now = document.querySelector<HTMLElement>(CARD)
-    const { id, place, width } = before
+    const { id, place, width, row, edge } = before
     const left = document.querySelector<HTMLElement>('.left')
-    if (!before.places.length || !left || width !== globalThis.innerWidth || (!byHand && now?.id !== id)) return
+    if (!left || width !== globalThis.innerWidth) return
+    const page = listScroller()
+    const below = added.current.get('paddingBottom')
+    // the page of a wide panel has no end to add room to
+    if (below && below.to !== under()) add(below.to, 'paddingBottom', 0)
+    if (row?.on.isConnected) page.scrollTop += topOf(row.on) - listViewTop() - row.under
+    // what comes over both sides, or goes, moves no row of a list that is scrolled
+    const pushed = scrollerTop() - edge
+    const holdsNothing = byHand ? !before.places.some(({ on }) => left.contains(on)) : !before.places.length
+    if (holdsNothing && !row && pushed && page.scrollTop) page.scrollTop += pushed
+    if (!before.places.length || (!byHand && now?.id !== id)) return
     const held = before.places.find(({ on }) => left.contains(on))
     /** How far the open card went by itself, its body where it had one. */
     const went = () => {
@@ -118,21 +149,20 @@ export function useSteadyCards(asked: { current: number }): () => void {
     const pressedOn = () => {
       if (!held) return 0
       // its choices were on screen, its top was not: folded, all of it would be out of view
-      const top = held.on.matches('.qb.shut') ? Math.max(held.top, headBottom() + EDGE_PX) : held.top
+      const top = held.on.matches('.qb.shut') ? Math.max(held.top, listViewTop() + EDGE_PX) : held.top
       return topOf(held.on) - top
     }
     // an open card that went to another place by itself, into a thread or out of it, is held as it was
     const moved = !asked.current && now !== card && now?.id === id && (!byHand || !held)
     const by = now && place && (moved || (!byHand && now === card)) ? went() : pressedOn()
     if (Math.abs(by) < 1) return
-    const page = document.documentElement
     const to = takeUp(by, {
       scrolled: page.scrollTop,
       most: canScroll(page),
-      gap: roomIn(left)
+      gap: roomIn(left, 'paddingTop')
     })
     add(left, 'paddingTop', to.gap)
-    if (to.below) add(document.body, 'paddingBottom', roomIn(document.body) + Math.ceil(to.below))
+    if (to.below) add(under(), 'paddingBottom', roomIn(under(), 'paddingBottom') + Math.ceil(to.below))
     page.scrollTop = to.scrolled
   })
   return () => {

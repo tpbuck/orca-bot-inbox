@@ -814,7 +814,8 @@ li:hover:not([data-at-hand]) > .line-acts > .icon-button:not(:focus-visible)::af
 .ev-pictures { min-width: 0; }
 .ev-pictures .brief-h { margin-bottom: 6px; }
 .ev-hint { font-weight: 400; }
-.ev-body:focus, .open-file:focus { outline: none; }
+.ev-body:focus:not(:focus-visible), .open-file:focus { outline: none; }
+.ev-body:focus-visible { outline: 2px solid var(--ring); outline-offset: -3px; border-radius: 10px; }
 .ev-body[hidden] { display: none; }
 .open-file { flex: 1; display: flex; flex-direction: column; gap: 8px; min-width: 0; min-height: 0; padding: 10px 14px 14px; }
 dialog.open-file { position: static; width: auto; max-width: none; height: auto; max-height: none; margin: 0; border: 0; background: none; color: inherit; }
@@ -822,14 +823,28 @@ dialog.open-file { position: static; width: auto; max-width: none; height: auto;
 .side-none { margin: 0; padding: 14px 16px; border: 1px dashed var(--border); border-radius: 10px; font-size: 12.5px; }
 /* for the keyboard: it shows once Tab reaches it */
 .to-details:not(:focus) { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* what the page is made of from 1,000 px, where it stands still: the left side and the details each scroll by themselves.
+   Under that the parts are not there for the page, which scrolls. It goes by the class, not by the width: the left side
+   keeps its place until the panel is drawn for the other width */
+.left-side, .above { display: contents; }
+main.wide { box-sizing: border-box; width: 100%; max-width: 2276px; height: 100vh; margin: 0 auto; padding: 10px 16px 0; overflow: clip; }
+.wide > .header { flex: none; }
+/* notices, the checks and the list of keys: in sight whatever is scrolled, and never so much that they push both sides out */
+.wide .above { flex: none; display: flex; flex-direction: column; gap: 12px; max-height: 45%; overflow-y: auto; overscroll-behavior: contain; margin-top: -6px; padding-top: 6px; }
+.wide .above:empty { display: none; }
+.wide .above > * { flex: none; }
+.wide .turns { flex: 1; min-height: 0; display: grid; grid-template-columns: min(720px, 54%) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 32px; padding: 0; }
+/* its scroll bar stands between the sides, and the frame of the keyboard has room: the cards are as wide as they were */
+.wide .left-side { --head: 0px; display: block; overflow: hidden scroll; overscroll-behavior: contain; margin: 0 -18px 0 -6px; padding: 0 8px 0 6px; }
+.wide .left { padding: 3px 0 20px; }
+.wide .side { min-width: 0; min-height: 0; padding: 3px 0 20px; }
+.wide .evidence { box-sizing: border-box; display: flex; flex-direction: column; max-height: 100%; }
+.wide .evidence:has(> .open-file) { height: 100%; }
+.wide .ev-head { flex: none; }
+.wide .ev-body { flex: 1; min-height: 0; overflow: hidden scroll; overscroll-behavior: contain; }
+.wide .left-side::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--muted-fg) 80%, transparent); border-width: 2px; background-clip: padding-box; }
+.wide .ev-body::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--muted-fg) 80%, transparent); border-width: 2px; background-clip: padding-box; }
 @media (min-width: 1000px) {
-  main.wide { width: 100%; max-width: 2276px; margin: 0 auto; padding: 10px 16px 20px; }
-  .wide .turns { display: grid; grid-template-columns: min(720px, 54%) minmax(0, 1fr); gap: 32px; align-items: start; padding: 0; }
-  .wide .side { min-width: 0; position: sticky; top: var(--head); }
-  .wide .evidence { box-sizing: border-box; display: flex; flex-direction: column; max-height: calc(100vh - 72px); }
-  .wide .evidence:has(> .open-file) { height: calc(100vh - 72px); }
-  .wide .ev-head { flex: none; }
-  .wide .ev-body { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
   .pile-rows { display: grid; grid-template-columns: 12px auto fit-content(150px) minmax(288px, 1fr) auto 12px; column-gap: 8px; }
   .pile-rows > .part { grid-column: 1 / -1; }
   .pile-rows > li:not(.part), .pile-rows .item { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; }

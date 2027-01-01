@@ -146,12 +146,29 @@ test('the column a card stands in is as wide whatever is open, so nothing on it 
   assert.match(block('html'), /overflow-y: scroll;/, 'also where the system lays its scrollbars over the page')
 })
 
-test('the details stay in view and scroll by themselves, and the list goes with the page', () => {
-  assert.match(wide, /\.wide \.side \{[^}]*position: sticky; top: var\(--head\);/)
-  assert.match(wide, /\.wide \.evidence \{[^}]*max-height: calc\(100vh - \d+px\);/)
-  assert.match(wide, /\.wide \.ev-body \{[^}]*overflow-y: auto;/)
+test('from 1,000 px the page stands still, and the left side and the details each scroll by themselves', () => {
+  // by the class alone, without the width: the left side keeps its place until the panel is drawn for the other width
+  assert.match(block('main.wide'), / height: 100vh;[^}]*overflow: clip;/)
+  for (const own of ['.wide .left-side', '.wide .ev-body']) {
+    assert.match(block(own), /overflow: hidden scroll; overscroll-behavior: contain;/, own)
+    assert.match(block(`${own}::-webkit-scrollbar-thumb`), /background: /, 'its scroll bar can be seen')
+  }
+  assert.ok(!/scrollbar-width/.test(STYLES), 'it would give the bar to the system, which hides it')
+  assert.match(
+    block('.wide .above'),
+    /max-height: 45%; overflow-y: auto;/,
+    'nor does what stands over both push them out'
+  )
   assert.ok(!/overflow|height/.test(block('.list-body')))
-  assert.match(block('.filter-on'), /position: sticky; top: var\(--head\);/, 'that a filter is on stays in sight')
+})
+
+test('that a filter is on stays in sight, at the top of what scrolls', () => {
+  assert.match(block('.filter-on'), /position: sticky; top: var\(--head\);/)
+  assert.match(block('.wide .left-side'), /--head: 0px;/)
+})
+
+test('under 1,000 px what the sides are made of is not there for the page', () => {
+  assert.match(block('.left-side, .above'), /display: contents;/)
 })
 
 test('a small picture has one size, read or not', () => {

@@ -557,6 +557,9 @@ export async function panel(
       else delete (globalThis as Record<string, unknown>)[name]
   }
 }
+/** What the threads and the list scroll in at that width: the page, or their own side from 1,000 px. */
+export const scrollerAt = (root: MountedNode, width: number): { scrollTop: number } =>
+  width < 1_000 ? document.documentElement : root.all('.left-side')[0]!
 export const pin = (number: number): ThreadChange => ({ do: 'pin', bot: BOT, number })
 export const inEnglish = (check: () => Promise<void>) => () => inLanguage('en', check)
 export const sent = (asked: Panel['asked']) => asked.filter((one) => one.name === 'item.answer').map((one) => one.input)

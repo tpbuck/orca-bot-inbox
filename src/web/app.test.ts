@@ -35,7 +35,8 @@ import {
   part,
   type Panel,
   type World,
-  toMerge
+  toMerge,
+  scrollerAt
 } from './whole-panel'
 
 const STALLED: BotItem['stalled'] = { kind: 'quiet', at: NOW - DAY, nudgedAt: null, autoNudged: false }
@@ -4969,9 +4970,15 @@ test(
       async (on) => {
         const { root, fire, change, pass, settle } = on
         const left = root.all('.left')[0]!
-        const page = document.documentElement
-        const room = () => parseFloat(left.style.paddingTop || '0')
+        const page = scrollerAt(root, 1585)
         const at = (top: () => number) => () => ({ ...root.getBoundingClientRect(), top: top() - page.scrollTop })
+        // it begins at the top of the screen here
+        Object.assign(page, {
+          clientHeight: 1_000,
+          scrollHeight: 100_000,
+          getBoundingClientRect: at(() => page.scrollTop)
+        })
+        const room = () => parseFloat(left.style.paddingTop || '0')
         const pressed = root.all('button.item').find((row) => rowNumber(row) === 2)!
         // the card of the first item is 200 px high and stands over the second
         const second = at(() => room() + (allOpen(root).includes(1) ? 300 : 100))
@@ -5012,7 +5019,7 @@ test(
       async (on) => {
         const { root, change } = on
         const card = () => root.all('li.expanded')[0]!
-        const top = () => card().getBoundingClientRect().top - document.documentElement.scrollTop
+        const top = () => card().getBoundingClientRect().top - scrollerAt(root, 1585).scrollTop
         ownField(root).focus()
         await typeOn(on, 'half ')
         const before = top()
@@ -5323,7 +5330,7 @@ for (const width of [380, 800, 1585])
         [pin(1), pin(2)],
         async (on) => {
           const { root, press, settle } = on
-          const page = document.documentElement
+          const page = scrollerAt(root, width)
           page.scrollTop = 40
           await press('Edit thread Item 1')
           await settle(200)
