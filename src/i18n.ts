@@ -436,7 +436,8 @@ const en = {
     undoNotSaved:
       'The notes are held back, but that could not be saved yet. It is tried again. If the plugin stops before then, they go once it starts again',
     notRead: 'It can not be read yet which notes wait. Nothing was taken back: try again',
-    tooLate: 'The plugin was stopped before these notes left, more than 10 minutes ago. Nothing was sent',
+    tooLate:
+      'You pressed Send more than 10 minutes ago, and the notes had not left yet: the computer slept or Orca was closed. Nothing was sent',
     gone: (bot: string) => `Nothing was sent: the item is closed, or no longer one of ${bot}. The notes stay here`
   },
   cutAt: (count: number) => `cut off at ${count} items`,
@@ -1236,7 +1237,8 @@ const fr: Strings = {
     undoNotSaved:
       "Les notes sont retenues, mais cela n'a pas encore pu être enregistré. Un nouvel essai suit. Si le plugin s'arrête avant, elles partiront à son redémarrage",
     notRead: "Impossible de lire pour l'instant quelles notes attendent. Rien n'a été repris : réessaie",
-    tooLate: "Le plugin s'est arrêté avant le départ de ces notes, il y a plus de 10 minutes. Rien n'a été envoyé",
+    tooLate:
+      "L'envoi de ces notes date de plus de 10 minutes : l'ordinateur était en veille ou Orca fermé avant leur départ. Rien n'a été envoyé",
     gone: (bot) => `Rien n'a été envoyé : la carte est fermée, ou n'est plus à ${bot}. Les notes restent ici`
   },
   cutAt: (count) => `coupé à ${count} cartes`,
@@ -2010,7 +2012,8 @@ const ko: Strings = {
     undoNotSaved:
       '메모를 보류했지만 아직 저장하지 못했습니다. 다시 시도합니다. 그 전에 플러그인이 멈추면 다시 시작할 때 전송됩니다.',
     notRead: '대기 중인 메모를 아직 읽을 수 없습니다. 취소되지 않았으니 다시 시도하세요.',
-    tooLate: '이 메모가 나가기 전에 플러그인이 멈췄고 10분이 넘었습니다. 아무것도 보내지 않았습니다.',
+    tooLate:
+      '보내기를 누른 지 10분이 넘었고, 그사이 컴퓨터가 잠들었거나 Orca가 닫혀 메모가 나가지 않았습니다. 아무것도 보내지 않았습니다.',
     gone: (bot) =>
       `아무것도 보내지 않았습니다: 항목이 닫혔거나 더 이상 ${bot}의 항목이 아닙니다. 메모는 여기에 남아 있습니다.`
   },

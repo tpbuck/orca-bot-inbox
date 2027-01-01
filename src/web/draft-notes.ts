@@ -5,8 +5,11 @@ import { itemKey, wasRead, type ItemKey } from '../items'
 import type { Board, BotItem, NoteSending } from '../protocol'
 import { begun, startDraft, stillWanted, type Draft, type Drafts } from './drafts'
 
-/** A note as a draft keeps it: once sent it stays beside its question until the bot asks something else. */
-export type DraftNote = Note & { sent?: number }
+/**
+ * A note as a draft keeps it, with when it was last written: of two panels the later words count. Once sent it stays
+ * beside its question until the bot asks something else.
+ */
+export type DraftNote = Note & { changed?: number; sent?: number }
 
 /** The notes of a draft still to send, in the order they were put. */
 export const unsentNotes = (draft: Draft | undefined): DraftNote[] =>
@@ -49,6 +52,7 @@ export const changedDrafts = (
 /** The notes that were pressed to be sent: what the bot gets, or may have got, are the words they had then. */
 export const lockedNotes = (sendings: readonly NoteSending[]): ReadonlySet<string> =>
   new Set(sendings.flatMap(({ state, notes }) => (state === 'refused' ? [] : notes)))
+const changedAt = (note: DraftNote | undefined) => note?.changed ?? 0
 const NO_LOCKS: ReadonlySet<string> = new Set()
 
 /** The drafts with the note, in the place it had; as they are when it is locked or sent, or its item takes no more. */
@@ -60,10 +64,11 @@ export function putNote(
   locked: ReadonlySet<string> = NO_LOCKS
 ): Drafts {
   const notes = drafts[key]?.notes ?? []
-  if (locked.has(note.id) || notes.some(({ id, sent }) => id === note.id && sent !== undefined)) return drafts
-  const next = notes.some(({ id }) => id === note.id)
-    ? notes.map((one) => (one.id === note.id ? note : one))
-    : [...notes, note]
+  const before = notes.find(({ id }) => id === note.id)
+  if (locked.has(note.id) || before?.sent !== undefined) return drafts
+  // later than before, also once the clock was set back
+  const written: DraftNote = { ...note, changed: Math.max(now, changedAt(before) + 1) }
+  const next = before ? notes.map((one) => (one === before ? written : one)) : [...notes, written]
   return fits(toSend(next)) ? withDraft(drafts, key, holding(drafts[key] ?? null, next, now)) : drafts
 }
 
@@ -125,7 +130,7 @@ export function mergedDrafts(stored: Drafts, now: Drafts): Drafts {
   for (const [key, before] of Object.entries(stored)) {
     const since = now[key]
     if (!since) continue
-    const notes = joinedNotes([], unremoved(since.notes), unremoved(before.notes)).notes
+    const notes = joinedNotes(unremoved(since.notes), unremoved(before.notes)).notes
     both[key] = holding(isBare(since) ? before : since, notes, since.at)!
   }
   return both
@@ -160,60 +165,66 @@ export const sameNotes = (a: readonly DraftNote[], b: readonly DraftNote[]): boo
   a === b || JSON.stringify(a) === JSON.stringify(b)
 
 /**
- * The notes of this panel and those another one stored, `base` being what both began with. Of a note changed here this
- * panel's words count, else the stored ones. One missing was not removed: only what says so is, and not if words were
- * written into it here since.
+ * The notes of this panel and those stored, of each the words written last; one that was sent has those the bot got.
+ * One missing on either side was not removed: only what says so is, and not if it was written since.
  */
-export function joinedNotes(base: readonly DraftNote[], mine: StoredNotes, theirs: StoredNotes): StoredNotes {
-  const before = new Map(base.map((note) => [note.id, note]))
+export function joinedNotes(mine: StoredNotes, theirs: StoredNotes): StoredNotes {
   const own = new Map(mine.notes.map((note) => [note.id, note]))
   const stored = new Set(theirs.notes.map(({ id }) => id))
-  const written = new Set(mine.notes.filter(({ id, text }) => before.get(id)?.text !== text).map(({ id }) => id))
-  const removed = Object.fromEntries(
-    Object.entries({ ...mine.removed, ...theirs.removed }).filter(([id]) => !written.has(id))
-  )
-  const isUnchanged = (note: DraftNote) => JSON.stringify(note) === JSON.stringify(before.get(note.id))
+  const isLater = (a: DraftNote, b: DraftNote) =>
+    (a.sent === undefined) === (b.sent === undefined) ? changedAt(a) > changedAt(b) : a.sent !== undefined
   const all = [
     ...theirs.notes.map((note) => {
       const here = own.get(note.id)
-      return here && !isUnchanged(here) ? here : note
+      return here && isLater(here, note) ? here : note
     }),
     ...mine.notes.filter(({ id }) => !stored.has(id))
   ]
-  return { notes: all.filter(({ id }) => !Object.hasOwn(removed, id)), removed }
+  const removed = { ...mine.removed }
+  for (const [id, at] of Object.entries(theirs.removed)) removed[id] = Math.max(at, removed[id] ?? 0)
+  const notes = all.filter((note) => !isRemoved(note, removed))
+  notes.forEach(({ id }) => delete removed[id])
+  return { notes, removed }
 }
+/** When a note that is removed now was: not before it was written, whatever the clock says. */
+export const removedAt = (note: DraftNote, now: number): number => Math.max(now, changedAt(note))
+export const isRemoved = (note: DraftNote, removed: Readonly<Record<string, number>>): boolean =>
+  Object.hasOwn(removed, note.id) && removed[note.id]! >= changedAt(note)
 
-/** The drafts once the item's notes, `before` as they were saved, were joined with the stored ones to `joined`. */
+/** The drafts once the item's notes, `before` as they were saved, were joined with the stored ones. */
 export function withStored(
   drafts: Drafts,
   key: ItemKey,
   before: readonly DraftNote[],
-  joined: readonly DraftNote[],
+  joined: StoredNotes,
   now: number
 ): Drafts {
   const notes = drafts[key]?.notes ?? []
-  const missing = (from: readonly DraftNote[]) =>
-    Object.fromEntries(before.filter(({ id }) => !from.some((note) => note.id === id)).map(({ id }) => [id, now]))
-  const next = joinedNotes(
-    before,
-    { notes, removed: missing(notes) },
-    { notes: [...joined], removed: missing(joined) }
-  ).notes
+  // removed here while they were saved
+  const gone = new Set(before.filter(({ id }) => !notes.some((note) => note.id === id)).map(({ id }) => id))
+  const next = joinedNotes(unremoved(notes), {
+    notes: joined.notes.filter(({ id }) => !gone.has(id)),
+    removed: joined.removed
+  }).notes
   return sameNotes(notes, next) ? drafts : withDraft(drafts, key, holding(drafts[key] ?? null, next, now))
 }
 
 /** How long it is remembered that a note was removed: a panel left open longer than this may bring it back. */
 const REMOVED_FOR_MS = 7 * 86_400_000
+export const ofLate = (removed: StoredNotes['removed'], now: number): StoredNotes['removed'] =>
+  Object.fromEntries(Object.entries(removed).filter(([, at]) => now - at < REMOVED_FOR_MS))
 
-/** What an item's key of the store holds, less anything not in the shape it is written in. */
-export function storedFrom(stored: unknown, now: number): StoredNotes {
+/**
+ * What an item's key of the store holds; null when any of it has another shape than it is written in, as by a later
+ * version: it is not to be written over.
+ */
+export function storedFrom(stored: unknown, now: number): StoredNotes | null {
   const { notes, removed } = (stored ?? {}) as Partial<Record<keyof StoredNotes, unknown>>
-  return {
-    notes: Array.isArray(notes)
-      ? notes.filter((one) => isNote(one) && ['undefined', 'number'].includes(typeof (one as DraftNote).sent))
-      : [],
-    removed: Object.fromEntries(
-      Object.entries(removed ?? {}).filter(([, at]) => typeof at === 'number' && now - at < REMOVED_FOR_MS)
-    )
-  }
+  if (!Array.isArray(notes) || !notes.every(isStored) || !removed || typeof removed !== 'object') return null
+  const all = Object.entries(removed)
+  if (!all.every(([, at]) => typeof at === 'number')) return null
+  return { notes, removed: ofLate(Object.fromEntries(all), now) }
 }
+const isStored = (one: unknown): one is DraftNote =>
+  isNote(one) &&
+  [(one as DraftNote).sent, (one as DraftNote).changed].every((at) => at === undefined || typeof at === 'number')

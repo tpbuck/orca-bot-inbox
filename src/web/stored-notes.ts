@@ -1,20 +1,24 @@
 // Keeps the notes of the drafts in the plugin's store, those of each item under a key of its own: all drafts share one
 // value, which drops the oldest when it is full, and no note may go that way. Another panel may store notes too, so
-// what is there is read before each save and joined.
+// what is there is read before each save and joined, and read again whenever it changed.
 import { useEffect, useRef, useState } from '../vendor/preact.mjs'
 import type { ItemKey } from '../items'
 import type { Note } from '../notes'
 import type { NoteSending } from '../protocol'
 import {
+  isRemoved,
   joinedNotes,
   lockedNotes,
+  ofLate,
   putNote,
+  removedAt,
   removeNote,
   sameNotes,
   storedFrom,
   storedNotes,
   withStored,
-  type DraftNote
+  type DraftNote,
+  type StoredNotes
 } from './draft-notes'
 import type { Drafts } from './drafts'
 
@@ -30,6 +34,7 @@ const RETRY_MS = 5_000
 export type NotesState = 'reading' | 'saved' | 'unsaved' | 'unreadable'
 
 const NONE: DraftNote[] = []
+const NOTHING: StoredNotes = { notes: NONE, removed: {} }
 
 type SetDrafts = (change: (all: Drafts) => Drafts) => void
 
@@ -37,23 +42,38 @@ type SetDrafts = (change: (all: Drafts) => Drafts) => void
 function notesKeeper(setDrafts: SetDrafts, changed: () => void) {
   let shown = new Map<ItemKey, DraftNote[]>()
   /** What the store held of an item when it was last read or written here. */
-  const known = new Map<ItemKey, DraftNote[]>()
+  const known = new Map<ItemKey, StoredNotes>()
   /** The notes removed here that the store may still hold, and when. */
   const removed = new Map<ItemKey, Record<string, number>>()
   let listing: 'reading' | 'done' | 'failed' = 'reading'
   const unread = new Set<ItemKey>()
   const unsaved = new Set<ItemKey>()
   const saving = new Set<ItemKey>()
+  /** The items whose key changed since it was last read, by this panel or another. */
+  const stale = new Set<ItemKey>()
   let reads = 0
   let retry: ReturnType<typeof setTimeout> | undefined
   let isClosed = false
 
   const notesOf = (item: ItemKey) => shown.get(item) ?? NONE
   const removedOf = (item: ItemKey) => removed.get(item) ?? {}
-  const read = async (item: ItemKey) =>
-    storedFrom((await orca.host.call('storage.get', { key: keyOf(item) })).value, Date.now())
+  const knownOf = (item: ItemKey) => known.get(item) ?? NOTHING
+  const listed = async () =>
+    (await orca.host.call('storage.keys', {})).keys.flatMap((key) =>
+      key.startsWith(PREFIX) ? [key.slice(PREFIX.length) as ItemKey] : []
+    )
+  /** What the store holds of the item; fails when that can't be told, so that nothing is written over it. */
+  async function read(item: ItemKey): Promise<StoredNotes> {
+    stale.delete(item)
+    const { value } = await orca.host.call('storage.get', { key: keyOf(item) })
+    // Orca also says that there is nothing when it can't read its store for a moment
+    if (value === null && !(await listed()).includes(item)) return NOTHING
+    const stored = storedFrom(value, Date.now())
+    if (!stored) throw new Error(`no notes in ${keyOf(item)}`)
+    return stored
+  }
   const isBehind = (item: ItemKey) =>
-    Object.keys(removedOf(item)).length > 0 || !sameNotes(storedNotes(notesOf(item)), known.get(item) ?? [])
+    Object.keys(removedOf(item)).length > 0 || !sameNotes(storedNotes(notesOf(item)), knownOf(item).notes)
 
   function tryAgain(): void {
     if (isClosed) return
@@ -73,15 +93,19 @@ function notesKeeper(setDrafts: SetDrafts, changed: () => void) {
         mine = notesOf(item)
         const gone = { ...removedOf(item) }
         const theirs = await read(item)
-        const all = joinedNotes(known.get(item) ?? [], { notes: mine, removed: gone }, theirs)
+        // another panel may have written over what was known to be removed
+        const all = joinedNotes(
+          { notes: mine, removed: { ...ofLate(knownOf(item).removed, Date.now()), ...gone } },
+          theirs
+        )
         const next = { notes: storedNotes(all.notes), removed: all.removed }
         if (JSON.stringify(next) !== JSON.stringify(theirs))
           await orca.host.call('storage.set', { key: keyOf(item), value: next })
-        known.set(item, next.notes)
+        known.set(item, next)
         const since = Object.entries(removedOf(item)).filter(([id, at]) => gone[id] !== at)
         removed.set(item, Object.fromEntries(since))
-        setDrafts((drafts) => withStored(drafts, item, mine, all.notes, Date.now()))
-      } while (notesOf(item) !== mine || Object.keys(removedOf(item)).length)
+        setDrafts((drafts) => withStored(drafts, item, mine, all, Date.now()))
+      } while (notesOf(item) !== mine || Object.keys(removedOf(item)).length || stale.has(item))
       if (unsaved.delete(item)) changed()
     } catch {
       if (!unsaved.has(item)) {
@@ -97,20 +121,16 @@ function notesKeeper(setDrafts: SetDrafts, changed: () => void) {
   /** Reads what was not read yet into the drafts. */
   async function readAll(): Promise<void> {
     try {
-      const items =
-        listing === 'done'
-          ? [...unread]
-          : (await orca.host.call('storage.keys', {})).keys.flatMap((key) =>
-              key.startsWith(PREFIX) ? [key.slice(PREFIX.length) as ItemKey] : []
-            )
+      const items = listing === 'done' ? [...unread] : await listed()
       await Promise.all(
         items.map(async (item) => {
           try {
-            const { notes, removed: gone } = await read(item)
-            known.set(item, notes)
+            const stored = await read(item)
+            known.set(item, stored)
             unread.delete(item)
-            if (notes.length) setDrafts((drafts) => withStored(drafts, item, [], notes, Date.now()))
-            else if (!Object.keys(gone).length)
+            if (stored.notes.length) setDrafts((drafts) => withStored(drafts, item, [], stored, Date.now()))
+            // it was read, and remembers nothing any more
+            else if (stored !== NOTHING && !Object.keys(stored.removed).length)
               await orca.host.call('storage.delete', { key: keyOf(item) }).catch(() => undefined)
           } catch {
             unread.add(item)
@@ -124,8 +144,16 @@ function notesKeeper(setDrafts: SetDrafts, changed: () => void) {
     reads++
     changed()
     if (listing === 'failed' || unread.size) tryAgain()
+    stale.forEach((item) => void save(item))
   }
   void readAll()
+  // two panels that save in the same instant may each write over what the other did: both look again
+  const changes = orca.storage.onDidChange(({ key }) => {
+    if (!key.startsWith(PREFIX)) return
+    const item = key.slice(PREFIX.length) as ItemKey
+    stale.add(item)
+    void save(item)
+  })
 
   return {
     /** Takes the drafts as they are now, and stores what changed in their notes. */
@@ -140,9 +168,10 @@ function notesKeeper(setDrafts: SetDrafts, changed: () => void) {
         const notes = notesOf(item)
         if (before.get(item) === shown.get(item)) continue
         const ids = new Set(notes.map(({ id }) => id))
+        // one another panel removed is known to be
         const gone = (before.get(item) ?? [])
-          .filter(({ id }) => !ids.has(id))
-          .map(({ id }) => [id, Date.now()] as const)
+          .filter((note) => !ids.has(note.id) && !isRemoved(note, knownOf(item).removed))
+          .map((note) => [note.id, removedAt(note, Date.now())] as const)
         const still = Object.entries(removedOf(item)).filter(([id]) => !ids.has(id))
         removed.set(item, Object.fromEntries([...still, ...gone]))
         if (isBehind(item)) void save(item)
@@ -160,6 +189,7 @@ function notesKeeper(setDrafts: SetDrafts, changed: () => void) {
     reads: () => reads,
     close(): void {
       isClosed = true
+      changes.dispose()
       clearTimeout(retry)
     }
   }

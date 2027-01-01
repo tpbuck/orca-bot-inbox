@@ -579,6 +579,25 @@ test(
 )
 
 test(
+  'the mail is made anew when one of its notes is said to have arrived while it is made',
+  inEnglish(async () => {
+    let fails = true
+    const on = desk(async () => {
+      if (fails) throw new Error('timed out')
+    })
+    const sender = on.open()
+    await sender.press(request('s1', [note('a')]))
+    await sender.press(request('s2', [note('b')]))
+    await pause(UNDO_MS * 3)
+    fails = false
+    on.whileRead = async () => void (await sender.arrived('s1'))
+    await sender.press(request('s3', [note('a'), note('b')], { again: true }))
+    await pause(UNDO_MS * 3)
+    assert.deepEqual(on.went, [['Words a'], ['Words b'], ['Words b']])
+  })
+)
+
+test(
   'notes stay in doubt when sending them again could not be written down',
   inEnglish(async () => {
     const { on, sender } = await inDoubt()
@@ -702,9 +721,36 @@ test(
       assert.equal(on.went.length, goes ? 1 : 0)
       if (goes) continue
       assert.deepEqual(states(sender), [['refused', 'a']])
-      assert.match(sender.told()[0]!.reason!, /more than 10 minutes ago\. Nothing was sent/)
+      assert.match(sender.told()[0]!.reason!, /more than 10 minutes ago[^]*Nothing was sent/)
       assert.match(on.disk.get('notesSent')!, /"refused"/)
       assert.equal((await sender.press(request('s2', [note('a')]))).taken, true)
+    }
+  })
+)
+
+test(
+  'after the computer slept for more than 10 minutes, notes that waited do not go either, and it is said that they stay',
+  inEnglish(async () => {
+    const real = Date.now
+    try {
+      for (const [slept, goes] of [
+        [9 * MINUTE, true],
+        [11 * MINUTE, false]
+      ] as const) {
+        const on = desk()
+        const sender = on.open()
+        await sender.press(request('s1', [note('a')]))
+        Date.now = () => real() + slept
+        await pause(UNDO_MS * 3)
+        Date.now = real
+        assert.equal(on.went.length, goes ? 1 : 0)
+        if (goes) continue
+        assert.deepEqual(states(sender), [['refused', 'a']])
+        assert.match(sender.told()[0]!.reason!, /more than 10 minutes ago[^]*Nothing was sent/)
+        assert.equal((await sender.press(request('s2', [note('a')]))).taken, true)
+      }
+    } finally {
+      Date.now = real
     }
   })
 )

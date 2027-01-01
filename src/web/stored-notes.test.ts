@@ -315,3 +315,185 @@ test(
     { stored: [[`notes ${KEY}`, { notes: [], removed: { a: NOW - 30 * 86_400_000 } }]] }
   )
 )
+
+test('a read that says an item has no notes, though its key is there, takes none of them: it is read again', () => {
+  let blank = true
+  return withStore(
+    async (on) => {
+      const a = openSmall()
+      await on.settle()
+      assert.ok(on.stored.has(`notes ${KEY}`))
+      assert.equal(a.state(), 'unreadable')
+      a.put(note('c'))
+      await on.settle()
+      assert.deepEqual(storedOf(on.stored), ['Words a', 'Words b'])
+      blank = false
+      await on.settle(AGAIN)
+      assert.deepEqual([a.state(), a.texts()], ['saved', ['Words a', 'Words b']])
+      blank = true
+      a.put(note('c'))
+      await on.settle()
+      assert.equal(a.state(), 'unsaved')
+      assert.deepEqual(storedOf(on.stored), ['Words a', 'Words b'], 'nor as they are saved')
+      blank = false
+      await on.settle(AGAIN)
+      assert.deepEqual(storedOf(on.stored), ['Words a', 'Words b', 'Words c'])
+    },
+    { stored: before, blank: (key) => blank && key === `notes ${KEY}` }
+  )()
+})
+
+for (const [what, value] of Object.entries({
+  'another shape': { version: 2, all: ['a'] },
+  'one note of another shape': { notes: [note('a'), { id: 'b', line: 4 }], removed: {} },
+  'notes it can not read': { notes: [{ id: 'b', line: 4 }], removed: {} }
+}))
+  test(
+    `a key that holds ${what} is neither deleted nor written over, and nothing can be marked`,
+    withStore(
+      async (on) => {
+        const a = openSmall()
+        await on.settle()
+        a.put(note('c'))
+        await on.settle()
+        assert.equal(a.state(), 'unreadable')
+        assert.deepEqual(on.stored.get(`notes ${KEY}`), value)
+      },
+      { stored: [[`notes ${KEY}`, value]] }
+    )
+  )
+
+test('two panels that save in the same instant keep the words of both, in the store and on both screens', () => {
+  let hold: Promise<void> | undefined
+  return withStore(
+    async (on) => {
+      const [a, b] = [openSmall(), openSmall()]
+      await on.settle()
+      // each has read the store before the other one writes
+      let go = () => {}
+      hold = new Promise((done) => (go = done))
+      a.put(note('a', 'A typed the last words'))
+      b.put(note('b', 'B wrote here'))
+      b.put(note('c'))
+      await on.settle()
+      hold = undefined
+      go()
+      await on.settle()
+      await on.settle()
+      const all = ['A typed the last words', 'B wrote here', 'Words c']
+      assert.deepEqual([storedOf(on.stored), a.texts(), b.texts()], [all, all, all])
+      a.put(note('d'))
+      await on.settle()
+      assert.deepEqual(a.texts(), [...all, 'Words d'])
+    },
+    { stored: before, storeTakes: (what, key) => (what === 'set' && key.startsWith('notes ') ? hold : undefined) }
+  )()
+})
+
+test('a note removed as another panel saves in the same instant stays removed', () => {
+  let hold: Promise<void> | undefined
+  return withStore(
+    async (on) => {
+      const [a, b] = [openSmall(), openSmall()]
+      await on.settle()
+      let go = () => {}
+      hold = new Promise((done) => (go = done))
+      a.remove('a')
+      b.put(note('c'))
+      await on.settle()
+      hold = undefined
+      go()
+      await on.settle()
+      await on.settle()
+      const all = ['Words b', 'Words c']
+      assert.deepEqual([storedOf(on.stored), a.texts(), b.texts()], [all, all, all])
+    },
+    { stored: before, storeTakes: (what, key) => (what === 'set' && key.startsWith('notes ') ? hold : undefined) }
+  )()
+})
+
+test('what goes on being typed while a save runs is saved to the last letter', () => {
+  let slow = false
+  return withStore(
+    async (on) => {
+      const a = openSmall()
+      await on.settle()
+      slow = true
+      for (const words of ['L', 'Lo', 'Low', 'Lowe', 'Lower']) {
+        a.put(note('a', words))
+        await on.settle()
+      }
+      await on.settle(3_000)
+      assert.deepEqual([a.state(), a.texts()[0], storedOf(on.stored)[0]], ['saved', 'Lower', 'Lower'])
+    },
+    {
+      stored: before,
+      storeTakes: (what, key) =>
+        slow && what === 'set' && key.startsWith('notes ') ? new Promise((done) => setTimeout(done, 1_000)) : undefined
+    }
+  )()
+})
+
+test('of two panels the words written last stay, also over a save that failed before and is tried again', () => {
+  let fails = false
+  return withStore(
+    async (on) => {
+      const [a, b] = [openSmall(), openSmall()]
+      await on.settle()
+      fails = true
+      a.put(note('a', 'A first'))
+      a.remove('b')
+      await on.settle()
+      fails = false
+      b.put(note('a', 'B later'))
+      b.put(note('b', 'B later too'))
+      await on.settle()
+      await on.settle(AGAIN)
+      const all = ['B later', 'B later too']
+      assert.deepEqual([storedOf(on.stored), a.texts(), b.texts()], [all, all, all])
+    },
+    { stored: before, unwritable: (key) => fails && key.startsWith('notes ') }
+  )()
+})
+
+test(
+  'an open panel shows at once what another one wrote, and remembers for it which notes were removed',
+  withStore(
+    async (on) => {
+      const [a, b] = [openSmall(), openSmall()]
+      await on.settle()
+      b.put(note('c'))
+      b.remove('a')
+      await on.settle()
+      assert.deepEqual(a.texts(), ['Words b', 'Words c'])
+      assert.deepEqual(Object.keys((on.stored.get(`notes ${KEY}`) as StoredNotes).removed), ['a'])
+      b.remove('b')
+      b.remove('c')
+      await on.settle()
+      openSmall()
+      await on.settle()
+      assert.ok(on.stored.has(`notes ${KEY}`), 'the key stays while it remembers them')
+    },
+    { stored: before }
+  )
+)
+
+test('a note remembered as removed for its seven days is forgotten, and is not written down over and over', () => {
+  let writes = 0
+  return withStore(
+    async (on) => {
+      const a = openSmall()
+      await on.settle()
+      a.remove('a')
+      await on.settle()
+      await on.pass(8 * 86_400_000)
+      a.put(note('b', 'Later'))
+      await on.settle()
+      writes = 0
+      await on.settle(1_000)
+      assert.equal(writes, 0)
+      assert.deepEqual((on.stored.get(`notes ${KEY}`) as StoredNotes).removed, {})
+    },
+    { stored: before, storeTakes: (what) => void (what === 'set' && writes++) }
+  )()
+})

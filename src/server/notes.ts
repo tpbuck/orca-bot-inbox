@@ -126,7 +126,7 @@ export type NoteDesk = {
 }
 
 const RETRY_MS = 1_000
-/** Notes pressed longer ago than this as the plugin starts do not go: what they say may be over. */
+/** Notes pressed longer ago than this do not go, as after a restart or a sleep: what they say may be over. */
 const MAX_LATE_MS = 10 * 60_000
 
 export function noteSender({ store, undoMs, retryMs = RETRY_MS, inTurn, blocked, prepare, changed, log }: NoteDesk) {
@@ -199,6 +199,8 @@ export function noteSender({ store, undoMs, retryMs = RETRY_MS, inTurn, blocked,
     })
   }
 
+  const isLate = ({ at }: Kept) => Date.now() - (at - undoMs) > MAX_LATE_MS
+
   async function leave(id: string): Promise<void> {
     /** It as it waits now; null once it was taken back, or all of it left in another way. */
     const current = () => {
@@ -232,6 +234,7 @@ export function noteSender({ store, undoMs, retryMs = RETRY_MS, inTurn, blocked,
       await saveOn(put(one))
       changed()
     }
+    if (isLate(waiting)) return over(overAs('refused', t().notes.tooLate))
     if ('refused' in mail) return over(overAs('refused', mail.refused))
     const doubted = all.filter(
       (one) => one.state === 'unknown' && one.notes.some((note) => sending.notes.includes(note))
@@ -274,7 +277,7 @@ export function noteSender({ store, undoMs, retryMs = RETRY_MS, inTurn, blocked,
           if (one.state === 'sending') return { ...one, state: 'unknown' }
           if (one.state !== 'waiting') return one
           const { held: _, again: __, ...sending } = one
-          return now - (one.at - undoMs) > MAX_LATE_MS
+          return isLate(one)
             ? { ...sending, state: 'refused', at: now, reason: t().notes.tooLate }
             : // the clock may have been set back since
               { ...one, at: Math.min(one.at, now + undoMs) }

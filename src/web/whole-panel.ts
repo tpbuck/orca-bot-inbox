@@ -111,6 +111,10 @@ export type World = {
   unreadable?: (key: string) => boolean
   /** What it fails to write. */
   unwritable?: (key: string) => boolean
+  /** What it says it does not hold, though it does. */
+  blank?: (key: string) => boolean
+  /** Until when it takes to answer, and to write. */
+  storeTakes?: (what: 'get' | 'set', key: string) => Promise<void> | undefined
 }
 
 /** Mounts the panel on the items, with the threads those changes make, runs the check, and takes it down. */
@@ -140,7 +144,9 @@ export async function panel(
     picture = { state: 'waiting' },
     sendings = () => [],
     unreadable = () => false,
-    unwritable = () => false
+    unwritable = () => false,
+    blank = () => false,
+    storeTakes = () => undefined
   }: World = {}
 ): Promise<void> {
   let items = start
@@ -175,6 +181,8 @@ export async function panel(
     heard.set(event, all.add(listener as never))
     return { dispose: () => void all.delete(listener as never) }
   }
+  /** Every panel hears of a change in the store, the one that made it too. */
+  const storeChanged = (key: string) => void wait(() => heard.get('storage')?.forEach((hear) => hear({ key })))
   changes.forEach(apply)
   const realNow = Date.now
   let ahead = at === undefined ? 0 : at - realNow()
@@ -234,16 +242,24 @@ export async function panel(
         if (name === 'item.nudge') await nudgesTake?.()
         return { output }
       },
-      'storage.get': ({ key }: { key: string }) => {
+      'storage.get': async ({ key }: { key: string }) => {
         if (unreadable(key)) throw new Error('not read')
-        return { value: stored.get(key) ?? null }
+        const value = blank(key) ? null : (stored.get(key) ?? null)
+        await storeTakes('get', key)
+        return { value }
       },
-      'storage.set': ({ key, value }: { key: string; value: unknown }) => {
+      'storage.set': async ({ key, value }: { key: string; value: unknown }) => {
+        await storeTakes('set', key)
         if (unwritable(key)) throw new Error('not written')
         stored.set(key, value)
+        storeChanged(key)
         return { ok: true }
       },
-      'storage.delete': ({ key }: { key: string }) => (stored.delete(key), { ok: true }),
+      'storage.delete': ({ key }: { key: string }) => {
+        stored.delete(key)
+        storeChanged(key)
+        return { ok: true }
+      },
       'storage.keys': () => {
         if (unreadable('*')) throw new Error('not read')
         return { keys: [...stored.keys()] }
@@ -295,7 +311,11 @@ export async function panel(
       }
     },
     CSS: { escape: (text: string) => text },
-    orca: { plugin: { on: listen, request: orca.request }, host: { call: orca.call } }
+    orca: {
+      plugin: { on: listen, request: orca.request },
+      host: { call: orca.call },
+      storage: { onDidChange: (hear: (payload: never) => void) => listen('storage', hear) }
+    }
   }
   const own = Object.keys(fakes).map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const)
   for (const [name, value] of Object.entries(fakes))
