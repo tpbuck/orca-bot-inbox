@@ -451,12 +451,12 @@ export function App() {
   const [drafts, setDrafts, draftsRead] = useStored<Drafts>(DRAFTS_KEY, NO_DRAFTS, draftsFrom, mergedDrafts, (all) =>
     within(withoutNotes(all))
   )
-  const notesRead = useStoredNotes(drafts, setDrafts)
+  const storedNotes = useStoredNotes(drafts, setDrafts, board?.sendings ?? [])
   const moveTo = (change: Partial<Place>) => setPlace((now) => ({ ...now, ...change }))
   const { editing } = place
   useEffect(() => {
-    if (board && draftsRead && notesRead) setDrafts((all) => stillKept(all, board))
-  }, [board, draftsRead, notesRead])
+    if (board && draftsRead && storedNotes.reads) setDrafts((all) => stillKept(all, board))
+  }, [board, draftsRead, storedNotes.reads])
   const changeDraft = (item: BotItem, change: (draft: Draft | undefined) => Draft | null) =>
     setDrafts((all) => changedDrafts(all, itemKey(item), change, Date.now()))
   /** The item as its details may tell it: beside questions the bot no longer asks, nothing of the new ones. */

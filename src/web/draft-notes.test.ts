@@ -7,11 +7,13 @@ import { NOW, item } from '../test-fixtures'
 import {
   changedDrafts,
   hasRoom,
+  joinedNotes,
+  lockedNotes,
   mergedDrafts,
-  notesFrom,
   putNote,
   removeNote,
   stillKept,
+  storedFrom,
   storedNotes,
   unsentNotes,
   withoutNotes
@@ -158,6 +160,51 @@ test('what was read back joins what was begun meanwhile, and takes nothing from 
   assert.equal(mergedDrafts({ [KEY]: words }, { [KEY]: newer })[KEY], newer)
 })
 
+test('the notes stored and those begun before they were read are both kept', () => {
+  const both = mergedDrafts({ [KEY]: drafted({ notes: [note('a')] }) }, putNote({}, KEY, note('b'), NOW))
+  assert.deepEqual(textsIn(both), ['Words a', 'Words b'])
+})
+
+test('notes of two panels are joined by their id: of each the words written since, less those either removed', () => {
+  const join = (
+    base: Note[],
+    mine: Note[],
+    theirs: Note[],
+    removed: { mine?: Record<string, number>; theirs?: Record<string, number> } = {}
+  ) =>
+    joinedNotes(
+      base,
+      { notes: mine, removed: removed.mine ?? {} },
+      { notes: theirs, removed: removed.theirs ?? {} }
+    ).notes.map(({ text }) => text)
+  const [a, b, c] = [note('a'), note('b'), note('c')]
+  assert.deepEqual(join([a], [a, c], [a, b]), ['Words a', 'Words b', 'Words c'])
+  assert.deepEqual(join([a], [note('a', 'Mine')], [a]), ['Mine'])
+  assert.deepEqual(join([a], [a], [note('a', 'Theirs')]), ['Theirs'])
+  assert.deepEqual(join([a, b], [b], [a, b], { mine: { a: NOW } }), ['Words b'])
+  assert.deepEqual(join([a, b], [a, b], [b], { theirs: { a: NOW } }), ['Words b'])
+  assert.deepEqual(join([a], [note('a', 'Mine')], [], { theirs: { a: NOW } }), ['Mine'], 'typed since')
+  assert.deepEqual(join([a], [a], []), ['Words a'], 'missing is not removed')
+})
+
+test('a note is locked from its press until it is taken back or refused, and for good once it was sent', () => {
+  const locked = (state: 'waiting' | 'sending' | 'unknown' | 'sent' | 'refused') =>
+    lockedNotes([{ ...sending('sent', 'a'), state }]).has('a')
+  assert.deepEqual((['waiting', 'sending', 'unknown', 'sent', 'refused'] as const).map(locked), [
+    true,
+    true,
+    true,
+    true,
+    false
+  ])
+  const drafts = { [KEY]: drafted({ notes: [note('a'), { ...note('b'), sent: NOW }] }) }
+  const locks = new Set(['a'])
+  assert.equal(putNote(drafts, KEY, note('a', 'Other'), NOW, locks), drafts)
+  assert.equal(removeNote(drafts, KEY, 'a', locks), drafts)
+  assert.equal(putNote(drafts, KEY, note('b', 'Other'), NOW), drafts, 'the bot has the words it was sent with')
+  assert.deepEqual(textsIn(putNote(drafts, KEY, note('a', 'Other'), NOW)), ['Other'])
+})
+
 test('the drafts are stored without their notes, which have a place of their own', () => {
   const words = drafted({ typed: { 'Path?': 'May' } })
   assert.deepEqual(withoutNotes({ [KEY]: { ...words, notes: [note('a')] } }), { [KEY]: words })
@@ -172,8 +219,10 @@ test('only notes in the shape they are written in are read back', () => {
     { ...note('c'), place: { x: -1, y: 0 } },
     { ...note('d'), question: null },
     { ...note('e'), sent: 'yes' },
-    { ...note('f'), size: { w: Infinity, h: 1 } }
+    { ...note('f'), size: { w: Infinity, h: 1 } },
+    note('g', 'a'.repeat(MAX_NOTE + 1))
   ]
-  assert.deepEqual(notesFrom([good, ...bad]), [good])
-  for (const nothing of [null, {}, 'x', 5]) assert.deepEqual(notesFrom(nothing), [])
+  const removed = { x: NOW, old: NOW - 30 * 86_400_000, odd: 'yes' }
+  assert.deepEqual(storedFrom({ notes: [good, ...bad], removed }, NOW), { notes: [good], removed: { x: NOW } })
+  for (const nothing of [null, {}, 'x', 5, []]) assert.deepEqual(storedFrom(nothing, NOW), { notes: [], removed: {} })
 })

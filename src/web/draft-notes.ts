@@ -2,7 +2,7 @@
 // item that closes. Only the person removes one that was not sent. Pure, tested in Node.
 import { fits, isNote, MAX_NOTE, type Note } from '../notes'
 import { itemKey, wasRead, type ItemKey } from '../items'
-import type { Board, BotItem } from '../protocol'
+import type { Board, BotItem, NoteSending } from '../protocol'
 import { begun, startDraft, stillWanted, type Draft, type Drafts } from './drafts'
 
 /** A note as a draft keeps it: once sent it stays beside its question until the bot asks something else. */
@@ -46,18 +46,35 @@ export const changedDrafts = (
   now: number
 ): Drafts => withDraft(drafts, key, holding(change(drafts[key]), drafts[key]?.notes, now))
 
-/** The drafts with the note, in the place it had; as they are when its item takes no more. */
-export function putNote(drafts: Drafts, key: ItemKey, note: Note, now: number): Drafts {
+/** The notes that were pressed to be sent: what the bot gets, or may have got, are the words they had then. */
+export const lockedNotes = (sendings: readonly NoteSending[]): ReadonlySet<string> =>
+  new Set(sendings.flatMap(({ state, notes }) => (state === 'refused' ? [] : notes)))
+const NO_LOCKS: ReadonlySet<string> = new Set()
+
+/** The drafts with the note, in the place it had; as they are when it is locked or sent, or its item takes no more. */
+export function putNote(
+  drafts: Drafts,
+  key: ItemKey,
+  note: Note,
+  now: number,
+  locked: ReadonlySet<string> = NO_LOCKS
+): Drafts {
   const notes = drafts[key]?.notes ?? []
+  if (locked.has(note.id) || notes.some(({ id, sent }) => id === note.id && sent !== undefined)) return drafts
   const next = notes.some(({ id }) => id === note.id)
     ? notes.map((one) => (one.id === note.id ? note : one))
     : [...notes, note]
   return fits(toSend(next)) ? withDraft(drafts, key, holding(drafts[key] ?? null, next, now)) : drafts
 }
 
-export const removeNote = (drafts: Drafts, key: ItemKey, id: string): Drafts => {
+export const removeNote = (
+  drafts: Drafts,
+  key: ItemKey,
+  id: string,
+  locked: ReadonlySet<string> = NO_LOCKS
+): Drafts => {
   const draft = drafts[key]
-  return draft?.notes
+  return draft?.notes && !locked.has(id)
     ? withDraft(
         drafts,
         key,
@@ -108,7 +125,7 @@ export function mergedDrafts(stored: Drafts, now: Drafts): Drafts {
   for (const [key, before] of Object.entries(stored)) {
     const since = now[key]
     if (!since) continue
-    const notes = since.notes ?? before.notes
+    const notes = joinedNotes([], unremoved(since.notes), unremoved(before.notes)).notes
     both[key] = holding(isBare(since) ? before : since, notes, since.at)!
   }
   return both
@@ -134,8 +151,69 @@ export function storedNotes(notes: readonly DraftNote[]): DraftNote[] {
   return notes.filter((note) => kept.has(note))
 }
 
-/** The notes the store holds, less anything not in the shape they are written in. */
-export const notesFrom = (stored: unknown): DraftNote[] =>
-  Array.isArray(stored)
-    ? stored.filter((one) => isNote(one) && ['undefined', 'number'].includes(typeof (one as DraftNote).sent))
-    : []
+/** An item's notes as its key of the store holds them, with those removed of late: another panel may show them still. */
+export type StoredNotes = { notes: DraftNote[]; removed: Record<string, number> }
+
+const unremoved = (notes: readonly DraftNote[] = []): StoredNotes => ({ notes: [...notes], removed: {} })
+
+export const sameNotes = (a: readonly DraftNote[], b: readonly DraftNote[]): boolean =>
+  a === b || JSON.stringify(a) === JSON.stringify(b)
+
+/**
+ * The notes of this panel and those another one stored, `base` being what both began with. Of a note changed here this
+ * panel's words count, else the stored ones. One missing was not removed: only what says so is, and not if words were
+ * written into it here since.
+ */
+export function joinedNotes(base: readonly DraftNote[], mine: StoredNotes, theirs: StoredNotes): StoredNotes {
+  const before = new Map(base.map((note) => [note.id, note]))
+  const own = new Map(mine.notes.map((note) => [note.id, note]))
+  const stored = new Set(theirs.notes.map(({ id }) => id))
+  const written = new Set(mine.notes.filter(({ id, text }) => before.get(id)?.text !== text).map(({ id }) => id))
+  const removed = Object.fromEntries(
+    Object.entries({ ...mine.removed, ...theirs.removed }).filter(([id]) => !written.has(id))
+  )
+  const isUnchanged = (note: DraftNote) => JSON.stringify(note) === JSON.stringify(before.get(note.id))
+  const all = [
+    ...theirs.notes.map((note) => {
+      const here = own.get(note.id)
+      return here && !isUnchanged(here) ? here : note
+    }),
+    ...mine.notes.filter(({ id }) => !stored.has(id))
+  ]
+  return { notes: all.filter(({ id }) => !Object.hasOwn(removed, id)), removed }
+}
+
+/** The drafts once the item's notes, `before` as they were saved, were joined with the stored ones to `joined`. */
+export function withStored(
+  drafts: Drafts,
+  key: ItemKey,
+  before: readonly DraftNote[],
+  joined: readonly DraftNote[],
+  now: number
+): Drafts {
+  const notes = drafts[key]?.notes ?? []
+  const missing = (from: readonly DraftNote[]) =>
+    Object.fromEntries(before.filter(({ id }) => !from.some((note) => note.id === id)).map(({ id }) => [id, now]))
+  const next = joinedNotes(
+    before,
+    { notes, removed: missing(notes) },
+    { notes: [...joined], removed: missing(joined) }
+  ).notes
+  return sameNotes(notes, next) ? drafts : withDraft(drafts, key, holding(drafts[key] ?? null, next, now))
+}
+
+/** How long it is remembered that a note was removed: a panel left open longer than this may bring it back. */
+const REMOVED_FOR_MS = 7 * 86_400_000
+
+/** What an item's key of the store holds, less anything not in the shape it is written in. */
+export function storedFrom(stored: unknown, now: number): StoredNotes {
+  const { notes, removed } = (stored ?? {}) as Partial<Record<keyof StoredNotes, unknown>>
+  return {
+    notes: Array.isArray(notes)
+      ? notes.filter((one) => isNote(one) && ['undefined', 'number'].includes(typeof (one as DraftNote).sent))
+      : [],
+    removed: Object.fromEntries(
+      Object.entries(removed ?? {}).filter(([, at]) => typeof at === 'number' && now - at < REMOVED_FOR_MS)
+    )
+  }
+}

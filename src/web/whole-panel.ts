@@ -107,8 +107,10 @@ export type World = {
   picture?: unknown
   /** What the worker tells of the notes it sent. */
   sendings?: () => NoteSending[]
-  /** What the plugin's store fails to read. */
+  /** What the plugin's store fails to read; of the key `*`, that it can't name its keys. */
   unreadable?: (key: string) => boolean
+  /** What it fails to write. */
+  unwritable?: (key: string) => boolean
 }
 
 /** Mounts the panel on the items, with the threads those changes make, runs the check, and takes it down. */
@@ -137,7 +139,8 @@ export async function panel(
     readAt,
     picture = { state: 'waiting' },
     sendings = () => [],
-    unreadable = () => false
+    unreadable = () => false,
+    unwritable = () => false
   }: World = {}
 ): Promise<void> {
   let items = start
@@ -235,7 +238,16 @@ export async function panel(
         if (unreadable(key)) throw new Error('not read')
         return { value: stored.get(key) ?? null }
       },
-      'storage.set': ({ key, value }: { key: string; value: unknown }) => (stored.set(key, value), { ok: true })
+      'storage.set': ({ key, value }: { key: string; value: unknown }) => {
+        if (unwritable(key)) throw new Error('not written')
+        stored.set(key, value)
+        return { ok: true }
+      },
+      'storage.delete': ({ key }: { key: string }) => (stored.delete(key), { ok: true }),
+      'storage.keys': () => {
+        if (unreadable('*')) throw new Error('not read')
+        return { keys: [...stored.keys()] }
+      }
     }
   })
   const orca = panelSide(host)
