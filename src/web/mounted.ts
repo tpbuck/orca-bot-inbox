@@ -19,6 +19,7 @@ export class MountedNode {
   onchange = null
   onload = null
   onpointerdown = null
+  onmousedown = null
   onpointermove = null
   onpointerup = null
   onpointercancel = null
@@ -46,6 +47,9 @@ export class MountedNode {
     return this.data + this.childNodes.map((child) => child.text).join('')
   }
   insertBefore(child: MountedNode, before: MountedNode | null) {
+    // what is moved loses the keyboard, as in a browser
+    const on = globalThis.document as unknown as { activeElement: MountedNode | null; body: MountedNode }
+    if (child.parentNode && on.activeElement?.way.includes(child)) on.activeElement = on.body
     child.parentNode?.removeChild(child)
     const at = before ? this.childNodes.indexOf(before) : -1
     this.childNodes.splice(at < 0 ? this.childNodes.length : at, 0, child)
