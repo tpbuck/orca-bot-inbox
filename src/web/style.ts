@@ -32,8 +32,9 @@ export const STYLES = `
 * { box-sizing: border-box; }
 ::-webkit-scrollbar { width: 10px; }
 ::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--muted-fg) 30%, transparent); border: 3px solid transparent; border-radius: 999px; background-clip: padding-box; }
-/* the scrollbar has its room, shown or not: the page is as wide when a list makes it longer */
-html { scrollbar-gutter: stable; }
+/* the scrollbar has its room, shown or not: the page is as wide when a list makes it longer. The gutter alone keeps
+   none where the system lays its scrollbars over the page, though the one drawn here takes room there too */
+html { scrollbar-gutter: stable; overflow-y: scroll; }
 html, body { margin: 0; background: var(--surface); color: var(--fg); }
 body { font: 12px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
 button, select { font: inherit; color: inherit; }
