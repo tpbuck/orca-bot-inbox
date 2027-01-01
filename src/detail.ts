@@ -25,7 +25,10 @@ type RawEvent = {
 type RawDecision = { question?: unknown; replies?: { label?: unknown; recommended?: unknown }[]; multi?: unknown }
 export type RawShow = {
   item?: {
+    uid?: unknown
     status?: unknown
+    title?: unknown
+    owner?: { name?: unknown } | null
     description?: unknown
     links?: unknown
     question?: { eventId?: unknown; text?: unknown; gist?: unknown; decisions?: RawDecision[] } | null

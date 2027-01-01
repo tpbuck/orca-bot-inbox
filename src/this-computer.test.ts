@@ -141,7 +141,7 @@ test('no command is written without the computer it is for, but the list of pair
     (file) => file.endsWith('.ts') && !file.endsWith('.test.ts') && !file.startsWith('vendor')
   )
   const commands = files.flatMap((file) => commandsIn(readFileSync(join(src, file), 'utf8')))
-  assert.ok(commands.filter((command) => command.includes('onServer(')).length >= 8, commands.join('\n'))
+  assert.ok(commands.filter((command) => command.includes('onServer(')).length >= 7, commands.join('\n'))
   assert.deepEqual(
     commands.filter((command) => !command.includes('onServer(')),
     [PASSED_ON, ONLY_HERE]

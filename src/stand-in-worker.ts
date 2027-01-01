@@ -55,9 +55,25 @@ export function listBots(bots: { name: string; server?: string }[], unreachable:
 /** The open items of a bot as `orca bot item list` gives them; null when they can't be read. */
 export const listItems = (bot: string, items: unknown[] | null) =>
   items ? answer(bot, { items, nextCursor: null }) : rmSync(join(home, `${bot}.json`), { force: true })
-/** One item as `orca bot item show` gives it, on this computer or on the paired server given. */
-export const showsItem = (number: number, item: unknown, server = 'here', events: unknown[] = []) =>
-  answer(`show-${server}-${number}`, { item, events })
+/** As many events as `orca bot item show` gives at once. */
+const SHOWN_AT_ONCE = 50
+/** What `orca bot item show` gives of an item after that event, null for its first page. */
+export const showsPage = (number: number, after: string | null, page: object, server = 'here') =>
+  answer(`show-${server}-${number}-${after ?? ''}`, page)
+/**
+ * One item as `orca bot item show` gives it, on this computer or on the paired server given: the oldest 50 events
+ * first, and while there are more the id of the last one, which `--after` goes on from. Each page has the item.
+ */
+export function showsItem(number: number, item: unknown, server = 'here', events: unknown[] = []): void {
+  let after: string | null = null
+  for (let from = 0; from === 0 || from < events.length; from += SHOWN_AT_ONCE) {
+    const page = events.slice(from, from + SHOWN_AT_ONCE)
+    const last = (page.at(-1) as { id: string } | undefined)?.id
+    const more = from + SHOWN_AT_ONCE < events.length
+    showsPage(number, after, { item, events: page, ...(more ? { nextCursor: last } : {}) }, server)
+    after = last ?? null
+  }
+}
 /** Puts a file where this computer's Orca keeps an attachment, and gives its path. */
 export function attach(id: string, name: string, text: string): string {
   const folder = join(home, 'agent-session-attachments', id)
@@ -79,6 +95,8 @@ const logged = (name: string): string[] => {
 }
 /** The items the worker asked for, one command line each. */
 export const itemCalls = (): string[] => logged('items.log')
+/** The items and further pages of them the worker had shown to it, one command line each. */
+export const showCalls = (): string[] => logged('shows.log')
 /** The mail the worker sent, one command line each. */
 export const sentMail = (): string[] => {
   const log = join(home, 'sent.log')
@@ -119,6 +137,7 @@ on=$ORCA_ENVIRONMENT
 for word; do
   [ "$before" = --environment ] && on=$word && named=yes
   [ "$before" = --bot ] && bot=$word
+  [ "$before" = --after ] && after=$word
   before=$word
 done
 case "$named $*" in
@@ -127,7 +146,7 @@ case "$named $*" in
 ' '*) echo "$1 $2 $3" >> unnamed.log ;;
 esac
 case "$on" in ''|local) on=here ;; esac
-case "$*" in *done,canceled*) ;; 'bot item list'*) echo "$*" >> items.log ;; esac
+case "$*" in *done,canceled*) ;; 'bot item list'*) echo "$*" >> items.log ;; 'bot item show'*) echo "$*" >> shows.log ;; esac
 [ -f first.sh ] && . ./first.sh
 [ "$on" != here ] && [ "$on" = "$(cat away 2>/dev/null)" ] && { echo "Orca server $on is not answering" >&2; exit 1; }
 case "$*" in
@@ -135,7 +154,7 @@ case "$*" in
 'bot list'*) [ "$on" = here ] && exec cat bots.json; exec cat "bots-$on.json" ;;
 *done,canceled*) exec cat none.json ;;
 'bot item list'*) exec cat "$bot.json" ;;
-'bot item show'*) exec cat "show-$on-$4.json" ;;
+'bot item show'*) exec cat "show-$on-$4-$after.json" ;;
 'plugin list'*) echo '{"ok":true,"result":{"plugins":[{"pluginKey":"example.bot-inbox"}]}}' ;;
 'plugin open'*) echo "$*" >> opened.log; echo '{"ok":true,"result":{}}' ;;
 'agent list'*) echo '{"ok":true,"result":{"agents":[]}}' ;;
@@ -190,7 +209,7 @@ export async function stopWorker(worker: TestWorker | undefined): Promise<void> 
   await worker?.deactivate()
   const unnamed = logged('unnamed.log')
   rmSync(join(home, 'sent.log'), { force: true })
-  for (const file of ['gh.log', 'items.log', 'opened.log', 'unnamed.log', 'first.sh', 'away'])
+  for (const file of ['gh.log', 'items.log', 'shows.log', 'opened.log', 'unnamed.log', 'first.sh', 'away'])
     rmSync(join(home, file), { force: true })
   globalThis.setInterval = realSetInterval
   globalThis.setTimeout = realSetTimeout

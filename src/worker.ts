@@ -64,6 +64,7 @@ import { fileReader, pictureReader } from './server/pictures.ts'
 import { closedSince, threadStore } from './server/threads.ts'
 import { changeThreads, needsYouNow, readyOn, unreadOf, unsettledOf, withItems } from './focus.ts'
 import { botReads, cli, loadClosed, onServer, type Environment, type Runner } from './server/bot-reads.ts'
+import { HistoryCut, readFirst, readShow, readWhole } from './server/item-history.ts'
 import { savedBoard } from './server/saved-board.ts'
 import { noteMail, noteSender, notesTold } from './server/notes.ts'
 import { UNDO_MS, type Note } from './notes.ts'
@@ -150,11 +151,8 @@ export function environmentOf(
 
 const reasonOf = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
-const readShow = (runner: Runner, number: number, environment: Environment): Promise<RawShow> =>
-  cli(runner, onServer(['bot', 'item', 'show', String(number)], environment))
-
 export async function showItem(runner: Runner, number: number, environment: Environment = null): Promise<ItemDetail> {
-  return toItemDetail(await readShow(runner, number, environment), environment)
+  return toItemDetail(await readWhole(runner, number, environment), environment)
 }
 
 /**
@@ -170,7 +168,7 @@ export function itemAttachments(
   // by server and number, what is attached to the question each item asked when last shown
   const named = new Map<string, Attached>()
   const readItem = async (number: number, environment: Environment) => {
-    const raw = await readShow(runner, number, environment)
+    const raw = await readWhole(runner, number, environment)
     const attached = { pictures: questionPictures(raw), files: questionFiles(raw) }
     named.set(`${environment ?? ''} ${number}`, attached)
     return { raw, attached }
@@ -265,7 +263,9 @@ const sameReplies = (a: readonly Answer[], b: readonly Answer[]) =>
  * answered: the message names those left `open`, and the answers returned are all those given so far. `asked` is the question the
  * replies are for, when the panel says it: a bot that asks something else since gets none of them.
  * A paired server that does not answer that read refuses it, by the name of `bot`: nothing is sent.
- * The notes of `marks` go in the same mail: `begin` is asked right before it leaves, and says whether they do.
+ * The notes of `marks` go in the same mail: `begin` is asked right before it leaves, and says whether they do. What they
+ * tell of a picture needs the item's whole history, which is read once nothing refuses the answer: it is refused still
+ * when that can't be read, or when the item asks something else by then.
  */
 export async function answerItem(
   runner: Runner,
@@ -286,23 +286,14 @@ export async function answerItem(
   // refused whole, with the words still on the card: an answer cut short may say something else
   if (given.some((answer) => answer.reply.length > MAX_REPLY))
     return { sent: false, reason: t().answerTooLong(MAX_REPLY) }
-  type Shown = {
-    item?: {
-      status?: unknown
-      title?: unknown
-      owner?: { name?: unknown }
-      question?: { eventId?: unknown; decisions?: { question?: unknown }[] } | null
-    }
-    events?: RawShow['events']
-  }
-  let item: Shown['item']
-  let events: Shown['events']
+  let read: Awaited<ReturnType<typeof readFirst>>
   try {
-    ;({ item, events } = await cli<Shown>(runner, onServer(['bot', 'item', 'show', String(number)], environment)))
+    read = await readFirst(runner, number, environment)
   } catch (error) {
     if (environment === null) throw error
     return { sent: false, reason: t().notSentTo(bot ?? null, environment, reasonOf(error)) }
   }
+  const { item } = read.first
   const owner = item?.owner?.name
   if (item?.status !== 'needs_you' || typeof owner !== 'string') return { sent: false, reason: t().noLongerNeedsYou }
   const question = typeof item.question?.eventId === 'string' ? item.question.eventId : ''
@@ -311,10 +302,25 @@ export async function answerItem(
   if (changes && earlier.merged) return { sent: false, reason: t().merge.hasAnswered(owner) }
   const title = typeof item.title === 'string' ? phrase(item.title) : ''
   const asks = askedIn(item)
-  const told = marks?.notes.length ? notesTold(marks.notes, events, Date.now()) : null
-  const send = async (bodyWith: (marks: string | null) => string) => {
+  /** Sends the answer, or gives why it does not go after all. */
+  const send = async (bodyWith: (marks: string | null) => string): Promise<string | null> => {
+    let told: string | null = null
+    if (marks?.notes.length) {
+      let whole: RawShow
+      try {
+        whole = await read.whole()
+      } catch (error) {
+        return t().notSentUnread(owner, reasonOf(error))
+      }
+      const now = whole.item
+      if (now?.status !== 'needs_you' || now.owner?.name !== owner) return t().noLongerNeedsYou
+      if (now.question?.eventId !== item.question?.eventId || askedIn(now).join('\n') !== asks.join('\n'))
+        return t().asksSomethingElse(owner)
+      told = notesTold(marks.notes, whole.events, Date.now())
+    }
     const body = bodyWith((await marks?.begin()) ? told : null)
     await mailBot(runner, { number, bot: owner }, t().answerSubject(number), body, environment)
+    return null
   }
   if (asks.length > 1) {
     // one answer that would reach no question of the item says the rest may not be meant for it either
@@ -330,13 +336,15 @@ export async function answerItem(
       return was === undefined ? answer : { ...answer, before: was }
     })
     const all = !open.length && before.size ? asks.length : null
-    await send((marks) => answerBody(number, title, changed, { open, all, marks }))
+    const reason = await send((marks) => answerBody(number, title, changed, { open, all, marks }))
+    if (reason !== null) return { sent: false, reason }
     const answered = asks.flatMap((ask) => (replies.has(ask) ? [{ question: ask, reply: replies.get(ask)! }] : []))
     return { sent: true, question, bot: owner, answers: answered, open }
   }
   if (changes && sameReplies(given, earlier.answers)) return { sent: false, reason: t().alreadyAnswered(owner) }
   const replaces = changes ? t().time(earlier.at) : null
-  await send((marks) => answerBody(number, title, given, { replaces, marks }))
+  const reason = await send((marks) => answerBody(number, title, given, { replaces, marks }))
+  if (reason !== null) return { sent: false, reason }
   return { sent: true, question, bot: owner, answers: given }
 }
 
@@ -1535,13 +1543,20 @@ export default function activate(orca: OrcaWorkerApi): void {
     blocked: (item) => (leavingKey(item) === mergeMade ? t().merge.stillMerging : null),
     async prepare(sending, given) {
       const { number, bot, server = null } = sending
-      let raw: RawShow
+      const mailOf = async (raw: RawShow) =>
+        noteMail(raw, sending, given, (await answered())[itemKey(sending)] ?? null, Date.now())
+      let mail: Awaited<ReturnType<typeof mailOf>>
       try {
-        raw = await readShow(orcaCli, number, server)
+        const read = await readFirst(orcaCli, number, server)
+        mail = await mailOf(read.first)
+        // what is refused needs no history; the rest is said of the item as its last page has it
+        if (!('refused' in mail)) mail = await mailOf(await read.whole())
       } catch (error) {
-        return { refused: t().notSentTo(bot, server, reasonOf(error)) }
+        const reason = reasonOf(error)
+        return {
+          refused: error instanceof HistoryCut ? t().notSentUnread(bot, reason) : t().notSentTo(bot, server, reason)
+        }
       }
-      const mail = noteMail(raw, sending, given, (await answered())[itemKey(sending)] ?? null, Date.now())
       return 'refused' in mail ? mail : { send: () => mailBot(orcaCli, sending, mail.subject, mail.body, server) }
     },
     changed: publishAgain,
