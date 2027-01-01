@@ -162,6 +162,22 @@ test('from 1,000 px the page stands still, and the left side and the details eac
   assert.ok(!/overflow|height/.test(block('.list-body')))
 })
 
+// A word for screen readers alone is placed absolutely. In something that scrolls without a place of its own it would
+// belong to the page, which would then be as long as all that scrolls there. Only a browser can show that itself.
+test('what scrolls by itself holds what is placed in it, and the page of a wide panel is never longer than the panel', () => {
+  const rules = [...STYLES.matchAll(/^ *([^{}@\n]+) \{([^}]*)\}/gm)].map(([, of, rule]) => ({ of: of!, rule: rule! }))
+  const isPlaced = (of: string) =>
+    rules.some((one) => one.of === of && /position: (?:relative|absolute|sticky|fixed);/.test(one.rule))
+  const scrolling = rules
+    .filter(({ rule }) => /overflow(?:-[xy])?: [^;]*(?:auto|scroll)/.test(rule))
+    .map(({ of }) => of)
+  assert.ok(scrolling.includes('.wide .left-side') && scrolling.includes('.wide .ev-body'))
+  assert.deepEqual(
+    [...scrolling, 'main.wide'].filter((of) => of !== 'html' && !isPlaced(of)),
+    []
+  )
+})
+
 test('that a filter is on stays in sight, at the top of what scrolls', () => {
   assert.match(block('.filter-on'), /position: sticky; top: var\(--head\);/)
   assert.match(block('.wide .left-side'), /--head: 0px;/)

@@ -274,7 +274,7 @@ html:has(dialog.large[open]) { overflow: hidden; }
 .note-claim span:not(.muted)::first-letter { text-transform: uppercase; }
 .note-box .note-other { display: block; margin-top: 3px; font-weight: 600; }
 .note-claim .muted { font-size: 11px; }
-.note-box .note-said { display: block; max-height: 140px; margin: 7px 0; overflow: auto; overflow-wrap: anywhere; white-space: pre-wrap; }
+.note-box .note-said { position: relative; display: block; max-height: 140px; margin: 7px 0; overflow: auto; overflow-wrap: anywhere; white-space: pre-wrap; }
 .note-box textarea { box-sizing: border-box; width: 100%; max-height: 140px; margin: 7px 0; padding: 6px 8px; border: 1px solid var(--input); border-radius: 6px; background: transparent; color: var(--fg); font: inherit; font-size: 12.5px; resize: none; field-sizing: content; }
 .note-box textarea:focus { outline: 2px solid var(--ring); outline-offset: 0; }
 .mark-toggle.on, .mark-toggle.on:hover { background: #c81e5b; border-color: #c81e5b; color: #fff; }
@@ -315,7 +315,7 @@ html:has(dialog.large[open]) { overflow: hidden; }
 .notes p { margin: 0; }
 .notes p.error { margin-bottom: 6px; }
 .notes .error, .notes-bar .error, .mark-hint.error { color: var(--danger-ink); }
-.notes ol { list-style: none; display: grid; gap: 7px; max-height: 300px; margin: 7px 0; padding: 0; overflow: auto; }
+.notes ol { position: relative; list-style: none; display: grid; gap: 7px; max-height: 300px; margin: 7px 0; padding: 0; overflow: auto; }
 .notes li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 1px 8px; }
 .notes li > .mark-n { grid-row: 1 / 3; align-self: start; }
 .notes li > .note-text, .notes li > .own { grid-column: 2 / 4; }
@@ -506,7 +506,7 @@ li.expanded .item:focus-visible { outline-offset: -2px; border-radius: 8px 8px 0
 .md pre { margin: 0 0 7px; padding: 8px 10px; border-radius: 6px; background: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
 .md pre code { padding: 0; background: none; }
 /* a table at its text's width, a long cell's column kept readable: past the card's width it scrolls in its own box, never the panel */
-.md-table { max-width: 100%; overflow-x: auto; }
+.md-table { position: relative; max-width: 100%; overflow-x: auto; }
 .md table { border-collapse: collapse; font-size: 11.5px; line-height: 1.45; overflow-wrap: break-word; }
 .md th, .md td { padding: 4px 8px; border: 1px solid var(--border); text-align: left; vertical-align: top; }
 .md th { background: var(--muted); font-weight: 600; }
@@ -850,17 +850,19 @@ dialog.open-file { position: static; width: auto; max-width: none; height: auto;
 .to-details:not(:focus) { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 /* what the page is made of from 1,000 px, where it stands still: the left side and the details each scroll by themselves.
    Under that the parts are not there for the page, which scrolls. It goes by the class, not by the width: the left side
-   keeps its place until the panel is drawn for the other width */
+   keeps its place until the panel is drawn for the other width.
+   What scrolls has a position, so that what is placed absolutely in it scrolls and ends with it: else it belongs to
+   the page, and makes that longer */
 .left-side, .above { display: contents; }
-main.wide { box-sizing: border-box; width: 100%; max-width: 2276px; height: 100vh; margin: 0 auto; padding: 10px 16px 0; overflow: clip; }
+main.wide { position: relative; box-sizing: border-box; width: 100%; max-width: 2276px; height: 100vh; margin: 0 auto; padding: 10px 16px 0; overflow: clip; }
 .wide > .header { flex: none; }
 /* notices, the checks and the list of keys: in sight whatever is scrolled, and never so much that they push both sides out */
-.wide .above { flex: none; display: flex; flex-direction: column; gap: 12px; max-height: 45%; overflow-y: auto; overscroll-behavior: contain; margin-top: -6px; padding-top: 6px; }
+.wide .above { position: relative; flex: none; display: flex; flex-direction: column; gap: 12px; max-height: 45%; overflow-y: auto; overscroll-behavior: contain; margin-top: -6px; padding-top: 6px; }
 .wide .above:empty { display: none; }
 .wide .above > * { flex: none; }
 .wide .turns { flex: 1; min-height: 0; display: grid; grid-template-columns: min(720px, 54%) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 32px; margin-top: -3px; padding: 0; }
 /* its scroll bar stands between the sides, and the frame of the keyboard has room: the cards are as wide as they were */
-.wide .left-side { --head: 0px; display: block; overflow: hidden scroll; overscroll-behavior: contain; margin: 0 -18px 0 -6px; padding: 0 8px 0 6px; }
+.wide .left-side { position: relative; --head: 0px; display: block; overflow: hidden scroll; overscroll-behavior: contain; margin: 0 -18px 0 -6px; padding: 0 8px 0 6px; }
 /* the line that says a filter is on lies over what is scrolled up: the keyboard goes to nothing under it */
 .wide .filtered > :not(.filter-on) :is(button, a, select, summary, textarea, [tabindex]) { scroll-margin-top: 72px; }
 .wide .left { padding: 3px 0 20px; }
@@ -868,7 +870,7 @@ main.wide { box-sizing: border-box; width: 100%; max-width: 2276px; height: 100v
 .wide .evidence { box-sizing: border-box; display: flex; flex-direction: column; max-height: 100%; }
 .wide .evidence:has(> .open-file) { height: 100%; }
 .wide .ev-head { flex: none; }
-.wide .ev-body { flex: 1; min-height: 0; overflow: hidden scroll; overscroll-behavior: contain; }
+.wide .ev-body { position: relative; flex: 1; min-height: 0; overflow: hidden scroll; overscroll-behavior: contain; }
 .wide .left-side::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--muted-fg) 80%, transparent); border-width: 2px; background-clip: padding-box; }
 .wide .ev-body::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--muted-fg) 80%, transparent); border-width: 2px; background-clip: padding-box; }
 @media (min-width: 1000px) {
