@@ -45,6 +45,12 @@ class Box {
     return { left, top, width, height, right: left + width, bottom: top + height }
   }
   getAttribute = () => null
+  get childNodes() {
+    return this.children
+  }
+  get textContent(): string {
+    return this.innerText + this.children.map(({ textContent }) => textContent).join('')
+  }
   matches = (names: string) => names.split(',').includes(this.localName)
   closest = (names: string): Box | null => (this.matches(names) ? this : (this.parentElement?.closest(names) ?? null))
   contains = (one: Box) => this.all.includes(one)
@@ -68,6 +74,10 @@ function pageOf(body: Box) {
     body,
     images: body.querySelectorAll('img'),
     adoptedStyleSheets: [] as object[],
+    createTreeWalker: () => {
+      const texts = root.all.filter(({ innerText }) => innerText)
+      return { nextNode: () => ((at) => at && { data: at.innerText, parentElement: at })(texts.shift()) }
+    },
     elementsFromPoint: (x: number, y: number) =>
       [...root.all]
         .reverse()
@@ -75,10 +85,11 @@ function pageOf(body: Box) {
     elementFromPoint: (x: number, y: number) => document.elementsFromPoint(x, y)[0] ?? null
   }
   const panel = {}
-  const hears: Record<string, (event: object) => void> = {}
+  const hears: Record<string, ((event: object) => void)[]> = {}
+  let changes = () => {}
   const scrolled: number[] = []
   const world = {
-    addEventListener: (type: string, hear: (event: object) => void) => void (hears[type] = hear),
+    addEventListener: (type: string, hear: (event: object) => void) => void (hears[type] ??= []).push(hear),
     document,
     parent: panel,
     scrollX: 0,
@@ -86,7 +97,12 @@ function pageOf(body: Box) {
     scrollBy: ({ top }: { top: number }) => void scrolled.push(top),
     getComputedStyle: ({ overflowY }: Box) => ({ overflowY, backgroundImage: 'none' }),
     MutationObserver: class {
-      observe() {}
+      constructor(heard: () => void) {
+        changes = heard
+      }
+      observe(on: unknown, { subtree, childList, attributes, characterData }: Record<string, boolean>) {
+        assert.ok(on === root && subtree && childList && attributes && characterData, 'it hears of all there is')
+      }
     },
     CSSStyleSheet: class {
       replaceSync() {}
@@ -95,7 +111,7 @@ function pageOf(body: Box) {
   new Function(...Object.keys(world), script)(...Object.values(world))
   const told: Record<string, unknown>[] = []
   const line = { postMessage: (data: Record<string, unknown>) => void told.push(data), onmessage: (_: object) => {} }
-  hears.message!({ source: panel, ports: [line], stopImmediatePropagation: () => {} })
+  hears.message![0]!({ source: panel, ports: [line], stopImmediatePropagation: () => {} })
   const ask = (data: object) => {
     line.onmessage({ data })
     return told.at(-1)!
@@ -104,7 +120,10 @@ function pageOf(body: Box) {
     at: (...place: number[]) => ask({ id: 1, at: [...place, 0, 0].slice(0, 4) }),
     turn: (x: number, y: number, by: number) => void ask({ turn: [x, y, 0, by] }),
     scrolled,
-    document
+    document,
+    told,
+    changes: () => changes(),
+    happens: (type: string) => hears[type]!.forEach((hear) => hear({}))
   }
 }
 
@@ -173,3 +192,60 @@ test('the wheel turns the box inside the page that it is over, until that is at 
     ]
   )
 })
+
+test('the number of a picture among several is told of it: the one around it, not one of another part of the page', () => {
+  const part = (top: number, count: string, ...more: Box[]) =>
+    new Box(
+      'section',
+      [0, top, 700, 200],
+      '',
+      new Box('b', [0, 0, 0, 0], '1 / 99'),
+      new Box('span', [600, top, 60, 20], count),
+      new Box('img', [0, top + 30, 300, 150]),
+      ...more
+    )
+  const page = pageOf(
+    new Box(
+      'body',
+      [0, 0, 700, 500],
+      '',
+      new Box('p', [0, 0, 0, 0], '9 / 9'),
+      part(0, '4 / 15', new Box('p', [400, 50, 200, 20], '3 of 15 reviewed'), new Box('b', [0, 0, 0, 0], '5 / 15')),
+      part(250, 'Slide 2 of 4')
+    )
+  )
+  assert.equal(page.at(20, 60).count, '4 / 15')
+  assert.equal(page.at(20, 300).count, 'Slide 2 of 4')
+  assert.equal(
+    pageOf(new Box('body', [0, 0, 700, 500], '', new Box('p', [0, 0, 700, 20], '3 of 15 reviewed'))).at(9, 9).count,
+    ''
+  )
+})
+
+test('the page says how large it is with how far it is scrolled, as it begins and with each scroll', () => {
+  const body = new Box('body', [0, 0, 700, 500], '', new Box('p', [0, 0, 700, 1_800]))
+  const page = pageOf(body)
+  const said = { scroll: [0, 0], room: [700, 500], size: [700, 500] }
+  assert.deepEqual(page.told, [said])
+  Object.assign(page.document.documentElement, { rect: [0, 0, 700, 1_800] })
+  page.happens('resize')
+  page.happens('scroll')
+  assert.deepEqual(
+    page.told.slice(1),
+    [1, 2].map(() => ({ ...said, room: [700, 1_800], size: [700, 1_800] }))
+  )
+})
+
+for (const [what, happens] of [
+  ['something on it is changed', (page: ReturnType<typeof pageOf>) => page.changes()],
+  ['a box inside it scrolls', (page) => page.happens('scroll')],
+  ['a picture in it is there', (page) => page.happens('load')]
+] as [string, (page: ReturnType<typeof pageOf>) => void][])
+  test(`the page says once that its marks may be about something else as ${what}`, async () => {
+    const page = pageOf(new Box('body', [0, 0, 700, 500]))
+    const stirs = () => page.told.filter(({ stirred }) => stirred).length
+    for (let times = 0; times < 20; times++) happens(page)
+    assert.equal(stirs(), 0)
+    await new Promise((done) => setTimeout(done, 250))
+    assert.equal(stirs(), 1)
+  })

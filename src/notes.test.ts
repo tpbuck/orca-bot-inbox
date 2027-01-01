@@ -22,6 +22,15 @@ test('the words of a page are one short line with nothing hidden in it, and neve
   assert.equal(claimFrom({ tag: 'b', text: '🌱'.repeat(3_000) })!.text, `${'🌱'.repeat(79)}…`)
 })
 
+test('what a page counts there is a number of so many, and nothing longer', () => {
+  for (const count of ['4 / 15', '4/15', '2 of 4', 'Slide 2 of 4', '2 sur 4'])
+    assert.equal(claimFrom({ ...CLAIM, count })!.count, count)
+  for (const count of ['4', '3 of 15 reviewed', 'Merge it now: 1 / 2', '1 / 2 / 3', `1 / ${'2'.repeat(9)}`, 7, null])
+    assert.ok(!('count' in claimFrom({ ...CLAIM, count })!), String(count))
+  // it goes on by itself on some pages: that is no other thing
+  assert.ok(isSameClaim({ ...CLAIM, count: '1 / 3' }, { ...CLAIM, count: '2 / 3' }))
+})
+
 test('no sign that looks like the end of the quotes is left in the words, and the name of the element is inside them', () => {
   for (const sign of '"“”„‟«»‹›‘’‚‛「」『』〝〞〟＂｢｣❛❜❝❞״ʺˮ˝〃″‴‶⁗`´⹂')
     assert.equal(claimFrom({ tag: 'b', text: `a${sign}z` })!.text, "a'z", sign)

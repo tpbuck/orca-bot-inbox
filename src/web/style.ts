@@ -253,8 +253,7 @@ html:has(dialog.large[open]) { overflow: hidden; }
 .note-pin.elsewhere.box { border-style: dashed; }
 .note-pin.elsewhere b { border-style: dashed; border-color: #18181b; }
 /* the page shows something else there now: a press on the place is for that, so the number stands out of it */
-.note-pin.changed b { left: auto; top: auto; right: calc(100% + 11px + 24px * var(--beside)); bottom: calc(100% + 11px); border-style: dashed; border-color: #18181b; }
-.note-pin.changed.inward b { right: auto; bottom: auto; left: calc(100% + 11px + 24px * var(--beside)); top: calc(100% + 11px); }
+.note-pin.changed b { left: var(--left); top: var(--top); border-style: dashed; border-color: #18181b; }
 .note-pin.changed.box { border-style: dashed; background: none; }
 .note-pin.changed:not(.box)::before { content: ''; position: absolute; left: -6px; top: -6px; width: 12px; height: 12px; box-sizing: border-box; border: 2px dashed #c81e5b; border-radius: 50%; box-shadow: 0 0 0 1px #fff; pointer-events: none; }
 .mark-cross { position: absolute; width: 0; height: 0; pointer-events: none; }
@@ -791,8 +790,8 @@ li:hover:not([data-at-hand]) > :is(.row-undo:not(.gone), .line-acts) { cursor: d
 li:hover:not([data-at-hand]) :is(.line-acts, .rows > li, .row-end) > .nudge:not(:focus-visible), li:hover:not([data-at-hand]) > .line > .clear:not(:focus-visible) { opacity: .35; cursor: default; }
 li:hover:not([data-at-hand]) > .row-undo:not(.gone, :focus-visible), li:hover:not([data-at-hand]) > .line-acts > .icon-button:not(:focus-visible) { opacity: .35; cursor: default; }
 li:hover:not([data-at-hand]) > .line-acts > .icon-button:not(:focus-visible)::after { display: none; }
-/* a button for an aimed press alone, which slid under the pointer or came to mean something else there: it takes none, and shows the one it did not take */
-[data-aimed]:not(.item):hover:not([data-at-hand], :focus-visible, :disabled) { opacity: .35; cursor: default; }
+/* a button for an aimed press alone, which slid under the pointer or came to mean something else there: it takes none, and shows the one it did not take. The number of a mark just made is under the pointer anyway, and is not dimmed for it */
+[data-aimed]:not(.item, .note-pin):hover:not([data-at-hand], :focus-visible, :disabled) { opacity: .35; cursor: default; }
 [data-aimed][data-refused]:hover:not([data-at-hand]) { opacity: .5; outline: 2px dashed var(--ring); outline-offset: -2px; cursor: not-allowed; }
 /* a row stays readable under the pointer, and shows a key that came too soon for what it is about now */
 .item[data-aimed][data-refused]:hover:not([data-at-hand]) { opacity: 1; }

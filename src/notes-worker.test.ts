@@ -190,6 +190,34 @@ test('two places the page calls the same are told apart by what it says above ea
   assert.ok(!mail!.includes('ab12'), 'the mark of the picture is for the panel alone')
 })
 
+test('pictures the page describes alike are told apart by what it counts, or the message says that they differ', async () => {
+  const onPage = (id: string, text: string, claim: Partial<Note['claim'] & object>) =>
+    note(id, text, {
+      file: { id: 'e1-f0', name: 'plan.html', page: true },
+      claim: { tag: 'img', text: 'After', path: '#canvas > img', under: 'The list', ...claim }
+    })
+  await start()
+  await send([
+    onPage('a', 'Wider', { spot: '10,20,aa', count: '1 / 3' }),
+    onPage('b', 'Smaller', { spot: '10,20,bb', count: '2 / 3' }),
+    onPage('c', 'Greener', { spot: '10,20,cc' }),
+    onPage('d', 'Darker', { spot: '10,20,dd' }),
+    onPage('e', 'Also darker', { spot: '30,20,dd' })
+  ])
+  await until('sent')
+  const lines = sentMail()[0]!
+    .split('\n')
+    .filter((line) => /^\d\. /.test(line))
+  const after = lines.map((line) => line.split('above it the page says "The list"')[1])
+  assert.deepEqual(after, [
+    '; the page shows "1 / 3"',
+    '; the page shows "2 / 3"',
+    '; the page showed something else here than for note 4, 5',
+    '; the page showed something else here than for note 3',
+    '; the page showed something else here than for note 3'
+  ])
+})
+
 test('notes alone are no answer, no snooze and no nudge: the item asks what it asked', async () => {
   asksNow(row('ask-1'))
   const before = await start()

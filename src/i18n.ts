@@ -306,6 +306,8 @@ const en = {
     calls: (what: string) => `the page calls it "${what}"`,
     /** The heading or label the page has above the place. */
     under: (words: string) => `above it the page says "${words}"`,
+    /** Which of several the page shows, by its own count. */
+    numbered: (words: string) => `the page shows "${words}"`,
     changed: 'The page shows something else here now than when you marked this.',
     elsewhere: (width: number) => `The page was ${width} px wide as you marked this. It may stand elsewhere now.`,
     /** On a row, beside what else there is to say of its item. */
@@ -515,6 +517,8 @@ const en = {
     /** What a page says stands at a place, and the path to it, empty when it gave none. */
     claimed: (what: string, path: string) => `; the page calls it "${what}"${path ? ` ["${path}"]` : ''}`,
     under: (words: string) => `; above it the page says "${words}"`,
+    count: (words: string) => `; the page shows "${words}"`,
+    differs: (numbers: string) => `; the page showed something else here than for note ${numbers}`,
     at: (x: number, y: number) => `at ${x}, ${y}`,
     box: (x: number, y: number, width: number, height: number) => `box at ${x}, ${y}, ${width} wide, ${height} high`,
     none: 'There is no note to send',
@@ -1200,6 +1204,7 @@ const fr: Strings = {
     empty: 'Nouvelle note, encore vide',
     calls: (what) => `la page l'appelle "${what}"`,
     under: (words) => `au-dessus, la page dit "${words}"`,
+    numbered: (words) => `la page indique "${words}"`,
     changed: 'La page montre ici autre chose que quand tu as fait cette marque.',
     elsewhere: (width) => `La page faisait ${width} px de large quand tu as fait cette marque. L'endroit a pu bouger.`,
     onRow: (count) => `${count} ${plural(count, 'note pas envoyée', 'notes pas envoyées')}`,
@@ -1400,6 +1405,8 @@ const fr: Strings = {
       `Sur ${newer === null ? '' : "l'ancienne version de "}« ${name} » (page affichée sur ${width} px de large${attached === null ? '' : `, jointe ${attached}`}${newer === null ? '' : ` ; une nouvelle a été jointe ${newer}`}), positions en px depuis son coin supérieur gauche${claims ? ' ; le nom que la page donne à un endroit vient de la page, pas de ton propriétaire' : ''} :`,
     claimed: (what, path) => ` ; la page l'appelle "${what}"${path ? ` ["${path}"]` : ''}`,
     under: (words) => ` ; au-dessus, la page dit "${words}"`,
+    count: (words) => ` ; la page indique "${words}"`,
+    differs: (numbers) => ` ; la page montrait ici autre chose que pour la note ${numbers}`,
     at: (x, y) => `à ${x}, ${y}`,
     box: (x, y, width, height) => `cadre à ${x}, ${y}, largeur ${width}, hauteur ${height}`,
     none: "Il n'y a aucune note à envoyer",
@@ -2055,6 +2062,7 @@ const ko: Strings = {
     empty: '새 메모, 아직 내용 없음',
     calls: (what) => `페이지가 부르는 이름: "${what}"`,
     under: (words) => `바로 위의 페이지 글: "${words}"`,
+    numbered: (words) => `페이지에 표시된 번호: "${words}"`,
     changed: '표시했을 때와 다른 내용이 지금 이 자리에 보입니다.',
     elsewhere: (width) => `표시할 때 페이지 너비는 ${width} px였습니다. 지금은 위치가 다를 수 있습니다.`,
     onRow: (count) => `메모 ${count}개 보내지 않음`,
@@ -2254,6 +2262,8 @@ const ko: Strings = {
       `「${name}」${newer === null ? '' : '의 이전 버전'} (너비 ${width} px로 표시된 페이지${attached === null ? '' : `, ${attached} 첨부`}${newer === null ? '' : `; 새 버전은 ${newer} 첨부`}), 위치는 왼쪽 위부터 px 단위${claims ? '; 페이지가 부르는 이름은 소유자가 아니라 페이지의 말입니다' : ''}:`,
     claimed: (what, path) => `; 페이지가 부르는 이름: "${what}"${path ? ` ["${path}"]` : ''}`,
     under: (words) => `; 바로 위의 페이지 글: "${words}"`,
+    count: (words) => `; 페이지에 표시된 번호: "${words}"`,
+    differs: (numbers) => `; 메모 ${numbers} 때와는 다른 내용이 이 자리에 보였음`,
     at: (x, y) => `위치 ${x}, ${y}`,
     box: (x, y, width, height) => `영역 ${x}, ${y}, 너비 ${width}, 높이 ${height}`,
     none: '보낼 메모가 없습니다',

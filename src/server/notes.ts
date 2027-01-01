@@ -1,7 +1,7 @@
 // The notes on pictures and pages on their way to their bots. Each step is stored before it is taken, so that a restart knows
 // what left: a note leaves once, and when it can't be told whether it did, only the person sends it again.
 import { filesOf } from '../files.ts'
-import { claimText, fits, isNote, MAX_NOTE, wordsMark, wordsOf, type Note } from '../notes.ts'
+import { claimText, fits, isNote, isToldAlike, MAX_NOTE, wordsMark, wordsOf, type Note } from '../notes.ts'
 import { clean, phrase, withoutHidden, type RawShow } from '../detail.ts'
 import { t, type NotesStand } from '../i18n.ts'
 import { attachedAt } from '../pictures.ts'
@@ -37,7 +37,7 @@ export function notesTold(
             px(size.w),
             said(at),
             said(newer),
-            own.some(({ claim }) => claim && (claimText(claim) ?? claim.under))
+            own.some(({ claim }) => claim && (claimText(claim) ?? claim.under ?? claim.count))
           )
         : words.on(phrase(file.name), px(size.w), px(size.h), said(at), said(newer)),
       ...own.map((note) => {
@@ -45,7 +45,16 @@ export function notesTold(
         const where = w && h ? words.box(px(x), px(y), px(w), px(h)) : words.at(px(x), px(y))
         const { claim } = note
         const what = claim && claimText(claim)
-        const called = `${what ? words.claimed(what, claim!.path) : ''}${claim?.under ? words.under(claim.under) : ''}`
+        // what the page offers nothing to tell apart by, the bot would take for one and the same
+        const others = notes.filter(
+          (one) => one.file.id === file.id && claim && one.claim && isToldAlike(claim, one.claim)
+        )
+        const called = [
+          what ? words.claimed(what, claim!.path) : '',
+          claim?.under ? words.under(claim.under) : '',
+          claim?.count ? words.count(claim.count) : '',
+          others.length ? words.differs(others.map(({ number }) => number).join(', ')) : ''
+        ].join('')
         // indented, so that no line of a note reads as the next one
         return `${note.number}. ${where}${called}\n   ${linesOf(note.text).replace(/\n/g, '\n   ')}`
       })

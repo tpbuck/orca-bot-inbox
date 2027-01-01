@@ -63,7 +63,10 @@ export const placeText = ({ x, y, w, h }: Place): string =>
 const where = ({ file, place, claim }: DraftNote) => {
   const what = claim && claimText(claim)
   const called = what ? [`${t().marks.calls(what)}${claim!.path ? ` ["${claim!.path}"]` : ''}`] : []
-  const above = claim?.under ? [t().marks.under(claim.under)] : []
+  const above = [
+    ...(claim?.under ? [t().marks.under(claim.under)] : []),
+    ...(claim?.count ? [t().marks.numbered(claim.count)] : [])
+  ]
   return [file.name, ...(called.length || above.length ? [...above, ...called] : [placeText(place)])].join(', ')
 }
 /** What all of the notes have in common, or null. */

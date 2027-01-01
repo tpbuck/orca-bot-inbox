@@ -113,7 +113,8 @@ const marking = (
         async (on) => {
           await on.press('Open plan.html')
           const page = await loads(on, answers)
-          if (start) await press(on, buttonOf(on, 'Mark up') ? 'Mark up' : 'Mark up (1)')
+          const names = ['Mark up', ...[1, 2, 12].map((count) => `Mark up (${count})`)]
+          if (start) await press(on, names.find((name) => buttonOf(on, name)) ?? 'Mark up')
           await check(on, page)
         },
         {},
@@ -219,8 +220,7 @@ for (const width of WIDTHS)
         async (on, page) => {
           const stirs = async () => {
             page.line.postMessage({ stirred: true })
-            await on.settle(200)
-            await on.settle()
+            await on.settle(1_500)
           }
           await drag(on, [130, 140])
           await on.type('Wider', field(on))
@@ -246,8 +246,8 @@ for (const width of WIDTHS)
           await stirs()
           assert.deepEqual([isDashed(on, 1), isDashed(on, 2)], [true, true])
           const styles = inOpen(on, '.note-pin').map((one) => one.attributes.style ?? one.style.cssText!)
-          assert.match(styles[0]!, /--beside:0$/)
-          assert.match(styles[1]!, /--beside:1$/)
+          assert.match(styles[0]!, /--left:-33px;--top:-33px$/)
+          assert.match(styles[1]!, /--left:-57px;--top:-33px$/)
           await press(on, 'Note 1: Wider')
           assert.match(inOpen(on, '.note-other')[0]!.text, /The page shows something else here now/)
           await press(on, 'Done')
@@ -267,6 +267,153 @@ for (const width of WIDTHS)
       )()
     })
   )
+
+test(
+  'a mark on a thing that moves, or changes for a moment alone, stays as it is; once that rests elsewhere it is dashed',
+  inEnglish(async () => {
+    const { shown, answers } = comparison()
+    await marking(
+      async (on, page) => {
+        await drag(on, [130, 140])
+        await on.type('Wider', field(on))
+        await press(on, 'Done')
+        // it never rests: each time it is asked for it stands a little further
+        const moves = [3, 9, 15, 22, 9, 3, 31, 12]
+        for (const by of [...moves, ...moves]) {
+          shown.spot = `${20 + by},30,aa`
+          page.line.postMessage({ stirred: true })
+          await on.settle()
+          assert.ok(!isDashed(on, 1), String(by))
+        }
+        shown.spot = '20,30,aa'
+        page.line.postMessage({ stirred: true })
+        await on.settle(1_500)
+        // gone and there again
+        shown.under = 'Option B'
+        page.line.postMessage({ stirred: true })
+        await on.settle()
+        shown.under = 'Option A'
+        page.line.postMessage({ stirred: true })
+        for (let look = 0; look < 40; look++) {
+          await new Promise((next) => setTimeout(next, 5))
+          assert.ok(!isDashed(on, 1), `look ${look}`)
+        }
+        // told of once, it has moved for good
+        shown.spot = '60,30,aa'
+        page.line.postMessage({ stirred: true })
+        await on.settle(1_500)
+        assert.ok(isDashed(on, 1))
+        // and that is not asked for over and over
+        const asked = page.watched.length
+        await on.settle(3_000)
+        assert.ok(page.watched.length <= asked + 1, `asked ${page.watched.length - asked} times`)
+      },
+      { answers }
+    )()
+  })
+)
+
+for (const [x, y] of [
+  [20, 20],
+  [20, 290],
+  [200, 150],
+  [390, 290]
+] as const)
+  test(
+    `the numbers of twelve changed marks on one spot at ${x}, ${y} all stand in the page, each in a place of its own`,
+    inEnglish(async () => {
+      const { shown, answers } = comparison()
+      const ids = [...'abcdefghijkl']
+      await marking(
+        async (on, page) => {
+          shown.under = 'Option B'
+          page.line.postMessage({ stirred: true })
+          await on.settle(1_500)
+          const at = inOpen(on, '.note-pin').map((one) => {
+            const [, left, top] = /--left:(-?\d+)px;--top:(-?\d+)px/.exec(one.attributes.style ?? one.style.cssText!)!
+            return [x + Number(left), y + Number(top)] as const
+          })
+          assert.equal(new Set(at.map(String)).size, ids.length)
+          for (const [left, top] of at)
+            assert.ok(left >= 0 && top >= 0 && left + 22 <= 400 && top + 22 <= 300, String([left, top]))
+        },
+        {
+          answers,
+          stored: [
+            holds(
+              ...ids.map((id) =>
+                note(id, {
+                  place: { x, y },
+                  claim: {
+                    tag: 'div',
+                    text: 'Drag the divider',
+                    path: '#canvas > div',
+                    under: 'Option A',
+                    spot: '20,30,aa'
+                  }
+                })
+              )
+            )
+          ]
+        }
+      )()
+    })
+  )
+
+test(
+  'the number of a changed mark around all that is seen of a page stands in the page',
+  inEnglish(async () => {
+    const { shown, answers } = comparison()
+    await marking(
+      async (on, page) => {
+        await drag(on, [2, 2], [398, 298])
+        await on.type('All of it', field(on))
+        await press(on, 'Done')
+        shown.under = 'Option B'
+        page.line.postMessage({ stirred: true })
+        await on.settle(1_500)
+        assert.ok(isDashed(on, 1))
+        const one = inOpen(on, '.note-pin')[0]!
+        assert.match(one.attributes.style ?? one.style.cssText!, /--left:-2px;--top:-2px$/)
+      },
+      { answers }
+    )()
+  })
+)
+
+test(
+  'a number that came under the pointer by itself opens no note',
+  marking(
+    async (on) => {
+      const pressed = async (how: { slid?: boolean }) => {
+        const one = inOpen(on, '.note-pin')[1]!
+        one.send('pointerdown', { button: 0, pointerId: 1, clientX: 90, clientY: 90 })
+        await on.pressAt(one, how)
+      }
+      await on.rest(layer(on)!)
+      await pressed({ slid: true })
+      assert.ok(!field(on))
+      await pressed({})
+      assert.equal(words(open(on)!, '.note-box .mark-n')[0], '2')
+    },
+    { stored: [holds(note('a'), note('b', { place: { x: 90, y: 90 } }))] }
+  )
+)
+
+test(
+  'what the page counts at a place is shown with its note, on the page and in the list',
+  marking(
+    async (on) => {
+      await drag(on, [30, 40])
+      assert.ok(words(open(on)!, '.note-claim span').includes('the page shows "4 / 15"'))
+      await on.type('Green', field(on))
+      await on.settle(1_000)
+      await press(on, 'Close')
+      assert.match(words(on.root, '.notes .note-where')[0]!, /^plan\.html, the page shows "4 \/ 15", the page calls it/)
+    },
+    { answers: ({ id }, line) => id && line.postMessage({ id, ...CLAIM, count: '4 / 15' }) }
+  )
+)
 
 test(
   'a mark out of sight is not asked about, and one the page says nothing of stays as it was',

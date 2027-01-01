@@ -5,7 +5,7 @@
 import { html, useEffect, useLayoutEffect, useRef, useState } from '../vendor/preact.mjs'
 import { plainText } from '../detail'
 import { t } from '../i18n'
-import { claimText, isSameClaim, MAX_NOTE, type Note, type Place } from '../notes'
+import { claimText, isSameClaim, isSameThing, MAX_NOTE, type Claim, type Note, type Place } from '../notes'
 import type { Picture } from '../pictures'
 import { hasRoom, type DraftNote } from './draft-notes'
 import { LargeDialog } from './large-dialog'
@@ -55,8 +55,21 @@ const placeFrom = (a: Point, b: Point, scale: Point): Place =>
 const isElsewhere = ({ file, size }: DraftNote, { w }: Size) => !!file.page && Math.abs(size.w - w) > 1
 /** Places nearer to each other than this have their numbers side by side once they have changed. */
 const BESIDE_PX = 22
-/** The number of a mark that has changed stands this far out of its place, or on the other side of it at the edge. */
-const ROOM_PX = 46
+/** A number, and how far apart two of them stand; so many of them make a row. */
+const NUMBER_PX = 22
+const NEXT_PX = 24
+const IN_ROW = 5
+/** The number of a mark that has changed stands this far out of its place. */
+const OUT_PX = 11
+/** Where it starts in one direction: before the place, or after it where there is no room, and never out of the page. */
+function outOf(from: number, long: number, nth: number, room: number): number {
+  const [before, after] = [-OUT_PX - NUMBER_PX - nth * NEXT_PX, long + OUT_PX + nth * NEXT_PX]
+  const fits = (by: number) => from + by >= 0 && from + by + NUMBER_PX <= room
+  if (fits(before)) return before
+  if (fits(after)) return after
+  const isSeen = from + long >= 0 && from <= room
+  return isSeen ? within(from + before, room - NUMBER_PX) - from : before
+}
 /** So much of a mark stays in sight on a page that is narrower now. */
 const IN_SIGHT_PX = 12
 /** Where its mark is drawn: at the edge of the page, where its place would be out of sight on one narrower now. */
@@ -76,6 +89,11 @@ type OnPage = { view: PageView; line: PageLine; stirs: number }
 const STILL: Point = { x: 0, y: 0 }
 const NONE: ReadonlySet<string> = new Set()
 
+/** What the page says now counts once it has said so for this long: a thing that moves by itself never rests. */
+const LASTS_MS = 700
+/** Until then it is asked again this often. */
+const ASK_AGAIN_MS = 250
+
 /**
  * The notes at whose places the page says something else now than it did then: another picture was put there, or a box
  * inside it scrolled. A place that is out of sight, or of which the page says nothing, is as it was last.
@@ -83,8 +101,24 @@ const NONE: ReadonlySet<string> = new Set()
 function useChanged(notes: readonly DraftNote[], page: OnPage | null, own: Size): ReadonlySet<string> {
   const [changed, setChanged] = useState(NONE)
   const asked = useRef(0)
+  /** What the page says of a place since not long ago, and what makes that count. */
+  const turning = useRef(new Map<string, { now: Claim; counts: ReturnType<typeof setTimeout> }>()).current
+  const [again, setAgain] = useState(0)
   const told = notes.filter((note) => page && note.claim && !isElsewhere(note, own))
   const view = page?.view ?? { x: 0, y: 0 }
+  const stay = (id: string) => {
+    clearTimeout(turning.get(id)?.counts)
+    turning.delete(id)
+  }
+  /** As `changed`, for the answers and timers that come between two drawings. */
+  const isNow = useRef(NONE)
+  const set = (id: string, is: boolean) => {
+    if (isNow.current.has(id) === is) return
+    const now = new Set(isNow.current)
+    now[is ? 'add' : 'delete'](id)
+    setChanged((isNow.current = now))
+  }
+  useEffect(() => () => [...turning.keys()].forEach(stay), [])
   useEffect(() => {
     const seen = told.flatMap(({ id, claim, place }) => {
       const [x, y, w = 0, h = 0] = [place.x - view.x, place.y - view.y, place.w, place.h]
@@ -92,19 +126,29 @@ function useChanged(notes: readonly DraftNote[], page: OnPage | null, own: Size)
       return isSeen ? [{ id, claim: claim!, at: { x, y, w, h } }] : []
     })
     const ask = ++asked.current
+    for (const id of turning.keys()) if (!seen.some((one) => one.id === id)) stay(id)
     if (!seen.length) return
+    let next: ReturnType<typeof setTimeout> | undefined
     void page!.line.askAll(seen.map(({ at }) => at)).then((answers) => {
       if (ask !== asked.current) return
-      setChanged((before) => {
-        const now = new Set(before)
-        seen.forEach(({ id, claim }, at) => {
-          const answer = answers[at]
-          if (answer) now[isSameClaim(claim, answer) ? 'delete' : 'add'](id)
-        })
-        return now.size === before.size && [...now].every((id) => before.has(id)) ? before : now
+      seen.forEach(({ id, claim }, at) => {
+        const now = answers[at]
+        if (!now) return
+        if (isSameClaim(claim, now)) {
+          stay(id)
+          return set(id, false)
+        }
+        if (isNow.current.has(id)) return
+        const before = turning.get(id)?.now
+        // the same thing elsewhere is on its way for as long as it goes on; another thing may be any
+        if (before && (isSameThing(claim, now) ? isSameClaim(before, now) : !isSameThing(claim, before))) return
+        stay(id)
+        turning.set(id, { now, counts: setTimeout(() => (stay(id), set(id, true)), LASTS_MS) })
       })
+      if (turning.size) next = setTimeout(() => setAgain((times) => times + 1), ASK_AGAIN_MS)
     })
-  }, [page?.stirs, view.x, view.y, own.w, own.h, told.map(({ id, claim }) => `${id} ${claim!.spot}`).join()])
+    return () => clearTimeout(next)
+  }, [page?.stirs, again, view.x, view.y, own.w, own.h, told.map(({ id, claim }) => `${id} ${claim!.spot}`).join()])
   return changed
 }
 
@@ -322,13 +366,15 @@ export function MarkLayer({
       const isGone = standOf(note, here.sendings).is !== 'unsent'
       const isOther = changed.has(note.id) && !isElsewhere(note, own)
       const at = drawnAt(note, own)
-      const isInward = at.x - scroll.x < ROOM_PX || at.y - scroll.y < ROOM_PX
+      const nth = isOther ? beside(note) : 0
+      const out = `--left:${px(outOf(at.x - scroll.x, at.w ?? 0, nth % IN_ROW, own.w))}px;--top:${px(outOf(at.y - scroll.y, at.h ?? 0, Math.floor(nth / IN_ROW), own.h))}px`
       return html`<button
         key=${note.id}
-        class=${`note-pin${note.place.w === undefined ? '' : ' box'}${isOpen ? ' open' : ''}${isGone ? ' gone' : ''}${isElsewhere(note, own) ? ' elsewhere' : ''}${isOther ? ` changed${isInward ? ' inward' : ''}` : ''}`}
-        style=${`${style(at)}${isOther ? `;--beside:${beside(note)}` : ''}`}
+        class=${`note-pin${note.place.w === undefined ? '' : ' box'}${isOpen ? ' open' : ''}${isGone ? ' gone' : ''}${isElsewhere(note, own) ? ' elsewhere' : ''}${isOther ? ' changed' : ''}`}
+        style=${`${style(at)}${isOther ? `;${out}` : ''}`}
         aria-label=${number === null ? strings.empty : `${strings.note(number)}: ${note.text}`}
         aria-expanded=${isOpen}
+        data-aimed=${page ? `open ${note.id}` : undefined}
         title=${isOther ? `${note.text}\n${strings.changed}` : note.text}
         onFocus=${() => {
           // one that is scrolled away is reached by the keyboard all the same
@@ -455,9 +501,9 @@ function NoteBox({
       <b class=${`mark-n${fixed ? ' gone' : ''}`}>${number ?? '+'}</b><span>${placeText(note.place)}</span>
     </p>
     ${
-      what || claim?.under
+      what || claim?.under || claim?.count
         ? html`<p class="note-claim" title=${claim!.path}>
-            ${what ? html`<span>${strings.calls(what)}</span>` : null}${claim!.path ? html`<span class="muted">${claim!.path}</span>` : null}${claim!.under ? html`<span>${strings.under(claim!.under)}</span>` : null}
+            ${what ? html`<span>${strings.calls(what)}</span>` : null}${claim!.path ? html`<span class="muted">${claim!.path}</span>` : null}${claim!.under ? html`<span>${strings.under(claim!.under)}</span>` : null}${claim!.count ? html`<span>${strings.numbered(claim!.count)}</span>` : null}
           </p>`
         : null
     }

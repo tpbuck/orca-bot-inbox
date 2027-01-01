@@ -5,10 +5,11 @@
 export type Place = { x: number; y: number; w?: number; h?: number }
 
 /**
- * What a page says stands at a place: its words, which nobody has read. `under` is the heading or label above it.
+ * What a page says stands at a place: its words, which nobody has read. `under` is the heading or label above it,
+ * `count` which of several it is, such as "4 / 15".
  * `spot` is for the panel alone: where in that element the place is, and a mark of the picture there.
  */
-export type Claim = { tag: string; text: string; path: string; under?: string; spot?: string }
+export type Claim = { tag: string; text: string; path: string; under?: string; count?: string; spot?: string }
 
 export type Note = {
   id: string
@@ -67,6 +68,8 @@ const plain = (value: unknown, most: number): string => {
 const STEP = '[a-z][a-z0-9-]{0,30}(?::nth-of-type\\(\\d{1,4}\\))?'
 const PATH = new RegExp(`^(?:#[\\w-]{1,40}|${STEP})(?: > ${STEP}){0,6}$`)
 
+/** One of so many, with a word before it at most: no room for a sentence. */
+const COUNT = /^(?:\p{L}{1,12} )?\d{1,4} ?(?:\/|of|sur) ?\d{1,4}$/u
 /** How far the place is from the left and top of its element, and a mark of its picture. */
 const SPOT = /^(-?\d{1,7}),(-?\d{1,7})(?:,([0-9a-z]{1,24}))?$/
 /** They stand around all of a page: a place with nothing but one of them is an empty one. */
@@ -80,26 +83,35 @@ export function claimFrom(answer: unknown): Claim | null {
   const isEmpty = ALL.includes(tag)
   const path = plain(one?.path, MAX_PATH)
   const under = plain(one?.under, MAX_WORDS)
+  const count = plain(one?.count, MAX_WORDS)
   const spot = typeof one?.spot === 'string' && SPOT.test(one.spot) ? one.spot : ''
   return {
     tag,
     text: isEmpty ? '' : plain(one?.text, MAX_WORDS),
     path: !isEmpty && PATH.test(path) ? path : '',
     ...(under ? { under } : {}),
+    ...(COUNT.test(count) ? { count } : {}),
     ...(spot ? { spot } : {})
   }
 }
 const PARTS = ['tag', 'text', 'path', 'under'] as const
-/** Whether the same stands there, as far as the page says: a px or two are of its rounding. */
+const spotOf = ({ spot = '' }: Claim) => SPOT.exec(spot) ?? []
+/** Whether the same thing stands there, as far as the page says, wherever in it the place is. */
+export const isSameThing = (a: Claim, b: Claim): boolean =>
+  PARTS.every((part) => a[part] === b[part]) && spotOf(a)[3] === spotOf(b)[3]
+/** Whether it stands just as it did, too: a px or two are of its rounding. */
 export function isSameClaim(a: Claim, b: Claim): boolean {
-  const [[, x, y, look] = [], [, otherX, otherY, otherLook] = []] = [a, b].map(({ spot = '' }) => SPOT.exec(spot) ?? [])
-  const isNear = (one = '0', other = '0') => Math.abs(Number(one) - Number(other)) <= 2
-  return PARTS.every((part) => a[part] === b[part]) && look === otherLook && isNear(x, otherX) && isNear(y, otherY)
+  const [[, x = 0, y = 0], [, otherX = 0, otherY = 0]] = [spotOf(a), spotOf(b)]
+  const isNear = (one: string | number, other: string | number) => Math.abs(Number(one) - Number(other)) <= 2
+  return isSameThing(a, b) && isNear(x, otherX) && isNear(y, otherY)
 }
+/** Whether the page's words for two places are the same, though it had another picture there. */
+export const isToldAlike = (a: Claim, b: Claim): boolean =>
+  [...PARTS, 'count' as const].every((part) => a[part] === b[part]) && !isSameThing(a, b)
 /** It is as `claimFrom` gives it, whoever wrote it down. */
 const isClaim = (value: unknown): boolean => {
   const [one, clean] = [value as Partial<Claim> | null, claimFrom(value)]
-  return !!clean && ([...PARTS, 'spot'] as const).every((part) => one?.[part] === clean[part])
+  return !!clean && ([...PARTS, 'count', 'spot'] as const).every((part) => one?.[part] === clean[part])
 }
 /** The element with its words, all for one pair of quotes: its name can be any word too. Null for an empty place. */
 export const claimText = ({ tag, text }: Claim): string | null =>

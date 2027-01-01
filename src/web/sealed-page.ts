@@ -68,6 +68,24 @@ const TELLER = `(() => {
     }
     return { one, picture }
   }
+  // which of several is shown, such as "4 / 15": the count around the element, else the nearest one further out
+  const COUNT = /^(?:\\p{L}{1,12} )?\\d{1,4} ?(?:\\/|of|sur) ?\\d{1,4}$/u
+  const countAt = (one) => {
+    const texts = document.createTreeWalker(root, 4)
+    const counts = []
+    for (let read = 0, text; read < 20000 && (text = texts.nextNode()); read++) {
+      if (text.data.length > 40 || !/\\d/.test(text.data)) continue
+      for (let around = text.parentElement, up = 0; around && up < 2; around = around.parentElement, up++) {
+        if (around.childNodes.length > 7) break
+        if (COUNT.test(around.textContent.replace(/\\s+/g, ' ').trim()) && shows(around)) counts.push(around)
+      }
+    }
+    for (let around = one; around; around = around.parentElement) {
+      const count = counts.find((other) => around.contains(other))
+      if (count) return count.textContent.replace(/\\s+/g, ' ').trim()
+    }
+    return ''
+  }
   const say = ([x, y, w, h]) => {
     const { one, picture } = at(x, y, w, h)
     if (!one) return { tag: '' }
@@ -150,7 +168,9 @@ const TELLER = `(() => {
     if (data.by) return scrollBy({ left: data.by[0], top: data.by[1], behavior: 'instant' })
     if (data.to) return scrollTo({ left: data.to[0], top: data.to[1], behavior: 'instant' })
     if (data.all) return line.postMessage({ id: data.id, all: data.all.map(say) })
-    line.postMessage({ id: data.id, ...say(data.at) })
+    const [x, y, w, h] = data.at
+    const { one } = at(x, y, w, h)
+    line.postMessage({ id: data.id, ...say(data.at), count: one ? countAt(one) : '' })
   }
   // another picture, a box that scrolled, a menu that opened: the panel asks again what stands at its marks
   let stirring = 0
