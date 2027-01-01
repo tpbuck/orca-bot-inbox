@@ -8,9 +8,10 @@ import { claimText, MAX_NOTE, type Note, type Place } from '../notes'
 import type { Picture } from '../pictures'
 import type { NoteSending } from '../protocol'
 import { clock } from '../stall'
+import { keepsKeyboard } from './at-hand'
 import type { DraftNote } from './draft-notes'
 import { keepKeysQuiet } from './keyboard'
-import { onlyOnce, removes, restores } from './notes-keyboard'
+import { changes, onlyOnce, removes, restores } from './notes-keyboard'
 import { elsewhere, groupsOf, isSameQuestion, standOf, type NoteGroup } from './notes-state'
 import type { PicturesOf } from './pictures-view'
 import type { NotesState } from './stored-notes'
@@ -284,7 +285,7 @@ function NoteRow({
     here.onEdit(null)
     if (!note.text.trim()) here.onRemove([note.id])
   }
-  return html`<li ref=${row}>
+  return html`<li ref=${row} onMouseDown=${isOpen ? keepsKeyboard : undefined}>
     <b class=${`mark-n${fixed ? ' gone' : ''}`} aria-hidden="true">${number}</b>
     <span class="muted small note-where" title=${where(note)}>${where(note)}</span>
     ${
@@ -326,8 +327,14 @@ function NoteRow({
                 ? null
                 : html`<button
                     class="act"
+                    data-notes-do=${changes(note.id)}
                     aria-label=${strings.changeNote(number)}
-                    onClick=${() => (isOpen ? end() : openField(here, note.id))}
+                    onClick=${(event: MouseEvent) => {
+                      // the second press of a double one is on what the first put there
+                      if (event.detail > 1) return
+                      if (isOpen) end()
+                      else openField(here, note.id)
+                    }}
                   >
                     ${isOpen ? strings.done : strings.change}
                   </button>`

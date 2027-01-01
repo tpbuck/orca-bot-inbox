@@ -7,6 +7,7 @@ import { plainText } from '../detail'
 import { t } from '../i18n'
 import { claimText, isSameClaim, isSameThing, MAX_NOTE, type Claim, type Note, type Place } from '../notes'
 import type { Picture } from '../pictures'
+import { keepsKeyboard } from './at-hand'
 import { hasRoom, type DraftNote } from './draft-notes'
 import { LargeDialog } from './large-dialog'
 import { onlyOnce, removes } from './notes-keyboard'
@@ -416,13 +417,13 @@ export function MarkLayer({
   </div>`
 }
 
-/** A note on the picture was removed: the keyboard goes on with the next one, or with what can be done with the others. */
-function focusAfter(layer: HTMLElement, at: number): void {
+/** A note on the picture was removed: the keyboard goes on with the next one, or after a key with what can be done with the others. */
+function focusAfter(layer: HTMLElement, at: number, byKey: boolean): void {
   const pins = [...layer.querySelectorAll<HTMLElement>('button.note-pin')]
   const dialog = layer.closest('dialog, .open-file')
   const next =
     (at < 0 ? null : (pins[at] ?? pins.at(-1))) ??
-    dialog?.querySelector<HTMLElement>('[data-notes-do="send"]') ??
+    (byKey ? dialog?.querySelector<HTMLElement>('[data-notes-do="send"]') : null) ??
     (layer.matches('.on') ? layer : dialog?.querySelector<HTMLElement>('.mark-toggle'))
   next?.focus({ preventScroll: true })
 }
@@ -529,11 +530,11 @@ function NoteBox({
           : html`<button
               class="act"
               data-aimed=${removes(note.id)}
-              onClick=${() => {
+              onClick=${(event: MouseEvent) => {
                 const layer = box.current!.parentElement!
                 here.onRemove([note.id])
                 onClose()
-                setTimeout(() => focusAfter(layer, at))
+                setTimeout(() => focusAfter(layer, at, !event.detail))
               }}
             >
               ${strings.remove}
@@ -701,7 +702,8 @@ export function useMarking({
         aria-pressed=${isMarked}
         title=${strings.keysHint}
         disabled=${!isReady || (here.closed && !isMarked)}
-        onClick=${() => onMarking(!marking)}
+        onMouseDown=${keepsKeyboard}
+        onClick=${(event: MouseEvent) => event.detail > 1 || onMarking(!marking)}
       >
         ${isMarked ? strings.doneMarking : strings.markUp(unsent.length)}
       </button>`,

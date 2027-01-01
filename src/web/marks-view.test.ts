@@ -6,7 +6,7 @@ import type { BotItem, ItemDetail, NoteRequest } from '../protocol'
 import { MAX_NOTES } from '../notes'
 import type { DraftNote, StoredNotes } from './draft-notes'
 import type { MountedNode } from './mounted'
-import { ask, BOT, inEnglish, panel, part, pin, sent, TWO, words, type Panel, type World } from './whole-panel'
+import { ask, BOT, inEnglish, mouse, panel, part, pin, sent, TWO, words, type Panel, type World } from './whole-panel'
 
 const KEY = `notes ${BOT}#1`
 const note = (id: string, fields: Partial<DraftNote> = {}): DraftNote => ({
@@ -467,6 +467,39 @@ for (const name of ['Done', 'Remove'])
       assert.equal(pins(on).length, name === 'Done' ? 1 : 0)
     })
   )
+
+test(
+  'a double click on Mark up begins the marking and leaves the keyboard on the picture, one on Done marking ends it',
+  marking(
+    async (on) => {
+      const toggle = () => on.root.all('.mark-toggle')[0]!
+      for (const isOn of [true, false]) {
+        for (const count of [1, 2]) await mouse(on, toggle(), count)
+        assert.equal(layer(on).matches('.on'), isOn)
+        assert.ok(focused() === (isOn ? layer(on) : toggle()))
+      }
+    },
+    {},
+    false
+  )
+)
+
+test(
+  'the last mark removed with the mouse leaves the keyboard on the picture, not on Send for the notes on others',
+  marking(
+    async (on) => {
+      const other = () => on.root.all('dialog [data-notes-do="send"]')
+      await drag(on, [30, 40])
+      await on.type('Wider', field(on))
+      assert.equal(other().length, 1)
+      const button = on.root.all('.note-acts button').find((one) => one.text.trim() === 'Remove')!
+      await click(on, button, [60, 70])
+      await on.settle()
+      assert.ok(other().length === 1 && focused() === layer(on))
+    },
+    { stored: [[KEY, { notes: [note('a', { file: { id: 'p0', name: 'Old' } })], removed: {} }]] }
+  )
+)
 
 test(
   'only the left button marks, without Control, and a drag that leaves the picture ends at its edge',

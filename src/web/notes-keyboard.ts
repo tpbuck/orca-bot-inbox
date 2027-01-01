@@ -8,6 +8,7 @@ const DOES = 'data-notes-do'
 const OF = 'data-notes-of'
 export const removes = (id: string) => `remove ${id}`
 export const restores = (id: string) => `restore ${id}`
+export const changes = (id: string) => `change ${id}`
 
 const canTake = (one: Element) => one.isConnected && one.getAttribute('disabled') === null
 const nameOf = (one: Element | null | undefined) => one?.getAttribute(DOES) ?? null
@@ -23,7 +24,8 @@ const NEXT: Record<string, string[]> = {
   arrived: [],
   'remove all': ['restore all'],
   'restore all': ['remove all'],
-  part: ['undo', 'send', 'again']
+  // a field that closed by itself is no reason to send: on to the head of its part
+  part: ['undo']
 }
 
 /** Called as the panel is drawn: what the keyboard is on is looked up before, and where it goes after. */
@@ -62,7 +64,13 @@ export function useNotesKeyboard(): void {
         .find((one) => nameOf(one) === name && canTake(one))
     const [what, id] = had.does.split(' ') as [string, string | undefined]
     const wanted =
-      NEXT[had.does] ?? (what === 'restore' ? [removes(id!), ...had.notes, 'send'] : [...had.notes, 'send'])
+      NEXT[had.does] ??
+      // drawn anew as its field comes and goes
+      (what === 'change'
+        ? [had.does, 'undo']
+        : what === 'restore'
+          ? [removes(id!), ...had.notes, 'send']
+          : [...had.notes, 'send'])
     const next =
       wanted.map(find).find(Boolean) ??
       own[0] ??

@@ -549,6 +549,13 @@ export async function panel(
 export const pin = (number: number): ThreadChange => ({ do: 'pin', bot: BOT, number })
 export const inEnglish = (check: () => Promise<void>) => () => inLanguage('en', check)
 export const sent = (asked: Panel['asked']) => asked.filter((one) => one.name === 'item.answer').map((one) => one.input)
+/** A press of the mouse, which takes the keyboard to the button unless it is kept from that; `count` as the browser counts. */
+export async function mouse(on: Panel, element: MountedNode, count = 1): Promise<void> {
+  let isKept = false
+  element.send('mousedown', { detail: count, preventDefault: () => (isKept = true) })
+  if (!isKept) element.focus()
+  await on.pressAt(element, { slid: count > 1, count })
+}
 export const words = (root: MountedNode, match: string) =>
   root.all(match).map((one) => one.text.replace(/\s+/g, ' ').trim())
 /** The question boxes of the open card: where each stands, whether it is folded, and presses in the nth. */

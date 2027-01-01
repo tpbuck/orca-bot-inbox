@@ -10,6 +10,7 @@ import {
   ask,
   BOT,
   inEnglish,
+  mouse,
   panel,
   pickIn,
   pin,
@@ -593,6 +594,38 @@ test(
     await on.settle(1_000)
     assert.deepEqual(storedIds(on), ['b'])
     assert.ok(on.button('Remove note 2'), 'the other keeps its number')
+  })
+)
+
+const changing = ({ root }: Panel) => root.all('.notes textarea')[0]
+test(
+  'a double click on Change opens the field and leaves the keyboard in it, also where Done is narrower',
+  withNotes(async (on) => {
+    for (const under of [() => on.button('Change note 1')!, () => on.root.all('.notes li')[0]!]) {
+      await mouse(on, on.button('Change note 1')!)
+      await mouse(on, under(), 2)
+      assert.ok(changing(on) && focused() === changing(on), nameOf(focused()))
+      await mouse(on, on.button('Change note 1')!)
+      assert.ok(!changing(on), 'one press on Done closes it')
+    }
+    assert.deepEqual(presses(on), [])
+  })
+)
+
+test(
+  'the keyboard is on Change, never on Send, once Done closed the field, by one press or two',
+  withNotes(async (on) => {
+    for (const presses of [[1], [1, 2]]) {
+      await mouse(on, on.button('Change note 1')!)
+      for (const count of presses) await mouse(on, on.button('Change note 1')!, count)
+      assert.ok(!changing(on))
+      assert.equal(nameOf(focused()), 'Change note 1')
+    }
+    // the keyboard was still in the field as it went
+    await mouse(on, on.button('Change note 1')!)
+    changing(on)!.focus()
+    await on.pressAt(on.button('Change note 1')!)
+    assert.ok(focused().matches('.notes'), nameOf(focused()))
   })
 )
 

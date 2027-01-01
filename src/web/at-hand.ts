@@ -100,6 +100,11 @@ export function useAtHand(rows = 'li'): (act: () => void) => (event: MouseEvent)
   }
 }
 
+/** Keeps the keyboard where the first press of a double one took it: the second is the same press. */
+export const keepsKeyboard = (event: MouseEvent): void => {
+  if (event.detail > 1 && !(event.target as Element).matches('textarea')) event.preventDefault()
+}
+
 /**
  * A button for an aimed press alone: one that answers, or takes an answer back, one of several choices, or a row of the
  * list. Its attribute says which one it is, `ASKED` around it to what.
