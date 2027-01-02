@@ -331,14 +331,6 @@ export function Detail({
   }
   function undo(): void {
     onUndo()
-    if (sentHere || item.answeredAt !== null) {
-      // the answer sent before stands again; what was ticked and written to change it is back on the card
-      const ofOne = (answers ?? []).filter(({ question }) => !isSeveral(asks.find((ask) => asked(ask) === question)))
-      const back = { ...draft, held: {}, changed: [], typed: unsentWords(draft, ofOne, now)?.typed ?? {}, at: now }
-      return onDraft(begun(back) ? back : null)
-    }
-    // all answered, the last one reopens; sent early, the first left open does
-    save({ reopened: complete ? textAt(asks.length - 1) : null })
     setFocusNext('open')
   }
   const sentReply = (index: number) => sentHere?.answers.find((answer) => answer.question === textAt(index))?.reply
@@ -439,7 +431,12 @@ export function Detail({
     quick === 'pending'
       ? html`<p class="pending">
           <span>${leaves}</span>
-          <button class="answer" data-aimed="undo" onClick=${undo} aria-label=${strings.undoLabel(pendingLabel)}>
+          <button
+            class="answer take-back"
+            data-aimed="undo"
+            onClick=${undo}
+            aria-label=${strings.undoLabel(pendingLabel)}
+          >
             ${strings.undo}
           </button>
         </p>`
@@ -471,13 +468,7 @@ export function Detail({
                 ${sentHere ? html`<button class="small-button" data-aimed="keep" onClick=${() => onDraft(unsentWords(draft, held, now))}>${turn.keepAnswer}</button>` : null}
               </p>`
             : null
-  // said as the choice is pressed, as the boxes of several questions do
-  const ownStays = given && !inBoxes && !!answers && !!unsentWords(draft, answers, now)
-  const actions =
-    submit && !inBoxes
-      ? html`<div class="actions">${submit}</div>
-          ${ownStays ? html`<p class="muted small own-stays">${t().several.wordsStay}</p>` : null}`
-      : null
+  const actions = submit && !inBoxes ? html`<div class="actions">${submit}</div>` : null
   if (!detail)
     return html`<div class="detail">
       ${
@@ -532,10 +523,15 @@ export function Detail({
           ${t().merge.iMerged}
         </button>`
       : null
-  // where the answer stands without a field: those a choice was sent over, or that a merge came before
-  const besideSent = sentHere
-    ? asks.flatMap((ask) => (isSeveral(ask) ? [] : (draft.typed[asked(ask)]?.trim() ?? [])))
-    : []
+  // where the answer stands without a field: those a choice is sent over, from its press on and also when it did not
+  // leave, or that a merge came before
+  const standing = given ? answers : complete && openIndex === null && !replaced ? held : null
+  const besideGiven = standing && !inBoxes ? unsentWords(draft, standing, now) : null
+  const besideSent = besideGiven
+    ? Object.values(besideGiven.typed).map((one) => one.trim())
+    : sentHere
+      ? asks.flatMap((ask) => (isSeveral(ask) ? [] : (draft.typed[asked(ask)]?.trim() ?? [])))
+      : []
   const ownUnsent = (isMerged ? looseWords(draft, []) : besideSent).filter(Boolean).join('\n')
   const begunOn = inBoxes ? repliesIn(draft, asks) : held
   const replacedText = (isSentBefore ? turn.replacedSince : turn.replaced)(item.bot)

@@ -682,6 +682,7 @@ const en = {
   },
   /** What the bar over the threads says; `item` is a number and a title. */
   told: {
+    wordsStay: 'What you wrote stays in the card, not sent.',
     leaves: (reply: string, item: string) => `"${reply}" to ${item}, leaves in a few seconds`,
     takenBack: (reply: string, item: string) => `"${reply}" to ${item}, was taken back`,
     sent: (reply: string, item: string, bot: string) =>
@@ -1580,6 +1581,7 @@ const fr: Strings = {
     notSaved: "Focus n'a pas pu être modifié"
   },
   told: {
+    wordsStay: 'Ce que tu as écrit reste dans la carte, sans être envoyé.',
     leaves: (reply, item) => `« ${reply} » pour ${item}, part dans quelques secondes`,
     takenBack: (reply, item) => `« ${reply} » pour ${item}, n'est pas parti`,
     sent: (reply, item, bot) =>
@@ -2451,6 +2453,7 @@ const ko: Strings = {
     notSaved: '집중을 변경하지 못했습니다'
   },
   told: {
+    wordsStay: '직접 쓴 내용은 보내지 않고 카드에 남아 있습니다.',
     leaves: (reply, item) => `${item}: 「${reply}」 답변이 몇 초 뒤 전송됩니다.`,
     takenBack: (reply, item) => `${item}: 「${reply}」 답변을 보내지 않았습니다.`,
     sent: (reply, item, bot) =>

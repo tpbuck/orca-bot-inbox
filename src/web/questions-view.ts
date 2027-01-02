@@ -563,7 +563,7 @@ export function Questions({
             sending
               ? null
               : html`<button
-                  class="answer undo"
+                  class="answer take-back undo"
                   data-aimed="undo"
                   aria-label=${t().panel.undoLabel(leaving.map((one) => one.reply).join(', '))}
                   onClick=${atHand(onUndo)}

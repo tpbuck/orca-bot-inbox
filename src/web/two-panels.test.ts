@@ -593,20 +593,25 @@ test(
       [ask(1)],
       [],
       async (on) => {
-        const STAY = 'What you wrote is not sent: your choice is.'
+        const STAY =
+          'Your own words were not sent: “Only by the pond”. They move to the answer field of the next question.'
+        const KEPT = 'What you wrote stays in the card, not sent.'
         await on.type('Only by the pond')
         on.root.querySelector(`button.item[data-key="${BOT}#1"]`)!.press()
         await on.settle()
         await on.press('Reply Yes to Garden Builder')
-        assert.ok(on.root.text.includes(STAY), 'also from its row')
+        assert.ok(on.root.text.includes(KEPT), 'also from its row')
         await on.press('Undo sending Yes')
         await openIn(on, on.root)
         await on.press('Yes')
-        assert.deepEqual(words(on.root, '.own-stays'), [STAY])
+        assert.ok(on.root.text.includes(KEPT), 'over the folded card')
+        await openIn(on, on.root)
+        assert.deepEqual(words(on.root, '.own-unsent'), [STAY])
         await on.press('Undo sending Yes')
-        assert.deepEqual(words(on.root, '.own-stays'), [])
+        assert.deepEqual(words(on.root, '.own-unsent'), [])
         await on.press('Use this answer')
-        assert.deepEqual(words(on.root, '.own-stays'), [], 'sent, they don’t stay')
+        await openIn(on, on.root)
+        assert.deepEqual(words(on.root, '.own-unsent'), [], 'sent, they don’t stay')
       },
       {},
       {},

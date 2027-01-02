@@ -28,6 +28,7 @@ export const NOW = Date.now()
 /** The panel's timers run this much faster, so no test waits out the seconds an answer can be undone. */
 export const FASTER = 10
 export const wait = globalThis.setTimeout
+const stop = globalThis.clearTimeout
 export const BOT = 'Garden Builder'
 export const ask = (number: number, fields: Partial<BotItem> = {}) =>
   item({
@@ -89,8 +90,11 @@ export type Panel = {
   rest: (element: MountedNode) => Promise<void>
   /** The item's bot is done with it, and says so. */
   finish: (number: number) => Promise<void>
-  /** A press of the pointer there, which moved there first unless what is there slid under it. */
-  pressAt: (element: MountedNode, how?: { slid?: boolean; count?: number }) => Promise<void>
+  /** A press of the pointer there, which moved there first by that many px unless what is there slid under it. */
+  pressAt: (
+    element: MountedNode,
+    how?: { slid?: boolean; count?: number; by?: number; finger?: boolean }
+  ) => Promise<void>
 }
 export type World = {
   width?: number
@@ -251,7 +255,6 @@ export async function panel(
   const ticks = new Set<() => void>()
   const root = new MountedNode('root')
   const timers = new Set<ReturnType<typeof setTimeout>>()
-  const slow = new Set<ReturnType<typeof setTimeout>>()
   const drawing = new Set<ReturnType<typeof setTimeout>>()
   const answerTo = (name: string, input: unknown, timeoutMs?: number): unknown => {
     asked.push({ name, input, ...(timeoutMs === undefined ? {} : { timeoutMs }) })
@@ -411,10 +414,10 @@ export async function panel(
     setTimeout: (run: () => void, ms = 0) => {
       const timer = wait(() => (drawing.delete(timer), run()), ms / FASTER)
       timers.add(timer)
-      if (ms >= 1_000) slow.add(timer)
       if (ms <= 100) drawing.add(timer)
       return timer
     },
+    clearTimeout: (timer: ReturnType<typeof setTimeout>) => (drawing.delete(timer), stop(timer)),
     // the panel reads the board again every few minutes, which no test waits for; its clock runs by `pass`
     setInterval: (run: () => void, ms: number) => (ms <= 60_000 && ticks.add(run), run),
     clearInterval: (run: () => void) => void ticks.delete(run),
@@ -492,7 +495,7 @@ export async function panel(
       },
       key: async (key, on = document.activeElement as unknown as MountedNode, repeat = false) => {
         const fields = { key, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, repeat }
-        const event = { ...fields, target: on, defaultPrevented: false, preventDefault: () => {} }
+        const event = { ...fields, type: 'keydown', target: on, defaultPrevented: false, preventDefault: () => {} }
         event.preventDefault = () => void (event.defaultPrevented = true)
         // what listens on the window hears it first, and can keep it from all others
         let kept = false
@@ -590,26 +593,31 @@ export async function panel(
         }))
         await tell('board.changed', null)
       },
-      pressAt: async (element, { slid = false, count = 1 } = {}) => {
+      pressAt: async (element, { slid = false, count = 1, by = 50, finger = false } = {}) => {
         Object.assign(document, { elementFromPoint: () => element })
-        if (!slid) pointer.clientX += 50
-        if (!slid) await tell('document pointermove', { ...pointer, target: element })
-        heard.get('document pointerdown')?.forEach((hear) => hear({ ...pointer, target: element } as never))
+        if (!slid) pointer.clientX += by
+        const at = { ...pointer, target: element, ...(finger ? { pointerType: 'touch' } : {}) }
+        // a finger comes down without having moved there
+        if (!slid && !finger) await tell('document pointermove', at)
+        heard.get('document pointerdown')?.forEach((hear) => hear(at as never))
         // what listens to the document hears the press before the element, and can keep it from it
         let kept = false
         const stop = { preventDefault: () => {}, stopPropagation: () => (kept = true) }
-        hearingIn('document click', element).forEach((hear) =>
-          hear({ ...pointer, detail: count, target: element, ...stop } as never)
-        )
+        hearingIn('document click', element).forEach((hear) => hear({ ...at, detail: count, ...stop } as never))
         if (!kept) element.send('click', { detail: count })
         await settle()
       }
     })
     assert.deepEqual(host.refusals, [], 'Orca takes all the panel sends')
   } finally {
-    // an answer still on its way must not reach the next panel; what draws is left to end
-    slow.forEach((timer) => clearTimeout(timer))
     for (const one of [page, ...others]) render(null as never, one as unknown as HTMLElement)
+    // an answer still on its way must not reach the next panel; what draws ends while its page is there
+    const stopAnswers = () => timers.forEach((timer) => drawing.has(timer) || stop(timer))
+    do {
+      stopAnswers()
+      await new Promise((done) => wait(done))
+    } while (drawing.size)
+    stopAnswers()
     Date.now = realNow
     for (const [name, was] of own)
       if (was) Object.defineProperty(globalThis, name, was)
@@ -736,3 +744,19 @@ export const toMerge = (number: number, fields: Partial<BotItem> = {}) => {
     }
   }
 }
+
+/** Four items that ask, and one of them open: what stands in its card, and the rows around it. */
+export const four = () => [1, 2, 3, 4].map((number) => ask(number))
+export const isOpen = ({ root }: Panel) => root.all('li.expanded').length > 0
+export const openRow = ({ root }: Panel) => root.all('li.expanded button.item')[0]?.attributes['data-key'] ?? null
+export const rowOf = ({ root }: Panel, number: number) =>
+  root.querySelector(`button.item[data-key="${BOT}#${number}"]`)!
+export const undos = ({ root }: Panel) => root.all('button.row-undo')
+export const replyIn = ({ root }: Panel, label: string) =>
+  root.all('li.expanded button.reply').find((one) => one.all('.label')[0]?.text === label)!
+export const opened = (
+  check: (here: Panel) => Promise<void>,
+  world: World = {},
+  items: BotItem[] = four(),
+  pinned = false
+) => inEnglish(() => panel(items, pinned ? [pin(1)] : [], check, {}, {}, { opened: 1, ...world }))

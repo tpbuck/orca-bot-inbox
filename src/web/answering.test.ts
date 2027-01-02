@@ -1,17 +1,27 @@
 import { assert, test } from 'orca/testing'
-import { afterAnswer } from './answering'
+import { afterAnswer, foldsOnAnswer } from './answering'
 
-test('a sent answer reads the board again when its card was open, so the list goes back to its rows', () => {
-  assert.deepEqual(afterAnswer('Cofounder#7', 'Cofounder#7'), { readBoard: true })
+test('an answer given on a card folds that card, and no other', () => {
+  assert.equal(foldsOnAnswer('Cofounder#7', 'Cofounder#7'), true)
+  assert.equal(foldsOnAnswer('Cofounder#9', 'Cofounder#7'), false)
+  assert.equal(foldsOnAnswer(null, 'Cofounder#7'), false)
+})
+
+test('an answer given on a card reads the board again once it left, also when the card is open again', () => {
+  assert.deepEqual(afterAnswer(null, 'Cofounder#7', true), { readBoard: true })
+  assert.deepEqual(afterAnswer('Cofounder#7', 'Cofounder#7', true), { readBoard: true })
+  assert.deepEqual(afterAnswer('Cofounder#7', 'Cofounder#7', false), { readBoard: true })
+  assert.deepEqual(afterAnswer('Cofounder#9', 'Cofounder#7', true), { readBoard: false }, 'not over another card')
 })
 
 test('one sent from a folded row leaves the list and the card open elsewhere as they are', () => {
-  assert.deepEqual(afterAnswer('Cofounder#9', 'Cofounder#7'), { readBoard: false })
-  assert.deepEqual(afterAnswer(null, 'Cofounder#7'), { readBoard: false })
+  assert.deepEqual(afterAnswer('Cofounder#9', 'Cofounder#7', false), { readBoard: false })
+  assert.deepEqual(afterAnswer(null, 'Cofounder#7', false), { readBoard: false })
 })
 
 test('an answer sent on one computer leaves the card of the same number on the other open', () => {
-  assert.deepEqual(afterAnswer('Greenhouse#7', 'Cofounder#7'), { readBoard: false })
+  assert.equal(foldsOnAnswer('Greenhouse#7', 'Cofounder#7'), false)
+  assert.deepEqual(afterAnswer('Greenhouse#7', 'Cofounder#7', true), { readBoard: false })
 })
 
 test('a sent answer is announced as staying in the list until its bot reads it', async () => {
