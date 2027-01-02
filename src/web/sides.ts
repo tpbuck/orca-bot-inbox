@@ -1,7 +1,7 @@
 // What scrolls. Under 1,000 px the page does. From there the page stands still: the left side, with the threads and the
 // list, and the details of the open item beside it each scroll by themselves, and the end of one never moves the other.
 import { useEffect } from '../vendor/preact.mjs'
-import { isTypedIn } from './keys'
+import { isTypedIn, openCard } from './keys'
 import { lineTo, MAX_PX } from './page-line'
 
 /** The left side, where it has a scroll of its own. */
@@ -22,6 +22,29 @@ export const scrollerTop = (): number => leftSide()?.getBoundingClientRect().top
 /** Where what can be seen of the threads and the list begins: under the header, or at the top of their side. */
 export const listViewTop = (): number =>
   (leftSide() ? scrollerTop() : document.querySelector('.header')?.getBoundingClientRect().bottom) ?? 0
+
+/** What scrolls by itself, with the column in it that is held where it is on screen (steady.ts). */
+export type Side = {
+  scroller: () => HTMLElement
+  column: () => HTMLElement | null
+  /** Where on the screen it begins, and where what can be seen of it does. */
+  top: () => number
+  viewTop: () => number
+  /** Whether it is that which scrolled. */
+  isScroll: (event: Event) => boolean
+  /** The open card, where it is drawn in there. */
+  card: () => HTMLElement | null
+}
+const inColumn = (column: HTMLElement | null, card: HTMLElement | null) => (column?.contains(card) ? card : null)
+const listColumn = () => document.querySelector<HTMLElement>('.left')
+export const LIST: Side = {
+  scroller: listScroller,
+  column: listColumn,
+  top: scrollerTop,
+  viewTop: listViewTop,
+  isScroll: isListScroll,
+  card: () => inColumn(listColumn(), openCard())
+}
 
 /** An arrow scrolls this far, and a page this much of what is seen, as in the browser. */
 const LINE_PX = 40
