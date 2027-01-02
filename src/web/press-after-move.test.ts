@@ -69,15 +69,16 @@ const move = (on: Panel, to: Point) => {
   void on.fire('document pointermove', { ...to, target: at(on, to) })
 }
 const down = (on: Panel, to: Point) => void on.fire('document pointerdown', { ...to, target: at(on, to) })
-const up = async (on: Panel, to: Point) => {
+const up = async (on: Panel, to: Point, count = 1) => {
   const target = at(on, to)
   let kept = false
   const stop = { preventDefault: () => {}, stopPropagation: () => (kept = true) }
-  void on.fire('document click', { ...to, detail: 1, target, ...stop })
-  if (!kept) target.send('click', { detail: 1 })
+  void on.fire('document click', { ...to, detail: count, target, ...stop })
+  if (!kept) target.send('click', { detail: count })
   await on.settle()
 }
-const press = (on: Panel, to: Point) => (down(on, to), up(on, to))
+/** `count` as the browser counts the presses of a double one. */
+const press = (on: Panel, to: Point, count = 1) => (down(on, to), up(on, to, count))
 
 const act = (on: Panel, number: number, name: string) =>
   name === 'row' ? rowOf(on, number) : rowOf(on, number).parentNode!.all('.line-acts button').find(ACTS[name]!)!
@@ -226,20 +227,56 @@ for (const by of ['the page itself', 'the person'])
     )
   )
 
+for (const name of ['clock', 'pin'])
+  test(
+    `after the ${name} of a row the one of the next row waits 0.6 s, then the first press of a hand that moved acts`,
+    listed(async (on) => {
+      const aim = middle(act(on, 2, name))
+      move(on, aim)
+      await press(on, aim)
+      const next = { ...aim, clientX: aim.clientX + 7 }
+      assert.ok(at(on, next) === act(on, 3, name), 'the next row is there')
+      await on.settle(A_MOMENT)
+      move(on, next)
+      await press(on, next)
+      assert.deepEqual([done(on), marked(on).length], [[2, 3], 0])
+      // the third row slides there: a press at once may be the second one of the press before
+      const again = { ...aim, clientX: aim.clientX - 2 }
+      move(on, again)
+      await press(on, again)
+      assert.deepEqual([done(on), marked(on).length], [[2, 3], 1])
+    })
+  )
+
 test(
-  'a row that the person’s own snooze brought there is not snoozed by a press beside the first',
+  'a press 20 px beside where the pointer was as a bot moved the rows is refused once, and the next one acts',
+  listed(async (on) => {
+    const aim = middle(act(on, 2, 'clock'))
+    move(on, { ...aim, clientX: aim.clientX - 20 })
+    await on.change(more())
+    await on.settle(A_MOMENT)
+    move(on, aim)
+    await press(on, aim)
+    assert.deepEqual([done(on), marked(on).length], [[], 1])
+    await press(on, aim, 2)
+    assert.deepEqual([done(on), marked(on).length], [[], 1], 'the second of a double press is the same press')
+    move(on, { ...aim, clientX: aim.clientX + 5 })
+    await press(on, aim)
+    assert.deepEqual([done(on).length, marked(on).length], [1, 0])
+  })
+)
+
+test(
+  'a hand that did not move since its snooze is shown each time that the next row took no press',
   listed(async (on) => {
     const aim = middle(act(on, 2, 'clock'))
     move(on, aim)
     await press(on, aim)
-    await on.settle(A_MOMENT)
-    assert.deepEqual(done(on), [2])
-    const beside = { ...aim, clientX: aim.clientX + 12 }
-    assert.ok(at(on, beside).matches('.line-acts button'), 'the clock of another row is there')
-    move(on, beside)
-    await press(on, beside)
-    await on.settle(LEAVES)
-    assert.deepEqual(done(on), [2])
+    for (const _ of [1, 2]) {
+      await on.settle(A_MOMENT)
+      await press(on, aim)
+      assert.deepEqual([done(on), marked(on).length], [[2], 1])
+    }
   })
 )
 
@@ -265,11 +302,9 @@ for (const late of [200, A_MOMENT, 3_000])
         assert.ok(at(on, beside).matches('.send'), 'the tick of another row is there')
         move(on, beside)
         await press(on, beside)
-        await on.settle(LEAVES)
-        assert.deepEqual(answered(on), [])
-        // once the pointer went away and came back it is aimed
-        move(on, { clientX: 20, clientY: 9_000 })
-        move(on, beside)
+        assert.deepEqual([answered(on), marked(on).length], [[], 1])
+        // the line was there to see: this one is for the row
+        if (late < A_MOMENT) await on.settle(A_MOMENT)
         await press(on, beside)
         await on.settle(LEAVES)
         assert.equal(answered(on).length, 1)
