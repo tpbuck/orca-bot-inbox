@@ -57,6 +57,7 @@ import { useAimedPresses, useAtHand, useOnePress, useReadFirst, useSettledKeys }
 import { listViewTop, useSideKeys } from './sides'
 import { useSteadyCards } from './steady'
 import { useCutLabels } from './cut-labels'
+import { takenBack } from './kept-drafts'
 import { useDrafts } from './use-drafts'
 import { cut, KEPT, named, ToldBar, type Undo } from './told-view'
 import {
@@ -942,7 +943,8 @@ export function App() {
     else tell(key, t().told.takenBack(cut(repliesOf(quick[key]?.answers ?? [])), cut(item.title)))
     const was = before.current.get(key)
     before.current.delete(key)
-    if (was?.draft !== undefined) setDraft(item, was.draft)
+    const { question = null, answers = [] } = quick[key] ?? {}
+    if (was?.draft !== undefined) changeDraft(item, (now) => takenBack(was.draft!, now, question, answers))
     setQuick((all) => {
       const { [key]: _, ...others } = all
       return was?.quick ? { ...others, [key]: was.quick } : others

@@ -978,3 +978,24 @@ test(
     assert.ok(!parts(on)[0]!.includes('on the earlier version'), 'the card still asks what the note is on')
   })
 )
+
+test(
+  'a note written while the answer leaves stays with those before it when the answer is taken back',
+  inEnglish(() => {
+    const later = note('c', { changed: Date.now() + 60_000 })
+    return withNotes(async (on) => {
+      await on.type('Half')
+      await on.press('No')
+      const key = `notes ${keyOf(1)}`
+      // written in another panel
+      on.stored.set(key, { notes: [note('a'), note('b'), later], removed: {} })
+      await on.fire('storage', { key })
+      await on.settle(200)
+      await on.press('Undo sending No')
+      assert.deepEqual(words(on.root, '.notes .note-text'), ['Words a', 'Words b', 'Words c'])
+      assert.equal(on.root.all('.own')[0]!.attributes.value, 'Half')
+      await on.settle(LEAVES)
+      assert.deepEqual([sent(on.asked), presses(on)], [[], []])
+    })()
+  })
+)

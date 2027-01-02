@@ -13,6 +13,7 @@ import {
   isVersion,
   STORED_BYTES,
   within,
+  type Answer,
   type Draft,
   type Drafts,
   type Version
@@ -132,6 +133,25 @@ function ofBoth(one: Draft, two: Draft, common: Draft | undefined): Draft {
     ...(unused.length ? { unused } : {}),
     by: versionOfAll(versionOf(one), versionOf(two))
   }
+}
+
+/**
+ * The draft once those `answers` to the `question` are taken back: the one `before` them, unless the person went on to
+ * what the bot asks since. Then what they picked and typed there stays, with the words of `before` as above.
+ */
+export function takenBack(
+  before: Draft | null,
+  now: Draft | undefined,
+  question: string | null,
+  answers: readonly Answer[]
+): Draft | null {
+  if (!now || now.question === question) return before
+  const isBack = (name: string, reply: string) =>
+    before?.held[name] !== reply && answers.some((one) => one.question === name && one.reply === reply)
+  const held = Object.fromEntries(Object.entries(now.held).filter(([name, reply]) => !isBack(name, reply)))
+  const since = { ...now, held }
+  if (!begun(since)) return before
+  return before ? ofBoth(before, since, undefined) : since
 }
 
 /**
