@@ -14,6 +14,8 @@ export const itemAround = (on: Element | null): HTMLElement | null => on?.closes
 /** The item that a row, or the open card, is about. */
 export const keyOf = (around: Element | null): string | null =>
   (around?.matches(AT_RIGHT) ? around : around?.querySelector(ROW))?.getAttribute('data-key') ?? null
+/** The item that is open at the right, apart from its row. */
+export const keyAtRight = (): string | null => keyOf(document.querySelector(AT_RIGHT))
 /** The row of that item, where it is drawn. */
 const rowOfItem = (key: string | null): HTMLButtonElement | null =>
   key === null ? null : document.querySelector<HTMLButtonElement>(`${ROW}[data-key="${CSS.escape(key)}"]`)

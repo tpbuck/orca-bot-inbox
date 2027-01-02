@@ -48,10 +48,11 @@ import { useNotes } from './use-notes'
 import { useNotesKeyboard } from './notes-keyboard'
 import { Icon } from './icon'
 import { followBoard } from './live-updates'
+import type { BoxFolds } from './questions-view'
 import { readNotice } from './read-notice'
 import { isFresh as isFreshAsk, markSeen as markRead, seenFrom, type Seen } from './seen'
 import { answerField, isInField, useKeyboard } from './keyboard'
-import { isTypedIn, itemAround, keyOf, keyRows } from './keys'
+import { isTypedIn, itemAround, keyOf, keyRows, openCard } from './keys'
 import { newerOf, stillIn, type OpenFile } from './files-view'
 import { useAimedPresses, useAtHand, useOnePress, useReadFirst, useSettledKeys } from './at-hand'
 import { listViewTop, useSideKeys } from './sides'
@@ -140,6 +141,7 @@ type CardProps = {
   onAnswer: (answers: Answer[], question: string | null) => void
   onUndo: () => void
   onFold: () => void
+  boxFolds: BoxFolds | undefined
   draft: Draft | undefined
   /** What was written or picked last is not stored. */
   unsaved: boolean
@@ -264,6 +266,7 @@ type RowActions = {
   onAnswer: (item: BotItem, answers: Answer[], question: string | null) => void
   onUndo: (item: BotItem) => void
   onFold: () => void
+  boxFolds: BoxFolds | undefined
   isOpen: (item: BotItem) => boolean
   /** The open item stands at the right, apart from its row. */
   apart: boolean
@@ -315,6 +318,7 @@ const cardProps = (item: BotItem, board: Board, actions: RowActions): CardProps 
   onAnswer: (answers, question) => actions.onAnswer(item, answers, question),
   onUndo: () => actions.onUndo(item),
   onFold: actions.onFold,
+  boxFolds: actions.boxFolds,
   draft: actions.draft(item),
   unsaved: actions.draftsUnsaved,
   onDraft: (draft) => actions.onDraft(item, draft),
@@ -413,7 +417,7 @@ function keyboardIn(item: BotItem): InCard | null {
   return { by, name: on.getAttribute(by)!, asked: askedAround(on), caret }
 }
 function findIn(item: BotItem, { by, name, asked, caret }: InCard): HTMLElement | null {
-  const card = rowButton(item)?.closest('li')
+  const card = keyOf(openCard()) === itemKey(item) ? openCard() : null
   const found = [...(card?.querySelectorAll<HTMLElement>(`[${by}]`) ?? [])].find(
     (one) => one.getAttribute(by) === name && askedAround(one) === asked
   )
@@ -644,6 +648,9 @@ export function App() {
   const lastState = useRef<DetailState | undefined>(undefined)
   if (openKey !== null) lastState.current = details[openKey] ?? lastState.current
   const scrolled = useRef(new Map<ItemKey, number>())
+  /** Which question boxes of each item at the right were folded as it left: only Undo brings them back so. */
+  const boxFolds = useRef<BoxFolds>(new Map())
+  if (!wide) boxFolds.current.clear()
   /** Why the open item was not set aside, and the question that was for: with another one it is over. */
   const [openNote, setOpenNote] = useState<{ key: ItemKey; about: string | null; text: string } | null>(null)
   /** That a chat could not be opened, and the question its item asked then: with another one it is over. */
@@ -853,7 +860,7 @@ export function App() {
     stopAnswering(item)
     keptDrafts.leaves(key, Date.now() + UNDO_MS + LATE_MS)
     if (!threadOf(key)) spots.current.set(key, (isOpen(item) ? place.spot : null) ?? held.get(key) ?? spotOf(item))
-    const folds = foldsOnAnswer(openKey, key, room)
+    const folds = foldsOnAnswer(openKey, key)
     before.current.set(key, {
       // what is picked and typed to several questions stays on the card as they are sent, and goes on there
       ...(isOpen(item) && asksNow(item).length < 2 ? { draft: drafts[key] ?? null } : {}),
@@ -874,7 +881,8 @@ export function App() {
     if (folds) {
       fold(key)
       // a row is not its Undo: the key that answered may be pressed once more
-      focusSoon(() => intoView(rowButton(item)), keyboard.afterPress(), 0)
+      // apart from it the list stays where it was scrolled: the header has the Undo of a row out of sight
+      focusSoon(() => (wide ? rowButton(item) : intoView(rowButton(item))), keyboard.afterPress(), 0)
     }
     return true
   }
@@ -1044,6 +1052,7 @@ export function App() {
   async function showItem(item: BotItem): Promise<void> {
     const key = itemKey(item)
     delete readFor.current[key]
+    boxFolds.current.delete(key)
     pressed.current = key
     const spot = threadOf(key) ? null : (held.get(key) ?? spotOf(item))
     setPlace((all) => opened(all, key, spot))
@@ -1293,16 +1302,13 @@ export function App() {
       goOnLater(item)
       changeDraft(item, (draft) => (draft ? afterMerge(draft, Date.now()) : null))
       if (latest.current.openKey !== itemKey(item)) return
-      if (latest.current.wide) {
-        // it stays, and takes no other answer until the board shows this one
-        const isAnswer = (is: boolean) => setMergeAnswers((all) => ({ ...all, [itemKey(item)]: is }))
-        isAnswer(true)
-        return void refresh().finally(() => isAnswer(false))
-      }
+      const isAnswer = (is: boolean) => setMergeAnswers((all) => ({ ...all, [itemKey(item)]: is }))
+      // opened again at the right, it takes no other answer until the board shows this one
+      if (latest.current.wide) isAnswer(true)
       const isDrawn = foldsMerged()
       fold(itemKey(item))
       isDrawn()
-      void refresh()
+      void refresh().finally(() => isAnswer(false))
     } finally {
       mergingNow.current.delete(key)
     }
@@ -1961,6 +1967,7 @@ export function App() {
     onUndo: undoQuick,
     // the page is held by what is drawn with the whole panel (steady.ts)
     onFold: () => tick((count) => count + 1),
+    boxFolds: wide ? boxFolds.current : undefined,
     onToggle: pressRow,
     onOpenChat: openChat,
     onSnooze: snooze,
@@ -2082,13 +2089,16 @@ export function App() {
     filterBy(NO_FILTER)
     focusSoon(() => document.querySelector<HTMLElement>('.items-list .chip'))
   }
-  /** What was just done, less what an open card says itself, with the Undo of an answer whose row is not in sight. */
+  /**
+   * What was just done, less what an open card says itself, with the Undo of an answer: in a wide panel always, where
+   * its row may be scrolled out of sight, else where that is not drawn.
+   */
   const toldNow = told.flatMap(({ id, text, undo, onCard }) => {
     const item = live!.items.find((one) => itemKey(one) === id)
     const state = item && quickOf(item)
     if (item && ((state && state !== 'sent') || onCard) && inSight(item)) return []
     const reply =
-      item && state === 'pending' && (isOpen(item) || !rowInSight(item))
+      item && state === 'pending' && (wide || isOpen(item) || !rowInSight(item))
         ? repliesOf(quick[id as ItemKey]!.answers)
         : null
     const takeBack = item && reply !== null ? { label: strings.undoLabel(reply), act: () => undoQuick(item) } : undo

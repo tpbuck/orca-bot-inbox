@@ -38,7 +38,7 @@ import { Icon } from './icon'
 import { answerField } from './keyboard'
 import { hasKeys, inView, isTypedIn } from './keys'
 import { NotesBeside, NotesUnder, type NotesHere } from './notes-view'
-import { MAX_REPLIES, Questions, shownReplies } from './questions-view'
+import { MAX_REPLIES, Questions, shownReplies, type BoxFolds } from './questions-view'
 import { InlineOrTable, LinkedText } from './markdown-view'
 import { asksOnlyToMerge, isMerging, MergeButtons, NotReadyLines, type MergeEntry, type MergeStep } from './merge-view'
 import { NamePill, SentReplies, YouSaid } from './meta-view'
@@ -176,6 +176,7 @@ export function Detail({
   onAnswer,
   onUndo,
   onFold,
+  boxFolds,
   evidence,
   snoozedHere = false,
   onSnooze,
@@ -207,6 +208,8 @@ export function Detail({
   onUndo: () => void
   /** Something on the card is about to fold or open. */
   onFold: () => void
+  /** Which boxes of several questions are folded, by item, where Undo brings the card back as it was. */
+  boxFolds?: BoxFolds
   evidence: EvidenceHere
   /** Set aside from this panel, which can bring it back. */
   snoozedHere?: boolean
@@ -286,12 +289,6 @@ export function Detail({
     target?.focus()
     setFocusNext(null)
   })
-  const toUndo = () => {
-    // at the right a digit answers from the row, or from the text, and the keyboard goes on from there
-    const on = document.activeElement
-    const isElsewhere = on && on !== document.body && !rootRef.current?.contains(on)
-    if (!evidence.beside || !isElsewhere) setFocusNext('undo')
-  }
   /** The bot's new questions in the place of the ones begun, with the answers that still fit. */
   const goOn = (from: Draft) => {
     onDraft(carried(from, detail!.questionId, detail!.decisions, Date.now()))
@@ -305,7 +302,7 @@ export function Detail({
     // what the bot no longer asks is never sent: the last answer only brings its new questions
     if (replaced) return goOn(from)
     onAnswer(answersOf(from, asks), from.question)
-    toUndo()
+    setFocusNext('undo')
   }
   function hold(index: number, reply: string): void {
     if (resting) return
@@ -361,7 +358,7 @@ export function Detail({
     })
     const after = save({ held: Object.fromEntries(replies) })
     onAnswer(answersOf(after, asks), after.question)
-    toUndo()
+    setFocusNext('undo')
   }
   const inUse = (text: string) =>
     draft.unused?.includes(text) ? { unused: draft.unused.filter((one) => one !== text) } : {}
@@ -794,6 +791,7 @@ export function Detail({
         onSend=${(given: Answer[]) => onAnswer(given, draft.question)}
         onUndo=${onUndo}
         onFold=${onFold}
+        kept=${boxFolds}
       />`
     : sentHere
       ? asks.map(

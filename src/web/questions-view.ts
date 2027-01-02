@@ -5,7 +5,7 @@
 import { html, useEffect, useRef, useState } from '../vendor/preact.mjs'
 import { MAX_REPLY, plainText } from '../detail'
 import { t } from '../i18n'
-import { itemKey } from '../items'
+import { itemKey, type ItemKey } from '../items'
 import type { BotItem, ItemDetail } from '../protocol'
 import type { QuestionPart } from '../question-parts'
 import { useAtHand } from './at-hand'
@@ -46,6 +46,10 @@ export function shownReplies(ask: ItemDetail['decisions'][number]): ItemDetail['
   )
 }
 
+/** By question: folded by hand, or since it is answered. */
+type Folds = Record<string, 'hand' | 'answered' | undefined>
+export type BoxFolds = Map<ItemKey, Folds>
+
 /** Where the details of one question are: with those of the others under the card at the right, or in its own box. */
 export type PartHere = { beside: true; onGo: (index: number) => void } | { beside: false }
 
@@ -68,7 +72,8 @@ export function Questions({
   onDraft,
   onSend,
   onUndo,
-  onFold
+  onFold,
+  kept
 }: {
   item: BotItem
   detail: ItemDetail
@@ -97,6 +102,8 @@ export function Questions({
   onUndo: () => void
   /** A box is about to fold or open: the panel is drawn again with it, so that the page stays where it is. */
   onFold: () => void
+  /** Keeps which boxes are folded, for when the card is drawn anew as it was. */
+  kept?: BoxFolds
 }) {
   const strings = t().several
   const atHand = useAtHand('.qb, .send-bar')
@@ -108,13 +115,16 @@ export function Questions({
   /** What the question is answered with now: what is picked, else what was sent. */
   const replyAt = (index: number) => picked(index) ?? sentTo(names[index]!)
   // by question: folded by hand, or folded since it is answered; one that is asked again without an answer is open
-  const [folds, setFolds] = useState<Record<string, 'hand' | 'answered' | undefined>>(() =>
-    Object.fromEntries(asks.map((_, at) => [names[at], replyAt(at) === undefined ? undefined : 'answered']))
+  const [folds, setFolds] = useState<Folds>(
+    () =>
+      kept?.get(itemKey(item)) ??
+      Object.fromEntries(asks.map((_, at) => [names[at], replyAt(at) === undefined ? undefined : 'answered']))
   )
+  useEffect(() => void kept?.set(itemKey(item), folds), [folds])
   const isFolded = (index: number) =>
     folds[names[index]!] === 'hand' || (folds[names[index]!] === 'answered' && replyAt(index) !== undefined)
   const [laterOpen, setLaterOpen] = useState<string[]>([])
-  const fold = (change: Record<string, 'hand' | 'answered' | undefined>) => {
+  const fold = (change: Folds) => {
     onFold()
     setFolds((all) => ({ ...all, ...change }))
   }

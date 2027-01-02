@@ -179,7 +179,7 @@ for (const width of [380, 1390, 2880])
           root.all('.threads .thread .item')[0]!.focus()
           await change([answered(1), ask(2)], false)
           await settle(6_000)
-          assert.deepEqual(allOpen(root), width < 1_000 ? [] : [1], 'at the right it stays')
+          assert.deepEqual(allOpen(root), [])
           assert.equal((document.activeElement as unknown as MountedNode).attributes['data-key'], `${BOT}#1`)
           await key('j')
           assert.equal((document.activeElement as unknown as MountedNode).attributes['data-key'], `${BOT}#2`)
@@ -1310,11 +1310,9 @@ test(
           await press('Yes')
           await settle(4_000)
           assert.equal(sent(asked).length, 1)
-          assert.deepEqual(allOpen(root), width < 1_000 ? [] : [2])
+          assert.deepEqual(allOpen(root), [])
           await change([ask(1), answered(2, { activityAt: NOW - 6 * DAY }), ask(3)])
           assert.deepEqual(rowsIn(root), [2], 'it keeps its place while the panel says it was sent')
-          // at the right it keeps its place for as long as it is open
-          if (width > 1_000) await closeItem(on, 2)
           await leavesRow(on)
           await settle(5_000)
           for (const again of [false, true]) {
@@ -3766,7 +3764,7 @@ for (const width of [380, 1087, 2880]) {
             await settle(4_500)
             assert.deepEqual(
               openCards(root),
-              [undone && width < 1_000 ? 1 : 2],
+              [undone ? 1 : 2],
               undone ? 'taken back, it is open again' : 'the card stays as it was'
             )
             assert.equal(root.all('.told button').length, 0)
@@ -3809,8 +3807,10 @@ for (const width of [380, 1087, 2880]) {
             .find((one) => /No/.test(one.text))!
             .press()
           await settle()
-          assert.deepEqual(openCards(root), width < 1_000 ? [] : [2])
-          assert.equal(root.all('button').filter((one) => /^Undo/.test(one.text.trim())).length, 2)
+          assert.deepEqual(openCards(root), [])
+          // from 1,000 px the row of the thread has the one that was given last, which the header has too
+          assert.equal(root.all('.told button').length, width < 1_000 ? 1 : 2)
+          assert.equal(root.all('.row-undo').length, 1)
           await press('Undo sending Yes')
           await settle(4_500)
           assert.deepEqual(
@@ -4027,11 +4027,10 @@ for (const width of [380, 1087, 2880])
           const bar = () => told(root).filter((line) => line.endsWith('Undo'))
           await pressItem(on, 2)
           await press('Yes')
-          assert.deepEqual(bar(), [], 'its own card says it')
+          assert.equal(bar().length, width < 1_000 ? 0 : 1, 'from 1,000 px the header has it too')
           await choose(on, /^\s*Quiet 5\+ days/)
           assert.deepEqual(rowsIn(root), [4])
-          if (width < 1_000) assert.match(bar()[0]!, /^item 2 "Yes" to Item 2, leaves in a few seconds ?Undo$/)
-          else assert.deepEqual([bar(), root.all('.side .take-back').length], [[], 1], 'the item at the right has it')
+          assert.match(bar()[0]!, /^item 2 "Yes" to Item 2, leaves in a few seconds ?Undo$/)
           await press('Undo sending Yes')
           assert.deepEqual(bar(), [])
           await choose(on, /^\s*Show all/)
@@ -4938,7 +4937,7 @@ test(
         const { root, press, settle, fire } = on
         read = new Promise((done) => (ends = done))
         await press('Yes')
-        root.all('.side .take-back')[0]!.focus()
+        root.all('.row-undo')[0]!.focus()
         await settle(5_000)
         await fire('window pointerdown', { target: root })
         root.all('body')[0]!.focus()

@@ -177,20 +177,21 @@ for (const opened of [false, true])
   )
 
 test(
-  'the keyboard in the item at the right stays there as an answer leaves, and J goes on from its row',
+  'the keyboard goes from the item at the right to its row as it is answered, and J goes on from there',
   inList(
     async (here) => {
       await goTo(here, 2)
       await here.key('ArrowRight')
       await here.settle(A_MOMENT)
-      await here.key('1')
       assert.ok(focused().matches('.ev-body'))
+      await here.key('1')
+      assert.equal(focused(), rowOf(here, 2))
       await here.settle(LEAVES)
-      assert.ok(focused().matches('.ev-body'), 'once its Undo is gone')
+      assert.equal(focused(), rowOf(here, 2), 'once its Undo is gone')
       assert.deepEqual(answered(here), [2])
       await here.change(but(five(), { 2: working }))
       await here.settle(SAID)
-      assert.ok(focused().matches('.ev-body'))
+      assert.equal(focused(), rowOf(here, 2))
       await go(here, 'j')
       assert.equal(on(), 3)
       assert.equal(focused(), rowOf(here, 3))

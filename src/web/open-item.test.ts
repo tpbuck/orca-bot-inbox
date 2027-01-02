@@ -10,11 +10,14 @@ import {
   isOff,
   opened,
   panel,
+  pickIn,
   pin,
   repliesSent,
   replyIn,
   rowOf,
   sent,
+  THREE,
+  three,
   toMerge,
   wait,
   words,
@@ -93,26 +96,140 @@ test(
   }, WIDE)
 )
 
+/** What the item at the right shows, and how far it is scrolled. */
+const reading = (at: Panel) => [
+  words(at.root, '.side .qb'),
+  at.root.all('.side .own').map((one) => one.attributes.value ?? ''),
+  body(at).scrollTop
+]
+for (const pinned of [false, true])
+  for (const where of ['.row-undo', '.header .take-back'])
+    test(
+      `several answers sent leave the right side empty, and Undo (${where}) brings them back as they were${pinned ? ', pinned' : ''}`,
+      opened(
+        async (at) => {
+          await at.settle(SETTLED)
+          await pickIn(at, 0, 'No')
+          await at.type('Two metres', at.root.all('.side .qb')[1]!.all('textarea')[0]!)
+          body(at).scrollTop = 240
+          body(at).send('scroll', { currentTarget: body(at) })
+          const before = reading(at)
+          await at.pressAt(at.root.all('.side .send-bar .send')[0]!)
+          assert.equal(shown(at), null, 'nothing else opens')
+          assert.equal(at.root.all('.row-undo').length, 1)
+          assert.equal(at.root.all('.header .take-back').length, 1)
+          await at.pressAt(at.root.all(where)[0]!)
+          await at.settle(300)
+          assert.equal(shown(at), key(1))
+          assert.deepEqual(reading(at), before)
+          await at.settle(5_000)
+          assert.deepEqual(sent(at.asked), [])
+        },
+        { ...WIDE, details: () => ({ decisions: THREE, moreDecisions: 0 }) },
+        [three(), ask(2)],
+        pinned
+      )
+    )
+
 test(
-  'after an answer the item stays, with its Undo in it, which brings the question back as it was',
+  'an answer with its row out of sight leaves the list where it is, and J goes on from that row',
   opened(async (at) => {
-    await at.pressAt(replyIn(at, 'Yes'))
-    assert.equal(shown(at), key(1))
-    const undo = at.root.all('.side .take-back')[0]
-    assert.ok(undo)
-    await at.pressAt(undo)
-    assert.ok(replyIn(at, 'Yes'), 'the replies are back')
-    await at.settle(5_000)
-    assert.deepEqual(sent(at.asked), [])
+    await at.settle(SETTLED)
+    const list = at.root.all('.left-side')[0]!
+    const line = rowOf(at, 1).closest('li')!
+    const box = at.root.getBoundingClientRect()
+    list.getBoundingClientRect = () => ({ ...box, top: 50, bottom: 850 })
+    line.getBoundingClientRect = () => ({ ...box, top: 300 - list.scrollTop, bottom: 330 - list.scrollTop })
+    let came = 0
+    rowOf(at, 1).scrollIntoView = () => void came++
+    list.scrollTop = 900
     await at.pressAt(replyIn(at, 'No'))
-    await at.settle(5_000)
-    assert.deepEqual(repliesSent(at.asked), [['No']])
-    assert.equal(shown(at), key(1), 'and it stays once the answer left')
+    assert.deepEqual([shown(at), list.scrollTop, came], [null, 900, 0])
+    assert.equal(at.root.all('.header .take-back').length, 1)
+    assert.ok(on() === rowOf(at, 1))
+    await at.key('j', on())
+    await at.settle(300)
+    assert.equal(shown(at), key(2))
   }, WIDE)
 )
 
 test(
-  'Enter pressed twice, or held, on a reply gives one answer, and does not take it back',
+  'an item that a filter hides, once answered, has its Undo in the header, which opens it again',
+  opened(
+    async (at) => {
+      await at.settle(SETTLED)
+      const filter = at.root.all('.items-list .chip').find((one) => /^\s*Quiet 5\+ days/.test(one.text))!
+      filter.press()
+      await at.settle()
+      const undo = () => at.root.all('.header .take-back')[0]!
+      await at.pressAt(replyIn(at, 'No'))
+      assert.equal(shown(at), null)
+      assert.ok(undo())
+      await at.pressAt(undo())
+      assert.equal(shown(at), key(1))
+      await at.settle(5_000)
+      assert.deepEqual(sent(at.asked), [])
+    },
+    WIDE,
+    [ask(1), ask(2), ask(3, { activityAt: Date.now() - 6 * 86_400_000 })]
+  )
+)
+
+test(
+  'a second press where the reply was does nothing, nor does one for the reply of the item opened right after',
+  opened(async (at) => {
+    await at.settle(SETTLED)
+    await at.pressAt(replyIn(at, 'No'))
+    await at.pressAt(at.root.all('.side')[0]!, { slid: true, count: 2 })
+    assert.equal(shown(at), null)
+    void at.pressAt(rowOf(at, 2))
+    while (!at.root.all('.side button.reply').length) await new Promise((done) => wait(done, 2))
+    assert.equal(shown(at), key(2))
+    await at.pressAt(replyIn(at, 'No'))
+    await at.settle(5_000)
+    assert.deepEqual(
+      sent(at.asked).map((one) => (one as { number: number }).number),
+      [1]
+    )
+    assert.equal(shown(at), key(2), 'and it stays as the first answer leaves')
+  }, WIDE)
+)
+
+test(
+  'opened again while its answer leaves, the item stays, with Undo in it, also once that left',
+  opened(async (at) => {
+    await at.settle(SETTLED)
+    await at.pressAt(replyIn(at, 'No'))
+    await at.pass(1_000)
+    await at.pressAt(rowOf(at, 1))
+    assert.equal(shown(at), key(1))
+    assert.equal(at.root.all('.side .take-back').length, 1)
+    assert.equal(at.root.all('.row-undo, .header .take-back').length, 0, 'the item says it itself')
+    await at.settle(5_000)
+    assert.deepEqual(repliesSent(at.asked), [['No']])
+    assert.equal(shown(at), key(1))
+  }, WIDE)
+)
+
+test(
+  'Undo with another item open brings its own back in the place of that one, whose words stay',
+  opened(async (at) => {
+    await at.settle(SETTLED)
+    await at.pressAt(replyIn(at, 'No'))
+    await at.pressAt(rowOf(at, 2))
+    await at.type('By the gate', at.root.all('.side .own')[0]!)
+    await at.pass(1_000)
+    await at.pressAt(at.root.all('.row-undo')[0]!)
+    assert.equal(shown(at), key(1))
+    await at.settle(5_000)
+    assert.deepEqual(sent(at.asked), [])
+    await at.pressAt(rowOf(at, 2))
+    assert.equal(at.root.all('.side .own')[0]!.attributes.value, 'By the gate')
+  }, WIDE)
+)
+
+test(
+  'Enter pressed twice, or held, on a reply gives one answer, and does not open the item again',
   opened(async (at) => {
     await at.settle(SETTLED)
     const enter = async (repeat = false) => {
@@ -125,9 +242,10 @@ test(
     }
     replyIn(at, 'No').focus()
     await enter()
-    assert.ok(on().matches('.side .take-back'))
+    assert.ok(on() === rowOf(at, 1))
     await enter()
     await enter(true)
+    assert.equal(shown(at), null)
     await at.settle(5_000)
     assert.deepEqual(repliesSent(at.asked), [['No']])
   }, WIDE)
@@ -234,7 +352,7 @@ test(
     await at.settle(SETTLED)
     rowOf(at, 3).focus()
     await at.key('1')
-    assert.equal(at.root.all('.side .take-back').length, 0)
+    assert.equal(at.root.all('.take-back').length, 0)
     body(at).focus()
     await at.key('1')
     await at.settle(5_000)
@@ -294,7 +412,7 @@ test(
 )
 
 test(
-  'after a merge that was the answer the item stays, and takes no reply until the board says what is next',
+  'a merge that was the answer leaves the right side empty; opened again, the item takes no reply until the board says what is next',
   inEnglish(() => {
     const { item, quality } = toMerge(1)
     let held = false
@@ -304,8 +422,16 @@ test(
       async (at) => {
         await at.press(at.root.all('.merge-button')[0]!.text.trim())
         held = true
+        at.root
+          .all('.side button')
+          .find((one) => one.text.trim() === 'Merge')!
+          .focus()
         await at.press('Merge')
         await at.settle(200)
+        assert.equal(shown(at), null)
+        assert.ok(on() === rowOf(at, 1), 'the keyboard is on its row')
+        await at.pass(6_000)
+        await at.pressAt(rowOf(at, 1))
         assert.equal(shown(at), key(1))
         assert.ok(at.root.all('.side button.reply').every(isOff))
       },
@@ -440,24 +566,6 @@ test(
 )
 
 test(
-  'a digit from the row answers and leaves the keyboard there, Enter on a reply takes it to Undo',
-  opened(async (at) => {
-    await at.settle(SETTLED)
-    rowOf(at, 1).focus()
-    await at.key('1')
-    assert.equal(at.root.all('.side .take-back').length, 1)
-    assert.ok(on() === rowOf(at, 1))
-    await at.pressAt(at.root.all('.side .take-back')[0]!)
-    await at.settle(SETTLED)
-    const reply = replyIn(at, 'Yes')
-    reply.focus()
-    reply.send('click', { detail: 0 })
-    await at.settle()
-    assert.ok(on() === at.root.all('.side .take-back')[0])
-  }, WIDE)
-)
-
-test(
   'the keyboard on a button that goes as the item closes stays in the item, not on its row',
   opened(async (at) => {
     at.root
@@ -511,6 +619,8 @@ test(
       const inHeader = () => at.root.all('.header .take-back').length
       await at.settle(SETTLED)
       await at.pressAt(replyIn(at, 'Yes'))
+      await at.pass(1_000)
+      await at.pressAt(rowOf(at, 1))
       assert.equal(inHeader(), 0, 'the item says it itself')
       await at.pressAt(at.root.all('.side button').find((one) => one.text.includes('Open beds.md'))!)
       assert.equal(at.root.all('.side .open-file').length, 1)

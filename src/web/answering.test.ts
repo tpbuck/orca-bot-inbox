@@ -2,10 +2,9 @@ import { assert, test } from 'orca/testing'
 import { afterAnswer, foldsOnAnswer } from './answering'
 
 test('an answer given on a card folds that card, and no other', () => {
-  assert.equal(foldsOnAnswer('Cofounder#7', 'Cofounder#7', 'narrow'), true)
-  assert.equal(foldsOnAnswer('Cofounder#9', 'Cofounder#7', 'narrow'), false)
-  assert.equal(foldsOnAnswer(null, 'Cofounder#7', 'narrow'), false)
-  assert.equal(foldsOnAnswer('Cofounder#7', 'Cofounder#7', 'wide'), false, 'at the right it stays')
+  assert.equal(foldsOnAnswer('Cofounder#7', 'Cofounder#7'), true)
+  assert.equal(foldsOnAnswer('Cofounder#9', 'Cofounder#7'), false)
+  assert.equal(foldsOnAnswer(null, 'Cofounder#7'), false)
 })
 
 test('an answer given on a card reads the board again once it left, also when the card is open again', () => {
@@ -21,7 +20,7 @@ test('one sent from a folded row leaves the list and the card open elsewhere as 
 })
 
 test('an answer sent on one computer leaves the card of the same number on the other open', () => {
-  assert.equal(foldsOnAnswer('Greenhouse#7', 'Cofounder#7', 'narrow'), false)
+  assert.equal(foldsOnAnswer('Greenhouse#7', 'Cofounder#7'), false)
   assert.deepEqual(afterAnswer('Greenhouse#7', 'Cofounder#7', true), { readBoard: false })
 })
 

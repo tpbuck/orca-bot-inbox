@@ -4,7 +4,7 @@
 import { useEffect, useLayoutEffect, useRef } from '../vendor/preact.mjs'
 import { UNDO_MS } from '../notes'
 import type { ItemDetail } from '../protocol'
-import { isTypedIn, itemAround, keyOf, keyRows, openCard } from './keys'
+import { isTypedIn, itemAround, keyAtRight, keyOf, keyRows, openCard } from './keys'
 import { isListScroll, isListWheel } from './sides'
 
 /** A hand on the mouse trembles by this many px: it has not moved to the row that slid under the pointer. */
@@ -204,7 +204,8 @@ type OwnMoves = Record<'setsAside' | 'foldsMerged', () => () => void>
 /**
  * `hasJustMoved` says of a press whether it can't have been meant for the button it is on: what stands at that very place came there
  * just now, or while the pointer rested there. It counts from the moment the button of the mouse goes down. What did not
- * move takes each press, and so does what a press of the person's own brought that was nowhere before, as a menu.
+ * move takes each press, and so does what a press of the person's own brought that was nowhere before, as a menu; the
+ * buttons of another item at the right do not.
  *
  * `setsAside` is for a press that takes a row out of the list to go on with the next one: the pointer stays there for that
  * one. `foldsMerged` is for the card that folds after a merge: nobody goes on with the next row by pressing at that place.
@@ -217,6 +218,8 @@ function useJustMoved(): OwnMoves & { hasJustMoved: (button: Element, at: Point)
   const held = useRef<Change[]>([])
   const isDown = useRef(false)
   const byHand = useRef(false)
+  /** The item that stood at the right as the panel was last drawn. */
+  const atRight = useRef<string | null>(null)
   const isTouch = useRef(false)
   /** The presses that are setting a row aside. */
   const aside = useRef(0)
@@ -235,6 +238,10 @@ function useJustMoved(): OwnMoves & { hasJustMoved: (button: Element, at: Point)
   }
   const look = () => {
     const before = read()
+    const item = keyAtRight()
+    // a press brought another item there, all of it: its buttons stand where those of the one before did
+    if (item !== null && item !== atRight.current) byHand.current = false
+    atRight.current = item
     const stood: Change['stood'] = new Map()
     for (const [on, { box, is }] of places.current) {
       const was = before.get(on)
