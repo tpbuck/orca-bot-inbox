@@ -65,6 +65,9 @@ test(
         // as long as the worker may take, and not the 30 s Orca gives a request otherwise
         const { timeoutMs } = on.asked.find(({ name }) => name === 'item.answer')!
         assert.equal(timeoutMs, ANSWER_WAIT_MS)
+        // the card folded as it was answered
+        on.root.querySelector(`button.item[data-key="${BOT}#1"]`)!.press()
+        await on.settle()
         assert.match(words(on.root, '.note.error').join(' '), /asks something else/)
         assert.deepEqual(words(on.root, '.answered .ar'), ['After the rain'], 'kept, to send or change')
       },
@@ -240,6 +243,9 @@ test(
         await on.settle(5_000)
         assert.equal(sent(on.asked).length, 1)
         assert.deepEqual(lines(on.root), [])
+        // the card folded as it was answered
+        on.root.querySelector(`button.item[data-key="${BOT}#1"]`)!.press()
+        await on.settle()
         assert.match(words(on.root, '.note.error').join(' '), /asks something else/)
         assert.match(words(on.root, '.replaced').join(' '), /asks something else now/)
         await on.press('Show the new questions')
@@ -252,6 +258,43 @@ test(
         itemUnread: () => unread,
         refuses: () => `${BOT} asks something else now: nothing was sent`,
         readAt: Date.now()
+      }
+    )
+  })
+)
+
+test(
+  'an answer refused before the list has the new question: the card shows that one, has the words, and sends nothing again',
+  inEnglish(async () => {
+    let now = { questionId: 'q1', question: 'Ask 1?' }
+    await panel(
+      [ask(1)],
+      [],
+      async (on) => {
+        await on.type('After the rain')
+        await on.key('Enter', field(on))
+        now = ANEW
+        await on.settle(5_000)
+        const row = on.root.querySelector(`button.item[data-key="${BOT}#1"]`)!
+        if (row.attributes['aria-expanded'] !== 'true') row.press()
+        await on.settle(200)
+        assert.match(words(on.root, '.note.error').join(' '), /asks something else/)
+        assert.equal(words(on.root, '.replaced').length, 1)
+        assert.ok(!on.button('Send again'), 'what the bot no longer asks is not sent again')
+        await on.press('Show the new questions')
+        assert.deepEqual(words(on.root, '.detail .q'), ['And the fence?'])
+        assert.equal(field(on).attributes.value, 'After the rain')
+        assert.equal(sent(on.asked).length, 1)
+      },
+      {},
+      undefined,
+      {
+        opened: 1,
+        refuses: () => `${BOT} asks something else now: nothing was sent`,
+        details: () => ({
+          questionId: now.questionId,
+          decisions: [{ question: now.question, replies: [{ label: 'Yes', recommended: true }] }]
+        })
       }
     )
   })

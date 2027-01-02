@@ -8,18 +8,18 @@ const LONG_DESCRIPTION = 480
 
 export type DetailState =
   | { status: 'loading' }
-  /** `unread`: why it could not be read again since. */
-  | { status: 'ready'; detail: ItemDetail; unread?: string }
+  /** `listed`: what the list said the item asked as it was read. `unread`: why it could not be read again since. */
+  | { status: 'ready'; detail: ItemDetail; listed?: string | null; unread?: string }
   | { status: 'failed'; reason: string }
 /** Each read card's detail, by item key. */
 export type Details = Record<ItemKey, DetailState>
 
 /**
  * The details once the board is read again: each card's detail is read again when it next unfolds,
- * except the one open now, which keeps what it shows while its own read runs.
+ * except those `shown`, the one open now and one that an Undo opens again, which keep what they show meanwhile.
  */
-export function detailsAfterBoardRead(details: Details, items: BotItem[], open: ItemKey | null): Details {
-  const kept = items.map(itemKey).filter((key) => key === open && details[key])
+export function detailsAfterBoardRead(details: Details, items: BotItem[], shown: readonly ItemKey[]): Details {
+  const kept = items.map(itemKey).filter((key) => shown.includes(key) && details[key])
   return Object.fromEntries(kept.map((key) => [key, details[key]!]))
 }
 

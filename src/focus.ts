@@ -320,7 +320,9 @@ export function threadView(thread: Thread, board: Board, answering: readonly Ite
     const ready = item ? readyOn(item, board).length : 0
     return { bot: one.bot, number: one.number, title: item?.title ?? one.title, closed: one.closed, state, ready, item }
   })
-  const held = entries.find((one) => one.state === 'you' && answering.includes(itemKey(one)))
+  const held = [...answering]
+    .reverse()
+    .flatMap((key) => entries.filter((one) => one.state === 'you' && itemKey(one) === key))[0]
   const state = held?.state ?? STATES.find((each) => entries.some((one) => one.state === each)) ?? 'closed'
   // the question open the longest first, as a request does; else what moved last
   const [shown = null] = held?.item

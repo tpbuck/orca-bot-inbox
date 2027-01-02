@@ -140,21 +140,19 @@ const saysWhose = (root: MountedNode) => words(root, '.threads .whose')
 const link = (root: MountedNode, words: RegExp) => root.all('button').find((one) => words.test(one.text))
 
 test(
-  'an answer keeps its Undo while it leaves, once its thread is folded too; then the thread goes to the bots',
+  'an answer given in a thread folds it, with the Undo on its line; then the thread goes to the bots',
   inEnglish(() =>
     panel([ask(1), ask(2)], [pin(1), pin(2)], async (on) => {
       const { root, asked, button, press, settle, change } = on
       await pressLine(on, 0)
       await press('Yes')
       assert.ok(button('Undo sending Yes'))
-      await press('Fold')
       assert.match(linesOf(root)[0]!, /Item 1 ?Bot: gets your answer in a few seconds ?Undo/, 'in the place it had')
-      await press('Undo')
+      await press('Undo sending Yes')
       await settle(5_000)
       assert.deepEqual(sent(asked), [])
-      assert.match(lines(root, 'yours')[0]!, /Item 1 ?You: answer not sent/, 'the pick is kept')
-      await pressLine(on, 0)
-      await press('Send this answer')
+      assert.equal(root.all('li.expanded').length, 1, 'taken back, it is open as it was')
+      await press('Yes')
       await settle(4_000)
       assert.deepEqual(sent(asked), [
         { number: 1, bot: BOT, server: null, answers: [{ question: 'Ask 1?', reply: 'Yes' }], asked: 'q1' }
@@ -175,7 +173,7 @@ for (const width of [380, 1390, 2880])
         [pin(1), pin(2)],
         async ({ root, press, settle, change, key }) => {
           await press('Yes')
-          root.all('.threads .thread.open .item')[0]!.focus()
+          root.all('.threads .thread .item')[0]!.focus()
           await change([answered(1), ask(2)], false)
           await settle(6_000)
           assert.equal(root.all('li.expanded').length, 0)
@@ -540,6 +538,8 @@ test(
           await settle()
           await press('No')
           if (leaving) await settle(5_500)
+          root.all('button.item')[0]!.press()
+          await settle()
           await press('Merge example/garden-app#42')
           await press('Merge')
           if (leaving) assert.match(root.text, /not merged:.*your answer to Garden Builder was sent, or is on its way/)
@@ -848,10 +848,9 @@ test(
       await reopen()
       await settle(6_000)
       assert.deepEqual(sent(asked), [])
-      assert.match(root.text, /Your answer has not been sent\./)
-      await press('Fold')
       assert.match(lines(root, 'yours')[0]!, /You: answer not sent/)
       await pressLine(on, 0)
+      assert.match(root.text, /Your answer has not been sent\./)
       await press('Send this answer')
       await settle(4_000)
       assert.deepEqual(sent(asked), [
@@ -912,7 +911,7 @@ test(
 )
 
 test(
-  'an answer refused keeps the card, what was picked and why, to send again',
+  'an answer refused is said on its line, and its card keeps what was picked and why, to send again',
   inEnglish(() => {
     let reason: string | null = 'mail is down'
     return panel(
@@ -923,6 +922,8 @@ test(
         await pressLine(on, 0)
         await press('No')
         await settle(4_000)
+        assert.match(lines(root, 'yours')[0]!, /You: answer not sent/)
+        await pressLine(on, 0)
         assert.match(root.text, /mail is down/)
         assert.deepEqual(words(root, '.answered .ar'), ['No'])
         reason = null
@@ -1514,6 +1515,7 @@ test(
         await press('Yes')
         await press('Send 1 of 2 answers')
         // written while the other answer leaves
+        await openFirst(on)
         await type('Wide at the gate')
         await settle(5_000)
         assert.deepEqual(repliesSent(asked), [['Yes']])
@@ -1617,6 +1619,7 @@ test(
             const { root, asked, press, change, settle, cards } = on
             if (!cards()[0]!.all('li.expanded').length) await pressLine(on, 0)
             await press('No')
+            await openFirst(on)
             await change([caughtUp()])
             assert.ok(!/has not been sent/.test(root.text), 'it is on its way')
             assert.match(root.all('.detail .pending')[0]?.text ?? '', /No/)
@@ -1637,10 +1640,12 @@ test(
     panel(
       [ask(1)],
       [pin(1)],
-      async ({ root, press, change, settle }) => {
+      async (on) => {
+        const { root, press, change, settle } = on
         await press('No')
         await change([caughtUp()])
         await settle(4_000)
+        await openFirst(on)
         assert.match(root.all('.detail [role="alert"]')[0]?.text ?? '', /The bot asks something else/)
         await change([ask(1, { questionId: 'q3' })])
         assert.equal(root.all('.detail .sent').length, 0)
@@ -1658,10 +1663,12 @@ test(
     panel(
       [ask(1)],
       [pin(1)],
-      async ({ root, press, change, settle, button }) => {
+      async (on) => {
+        const { root, press, change, settle, button } = on
         await press('No')
         await change([ask(1, { questionId: 'q3' })])
         await settle(4_000)
+        await openFirst(on)
         assert.match(root.all('.detail [role="alert"]')[0]?.text ?? '', /The bot asks something else/)
         assert.ok(!button('Send again'), 'what the bot no longer asks is not sent again')
         await press('Show the new questions')
@@ -1893,8 +1900,10 @@ test(
           const { root, press, settle, change, cards } = on
           if (!cards()[0]!.all('li.expanded').length) await pressLine(on, 0)
           await press('Yes')
+          await openFirst(on)
           assert.match(words(root, '.thread.open .detail')[0]!, new RegExp(`Ask 1.*Yes.*${WHY}`))
           await press('Undo sending Yes')
+          await on.type('Half a thought')
           await change([ask(1, { questionId: 'q2' })])
           await settle()
           assert.equal(root.all('.replaced').length, 1)
@@ -1946,6 +1955,7 @@ test(
           await opened()
           await press('Yes')
           await press('Send 1 of 2 answers')
+          await opened()
           await type(long)
           await settle(5_000)
           decisions = [{ question: 'Delete the old map?', replies: REPLIES }]
@@ -1978,7 +1988,7 @@ test(
 )
 
 test(
-  'words begun for a bot that is missing when the panel opens stay in the store; those of an item gone from a bot that was read do not',
+  'words begun stay in the store for a bot that is missing when the panel opens, and for a week for an item gone from one that was read',
   inEnglish(() => {
     const begunOn = (question: string) => ({
       question,
@@ -1991,16 +2001,23 @@ test(
       at: NOW
     })
     const away = begunOn('far')
+    const gone = { ...begunOn('q8'), gone: NOW - DAY }
     return panel(
       [ask(1)],
       [pin(1)],
       async ({ stored, settle }) => {
         await settle(1_500)
-        assert.deepEqual(stored.get('drafts'), { 'Far Keeper#9': away })
+        const { removed, ...drafts } = stored.get('drafts') as Record<string, unknown>
+        assert.deepEqual(drafts, { 'Far Keeper#9': away, [`${BOT}#8`]: gone })
+        assert.deepEqual(Object.keys(removed as object), [`${BOT}#7`], 'that it is gone is told to other panels')
       },
       {},
       {},
-      { stored: [['drafts', { 'Far Keeper#9': away, [`${BOT}#8`]: begunOn('q8') }]] }
+      {
+        stored: [
+          ['drafts', { 'Far Keeper#9': away, [`${BOT}#8`]: gone, [`${BOT}#7`]: { ...gone, gone: NOW - 8 * DAY } }]
+        ]
+      }
     )
   })
 )
@@ -3041,6 +3058,7 @@ test(
         await press('Sunday')
         await press('Send this answer')
         await settle(4_500)
+        await openFirst(on)
         assert.match(root.text, /The bot is away/)
         await openBox(on, 0)
         await tick(on, 'Honey')
@@ -3070,8 +3088,10 @@ test(
         await press('Sunday')
         await press('Send this answer')
         await settle(4_500)
+        await openFirst(on)
         assert.deepEqual(states(root), ['Sent', 'Changed, not sent'])
         await reopen()
+        await openFirst(on)
         assert.deepEqual(states(root), ['Sent', 'Changed, not sent'])
         assert.deepEqual(words(root, '.qb-short .said')[1], 'Sunday')
       },
@@ -3095,6 +3115,7 @@ test(
         await press('Sunday')
         await press('Send 1 of 2 answers')
         await settle(4_500)
+        await openFirst(on)
         assert.match(root.text, /The bot is away/)
         assert.deepEqual(states(root), ['Picked, not sent', 'Open'])
         await tick(on, 'Honey')
@@ -3707,6 +3728,7 @@ for (const width of [380, 1087, 2880]) {
           async (on) => {
             const { root, asked, press, button, settle } = on
             await press('Yes')
+            await openFirst(on)
             link(root.all('.thread-items')[0]!, /Item 2/)!.press()
             await settle(200)
             assert.deepEqual(openCards(root), [2])
@@ -3715,7 +3737,11 @@ for (const width of [380, 1087, 2880]) {
             assert.ok(button('Undo sending Yes'))
             if (undone) await press('Undo sending Yes')
             await settle(4_500)
-            assert.deepEqual(openCards(root), [2], 'the card stays as it was')
+            assert.deepEqual(
+              openCards(root),
+              [undone ? 1 : 2],
+              undone ? 'taken back, it is open again' : 'the card stays as it was'
+            )
             assert.equal(root.all('.told button').length, 0)
             assert.match(
               told(root)[0]!,
@@ -3730,10 +3756,7 @@ for (const width of [380, 1087, 2880]) {
                 : [{ number: 1, bot: BOT, server: null, answers: [{ question: 'Ask 1?', reply: 'Yes' }], asked: 'q1' }]
             )
             if (!undone) return
-            assert.equal(focusedRow(), `${BOT}#2`)
-            link(root.all('.thread-items')[0]!, /Item 1/)!.press()
-            await settle(200)
-            assert.ok(button('Send this answer'), 'what was picked is kept')
+            assert.equal(button('Undo sending Yes'), undefined)
           },
           {},
           {},
@@ -3751,6 +3774,7 @@ for (const width of [380, 1087, 2880]) {
         async (on) => {
           const { root, asked, press, settle } = on
           await press('Yes')
+          await openFirst(on)
           link(root.all('.thread-items')[0]!, /Item 2/)!.press()
           await settle(200)
           root
@@ -3758,7 +3782,6 @@ for (const width of [380, 1087, 2880]) {
             .find((one) => /No/.test(one.text))!
             .press()
           await settle()
-          await pressItem(on, 2)
           assert.deepEqual(openCards(root), [], 'folded')
           assert.equal(root.all('button').filter((one) => /^Undo/.test(one.text.trim())).length, 2)
           await press('Undo sending Yes')
@@ -4006,12 +4029,12 @@ for (const width of [380, 1087, 2880]) {
         async (on) => {
           const { root, asked, press, settle } = on
           const go = async (number: number) => {
+            await openFirst(on)
             link(root.all('.thread-items')[0]!, new RegExp(`Item ${number}`))!.press()
             await settle(100)
           }
           await press('Yes')
           await go(2)
-          await settle(500)
           await press('Yes')
           await go(3)
           assert.deepEqual(
@@ -4049,9 +4072,13 @@ for (const width of [380, 1087, 2880]) {
             const inThread = () => words(root, '.thread-items li').find((line) => line.includes('Item 1'))!
             assert.ok(!`${inThread()} ${lineOf(root, 3)}`.includes('not sent'))
             await press('Yes')
-            link(root.all('.thread-items')[0]!, /Item 2/)!.press()
-            await settle(100)
-            assert.ok(!inThread().includes('not sent'), 'it is still on its way')
+            // a page that closes has to do so within the time to take them back
+            if (!collapsed) {
+              await openFirst(on)
+              link(root.all('.thread-items')[0]!, /Item 2/)!.press()
+              await settle(100)
+              assert.ok(!inThread().includes('not sent'), 'it is still on its way')
+            }
             await pressItem(on, 3)
             root.all('.items-list .reply')[0]!.press()
             await settle()
@@ -4875,7 +4902,7 @@ test(
         const { root, press, settle, fire } = on
         read = new Promise((done) => (ends = done))
         await press('Yes')
-        root.all('.pending button')[0]!.focus()
+        root.all('.row-undo')[0]!.focus()
         await settle(5_000)
         await fire('window pointerdown', { target: root })
         root.all('body')[0]!.focus()
@@ -4968,7 +4995,7 @@ test(
 )
 
 test(
-  'the room that kept a pressed row in its place stays after the row is folded, until it is scrolled out of sight',
+  'the room that kept a pressed row in its place stays after the row is folded while the pointer rests there, until it is scrolled out of sight',
   inEnglish(() =>
     panel(
       [ask(1), ask(2)],
@@ -4990,6 +5017,7 @@ test(
         const second = at(() => room() + (allOpen(root).includes(1) ? 300 : 100))
         for (let node = pressed; node !== left; node = node.parentNode!)
           Object.assign(node, { getBoundingClientRect: second })
+        MountedNode.hovered = pressed
         const pressSecond = async () => {
           await fire('document click', { target: pressed })
           await pressItem(on, 2)
@@ -5008,6 +5036,7 @@ test(
         page.scrollTop = 90
         await scrolls('scrollend')
         assert.deepEqual([room(), page.scrollTop], [0, 10])
+        MountedNode.hovered = null
       },
       {},
       {},
@@ -5473,6 +5502,7 @@ test(
         await pressAt(choice(root, 0, 'Yes'))
         await pressAt(root.all('.send')[0]!)
         // picked while the first leaves
+        await openFirst(on)
         await pressAt(choice(root, 1, 'No'))
         await pressAt(root.all('.send-bar')[0]!)
         await settle(4_500)
@@ -5548,7 +5578,7 @@ test(
 )
 
 test(
-  'after a part is sent the card stays with what was sent, and asked again the open questions keep their picks',
+  'a card opened again as a part leaves stays with what was sent, and asked again the open questions keep their picks',
   inEnglish(() => {
     let decisions: ItemDetail['decisions'] = THREE
     return panel(
@@ -5559,6 +5589,7 @@ test(
         await openFirst(on)
         await pickIn(on, 0, 'Yes')
         await press('Send 1 of 3 answers')
+        await openFirst(on)
         await tick(on, 'Peas')
         await settle(4_500)
         assert.equal(root.all('li.expanded').length, 1)

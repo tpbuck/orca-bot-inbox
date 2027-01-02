@@ -254,6 +254,12 @@ test(
         scrolled = 0
         await on.scrolls('scrollend')
         assert.equal(room(), 300, 'what of it is out of sight goes: the end of the list may be seen with the rest')
+        await on.fire('document pointermove', { target: details(on), buttons: 0 })
+        await on.settle(1_500)
+        assert.equal(room(), 300, 'the rest stays while the card is open')
+        on.root.all('li.expanded button.item')[0]!.press()
+        await on.settle(1_500)
+        assert.equal(room(), 0, 'and goes once it is folded')
       },
       {},
       {},
