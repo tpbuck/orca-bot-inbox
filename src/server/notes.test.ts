@@ -2,7 +2,7 @@
 // store that fails or a send of which nobody knows how it ended. The mail itself is in src/notes-worker.test.ts.
 import { afterEach, assert, test } from 'orca/testing'
 import { fits, MAX_NOTE, MAX_NOTES, type Note } from '../notes'
-import type { NoteRequest } from '../protocol'
+import type { NoteRequest, NoteSending } from '../protocol'
 import { phrase } from '../detail'
 import { noteMail, noteSender } from './notes'
 import { inLanguage, letterAt, wordsSent } from '../test-fixtures'
@@ -50,12 +50,17 @@ function desk(send: (texts: string[]) => Promise<void> = async () => undefined) 
     /** Runs while the item is read, before its mail. */
     whileRead: async (): Promise<void> => undefined,
     logged: [] as string[],
+    /** Those opened on it, one after each restart. */
+    senders: [] as { told(): NoteSending[] }[],
+    /** How many writes are under way, and whether the last one failed: it is tried again then. */
+    writes: 0,
+    writeFailed: false,
     refused: null as string | null,
     blocked: null as string | null
   }
   desks.push(on)
-  const open = () =>
-    noteSender({
+  const open = () => {
+    const sender = noteSender({
       store: {
         get: async (key) => {
           if (on.readFails) throw new Error('locked')
@@ -63,7 +68,10 @@ function desk(send: (texts: string[]) => Promise<void> = async () => undefined) 
         },
         set: async (key, value) => {
           const [text, fails] = [JSON.stringify(value), on.storeFails]
+          on.writes++
           await pause(on.storeTakes())
+          on.writes--
+          on.writeFailed = fails
           if (fails) throw new Error('full')
           disk.set(key, text)
         }
@@ -86,10 +94,25 @@ function desk(send: (texts: string[]) => Promise<void> = async () => undefined) 
       changed: () => undefined,
       log: (line) => void on.logged.push(line)
     })
+    on.senders.push(sender)
+    return sender
+  }
   return Object.assign(on, { open })
 }
 type Sender = ReturnType<ReturnType<typeof desk>['open']>
 const states = (sender: Sender) => sender.told().map(({ state, notes }) => [state, ...notes])
+/**
+ * Waits until nothing waits or is on its way any more and all of that is stored, where the store works: on a busy
+ * computer that takes longer than any time set for it. Never less than it would take to leave twice.
+ */
+async function over(on: ReturnType<typeof desk>): Promise<void> {
+  await pause(UNDO_MS * 3)
+  const left = () =>
+    on.senders.flatMap((sender) => sender.told().filter(({ state }) => state === 'waiting' || state === 'sending'))
+  const isOver = () => !left().length && !on.writes && (on.storeFails || !on.writeFailed)
+  for (let tries = 0; tries < 500 && !isOver(); tries++) await pause(10)
+  assert.ok(isOver(), `never over: ${JSON.stringify(left())}`)
+}
 const inEnglish = (check: () => Promise<void>) => () => inLanguage('en', check)
 
 test(
@@ -102,7 +125,7 @@ test(
     assert.deepEqual(states(sender), [['waiting', 'a', 'b']])
     assert.ok(!('held' in sender.told()[0]!), 'the board does not carry their words')
     assert.deepEqual(on.went, [])
-    await pause(UNDO_MS * 3)
+    await over(on)
     assert.deepEqual(on.went, [['Words a', 'Words b']])
     assert.match(on.storedAt[0]!, /"state":"sending"/)
     assert.deepEqual(states(sender), [['sent', 'a', 'b']])
@@ -117,10 +140,10 @@ test(
     const sender = on.open()
     await sender.press(request('s1', [note('a')]))
     assert.deepEqual(await sender.undo('s1'), { undone: true })
-    await pause(UNDO_MS * 3)
+    await over(on)
     assert.deepEqual([on.went, states(sender)], [[], []])
     await sender.press(request('s2', [note('a')]))
-    await pause(UNDO_MS * 3)
+    await over(on)
     assert.deepEqual(await sender.undo('s2'), { undone: false })
     assert.equal(on.went.length, 1)
   })
@@ -142,7 +165,7 @@ test(
       'the same request is the same press; another one finds nothing left'
     )
     await sender.press(request('s3', [note('a'), note('b')]))
-    await pause(UNDO_MS * 3)
+    await over(on)
     assert.deepEqual(on.went, [['Words a'], ['Words b']])
     assert.equal((await sender.press(request('s4', [note('a'), note('b')]))).taken, false)
   })
@@ -154,21 +177,21 @@ test(
     const on = desk()
     await on.open().press(request('s1', [note('a')]))
     const [stored] = [...on.disk]
-    await pause(UNDO_MS * 3)
+    await over(on)
     assert.equal(on.went.length, 1)
     // the plugin stopped before they left
     on.disk.set(...stored!)
     on.went.length = 0
     const waited = on.open()
     await waited.start()
-    await pause(UNDO_MS * 3)
+    await over(on)
     assert.deepEqual([on.went, states(waited)], [[['Words a']], [['sent', 'a']]])
     // it stopped while they left
     on.disk.set(stored![0], on.storedAt.at(-1)!)
     on.went.length = 0
     const left = on.open()
     await left.start()
-    await pause(UNDO_MS * 3)
+    await over(on)
     assert.deepEqual([on.went, states(left)], [[], [['unknown', 'a']]])
     assert.equal((await left.press(request('s5', [note('a')]))).taken, false, 'not by an ordinary press')
   })
@@ -183,7 +206,7 @@ test(
     })
     const sender = on.open()
     await sender.press(request('s1', [note('a'), note('b')]))
-    await pause(UNDO_MS * 3)
+    await over(on)
     assert.deepEqual(states(sender), [['unknown', 'a', 'b']])
     fails = false
     await sender.press(request('s2', [note('a')], { again: true }))
@@ -194,7 +217,7 @@ test(
     await sender.undo('s2')
     assert.deepEqual(states(sender), [['unknown', 'a', 'b']], 'taken back, it is as unknown as before')
     await sender.press(request('s3', [note('a')], { again: true }))
-    await pause(UNDO_MS * 3)
+    await over(on)
     assert.deepEqual(states(sender), [
       ['unknown', 'b'],
       ['sent', 'a']
@@ -213,10 +236,10 @@ test(
     const sender = on.open()
     await sender.press(request('s1', [note('a')]))
     assert.deepEqual(await sender.arrived('s1'), { settled: false }, 'there is nothing to settle while they wait')
-    await pause(UNDO_MS * 3)
+    await over(on)
     assert.deepEqual(await sender.arrived('s1'), { settled: true })
     assert.deepEqual(states(sender), [['sent', 'a']])
-    await pause(UNDO_MS * 3)
+    await over(on)
     assert.equal(on.went.length, 1)
     const after = on.open()
     await after.start()
@@ -238,11 +261,11 @@ test(
     on.storeFails = false
     assert.equal((await sender.press(request('s3', [note('a')]))).taken, true)
     on.storeFails = true
-    await pause(UNDO_MS * 3)
+    await over(on)
     assert.deepEqual([on.went, states(sender)], [[], [['refused', 'a']]])
     on.storeFails = false
     assert.equal((await sender.press(request('s4', [note('a')]))).taken, true)
-    await pause(UNDO_MS * 3)
+    await over(on)
     assert.deepEqual([on.went.length, states(sender)], [1, [['sent', 'a']]])
   })
 )
@@ -254,7 +277,7 @@ test(
     const sender = on.open()
     on.refused = 'It is closed'
     await sender.press(request('s1', [note('a')]))
-    await pause(UNDO_MS * 3)
+    await over(on)
     assert.deepEqual([states(sender), sender.told()[0]!.reason], [[['refused', 'a']], 'It is closed'])
     on.refused = null
     await sender.press(request('s2', [note('a')]))
@@ -273,7 +296,7 @@ test(
     on.blocked = 'A merge is under way'
     const refused = await sender.press(request('s2', [note('a')]))
     assert.deepEqual(refused, { taken: false, reason: 'A merge is under way' })
-    await pause(UNDO_MS * 3)
+    await over(on)
     assert.deepEqual([on.went, states(sender)], [[], []])
   })
 )
@@ -315,7 +338,7 @@ test(
     await sender.press(request('s1', [note('a')]))
     assert.equal(sender.leftSince({ bot: BOT, number: 7 }, before), true)
     assert.equal(sender.leftSince({ bot: BOT, number: 8 }, before), false)
-    await pause(UNDO_MS * 3)
+    await over(on)
     assert.equal(sender.leftSince({ bot: BOT, number: 7 }, before), true)
     assert.equal(sender.leftSince({ bot: BOT, number: 7 }, Date.now() + 1), false)
   })
@@ -456,7 +479,7 @@ test(
       undone = await sender.undo('s1')
     }
     await sender.press(request('s1', [note('a')]))
-    await pause(UNDO_MS * 3)
+    await over(on)
     assert.deepEqual([undone, on.went, states(sender)], [{ undone: true }, [], []])
   })
 )
@@ -474,9 +497,9 @@ test(
     await pause(RETRY_MS * 3)
     assert.equal(on.logged.length, 1, 'a store that goes on failing is logged once')
     on.storeFails = false
-    await pause(RETRY_MS * 3)
+    await over(on)
     await on.open().start()
-    await pause(UNDO_MS * 3)
+    await over(on)
     assert.deepEqual(on.went, [])
   })
 )
@@ -488,21 +511,21 @@ test(
     // not written down before they leave
     await on.open().press(request('s1', [note('a')]))
     on.storeFails = true
-    await pause(UNDO_MS * 3)
+    await over(on)
     on.storeFails = false
-    await pause(RETRY_MS * 3)
+    await over(on)
     // refused as their item is closed, which is not written down either
     on.refused = 'It is closed'
     const second = on.open()
     await second.press(request('s2', [note('b')]))
     on.storeFails = true
-    await pause(UNDO_MS * 3)
+    await over(on)
     on.storeFails = false
-    await pause(RETRY_MS * 3)
+    await over(on)
     on.refused = null
     const after = on.open()
     await after.start()
-    await pause(UNDO_MS * 3)
+    await over(on)
     assert.deepEqual(on.went, [])
     assert.deepEqual(states(after), [
       ['refused', 'a'],
@@ -525,7 +548,7 @@ test(
     const second = sender.press(request('s2', [note('b')]))
     assert.deepEqual([(await first).taken, (await second).taken], [false, true])
     await on.open().start()
-    await pause(UNDO_MS * 4)
+    await over(on)
     assert.ok(!on.went.flat().includes('Words a'), JSON.stringify(on.went))
   })
 )
@@ -542,7 +565,7 @@ test(
     assert.deepEqual(await sender.undo('s1'), { undone: true })
     await pressed
     await on.open().start()
-    await pause(UNDO_MS * 3)
+    await over(on)
     assert.deepEqual(on.went, [])
   })
 )
@@ -555,7 +578,7 @@ async function inDoubt() {
   })
   const sender = on.open()
   await sender.press(request('s1', [note('a'), note('b')]))
-  await pause(UNDO_MS * 3)
+  await over(on)
   assert.deepEqual(states(sender), [['unknown', 'a', 'b']])
   fails = false
   return { on, sender }
@@ -572,7 +595,7 @@ test(
         assert.deepEqual(await sender.arrived('s1'), { settled: true })
         assert.deepEqual(states(sender), [['sent', 'a', 'b']], 'the press is taken back at once')
       }
-      await pause(UNDO_MS * 3)
+      await over(on)
       assert.equal(on.went.length, 1)
       assert.deepEqual(states(sender), [['sent', 'a', 'b']])
     }
@@ -589,11 +612,11 @@ test(
     const sender = on.open()
     await sender.press(request('s1', [note('a')]))
     await sender.press(request('s2', [note('b')]))
-    await pause(UNDO_MS * 3)
+    await over(on)
     fails = false
     on.whileRead = async () => void (await sender.arrived('s1'))
     await sender.press(request('s3', [note('a'), note('b')], { again: true }))
-    await pause(UNDO_MS * 3)
+    await over(on)
     assert.deepEqual(on.went, [['Words a'], ['Words b'], ['Words b']])
   })
 )
@@ -604,7 +627,7 @@ test(
     const { on, sender } = await inDoubt()
     await sender.press(request('s2', [note('a')], { again: true }))
     on.storeFails = true
-    await pause(UNDO_MS * 3)
+    await over(on)
     assert.deepEqual(states(sender), [
       ['unknown', 'a', 'b'],
       ['refused', 'a']
@@ -623,7 +646,7 @@ test(
       await sender.press(request('s2', [note('a'), note('b')]))
       assert.equal(await going.begin(), true)
       await going.end(end)
-      await pause(UNDO_MS * 3)
+      await over(on)
       assert.deepEqual(on.went, [['Words b']])
     }
   })
@@ -719,7 +742,7 @@ test(
       on.disk.set('notesSent', waitingSince(ago))
       const sender = on.open()
       await sender.start()
-      await pause(UNDO_MS * 3)
+      await over(on)
       assert.equal(on.went.length, goes ? 1 : 0)
       if (goes) continue
       assert.deepEqual(states(sender), [['refused', 'a']])
@@ -743,7 +766,7 @@ test(
         const sender = on.open()
         await sender.press(request('s1', [note('a')]))
         Date.now = () => real() + slept
-        await pause(UNDO_MS * 3)
+        await over(on)
         Date.now = real
         assert.equal(on.went.length, goes ? 1 : 0)
         if (goes) continue
@@ -765,7 +788,7 @@ test(
     const sender = on.open()
     await sender.start()
     assert.ok(sender.told()[0]!.at <= Date.now() + UNDO_MS)
-    await pause(UNDO_MS * 3)
+    await over(on)
     assert.equal(on.went.length, 1)
   })
 )
@@ -791,7 +814,7 @@ test(
     const on = desk()
     on.disk.set('notesSent', waitingSince(0))
     assert.deepEqual(await on.open().undo('s1'), { undone: true })
-    await pause(UNDO_MS * 3)
+    await over(on)
     assert.deepEqual(on.went, [])
   })
 )
@@ -803,7 +826,7 @@ test(
     const sender = on.open()
     on.refused = 'It is closed'
     await sender.press(request('s1', [note('a')]))
-    await pause(UNDO_MS * 3)
+    await over(on)
     on.refused = null
     assert.deepEqual(await sender.press(request('s1', [note('a')])), { taken: false, reason: 'It is closed' })
     on.storeTakes = () => UNDO_MS * 2
@@ -836,7 +859,7 @@ test(
       sender.told().map(({ id }) => id),
       ['s1']
     )
-    await pause(UNDO_MS * 3)
+    await over(on)
     assert.equal(on.went.length, 1)
     on.disk.set('notesSent', '{"a":1}')
     const other = on.open()
@@ -853,10 +876,10 @@ test(
     await sender.press(request('s1', [note('a')]))
     const early = await sender.press(request('s2', [note('a', 'Words a, and lower')]))
     assert.ok(!early.taken, 'the same note is on its way')
-    await pause(UNDO_MS * 3)
+    await over(on)
     assert.ok(!(await sender.press(request('s3', [note('a')]))).taken, 'these words arrived')
     assert.ok((await sender.press(request('s4', [note('a', 'Words a, and lower')]))).taken)
-    await pause(UNDO_MS * 3)
+    await over(on)
     assert.deepEqual(on.went, [['Words a'], ['Words a, and lower']])
     assert.deepEqual(states(sender), [
       ['sent', 'a'],

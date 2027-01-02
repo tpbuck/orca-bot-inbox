@@ -1,7 +1,7 @@
 // The files of the question a card asks that are no pictures: a button for each, which reads the file and shows it in
 // the column of the details, or over the panel where there is none. Markdown and text are drawn as text, never as HTML; a web page is drawn sealed in a frame,
 // and marked from a layer over that, as a picture is (marks-view.ts).
-import { html, useEffect, useLayoutEffect, useRef, useState } from '../vendor/preact.mjs'
+import { html, useEffect, useLayoutEffect, useMemo, useRef, useState } from '../vendor/preact.mjs'
 import type { BotItem } from '../protocol'
 import { maxFileBytes, type QuestionFile } from '../files'
 import type { Note } from '../notes'
@@ -50,7 +50,7 @@ export const FileButtons = ({
       </p>`
   )
 
-/** The frame of a page that can be marked: while it is, it takes no press and no key, and Tab goes past it. */
+/** The frame of a page: while it is marked, it takes no press and no key, and Tab goes past it. */
 type PageFrame = { ref: { current: HTMLIFrameElement | null }; onLoad: () => void; isMarked: boolean }
 
 /** The NAS may take this long until it is said that it does. */
@@ -253,6 +253,14 @@ function MarkedPage({
 /** No scroll bar is wider. */
 const MAX_BAR_PX = 24
 
+/** The page in its frame as it is only read: the line to it scrolls it by the keys pressed around it. */
+function ReadPage({ children }: { children: (frame: PageFrame) => unknown }) {
+  const frame = useRef<HTMLIFrameElement | null>(null)
+  const line = useMemo(() => new PageLine(() => undefined), [])
+  useEffect(() => () => line.close(), [])
+  return children({ ref: frame, onLoad: () => line.connect(frame.current!), isMarked: false })
+}
+
 /** What is open, the same over the panel and beside a card: its head, the file, and around a page what its marks need. */
 function useOpened({ item, here, open }: Omit<OpenFileProps, 'onClosed'>) {
   const { file, question, marking, onMarking, onNewer } = open
@@ -297,7 +305,15 @@ function useOpened({ item, here, open }: Omit<OpenFileProps, 'onClosed'>) {
               </div>`
             : null
         }
-        ${isPage && marks.tool ? html`<${MarkedPage} text=${isThere ? state.text : null} on=${isThere} layer=${marks.layer}>${content}<//>` : content()}
+        ${
+          !isPage
+            ? content()
+            : marks.tool
+              ? html`<${MarkedPage} text=${isThere ? state.text : null} on=${isThere} layer=${marks.layer}
+                  >${content}<//
+                >`
+              : html`<${ReadPage}>${content}<//>`
+        }
         ${marks.bar}`
     }
   }

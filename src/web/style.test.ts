@@ -146,12 +146,50 @@ test('the column a card stands in is as wide whatever is open, so nothing on it 
   assert.match(block('html'), /overflow-y: scroll;/, 'also where the system lays its scrollbars over the page')
 })
 
-test('the details stay in view and scroll by themselves, and the list goes with the page', () => {
-  assert.match(wide, /\.wide \.side \{[^}]*position: sticky; top: var\(--head\);/)
-  assert.match(wide, /\.wide \.evidence \{[^}]*max-height: calc\(100vh - \d+px\);/)
-  assert.match(wide, /\.wide \.ev-body \{[^}]*overflow-y: auto;/)
+test('from 1,000 px the page stands still, and the left side and the details each scroll by themselves', () => {
+  // by the class alone, without the width: the left side keeps its place until the panel is drawn for the other width
+  assert.match(block('main.wide'), / height: 100vh;[^}]*overflow: clip;/)
+  for (const own of ['.wide .left-side', '.wide .ev-body']) {
+    assert.match(block(own), /overflow: hidden scroll; overscroll-behavior: contain;/, own)
+    assert.match(block(`${own}::-webkit-scrollbar-thumb`), /background: /, 'its scroll bar can be seen')
+  }
+  assert.ok(!/scrollbar-width/.test(STYLES), 'it would give the bar to the system, which hides it')
+  assert.match(
+    block('.wide .above'),
+    /max-height: 45%; overflow-y: auto;/,
+    'nor does what stands over both push them out'
+  )
   assert.ok(!/overflow|height/.test(block('.list-body')))
-  assert.match(block('.filter-on'), /position: sticky; top: var\(--head\);/, 'that a filter is on stays in sight')
+})
+
+// A word for screen readers alone is placed absolutely. In something that scrolls without a place of its own it would
+// belong to the page, which would then be as long as all that scrolls there. Only a browser can show that itself.
+test('what scrolls by itself holds what is placed in it, and the page of a wide panel is never longer than the panel', () => {
+  const rules = [...STYLES.matchAll(/^ *([^{}@\n]+) \{([^}]*)\}/gm)].map(([, of, rule]) => ({ of: of!, rule: rule! }))
+  const isPlaced = (of: string) =>
+    rules.some((one) => one.of === of && /position: (?:relative|absolute|sticky|fixed);/.test(one.rule))
+  const scrolling = rules
+    .filter(({ rule }) => /overflow(?:-[xy])?: [^;]*(?:auto|scroll)/.test(rule))
+    .map(({ of }) => of)
+  assert.ok(scrolling.includes('.wide .left-side') && scrolling.includes('.wide .ev-body'))
+  assert.deepEqual(
+    [...scrolling, 'main.wide'].filter((of) => of !== 'html' && !isPlaced(of)),
+    []
+  )
+})
+
+test('that a filter is on stays in sight, at the top of what scrolls', () => {
+  assert.match(block('.filter-on'), /position: sticky; top: var\(--head\);/)
+  assert.match(block('.wide .left-side'), /--head: 0px;/)
+  assert.match(
+    block('.wide .filtered > :not(.filter-on) :is(button, a, select, summary, textarea, [tabindex])'),
+    /scroll-margin-top: \d\dpx;/,
+    'what the keyboard goes to never stays under it'
+  )
+})
+
+test('under 1,000 px what the sides are made of is not there for the page', () => {
+  assert.match(block('.left-side, .above'), /display: contents;/)
 })
 
 test('a small picture has one size, read or not', () => {
@@ -270,5 +308,15 @@ test('the arrows under a picture stand in its centre, whatever the notes beside 
   assert.match(
     block('.large-foot:has(> .large-step) .notes-bar-in .small-button'),
     /flex-shrink: 1; white-space: normal;/
+  )
+})
+
+test('which picture of how many it is stands right after its name, marked or not, and a long name gives way to it', () => {
+  assert.match(block('.large-name:has(+ .tabular)'), /max-width: max-content;/)
+  assert.match(block('.large-name + .tabular'), /flex: none; margin-right: auto;/)
+  // the line over the picture, which comes with the marking, asks the same of a name that stood there without it
+  assert.match(
+    STYLES,
+    /\n {2}\.large-head:has\(\.large-says\) \.large-name, \.large-name:has\(\+ \.tabular\) \{ flex: 0 1 auto; max-width: 30%; \}/
   )
 })
