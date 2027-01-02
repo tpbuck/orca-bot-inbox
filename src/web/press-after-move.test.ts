@@ -693,3 +693,33 @@ test(
     assert.deepEqual(done(on), [5])
   })
 )
+
+for (const way of ['down', 'up'])
+  test(
+    `of two answers whose Undo stood at the place of a press until just now neither leaves, as the rows go ${way}`,
+    listed(async (on) => {
+      const above = (count: number) => [
+        ...Array.from({ length: count }, (_, at) => ask(20 + at, { activityAt: Date.now() + 60_000 })),
+        ...five()
+      ]
+      let count = way === 'down' ? 0 : 8
+      await on.change(above(count))
+      await on.settle(A_MOMENT)
+      for (const number of [2, 3]) {
+        const tick = middle(act(on, number, 'tick'))
+        move(on, tick)
+        await press(on, tick)
+      }
+      for (let time = 0; time < 4; time++) {
+        // the row that stands there first, and then the other one
+        const aim = undoAt(on, way === 'down' ? 3 : 2)
+        move(on, aim)
+        for (let moves = 0; moves < 2; moves++) await on.change(above((count += way === 'down' ? 1 : -1)))
+        assert.ok(!at(on, aim).matches('.row-undo'), 'another button stands there')
+        await press(on, aim)
+      }
+      assert.deepEqual(done(on), [])
+      await on.settle(LEAVES)
+      assert.deepEqual(done(on).sort(), [2, 3])
+    })
+  )
