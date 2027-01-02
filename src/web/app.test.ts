@@ -1978,7 +1978,7 @@ test(
 )
 
 test(
-  'words begun for a bot that is missing when the panel opens stay in the store; those of an item gone from a bot that was read do not',
+  'words begun stay in the store for a bot that is missing when the panel opens, and for a week for an item gone from one that was read',
   inEnglish(() => {
     const begunOn = (question: string) => ({
       question,
@@ -1991,16 +1991,23 @@ test(
       at: NOW
     })
     const away = begunOn('far')
+    const gone = { ...begunOn('q8'), gone: NOW - DAY }
     return panel(
       [ask(1)],
       [pin(1)],
       async ({ stored, settle }) => {
         await settle(1_500)
-        assert.deepEqual(stored.get('drafts'), { 'Far Keeper#9': away })
+        const { removed, ...drafts } = stored.get('drafts') as Record<string, unknown>
+        assert.deepEqual(drafts, { 'Far Keeper#9': away, [`${BOT}#8`]: gone })
+        assert.deepEqual(Object.keys(removed as object), [`${BOT}#7`], 'that it is gone is told to other panels')
       },
       {},
       {},
-      { stored: [['drafts', { 'Far Keeper#9': away, [`${BOT}#8`]: begunOn('q8') }]] }
+      {
+        stored: [
+          ['drafts', { 'Far Keeper#9': away, [`${BOT}#8`]: gone, [`${BOT}#7`]: { ...gone, gone: NOW - 8 * DAY } }]
+        ]
+      }
     )
   })
 )

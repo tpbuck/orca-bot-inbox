@@ -587,6 +587,7 @@ export function Questions({
             ? html`<button
                 class="answer send"
                 data-aimed="send"
+                data-sends
                 disabled=${!toSend.length || replaced !== null || resting}
                 onClick=${send}
               >

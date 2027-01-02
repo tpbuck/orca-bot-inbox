@@ -2,7 +2,7 @@
 // the panel's page without notice when its sidebar is collapsed, so this is kept in the plugin's store as it
 // is typed, by item, and nothing in it is ever sent by itself. Pure but for `lastWins`, tested in Node.
 import type { Board, BotItem, ItemDetail } from '../protocol'
-import { plainText } from '../detail'
+import { clean, plainText } from '../detail'
 import { hasYourAnswer, isItemKey, itemKey, wasRead, type ItemKey } from '../items'
 import type { QuestionPart } from '../question-parts'
 import type { DraftNote } from './draft-notes'
@@ -32,12 +32,22 @@ export type Draft = {
   stays?: true
   /** The notes put on its pictures, to any of its questions: kept whatever becomes of the rest (draft-notes.ts). */
   notes?: DraftNote[]
+  /** When its item was first missed in the list of its bot; unset while it is there. */
+  gone?: number
+  /** Until when an answer in it is taken to be on its way from the panel that gave it, for the others. */
+  leaving?: number
   at: number
+  /** Which changes are in it, so that two panels know whether one goes on from the other (kept-drafts.ts). */
+  by?: Version
 }
+/** By panel, when it made the last of its changes that is in there. */
+export type Version = Record<string, number>
 export type Drafts = Record<ItemKey, Draft>
 
 /** What a panel's message to the store may weigh, less some room for the rest of the message. */
-const STORED_BYTES = 56 * 1024
+export const STORED_BYTES = 56 * 1024
+/** How long a draft waits for an item that is gone: a bot may open it again, and one read of it can miss an item. */
+const GONE_FOR_MS = 7 * 86_400_000
 
 export const startDraft = (question: string | null, asks: Asks, now: number): Draft => ({
   question,
@@ -59,12 +69,12 @@ export const begun = (draft: Draft | undefined): draft is Draft => !!draft && (h
 export const isSetAside = (draft: Draft, question: string) =>
   draft.moved === question || !!draft.unused?.includes(question)
 
-/** Something in it may still be sent: more than words left over beside a choice that was. */
+/** Something in it may still be sent: more than words of an earlier question, or left over beside a choice that was sent. */
 export const isAnswering = (draft: Draft | undefined): draft is Draft =>
   begun(draft) &&
   (hasTicks(draft) ||
     Object.keys(draft.held).length > 0 ||
-    Object.entries(draft.typed).some(([question, words]) => words.trim() && !draft.unused?.includes(question)))
+    Object.entries(draft.typed).some(([question, words]) => words.trim() && !isSetAside(draft, question)))
 
 const hasTicks = (draft: Draft) => Object.values(draft.picked ?? {}).some((labels) => labels.length > 0)
 
@@ -222,7 +232,11 @@ function partOf(detail: ItemDetail, asks: Asks, ask: Asks[number]): QuestionPart
  * said of themselves alone: what explains the new ones would be read as theirs.
  */
 export function detailFor(detail: ItemDetail, asks: Asks, replaced: boolean): ItemDetail {
-  if (!replaced || (asks.length < 2 && detail.decisions.length < 2)) return detail
+  return replaced && (asks.length > 1 || detail.decisions.length > 1) ? onlyOf(detail, asks) : detail
+}
+
+/** The item with no more than what is said of those questions themselves. */
+function onlyOf(detail: ItemDetail, asks: Asks): ItemDetail {
   const parts = asks.map((ask) => (asks.length > 1 ? partOf(detail, asks, ask) : null))
   const isTheirs = ({ id }: { id: string }) =>
     parts.some((part) => part && (part.pictures.includes(id) || part.files.includes(id)))
@@ -236,6 +250,21 @@ export function detailFor(detail: ItemDetail, asks: Asks, replaced: boolean): It
     pictures: detail.pictures.filter(isTheirs),
     files: { ...detail.files, attached: detail.files.attached.filter(isTheirs), names: [] }
   }
+}
+
+/**
+ * The item on a card that could not be read again, or not yet, when another open panel was: an answer begun there on
+ * the question of now, `questionId`, brings that question here, without what the card knew of the one before. Not when
+ * the list said so already as the item was read: then it is the list that is behind.
+ */
+export function detailWith(
+  { detail, listed }: { detail: ItemDetail; listed?: string | null },
+  draft: Draft | undefined,
+  questionId: string | null
+): ItemDetail {
+  if (!draft?.asks.length || draft.question !== questionId || detail.questionId === questionId) return detail
+  if (listed === questionId) return detail
+  return { ...onlyOf(detail, draft.asks), questionId }
 }
 
 const offers = (asks: Asks, question: string, reply: string) =>
@@ -303,11 +332,24 @@ export function carried(draft: Draft, question: string | null, asks: Asks, now: 
   }
 }
 
-/** What is left of a draft once those answers are sent: the words typed to other questions, or null. */
-export function unsentWords(draft: Draft | undefined, sent: Answer[], now: number): Draft | null {
-  const answered = new Set(sent.map((answer) => answer.question))
-  const typed = Object.entries(draft?.typed ?? {}).filter(([text, words]) => !answered.has(text) && words.trim())
-  return typed.length ? { ...startDraft(null, [], now), typed: Object.fromEntries(typed) } : null
+/**
+ * What is left of a draft once those answers are sent: the words typed that were no part of them, or null. Those beside
+ * a choice that was sent are no answer, also when the same is asked again.
+ */
+export function unsentWords(draft: Draft | undefined, sent: readonly Answer[], now: number): Draft | null {
+  if (!draft) return null
+  const hasGone = (name: string, words: string) =>
+    sent.some(
+      ({ question, reply }) =>
+        question === name &&
+        (clean(reply) === clean(words) || (ofSeveral(draft, name) && clean(reply).endsWith(`, ${clean(words)}`)))
+    )
+  const typed = Object.entries(draft.typed).filter(([name, words]) => words.trim() && !hasGone(name, words))
+  if (!typed.length) return null
+  const unused = typed
+    .map(([name]) => name)
+    .filter((name) => isSetAside(draft, name) || sent.some(({ question }) => question === name))
+  return { ...startDraft(null, [], now), typed: Object.fromEntries(typed), ...(unused.length ? { unused } : {}) }
 }
 
 const without = <T>(all: Record<string, T>, name: string): Record<string, T> =>
@@ -370,6 +412,22 @@ export function standingOf(item: BotItem, draft: Draft | undefined): Standing | 
   return has.size ? { answered: has.size, of: item.asks.length, unsent: picked.length > 0, next } : null
 }
 
+/**
+ * The draft with the words sent in place of their first letters: what was typed on was not stored, as no save got
+ * through before the panel closed.
+ */
+function caughtUp(draft: Draft, sent: readonly Answer[]): Draft {
+  const typed = { ...draft.typed }
+  for (const { question, reply } of sent) {
+    const ask = draft.asks.find((one) => asked(one) === question)
+    const begunOn = typed[question]?.trim()
+    if (!ask || !begunOn || offers([ask], question, reply)) continue
+    const words = isSeveral(ask) ? picksOf(ask, reply).words : reply
+    if (words.startsWith(begunOn)) typed[question] = words
+  }
+  return { ...draft, typed }
+}
+
 /** The draft less what was sent to the very questions it answers: the panel may have closed before it heard so. */
 function unsentOf(draft: Draft, given: BotItem['yourAnswer']): Draft | null {
   if (!given || given.asked !== draft.question) return draft
@@ -389,39 +447,60 @@ export function afterMerge(draft: Draft, at: number): Draft | null {
 }
 
 /**
- * The drafts less those of items answered since, or closed as far as their bot was read, and less what was sent; the
- * same object when nothing goes.
+ * The drafts less what was sent, and less those of items closed for long as far as their bot was read; the same object
+ * when nothing changes.
  */
-export function stillWanted(drafts: Drafts, board: Pick<Board, 'items' | 'failures' | 'reading' | 'readAt'>): Drafts {
+export function stillWanted(
+  drafts: Drafts,
+  board: Pick<Board, 'items' | 'failures' | 'reading' | 'readAt'>,
+  now = Date.now()
+): Drafts {
   const items = new Map(board.items.map((item): [ItemKey, BotItem] => [itemKey(item), item]))
   const all = Object.entries(drafts)
-  const next = all.flatMap(([key, draft]): [ItemKey, Draft][] => {
+  const next = all.flatMap(([key, kept]): [ItemKey, Draft][] => {
     const item = items.get(key)
-    if (!item) return wasRead(board, key.slice(0, key.lastIndexOf('#'))) ? [] : [[key, draft]]
+    if (!item) {
+      if (!wasRead(board, key.slice(0, key.lastIndexOf('#')))) return [[key, kept]]
+      const { gone = now } = kept
+      if (!begun(kept) || now - gone >= GONE_FOR_MS) return []
+      return [[key, kept.gone === undefined ? { ...kept, gone } : kept]]
+    }
+    const { gone, ...back } = kept
+    const draft = gone === undefined ? kept : back
     if (item.yourAnswer?.merged && item.yourAnswer.asked === draft.question) {
       const left = afterMerge(draft, item.yourAnswer.at)
       return left ? [[key, left]] : []
     }
     // begun since, it is to change the answer that stands
-    if (hasYourAnswer(item)) return (item.yourAnswer?.at ?? 0) < draft.at ? [[key, draft]] : []
-    const left = unsentOf(draft, item.yourAnswer)
-    return left ? [[key, left]] : []
+    const { at = 0, answers = [] } = item.yourAnswer ?? {}
+    if (hasYourAnswer(item) && at < draft.at) return [[key, draft]]
+    // what is left is kept as if begun after the answer, so that it stays
+    const whole = at < draft.at ? draft : caughtUp(draft, answers)
+    const left = hasYourAnswer(item) ? unsentWords(whole, answers, at + 1) : unsentOf(whole, item.yourAnswer)
+    return left ? [[key, left === whole ? draft : left]] : []
   })
   return next.length === all.length && next.every(([key, draft]) => drafts[key] === draft)
     ? drafts
     : Object.fromEntries(next)
 }
 
-const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length
+export const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length
 
-/** The drafts as they are stored: the latest ones that fit, a question too long to store left out of its own. */
-export function within(drafts: Drafts): Drafts {
-  let room = STORED_BYTES
+/** The draft as it is stored: less what was asked, where that is too long. */
+export const fitted = (draft: Draft): Draft => (bytes(draft) > STORED_BYTES / 2 ? { ...draft, asks: [] } : draft)
+
+/**
+ * The drafts as they are stored: the latest ones that fit, a question too long to store left out of its own. Those of
+ * items that are gone take only the room the others leave, but for the very latest draft.
+ */
+export function within(drafts: Drafts, room = STORED_BYTES): Drafts {
+  const [latest, ...others] = Object.entries(drafts)
+    .filter(([, draft]) => begun(draft))
+    .sort(([, a], [, b]) => b.at - a.at)
+  const isGone = ([, { gone }]: [string, Draft]) => gone !== undefined
   return Object.fromEntries(
-    Object.entries(drafts)
-      .filter(([, draft]) => begun(draft))
-      .sort(([, a], [, b]) => b.at - a.at)
-      .map(([key, draft]) => [key, bytes(draft) > STORED_BYTES / 2 ? { ...draft, asks: [] } : draft] as const)
+    [...(latest ? [latest] : []), ...others.filter((one) => !isGone(one)), ...others.filter(isGone)]
+      .map(([key, draft]) => [key, fitted(draft)] as const)
       .filter(([key, draft]) => (room -= bytes([key, draft])) > 0)
   )
 }
@@ -434,6 +513,11 @@ const isLists = (value: unknown) =>
   typeof value === 'object' &&
   !Array.isArray(value) &&
   Object.values(value).every((one) => Array.isArray(one) && one.every(isText))
+export const isVersion = (value: unknown): value is Version =>
+  !!value &&
+  typeof value === 'object' &&
+  Object.keys(value).length > 0 &&
+  Object.values(value).every((at) => typeof at === 'number')
 const isDraft = (value: unknown): value is Draft => {
   const one = value as Partial<Draft> | null
   return (
@@ -450,6 +534,8 @@ const isDraft = (value: unknown): value is Draft => {
     (one.moved === undefined || one.moved === null || isText(one.moved)) &&
     (one.unused === undefined || (Array.isArray(one.unused) && one.unused.every(isText))) &&
     (one.stays === undefined || one.stays === true) &&
+    [one.gone, one.leaving].every((at) => at === undefined || typeof at === 'number') &&
+    (one.by === undefined || isVersion(one.by)) &&
     typeof one.at === 'number'
   )
 }
@@ -460,23 +546,50 @@ export function draftsFrom(stored: unknown): Drafts {
   return Object.fromEntries(Object.entries(stored).filter(([key, value]) => isItemKey(key) && isDraft(value)))
 }
 
-/** Writes one value at a time; of those that come in meanwhile only the last is written, once the first landed. */
-export function lastWins<T>(write: (value: T) => Promise<unknown>): (value: T) => void {
+/** After how long a write that failed is made again, each time it fails: none after the last. */
+const AGAIN_AFTER_MS = [1, 2, 4, 8, 15, 30, 60, 120].map((seconds) => seconds * 1_000)
+
+/**
+ * Writes one value at a time; of those that come in meanwhile only the last is written, once the first landed. One that
+ * failed is written again after a pause, unless a newer one came: `write` is told so. `tell` hears when it fails again,
+ * and when it is over.
+ */
+export function lastWins<T>(
+  write: (value: T, isAgain: boolean) => Promise<unknown>,
+  tell: (isFailing: boolean) => void = () => {},
+  later: (run: () => void, ms: number) => void = (run, ms) => void setTimeout(run, ms)
+): (value: T) => void {
   let waiting: { value: T } | null = null
   let writing = false
-  const next = (): void => {
+  let failures = 0
+  let isTold = false
+  const say = (isFailing: boolean) => {
+    if (isTold !== isFailing) tell((isTold = isFailing))
+  }
+  const next = (isAgain = false): void => {
     if (writing || !waiting) return
-    const { value } = waiting
+    const one = waiting
     waiting = null
     writing = true
-    const done = () => {
-      writing = false
-      next()
-    }
-    write(value).then(done, done)
+    write(one.value, isAgain).then(
+      () => {
+        writing = false
+        say(false)
+        next()
+      },
+      () => {
+        writing = false
+        if (waiting) return next()
+        waiting = one
+        const pause = AGAIN_AFTER_MS[failures++]
+        if (failures > 1) say(true)
+        if (pause !== undefined) later(() => waiting === one && next(true), pause)
+      }
+    )
   }
   return (value) => {
     waiting = { value }
+    failures = 0
     next()
   }
 }

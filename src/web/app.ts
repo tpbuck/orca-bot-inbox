@@ -17,7 +17,7 @@ import {
   begun,
   carried,
   detailFor,
-  draftsFrom,
+  detailWith,
   lastWins,
   leftAfter,
   progressOf,
@@ -26,10 +26,8 @@ import {
   startDraft,
   stayingOn,
   unsentWords,
-  within,
   type Answer,
-  type Draft,
-  type Drafts
+  type Draft
 } from './drafts'
 import { DetailsBeside, questionOf, questionOfFile } from './evidence-view'
 import { NO_PLACE, folded, mergedPlace, opened, placeFrom, roomOf, type Place, type Spot } from './layout'
@@ -42,7 +40,7 @@ import { closeConfirms, isMerging, nextMerge, requestMerge, type MergeEntry, typ
 import { prRef, readyCount, readyPrs, type MergeablePr } from '../merge'
 import { prKey } from '../quality'
 import { ViewSwitch, type Tab } from './nav-view'
-import { changedDrafts, mergedDrafts, stillKept, withoutNotes, type DraftNote } from './draft-notes'
+import { changedDrafts, stillKept, type DraftNote } from './draft-notes'
 import { LargePictures, type Large } from './marks-view'
 import { asSent } from './notes-state'
 import { ClosedNotes, noteField, type NotesHere } from './notes-view'
@@ -55,10 +53,11 @@ import { isFresh as isFreshAsk, markSeen as markRead, seenFrom, type Seen } from
 import { answerField, isInField, useKeyboard } from './keyboard'
 import { isTypedIn, keyRows } from './keys'
 import { newerOf, stillIn, type OpenFile } from './files-view'
-import { useAimedPresses, useAtHand, useSettledKeys } from './at-hand'
+import { useAimedPresses, useAtHand, useReadFirst, useSettledKeys } from './at-hand'
 import { listViewTop, useSideKeys } from './sides'
 import { useSteadyCards } from './steady'
 import { useCutLabels } from './cut-labels'
+import { useDrafts } from './use-drafts'
 import { cut, KEPT, named, ToldBar, type Undo } from './told-view'
 import {
   GROUPS,
@@ -96,13 +95,15 @@ import type { Hue } from '../topic'
 import { askOf, machineStallsOf, snoozeChoices, statusView, waitsOnYou, standingText } from './view'
 
 const REFRESH_EVERY_MS = 3 * 60_000
+/** For how long another open panel takes an answer to be on its way: past the time to take it back, and once it leaves. */
+const LATE_MS = 3_000
+const LEAVING_MS = ANSWER_WAIT_MS + LATE_MS
 /** How long after its item could not be read again an open card waits for the next list: as often as the worker reads one. */
 const UNREAD_AGAIN_MS = 45_000
 /** How often the counts and ages follow the clock while nothing is read. */
 const CLOCK_EVERY_MS = 30_000
 const SEEN_KEY = 'seen'
 const TAB_KEY = 'tab'
-const DRAFTS_KEY = 'drafts'
 const PLACE_KEY = 'place'
 /** How long a thread's card says an answer was sent before it goes on to the thread's next question. */
 const SENT_SHOWN_MS = 5_000
@@ -140,6 +141,7 @@ export function Row({
   onUndo,
   onFold,
   draft,
+  unsaved,
   onDraft,
   evidence,
   nudge,
@@ -183,6 +185,8 @@ export function Row({
   onUndo: () => void
   onFold: () => void
   draft: Draft | undefined
+  /** What was written or picked last is not stored. */
+  unsaved: boolean
   onDraft: (draft: Draft | null) => void
   evidence: EvidenceHere
   nudge: NudgeState | undefined
@@ -246,6 +250,7 @@ export function Row({
             onFold=${onFold}
             foot=${group ? acts : null}
             draft=${draft}
+            unsaved=${unsaved}
             onDraft=${onDraft}
             evidence=${evidence}
             snoozedHere=${snoozedHere}
@@ -273,6 +278,8 @@ type RowActions = {
   onFold: () => void
   isOpen: (item: BotItem) => boolean
   draft: (item: BotItem) => Draft | undefined
+  /** What was written or picked last in the cards is not stored. */
+  draftsUnsaved: boolean
   onDraft: (item: BotItem, draft: Draft | null) => void
   evidence: (item: BotItem) => EvidenceHere
   details: Record<ItemKey, DetailState>
@@ -339,6 +346,7 @@ function rowOf(
     onUndo=${() => actions.onUndo(item)}
     onFold=${actions.onFold}
     draft=${actions.draft(item)}
+    unsaved=${actions.draftsUnsaved}
     onDraft=${(draft: Draft | null) => actions.onDraft(item, draft)}
     evidence=${actions.evidence(item)}
     nudge=${actions.nudge(item)}
@@ -359,8 +367,7 @@ function useStored<Value>(
   key: string,
   none: Value,
   read: (stored: unknown) => Value,
-  merge: (stored: Value, now: Value) => Value,
-  write: (value: Value) => unknown = (value) => value
+  merge: (stored: Value, now: Value) => Value
 ) {
   const [value, setValue] = useState<Value>(none)
   const [state, setState] = useState<'loading' | 'ready' | 'unavailable'>('loading')
@@ -377,14 +384,13 @@ function useStored<Value>(
   const kept = useRef<string | null>(null)
   useEffect(() => {
     if (state !== 'ready') return
-    const next = JSON.stringify(write(value))
+    const next = JSON.stringify(value)
     // what was just read is there already
     if (kept.current !== null && kept.current !== next) save.current(next)
     kept.current = next
   }, [value, state])
   return [value, setValue, state !== 'loading'] as const
 }
-const NO_DRAFTS: Drafts = {}
 
 /** An answer on its way: the question it is for, and the one the board said was asked when it was given. */
 type Leaving = { state: QuickState; answers: Answer[]; question: string | null; board: string | null }
@@ -511,16 +517,21 @@ export function App() {
   const [threadError, setThreadError] = useState<string | null>(null)
   // where the person is in the panel, and what they have begun to answer: read back when the page opens again
   const [place, setPlace, placeRead] = useStored<Place>(PLACE_KEY, NO_PLACE, placeFrom, mergedPlace)
-  const [drafts, setDrafts, draftsRead] = useStored<Drafts>(DRAFTS_KEY, NO_DRAFTS, draftsFrom, mergedDrafts, (all) =>
-    within(withoutNotes(all))
-  )
+  const keptDrafts = useDrafts(board)
+  const drafts = keptDrafts.drafts()
+  const draftReads = keptDrafts.reads()
+  useReadFirst((key, field) => {
+    const item = board?.items.find((one) => itemKey(one) === key)
+    const unread = item ? keptDrafts.unread(itemKey(item)) : []
+    return field === null ? unread.length > 0 : unread.some((question) => answerField(question, item!) === field)
+  })
   /** The picture open over the panel. It stays with its question, whatever the bot asks meanwhile. */
   const [large, setLarge] = useState<Large | null>(null)
   const notes = useNotes({
     board,
     setBoard,
     drafts,
-    setDrafts,
+    setDrafts: keptDrafts.change,
     tell: (key, text, undo) => tell(key, text, false, undo, !!undo),
     untell: (key) => endTold((one) => one.id === key),
     onLarge: setLarge
@@ -528,16 +539,18 @@ export function App() {
   const moveTo = (change: Partial<Place>) => setPlace((now) => ({ ...now, ...change }))
   const { editing } = place
   useEffect(() => {
-    if (board && draftsRead && notes.reads) setDrafts((all) => stillKept(all, board))
-  }, [board, draftsRead, notes.reads])
+    if (board && draftReads && notes.reads) keptDrafts.follow((all) => stillKept(all, board))
+  }, [board, draftReads, notes.reads])
   const changeDraft = (item: BotItem, change: (draft: Draft | undefined) => Draft | null) =>
-    setDrafts((all) => changedDrafts(all, itemKey(item), change, Date.now()))
+    keptDrafts.change((all) => changedDrafts(all, itemKey(item), change, Date.now()))
   /** The item as its details may tell it: beside questions the bot no longer asks, nothing of the new ones. */
   const besideOf = (key: ItemKey): DetailState | undefined => {
     const state = details[key]
     if (state?.status !== 'ready') return state
-    const { asks, replaced } = asksOn(drafts[key], state.detail)
-    return { ...state, detail: detailFor(state.detail, asks, replaced) }
+    const questionId = board?.items.find((item) => itemKey(item) === key)?.questionId ?? null
+    const detail = detailWith(state, drafts[key], questionId)
+    const { asks, replaced } = asksOn(drafts[key], detail)
+    return { ...state, detail: detailFor(detail, asks, replaced) }
   }
   const setDraft = (item: BotItem, draft: Draft | null) => changeDraft(item, () => draft)
 
@@ -704,7 +717,7 @@ export function App() {
    */
   const quickOf = (item: BotItem): QuickState | undefined => {
     const leaving = quick[itemKey(item)]
-    if (!leaving) return undefined
+    if (!leaving) return keptDrafts.isLeavingThere(itemKey(item)) ? 'sending' : undefined
     const { state, question, board: asks } = leaving
     if (state === 'pending' || state === 'sending') return state
     const onBoard = item.answeredAt !== null || (item.questionId === question && isSent(item, leaving.answers))
@@ -781,6 +794,7 @@ export function App() {
     // from its row it was not opened: it is seen once the answer has left
     if (isOpen(item)) sawQuestion(item, question)
     stopAnswering(item)
+    keptDrafts.leaves(key, Date.now() + UNDO_MS + LATE_MS)
     if (!threadOf(key)) spots.current.set(key, (isOpen(item) ? place.spot : null) ?? held.get(key) ?? spotOf(item))
     delete beforeQuick.current[key]
     setAnswering((list) => [...list, key])
@@ -788,9 +802,11 @@ export function App() {
     const marked = withNotes ? notes.withAnswer.begin(item, answers, question) : []
     // those on an earlier question stay, and all do where they are not in sight
     const stay = notes.left(key).unsent
+    const words = item.asks.length < 2 && unsentWords(drafts[key], answers, Date.now()) ? t().several.wordsStay : null
     const ofNotes = [marked.length ? t().marks.goWithIt(marked.length) : null, stay ? t().marks.stayHere(stay) : null]
     // an open card says it itself while it is in sight
-    tell(key, [t().told.leaves(cut(repliesOf(answers)), cut(item.title)), ...ofNotes].filter(Boolean).join(', '), true)
+    const leaves = [t().told.leaves(cut(repliesOf(answers)), cut(item.title)), ...ofNotes].filter(Boolean).join(', ')
+    tell(key, words ? `${leaves}. ${words}` : leaves, true)
     timers.current[key] = setTimeout(() => void deliver(item, key, answers, question, marked), UNDO_MS)
     return true
   }
@@ -836,6 +852,7 @@ export function App() {
     delete timers.current[key]
     stopAnswering(item)
     notes.withAnswer.stays(key)
+    keptDrafts.stays(key)
     holdCards()
     if (inSight(item)) endTold(({ id }) => id === key)
     else tell(key, t().told.takenBack(cut(repliesOf(quick[key]?.answers ?? [])), cut(item.title)))
@@ -862,11 +879,13 @@ export function App() {
     holdCards()
     setState(key, 'sending')
     notes.withAnswer.leaves(key)
+    keptDrafts.leaves(key, Date.now() + LEAVING_MS)
     const rows = drawnRows()
     const mayMove = keyboard.byItself()
     const at = rows.findIndex((row) => row.dataset.key === itemKey(item))
     const refused = (error: string) => {
       notes.withAnswer.stays(key)
+      keptDrafts.stays(key)
       setState(key, { error })
       tell(key, `${cut(item.title)}: ${t().turn.notSent}: ${error}`)
     }
@@ -895,6 +914,7 @@ export function App() {
       notes.withAnswer.left(key, ofNotes)
       setState(key, 'sent')
       sawQuestion(item, question)
+      keptDrafts.stays(key)
       changeDraft(item, (draft) =>
         draft && draft.asks.length > 1 && draft.question === question
           ? leftAfter(draft, answers, Date.now())
@@ -1020,7 +1040,7 @@ export function App() {
         (kept[key]?.notes ?? []).some((note) => note.question.text === question && isInField(noteField(note.id)))
       const staying = was?.status === 'ready' ? stayingOn(kept[key], was.detail, detail, isIn, Date.now()) : null
       if (staying) setDraft(item, staying)
-      setDetails((all) => ({ ...all, [key]: { status: 'ready', detail } }))
+      setDetails((all) => ({ ...all, [key]: { status: 'ready', detail, listed: item.questionId } }))
     } catch (failure) {
       const reason = failure instanceof Error ? failure.message : String(failure)
       // not read for what it asks now: that is tried again with the next list
@@ -1748,6 +1768,7 @@ export function App() {
     labelOf,
     labelOfThread,
     draft: (item: BotItem) => drafts[itemKey(item)],
+    draftsUnsaved: keptDrafts.isUnsaved(),
     onDraft: (item: BotItem, draft: Draft | null) => {
       setDraft(item, draft)
       sawCard(item, draft)

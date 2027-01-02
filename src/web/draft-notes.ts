@@ -26,7 +26,7 @@ export const hasRoom = (draft: Pick<Draft, 'notes'> | undefined): boolean => {
 const ROOM_FOR = '길'.repeat(MAX_NOTE)
 
 /** The draft with these notes in place of its own; null when nothing is left in it. */
-function holding(draft: Draft | null, notes: readonly DraftNote[] | undefined, now: number): Draft | null {
+export function holding(draft: Draft | null, notes: readonly DraftNote[] | undefined, now: number): Draft | null {
   if (!notes?.length) {
     if (!draft?.notes) return draft
     const { notes: _, ...rest } = draft
@@ -141,26 +141,12 @@ export function stillKept(drafts: Drafts, board: Read): Drafts {
     : Object.fromEntries(next)
 }
 
-/** What was stored and what was begun before it was read: of two answers the newer, and the notes of both. */
-export function mergedDrafts(stored: Drafts, now: Drafts): Drafts {
-  const both = { ...stored, ...now }
-  for (const [key, before] of Object.entries(stored)) {
-    const since = now[key]
-    if (!since) continue
-    const notes = joinedNotes(unremoved(since.notes), unremoved(before.notes)).notes
-    both[key] = holding(isBare(since) ? before : since, notes, since.at)!
-  }
-  return both
+/** The two differ in their notes at most. */
+export const sameButNotes = (a: Draft, b: Draft): boolean => {
+  const { notes: _, by: __, ...one } = a
+  const { notes: ___, by: ____, ...other } = b
+  return JSON.stringify(one) === JSON.stringify(other)
 }
-
-/** The drafts less their notes, and less those that hold nothing else. */
-export const withoutNotes = (drafts: Drafts): Drafts =>
-  Object.fromEntries(
-    Object.entries(drafts).flatMap(([key, draft]) => {
-      const rest = holding(draft, [], draft.at)
-      return rest ? [[key, rest]] : []
-    })
-  )
 
 /** The notes of one item as they are stored: all still to send, and of those sent the latest that fit beside them. */
 export function storedNotes(notes: readonly DraftNote[]): DraftNote[] {
@@ -176,7 +162,7 @@ export function storedNotes(notes: readonly DraftNote[]): DraftNote[] {
 /** An item's notes as its key of the store holds them, with those removed of late: another panel may show them still. */
 export type StoredNotes = { notes: DraftNote[]; removed: Record<string, number> }
 
-const unremoved = (notes: readonly DraftNote[] = []): StoredNotes => ({ notes: [...notes], removed: {} })
+export const unremoved = (notes: readonly DraftNote[] = []): StoredNotes => ({ notes: [...notes], removed: {} })
 
 export const sameNotes = (a: readonly DraftNote[], b: readonly DraftNote[]): boolean =>
   a === b || JSON.stringify(a) === JSON.stringify(b)

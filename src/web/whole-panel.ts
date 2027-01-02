@@ -74,6 +74,8 @@ export type Panel = {
   widen: (width: number) => Promise<void>
   /** Orca's sidebar collapsed and opened again: the page is gone without notice, timers too, and a new one starts. */
   reopen: (width?: number) => Promise<void>
+  /** A second panel opened on the same worker and store, and what makes it miss all that is told until it wakes. */
+  beside: () => Promise<{ root: MountedNode; asleep: (is: boolean) => void }>
   type: (words: string, field?: MountedNode) => Promise<void>
   /** Time goes by with the panel open and the board not read again. */
   pass: (ms: number) => Promise<void>
@@ -146,7 +148,7 @@ export type World = {
   unreadable?: (key: string) => boolean
   /** What it fails to write. */
   unwritable?: (key: string) => boolean
-  /** What it says it does not hold, though it does. */
+  /** What it says it does not hold, though it does; of the key `*`, that it holds none. */
   blank?: (key: string) => boolean
   /** Until when it takes to answer, and to write. */
   storeTakes?: (what: 'get' | 'set', key: string) => Promise<void> | undefined
@@ -221,16 +223,28 @@ export async function panel(
   const asked: Panel['asked'] = []
   const stored = new Map<string, unknown>(before)
   const heard = new Map<string, Set<(payload: unknown) => void>>()
+  /** What the page that is being opened listens with, by page: one asleep hears nothing. */
+  let opening: MountedNode | null = null
+  const pageOf = new Map<unknown, MountedNode>()
+  const asleep = new Set<MountedNode>()
+  const hearing = (event: string) =>
+    [...(heard.get(event) ?? [])].filter((hear) => !asleep.has(pageOf.get(hear) as MountedNode))
+  /** A key or a press is heard by the page it is in alone. */
+  const hearingIn = (event: string, on: MountedNode | null) => {
+    const body = on?.closest?.('body')
+    return [...(heard.get(event) ?? [])].filter((hear) => !body || (pageOf.get(hear) ?? body) === body)
+  }
   /** Those that hear an event on its way down to what it is of. */
   const onTheWayDown = new WeakSet<object>()
   const listen = (event: string, listener: (payload: never) => void, how?: boolean | { capture?: boolean }) => {
     if (typeof how === 'object' ? how.capture : how) onTheWayDown.add(listener)
+    if (opening) pageOf.set(listener, opening)
     const all = heard.get(event) ?? new Set()
     heard.set(event, all.add(listener as never))
     return { dispose: () => void all.delete(listener as never) }
   }
   /** Every panel hears of a change in the store, the one that made it too. */
-  const storeChanged = (key: string) => void wait(() => heard.get('storage')?.forEach((hear) => hear({ key })))
+  const storeChanged = (key: string) => void wait(() => hearing('storage').forEach((hear) => hear({ key })))
   changes.forEach(apply)
   const realNow = Date.now
   let ahead = at === undefined ? 0 : at - realNow()
@@ -366,7 +380,7 @@ export async function panel(
       },
       'storage.keys': () => {
         if (unreadable('*')) throw new Error('not read')
-        return { keys: [...stored.keys()] }
+        return { keys: blank('*') ? [] : [...stored.keys()] }
       }
     }
   })
@@ -429,7 +443,7 @@ export async function panel(
   Date.now = () => realNow() + ahead
   const settle = (ms = 0) => new Promise<void>((done) => wait(done, 45 + ms / FASTER))
   const tell = async (event: string, payload: unknown) => {
-    heard.get(event)?.forEach((listener) => listener(payload))
+    hearing(event).forEach((listener) => listener(payload))
     await settle()
   }
   const button = (label: string) =>
@@ -444,13 +458,19 @@ export async function panel(
     return row?.all('.line-acts button, .row-undo')[Math.floor(x / 30)] ?? row ?? null
   }
   let page = root
-  const open = async () => {
-    page = root.appendChild(new MountedNode('body'))
-    render(html`<${App} />`, page as unknown as HTMLElement)
+  /** The other pages to end with the test: a second panel, and those that were closed before. */
+  const others: MountedNode[] = []
+  const mount = async () => {
+    const body = root.appendChild(new MountedNode('body'))
+    opening = body
+    render(html`<${App} />`, body as unknown as HTMLElement)
     await settle()
     // what opens by itself is read, then drawn
     await settle()
+    opening = null
+    return body
   }
+  const open = async () => void (page = await mount())
   try {
     await open()
     if (opened !== undefined) {
@@ -476,9 +496,9 @@ export async function panel(
         event.preventDefault = () => void (event.defaultPrevented = true)
         // what listens on the window hears it first, and can keep it from all others
         let kept = false
-        heard
-          .get('window keydown')
-          ?.forEach((hear) => hear({ ...event, stopPropagation: () => (kept = true) } as never))
+        hearingIn('window keydown', on).forEach((hear) =>
+          hear({ ...event, stopPropagation: () => (kept = true) } as never)
+        )
         if (kept) return settle()
         if (on.send('keydown', fields)) await tell('document keydown', event)
         else await settle()
@@ -493,9 +513,9 @@ export async function panel(
         const own = innerWidth < 1_000 ? undefined : root.all('.left-side')[0]
         const target = box ?? own ?? document
         for (const on of ['window', 'document'])
-          heard
-            .get(`${on} ${type}`)
-            ?.forEach((hear) => (target === document || onTheWayDown.has(hear)) && hear({ target } as never))
+          hearingIn(`${on} ${type}`, target as MountedNode).forEach(
+            (hear) => (target === document || onTheWayDown.has(hear)) && hear({ target } as never)
+          )
         await settle()
       },
       fire: (event, payload) => {
@@ -519,9 +539,15 @@ export async function panel(
         ticks.clear()
         heard.clear()
         root.removeChild(page)
+        others.push(page)
         Object.assign(document, { activeElement: null })
         Object.assign(globalThis, { innerWidth: to })
         await open()
+      },
+      beside: async () => {
+        const body = await mount()
+        others.push(body)
+        return { root: body, asleep: (is) => void (is ? asleep.add(body) : asleep.delete(body)) }
       },
       type: async (words, field = root.all('.own')[0]!) => {
         field.send('input', { target: { value: words } })
@@ -572,9 +598,9 @@ export async function panel(
         // what listens to the document hears the press before the element, and can keep it from it
         let kept = false
         const stop = { preventDefault: () => {}, stopPropagation: () => (kept = true) }
-        heard
-          .get('document click')
-          ?.forEach((hear) => hear({ ...pointer, detail: count, target: element, ...stop } as never))
+        hearingIn('document click', element).forEach((hear) =>
+          hear({ ...pointer, detail: count, target: element, ...stop } as never)
+        )
         if (!kept) element.send('click', { detail: count })
         await settle()
       }
@@ -583,7 +609,7 @@ export async function panel(
   } finally {
     // an answer still on its way must not reach the next panel; what draws is left to end
     slow.forEach((timer) => clearTimeout(timer))
-    render(null as never, page as unknown as HTMLElement)
+    for (const one of [page, ...others]) render(null as never, one as unknown as HTMLElement)
     Date.now = realNow
     for (const [name, was] of own)
       if (was) Object.defineProperty(globalThis, name, was)
