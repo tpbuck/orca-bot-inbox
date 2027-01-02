@@ -15,6 +15,8 @@ export const listScroller = (): HTMLElement => leftSide() ?? document.documentEl
 /** Whether it is that which scrolled, and not the details or a box within a card. */
 export const isListScroll = ({ target }: Event): boolean =>
   !(target as Partial<Element> | null)?.matches || target === listScroller()
+/** Whether the wheel turned over the threads and the list, and not over the details beside them. */
+export const isListWheel = ({ target }: Event): boolean => leftSide()?.contains(target as Node) ?? true
 /** Where on the screen what scrolls begins. */
 export const scrollerTop = (): number => leftSide()?.getBoundingClientRect().top ?? 0
 /** Where what can be seen of the threads and the list begins: under the header, or at the top of their side. */

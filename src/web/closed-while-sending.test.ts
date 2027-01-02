@@ -23,6 +23,7 @@ test(
         await pickIn(on, 1, 'No')
         await press('Send 2 of 3 answers')
         await settle(4_500)
+        await openFirst(on)
         assert.match(words(root, '.send-bar')[0]!, /Sending/)
         // picked while the others were on their way: the only one still to send
         await pickIn(on, 2, 'Beans')

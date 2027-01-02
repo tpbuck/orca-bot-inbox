@@ -2,7 +2,7 @@
 // pointer, a button or words hold the left side, nothing there moves by itself.
 import { assert, test } from 'orca/testing'
 import { MountedNode } from './mounted'
-import { ask, inEnglish, panel, scrollerAt, type Panel } from './whole-panel'
+import { ask, inEnglish, panel, scrollerAt, undos, type Panel } from './whole-panel'
 
 /** What goes over the card is this high. */
 const WENT = 47
@@ -34,8 +34,8 @@ const withRoom = (width: number, check: (room: Room) => Promise<void>, { scrolle
           const page = scrollerAt(root, width)
           Object.assign(page, { scrollTop: scrolled })
           const above = () => parseFloat(left.style.paddingTop || '0')
-          const went = () => root.all('li.expanded')[0]!.text.includes('Moved up')
           const row = root.all('li.expanded')[0]!
+          const went = () => row.text.includes('Moved up')
           const top = () => 300 - (went() ? WENT : 0) + above() - page.scrollTop
           const at = (of: () => number) => () => ({
             top: of(),
@@ -319,3 +319,40 @@ test(
     assert.equal(above(), 0)
   })
 )
+
+test(
+  'the Undo of a removed note holds the room as well, one whose time is over does not',
+  withRoom(1_390, async ({ on, above, row, details, hear }) => {
+    const undo = row.all('.detail button')[0]!
+    undo.setAttribute('data-aimed', 'restore 1')
+    hear('document pointermove', { target: details })
+    await on.settle(LONG)
+    assert.equal(above(), WENT)
+    // it keeps its place, so that nothing under it moves
+    undo.setAttribute('data-aimed', 'undo notes')
+    undo.setAttribute('disabled', '')
+    hear('document pointermove', { target: details })
+    await on.settle(LONG)
+    assert.equal(above(), 0)
+  })
+)
+
+for (const width of [380, 1_390]) {
+  test(
+    `a card that folded as it was answered keeps the room until its answer left, at ${width} px`,
+    withRoom(width, async ({ on, above, row, details, hear }) => {
+      row.all('button.reply')[0]!.press()
+      await on.settle()
+      assert.equal(on.root.all('li.expanded').length, 0)
+      assert.equal(undos(on).length, 1)
+      const room = above()
+      assert.ok(room > 0)
+      hear('document pointermove', { target: details })
+      await on.settle(LONG)
+      assert.equal(above(), room, 'Undo stays where it is')
+      for (let tries = 0; above() && tries < 300; tries++) await new Promise((next) => setTimeout(next, 100))
+      assert.equal(above(), 0, 'nobody has to move for it: no card is read')
+      assert.equal(undos(on).length, 0)
+    })
+  )
+}
