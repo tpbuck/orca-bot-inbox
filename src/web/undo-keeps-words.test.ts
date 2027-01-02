@@ -7,6 +7,7 @@ import type { MountedNode } from './mounted'
 import {
   ask,
   BOT,
+  FASTER,
   inEnglish,
   mouse,
   panel,
@@ -249,6 +250,54 @@ test(
       await typeIn(on, 1, NEW)
       await on.settle(LEAVES)
       assert.deepEqual(inFields(on.root), ['', NEW, ''])
+    },
+    THREE,
+    { sends: 1, refuses: () => 'Garden Builder asks something else now: nothing was sent' }
+  )
+)
+
+/** Presses the Undo that slid under the pointer, again and again, which keeps the answer; stops once it has left. */
+const holds = async (on: Panel, times: number) => {
+  const undo = () => on.root.all('.send-bar .undo')[0]
+  await on.rest(on.root.all('.qb')[2]!)
+  for (let time = 0; time < times && undo() && !undo()!.matches('.gone'); time++)
+    await on.pressAt(undo()!, { slid: true })
+}
+/** So many presses take longer than the four seconds, and so many longer than an answer is ever kept. */
+const MANY = 14
+const TOO_MANY = 70
+
+test(
+  'what was typed while a refused Undo kept the answer for longer stays once an Undo is taken',
+  askedAnew(write, async (on) => {
+    const from = performance.now()
+    await holds(on, MANY)
+    await typeIn(on, 0, NEW)
+    await typeIn(on, 1, NEW)
+    await holds(on, 2)
+    assert.ok((performance.now() - from) * FASTER > 4_000, 'longer than an answer waits by itself')
+    assert.ok(isLeaving(on))
+    assert.deepEqual(repliesSent(on.asked), [])
+    await undoOn['the bar of the card']!(on)
+    assert.ok(!isLeaving(on))
+    assert.deepEqual(inFields(on.root), [`${OLD}\n${NEW}`, NEW, ''])
+  })
+)
+
+test(
+  'what was typed stays when the answer leaves at the limit, however often its Undo was pressed',
+  askedAnew(
+    write,
+    async (on) => {
+      await typeIn(on, 1, NEW)
+      await holds(on, TOO_MANY)
+      await on.settle(500)
+      assert.ok(!isLeaving(on))
+      assert.deepEqual(repliesSent(on.asked), [[OLD]], 'tried once')
+      assert.deepEqual(inFields(on.root), [OLD, NEW, ''])
+      await on.reopen()
+      await open(on)
+      assert.deepEqual(stored(on)?.typed, { [TWO[0]!.question]: OLD, [TWO[1]!.question]: NEW })
     },
     THREE,
     { sends: 1, refuses: () => 'Garden Builder asks something else now: nothing was sent' }
