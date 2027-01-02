@@ -679,7 +679,7 @@ export const pressLine = async ({ cards, settle }: Panel, at: number) => {
   await settle()
 }
 export const openFirst = async (on: Panel) => {
-  if (!on.root.all('li.expanded').length) await pressLine(on, 0)
+  if (!isOpen(on)) await pressLine(on, 0)
 }
 export const repliesSent = (asked: Panel['asked']) =>
   sent(asked).map((one) => (one as { answers: { reply: string }[] }).answers.map((answer) => answer.reply))
@@ -749,13 +749,21 @@ export const toMerge = (number: number, fields: Partial<BotItem> = {}) => {
 
 /** Four items that ask, and one of them open: what stands in its card, and the rows around it. */
 export const four = () => [1, 2, 3, 4].map((number) => ask(number))
-export const isOpen = ({ root }: Panel) => root.all('li.expanded').length > 0
-export const openRow = ({ root }: Panel) => root.all('li.expanded button.item')[0]?.attributes['data-key'] ?? null
+/** The open card: in its row, or at the right from 1,000 px. */
+export const cardOf = ({ root }: Pick<Panel, 'root'>) => root.all('li.expanded, .open-item')[0]
+export const isOpen = (on: Pick<Panel, 'root'>) => cardOf(on) !== undefined
+/** The item whose card is open, by key. */
+export const openRow = (on: Pick<Panel, 'root'>) => {
+  const card = cardOf(on)
+  return (card?.matches('li') ? card.all('button.item')[0] : card)?.attributes['data-key'] ?? null
+}
 export const rowOf = ({ root }: Panel, number: number) =>
   root.querySelector(`button.item[data-key="${BOT}#${number}"]`)!
 export const undos = ({ root }: Panel) => root.all('button.row-undo')
-export const replyIn = ({ root }: Panel, label: string) =>
-  root.all('li.expanded button.reply').find((one) => one.all('.label')[0]?.text === label)!
+export const replyIn = (on: Panel, label: string) =>
+  cardOf(on)!
+    .all('button.reply')
+    .find((one) => one.all('.label')[0]?.text === label)!
 export const opened = (
   check: (here: Panel) => Promise<void>,
   world: World = {},

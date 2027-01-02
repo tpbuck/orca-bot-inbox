@@ -1,5 +1,6 @@
 // The room that kept a row in its place goes once nobody needs it: height at the top of the list is scarce. An open
 // card, the pointer, a button or words hold it: nothing moves by itself that is read, or that a press is on its way to.
+// From 1,000 px the open item is no part of the list: it is held, and keeps its room, in the scroll of its own.
 import { assert, test } from 'orca/testing'
 import { MountedNode } from './mounted'
 import { ask, inEnglish, panel, scrollerAt, undos, type Panel } from './whole-panel'
@@ -49,7 +50,6 @@ const withRoom = (width: number, check: (room: Room) => Promise<void>, { scrolle
             height: 10
           })
           left.getBoundingClientRect = at(() => -page.scrollTop) as never
-          if (width >= 1_000) root.all('.left-side')[0]!.getBoundingClientRect = at(() => 0) as never
           for (const part of [row, ...row.all('.detail, button.item')]) part.getBoundingClientRect = at(top) as never
           const was = top()
           await on.change([ask(1), ask(2, { title: 'Moved up' })])
@@ -67,7 +67,7 @@ const withRoom = (width: number, check: (room: Room) => Promise<void>, { scrolle
             assert.equal(above(), WENT - scrolled)
             MountedNode.hovered = null
           }
-          await check({ on, above, top, page, details: root.all('.side')[0] ?? root, row, hear })
+          await check({ on, above, top, page, details: root, row, hear })
         },
         {},
         {},
@@ -79,7 +79,7 @@ const withRoom = (width: number, check: (room: Room) => Promise<void>, { scrolle
   })
 const isHidden = (to: boolean) => Object.assign(document, { visibilityState: to ? 'hidden' : 'visible' })
 
-for (const width of [380, 999, 1_390, 2_880]) {
+for (const width of [380, 999]) {
   test(
     `the room over the list goes once the pointer rests elsewhere, at ${width} px`,
     withRoom(width, async ({ on, above, top, details, hear }) => {
@@ -107,7 +107,7 @@ for (const width of [380, 999, 1_390, 2_880]) {
 
 test(
   'a pointer that keeps moving may be on its way to a row: the room waits for it to rest',
-  withRoom(1_390, async ({ on, above, details, hear }) => {
+  withRoom(999, async ({ on, above, details, hear }) => {
     for (let moves = 0; moves < 8; moves++) {
       hear('document pointermove', { target: details })
       await new Promise((next) => setTimeout(next, 200))
@@ -120,7 +120,7 @@ test(
 
 test(
   'no room goes while a button is held, wherever that is',
-  withRoom(1_390, async ({ on, above, details, hear }) => {
+  withRoom(999, async ({ on, above, details, hear }) => {
     hear('document pointerdown', { target: details, buttons: 1 })
     await on.settle(LONG)
     assert.equal(above(), WENT)
@@ -139,7 +139,7 @@ const typesIn = (row: MountedNode) => {
 
 test(
   'no room goes while words are typed on the left side, until the keyboard goes elsewhere',
-  withRoom(1_390, async ({ on, above, row, details, hear }) => {
+  withRoom(999, async ({ on, above, row, details, hear }) => {
     typesIn(row)
     hear('document pointermove', { target: details })
     await on.settle(LONG)
@@ -153,7 +153,7 @@ test(
 
 test(
   'a field of the left side holds no room while the keyboard is in another window',
-  withRoom(1_390, async ({ on, above, row, details, hear }) => {
+  withRoom(999, async ({ on, above, row, details, hear }) => {
     typesIn(row)
     Object.assign(document, { hasFocus: () => false })
     hear('document pointermove', { target: details })
@@ -162,7 +162,7 @@ test(
   })
 )
 
-for (const width of [380, 999, 1_390, 2_880])
+for (const width of [380, 999])
   test(
     `the room stays while a card is open, whatever the hand does, and goes once it is folded, at ${width} px`,
     withRoom(
@@ -198,7 +198,7 @@ for (const width of [380, 999, 1_390, 2_880])
 test(
   'once the open card is gone by itself the room goes too',
   withRoom(
-    1_390,
+    999,
     async ({ on, above }) => {
       await on.change([ask(1)])
       assert.equal(on.root.all('li.expanded').length, 0)
@@ -211,7 +211,7 @@ test(
 
 test(
   'a hidden panel has no room left as it is seen again',
-  withRoom(1_390, async ({ on, above, row, hear }) => {
+  withRoom(999, async ({ on, above, row, hear }) => {
     // no browser says that the pointer left a panel that was hidden
     MountedNode.hovered = row
     isHidden(true)
@@ -224,7 +224,7 @@ test(
 test(
   'an open card of a hidden panel stands where it stood as it is seen again',
   withRoom(
-    1_390,
+    999,
     async ({ on, above, hear }) => {
       isHidden(true)
       hear('document visibilitychange')
@@ -238,7 +238,7 @@ test(
 test(
   'what of the room was out of sight goes without a move of the rest',
   withRoom(
-    1_390,
+    999,
     async ({ on, above, top, page, details, hear }) => {
       page.scrollTop = 20
       const was = top()
@@ -252,7 +252,7 @@ test(
 
 /** The room goes as the pointer rests elsewhere; `press` is one of the mouse on that element, and says whether it acts. */
 const once = (check: (room: Room & { press: (on: MountedNode) => { letGo: () => boolean } }) => Promise<void>) =>
-  withRoom(1_390, async (room) => {
+  withRoom(999, async (room) => {
     const { on, above, details, hear } = room
     await on.rest(details)
     for (let tries = 0; above() && tries < 200; tries++) await new Promise((next) => setTimeout(next, 2))
@@ -312,7 +312,7 @@ test(
   })
 )
 
-for (const width of [380, 1_390]) {
+for (const width of [380, 999]) {
   test(
     `a card that folded as it was answered keeps the room until its answer left, at ${width} px`,
     withRoom(

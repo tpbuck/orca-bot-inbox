@@ -11,7 +11,17 @@ import type { QuestionPart } from '../question-parts'
 import { useAtHand } from './at-hand'
 import { BriefFirst, BriefScope, BriefWhy } from './brief-view'
 import { asked, isSeveral, picksOf, repliesIn, replyIn, ticksOf, unsentIn, type Answer, type Draft } from './drafts'
-import { briefOf, mayMark, PartLater, QuestionNumber, questionOf, wholeOf, Why, withFiles } from './evidence-view'
+import {
+  briefOf,
+  hasLater,
+  mayMark,
+  PartLater,
+  QuestionNumber,
+  questionOf,
+  wholeOf,
+  Why,
+  withFiles
+} from './evidence-view'
 import { QuestionFiles, withoutFileLines, type FileOpener } from './files-view'
 import { Icon } from './icon'
 import { answerField } from './keyboard'
@@ -318,8 +328,9 @@ export function Questions({
           ? html`<${SmallPictures}
               item=${item}
               pictures=${pictures}
+              among=${here.beside ? detail.pictures : pictures}
               shown=${here.beside || laterOpen.includes(names[index]!)}
-              onShow=${() => (here.beside ? here.onGo(index) : showLater(index, true))}
+              onShow=${() => (here.beside ? onPictures() : showLater(index, true))}
             />`
           : null
       }`
@@ -330,6 +341,7 @@ export function Questions({
   const later = (part: QuestionPart, index: number) => {
     const open = laterOpen.includes(names[index]!)
     const pictures = picturesOf(part)
+    if (here.beside && !hasLater(part)) return null
     if (here.beside)
       return html`<button class="act more" onClick=${() => here.onGo(index)}>${strings.toDetails(index + 1)} →</button>`
     return html`<button

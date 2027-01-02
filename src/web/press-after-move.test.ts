@@ -3,7 +3,7 @@
 import { assert, test } from 'orca/testing'
 import { MountedNode } from './mounted'
 import { answered, five, inList, rowOf } from './on-rows'
-import { ask, inEnglish, openFirst, panel, pin, repliesSent, toMerge, type Panel } from './whole-panel'
+import { ask, inEnglish, openFirst, openRow, panel, pin, repliesSent, toMerge, type Panel } from './whole-panel'
 
 /** Longer than a press waits after what is under it moved. */
 const A_MOMENT = 1_000
@@ -15,6 +15,8 @@ const CARD = 400
 
 /** How far down the buttons and the replies of the open card stand, as a picture over them has it. */
 let over = 0
+/** How far down the list stands, as it scrolled. */
+let scrolledBy = 0
 /** Where the reply "No" of a card in the list stands, if not beside its other buttons. */
 let replyAt: Point | null = null
 /** Draws as on screen while it checks: a row under the one before it, its buttons at its end, one beside the other. */
@@ -25,6 +27,7 @@ const onScreen = (check: (on: Panel) => Promise<void>) => async (on: Panel) => {
     ...{ right: left + width, bottom: top + height }
   })
   over = 0
+  scrolledBy = 0
   replyAt = null
   MountedNode.prototype.getBoundingClientRect = function (this: MountedNode) {
     if (replyAt && this === on.root.all('.reply')[1]) return rect(replyAt.clientX - 5, replyAt.clientY - 5, 10, 10)
@@ -32,7 +35,7 @@ const onScreen = (check: (on: Panel) => Promise<void>) => async (on: Panel) => {
     const at = rows.findIndex((row) => row.contains(this))
     if (at >= 0) {
       const row = rows[at]!
-      const top = at * ROW + (rows.slice(0, at).some((one) => one.matches('.expanded')) ? CARD : 0)
+      const top = scrolledBy + at * ROW + (rows.slice(0, at).some((one) => one.matches('.expanded')) ? CARD : 0)
       const acts = row.all('.line-acts button, .row-undo')
       if (acts.includes(this)) return rect(300 + acts.indexOf(this) * WIDE, top, WIDE, ROW)
       if (this.matches('.item') || this === row) return rect(0, top, 300, ROW)
@@ -382,7 +385,7 @@ test(
       await pressesOn(on, aim, () => !!on.button('Merge'))
       assert.ok(!on.asked.some(({ name }) => name === 'pr.merge'))
     })
-    return panel([one, ...five().slice(1)], [], check, quality, undefined, { width: 1585 })
+    return panel([one, ...five().slice(1)], [], check, quality, undefined, { width: 999 })
   })
 )
 
@@ -423,7 +426,7 @@ const afterMerging = (check: (on: Panel, confirm: Point) => Promise<void>) =>
       }),
       quality,
       merged,
-      { width: 1585 }
+      { width: 999 }
     )
   })
 /** From the confirmation onto the tick of the row that came there. */
@@ -586,7 +589,7 @@ test(
   })
 )
 
-for (const over of ['details', 'list'])
+for (const over of ['item at the right', 'list'])
   test(
     `a turn of the wheel over the ${over} ${over === 'list' ? 'ends' : 'does not end'} the wait near the pointer as a bot moved the rows`,
     inEnglish(() =>
@@ -594,7 +597,7 @@ for (const over of ['details', 'list'])
         five(),
         [],
         onScreen(async (on) => {
-          const aim = middle(act(on, 2, 'clock'))
+          const aim = middle(rowOf(on, 2))
           move(on, { ...aim, clientX: aim.clientX - 20 })
           await on.change(more())
           const target = on.root.all(over === 'list' ? '.left-side' : '.side')[0]!
@@ -607,13 +610,13 @@ for (const over of ['details', 'list'])
         }),
         {},
         undefined,
-        { width: 1_390 }
+        { width: 1390, opened: 4 }
       )
     )
   )
 
 test(
-  'a list that scrolls by itself while the person scrolls the details has just moved',
+  'a list that scrolls by itself while the person scrolls the item at the right has just moved',
   inEnglish(() =>
     panel(
       five(),
@@ -621,19 +624,19 @@ test(
       onScreen(async (on) => {
         await openFirst(on)
         await on.settle(A_MOMENT)
-        const aim = middle(on.root.all('.reply')[1]!)
+        const aim = middle(rowOf(on, 3))
         void on.fire('document wheel', { target: on.root.all('.side')[0] })
-        over = ROW
+        scrolledBy = ROW
         void on.scrolls()
         move(on, aim)
+        assert.equal(at(on, aim), rowOf(on, 2), 'another row came there')
         await press(on, aim)
         assert.equal(marked(on).length, 1)
-        await on.settle(LEAVES)
-        assert.deepEqual(repliesSent(on.asked), [])
+        assert.equal(openRow(on), rowOf(on, 1).attributes['data-key'])
       }),
       {},
       undefined,
-      { width: 1_390 }
+      { width: 1390 }
     )
   )
 )

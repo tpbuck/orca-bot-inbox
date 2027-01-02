@@ -145,7 +145,7 @@ test(
 
 const listed = (check: (on: Panel, row: (at: number) => MountedNode) => Promise<void>) =>
   inEnglish(() =>
-    panel(four, [], (on) => check(on, (at) => on.root.all('.pile-rows button.item')[at]!), {}, {}, { width: 1585 })
+    panel(four, [], (on) => check(on, (at) => on.root.all('.pile-rows button.item')[at]!), {}, {}, { width: 999 })
   )
 
 test(

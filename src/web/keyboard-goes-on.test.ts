@@ -37,7 +37,7 @@ const act = async (here: Panel, key: string) => {
 }
 const refusals = ({ root }: Panel) => root.all('[data-key-refused]').length
 
-for (const width of [380, 1585])
+for (const width of [380, 999])
   test(
     `on the row of another item that the panel gave it, no key acts however late, until the person goes on (${width} px)`,
     inList(
@@ -124,7 +124,7 @@ test(
       },
       {},
       {},
-      { width: 1585 }
+      { width: 999 }
     )
   )
 )
@@ -255,7 +255,7 @@ for (const [key, to] of [
         },
         {},
         {},
-        { width: 1585 }
+        { width: 999 }
       )
     )
   )

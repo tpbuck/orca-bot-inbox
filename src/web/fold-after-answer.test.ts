@@ -94,7 +94,7 @@ const WAYS: [string, string, (here: Panel) => Promise<void>][] = [
   ]
 ]
 for (const [how, reply, give] of WAYS)
-  for (const width of [380, 1585])
+  for (const width of [380, 999])
     for (const pinned of [false, true])
       test(
         `a card answered by ${how} folds at once, with one Undo on its row (${width} px${pinned ? ', pinned' : ''})`,
@@ -244,17 +244,20 @@ test(
 )
 
 test(
-  'the file that was open beside the card is open again after Undo',
+  'a file that takes the place of the item at the right leaves the Undo of its answer in the header',
   opened(
     async (here) => {
-      await mouse(here, here.root.all('li.expanded .file-open button')[0]!)
       const files = () => here.root.all('.open-file').length
-      assert.equal(files(), 1)
+      const told = () => here.root.all('.told button')
       await mouse(here, replyIn(here, 'No'))
-      assert.equal(files(), 0)
-      await mouse(here, undos(here)[0]!)
-      await here.settle(200)
+      assert.equal(told().length, 0, 'the item says it itself')
+      await mouse(here, here.root.all('.side .file-open button')[0]!)
       assert.equal(files(), 1)
+      assert.equal(told().length, 1)
+      await mouse(here, told()[0]!)
+      assert.equal(files(), 1, 'the file stays')
+      await here.settle(LEAVES)
+      assert.deepEqual(repliesSent(here.asked), [])
     },
     { width: 1585, details: PLAN, files: () => ({ state: 'read', type: 'text/plain', data: btoa('# Beds'), parts: 1 }) }
   )
@@ -307,7 +310,7 @@ test(
       },
       {},
       {},
-      { width: 1585 }
+      { width: 999 }
     )
   )
 )
@@ -570,12 +573,12 @@ test(
       },
       {},
       {},
-      { width: 1585, opened: 1 }
+      { width: 999, opened: 1 }
     )
   )
 )
 
-for (const width of [380, 1585])
+for (const width of [380, 999])
   for (const by of ['mouse', 'key', 'digit with the keyboard on nothing'])
     test(
       `the row of a long card answered far down comes into view at the top of the list as the card folds (${by}, ${width} px)`,
@@ -618,7 +621,7 @@ const threadRow = ({ root }: Panel) => root.all('.threads button.item')[0]!
 test(
   'the folded row of a thread says that the answer leaves while its Undo is there, then what else waits in it',
   inEnglish(async () => {
-    for (const width of [380, 1585])
+    for (const width of [380, 999])
       await panel(
         [ask(1), ask(2), ask(3)],
         [pin(1), ...[2, 3].map((number) => ({ do: 'add' as const, thread: 't0-0', bot: BOT, number }))],

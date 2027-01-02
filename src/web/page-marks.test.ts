@@ -778,7 +778,7 @@ for (const start of [true, false])
         assert.equal(on.root.all('.pending, .row-undo').length, 0)
         await on.pass(2_000)
         await on.key('1', body!)
-        assert.equal(on.root.all('.row-undo').length, 1, 'with no file open it answers')
+        assert.equal(on.root.all('.take-back').length, 1, 'with no file open it answers')
       },
       { start, width: 1_585 }
     )
@@ -801,7 +801,12 @@ test(
         assert.equal(on.root.all('.pending, .row-undo').length, 0)
         await on.pass(2_000)
         await on.key('1', body!)
-        assert.equal(on.root.all('.row-undo').length, 1)
+        assert.equal(on.root.all('.take-back').length, 0, 'the question of before is only there to read')
+        await on.press('Show the new questions')
+        await on.pass(2_000)
+        body!.focus()
+        await on.key('1', body!)
+        assert.equal(on.root.all('.take-back').length, 1)
       },
       { width: 1_585, start: false, details: (number) => (number === 1 ? now : files()) }
     )()

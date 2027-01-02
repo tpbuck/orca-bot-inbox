@@ -276,7 +276,7 @@ test(
   )
 )
 
-for (const width of [380, 1585])
+for (const width of [380, 999])
   for (const pinned of [false, true])
     test(
       `answered, it folds, and Undo on its row opens it as it was, the question left out (${width} px${pinned ? ', pinned' : ''})`,
@@ -506,7 +506,7 @@ const otherRow = ({ root }: Panel) => {
   const button = row.appendChild(new MountedNode('button'))
   return { row, button, remove: () => row.parentNode!.removeChild(row) }
 }
-/** What the card scrolls in: the page, or from 1,000 px the left side. */
+/** What the card scrolls in: the page, or from 1,000 px the item at the right. */
 let scroller: { scrollTop: number } = { scrollTop: 0 }
 /** Gives an element a place on screen that follows that scroll, and what is drawn over it. */
 const standsAt = (element: MountedNode, top: () => number, height: () => number = () => 10) => {
@@ -529,14 +529,15 @@ const resting = (
 ) => {
   const detail: Partial<ItemDetail> = {}
   return card({ detail, world: { width } }, async (on, reads) => {
-    scroller = scrollerAt(on.root, width)
+    const isApart = width >= 1_000
+    scroller = isApart ? on.root.all('.ev-body')[0]! : scrollerAt(on.root, width)
     const { row, button, remove } = otherRow(on)
     const isOver = where === 'a row above' || where === 'the head of the card'
     const more = () => (opening(on).includes(NEXT) ? 150 : opening(on).length ? 90 : 0)
     const moved = () => (isOver && more() ? 60 : 0)
     const [listed, head, body, reply, text, merge] = [
-      'li.expanded',
-      'li.expanded .item',
+      isApart ? '.open-item' : 'li.expanded',
+      isApart ? '.ev-head' : 'li.expanded .item',
       '.detail',
       '.reply',
       '.brief-situation',
@@ -544,10 +545,10 @@ const resting = (
     ].map((match) => on.root.all(match)[0]!)
     standsAt(
       listed!,
-      () => 300 + moved(),
+      () => (isApart ? scrolled() : 300 + moved()),
       () => 400 + more()
     )
-    standsAt(head!, () => 300)
+    standsAt(head!, () => (isApart ? scrolled() : 300))
     standsAt(body!, () => 340 + moved())
     for (const one of [reply!, text!]) standsAt(one, () => 500 + moved() + more())
     // what is taken out of the page stands nowhere
@@ -578,7 +579,9 @@ test(
   'a button the pointer rests on stays where it is as the question comes or goes; with the pointer elsewhere, or on a button that goes, the card does',
   inEnglish(async () => {
     for (const width of [380, 1_390])
-      for (const where of ['a reply', 'a row below', 'nothing', 'a text', 'the Merge button'] as const)
+      for (const where of ['a reply', 'a row below', 'nothing', 'a text', 'the Merge button'] as const) {
+        // the rows are at the other side there
+        if (width > 1_000 && where === 'a row below') continue
         await resting(
           where,
           async (on, reads) => {
@@ -588,10 +591,13 @@ test(
             await reads(READY)
             sees(on, [])
             assert.equal(scrolled(), 200, `${where} ${width}`)
-            if (width > 1_000) assert.equal(document.documentElement.scrollTop, 0, 'the page stands still')
+            if (width > 1_000)
+              for (const still of [document.documentElement, on.root.all('.left-side')[0]!])
+                assert.equal(still.scrollTop, 0, 'the page and the list stand still')
           },
           width
         )
+      }
   })
 )
 

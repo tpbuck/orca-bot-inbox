@@ -665,11 +665,12 @@ test('a key acts on the row it is pressed on; from the parts of a card, J and K 
     }
     drawnThread([beds, bin], true, { detail: { status: 'ready', detail } }, (root) => {
       const [row] = root.all('.item')
+      const own = row!.attributes['data-key']
       const rows = (node: MountedNode) => keyRows(node as unknown as HTMLElement) as unknown as Record<string, unknown>
-      assert.deepEqual(rows(row!), { own: row, from: row })
+      assert.deepEqual(rows(row!), { own, from: row })
       const other = root.all('.item-link')[0]!
       assert.deepEqual(rows(other), { own: null, from: row }, 'the keys never act on another item')
       const snooze = root.all('.act')[0]!
-      assert.deepEqual(rows(snooze), { own: row, from: row }, 'Enter on a button beside the row presses it')
+      assert.deepEqual(rows(snooze), { own, from: row }, 'Enter on a button beside the row presses it')
     })
   }))

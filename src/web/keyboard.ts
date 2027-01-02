@@ -7,7 +7,7 @@
 import { useEffect, useLayoutEffect, useRef } from '../vendor/preact.mjs'
 import { itemKey } from '../items'
 import type { BotItem } from '../protocol'
-import { isTypedIn, keyRows, openCard, openRow } from './keys'
+import { isTypedIn, keyOf, keyRows, openCard, openRow } from './keys'
 
 /** The keys that give the panel its keys back once a field is gone, as a press does: they are no part of a sentence. */
 const GOES_ON = ['Tab', 'Escape', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown']
@@ -59,15 +59,16 @@ const drawnNow = (field: HTMLElement) =>
 type MayMove = (() => boolean) & { from: string | null }
 
 const ROW = 'button.item[data-key]'
+/** What scrolls in the item that is open apart from its row. */
+const BODY = '.ev-body'
 const rowsNow = () => [...document.querySelectorAll<HTMLElement>(ROW)]
-/** The row the keyboard is in: with its card, the other parts of its thread, and the details beside it. */
-const rowWith = (on: HTMLElement | null): HTMLElement | null =>
-  on && (on.closest('.ev-body') ? openRow() : keyRows(on).from)
+/** The row the keyboard is in: with its card, and the other parts of its thread. */
+const rowWith = (on: HTMLElement | null): HTMLElement | null => on && keyRows(on).from
 
 /** The item a key there acts on: none in the other parts of a thread's card. */
-const actsOn = (on: HTMLElement | null) => (on && keyRows(on).own?.getAttribute('data-key')) ?? null
+const actsOn = (on: HTMLElement | null) => (on && keyRows(on).own) ?? null
 /** The item whose row or card that is in. */
-const itemWith = (on: HTMLElement | null) => rowWith(on)?.getAttribute('data-key') ?? null
+const itemWith = (on: HTMLElement | null) => rowWith(on)?.getAttribute('data-key') ?? actsOn(on)
 /** What orders a row among the others, as it is drawn: two rows that change places do not tell which of them moved. */
 const orderOf = (row: HTMLElement | null | undefined) => row?.getAttribute('data-order') ?? null
 
@@ -190,7 +191,7 @@ export function useKeyboard(
   const had = on && {
     on,
     card,
-    id: card?.getAttribute('id'),
+    key: keyOf(card),
     typing: isTypedIn(on),
     row: rowWith(on),
     item: itemWith(on),
@@ -236,10 +237,15 @@ export function useKeyboard(
     if (had.on.isConnected) return had.on.focus({ preventScroll: true })
     const now = openCard()
     if (asked.current) return
+    // a button of an item that is open apart from its row went: what it stood in is there still
+    const around = had.card?.isConnected ? had.card.querySelector<HTMLElement>(BODY) : null
+    if (around) return give(around)
     // a button of the row or its card went: the row is there still
     if (had.row?.isConnected) return give(had.row)
-    if (!had.card || had.card.isConnected || now?.getAttribute('id') !== had.id) return
-    now!.querySelector<HTMLElement>('button.item')?.focus({ preventScroll: true })
+    // the row is drawn anew with another width of the panel
+    if (!had.card) return give(rowsNow().find((row) => row.getAttribute('data-key') === had.item))
+    if (had.card.isConnected || keyOf(now) !== had.key) return
+    openRow()?.focus({ preventScroll: true })
   }
 
   const since = (typingToo: boolean): MayMove => {

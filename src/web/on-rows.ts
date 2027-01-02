@@ -1,4 +1,4 @@
-// For tests of the keyboard on the rows of the list: five made-up items, where the keyboard is, and keys as the page
+// For tests of the keyboard on the rows of the list, as wide as it can be with cards that open in them: five made-up items, where the keyboard is, and keys as the page
 // hears them.
 import type { BotItem } from '../protocol'
 import type { MountedNode } from './mounted'
@@ -21,7 +21,10 @@ export const focused = () => document.activeElement as unknown as MountedNode
 /** The item whose row or card the keyboard is in, null for none. */
 export const on = () => {
   const row = focused()?.closest('li')
-  const id = row?.attributes.id ?? row?.parentNode?.closest('li')?.attributes.id
+  const id =
+    focused()?.closest('.open-item')?.attributes['data-key'] ??
+    row?.attributes.id ??
+    row?.parentNode?.closest('li')?.attributes.id
   return id ? Number(id.split('#')[1]) : null
 }
 export const rows = ({ root }: Panel) =>
@@ -50,4 +53,4 @@ export const reply = async (here: Panel, number: number) => {
 }
 export const answered = ({ asked }: Panel) => sent(asked).map((one) => (one as { number: number }).number)
 export const inList = (check: (here: Panel) => Promise<void>, items = five(), world: World = {}) =>
-  inEnglish(() => panel(items, [], check, {}, {}, { width: 1585, ...world }))
+  inEnglish(() => panel(items, [], check, {}, {}, { width: 999, ...world }))

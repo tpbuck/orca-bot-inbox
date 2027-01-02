@@ -24,7 +24,7 @@ import { ask, inEnglish, NOW, panel, pin, toMerge, words, type Panel } from './w
 
 /** Item 2 is answered from its row, or in its card, and the board then has it with its bot. */
 const WAYS: [string, number, (here: Panel) => Promise<void>][] = [
-  ['from its row', 1585, (here) => reply(here, 2)],
+  ['from its row', 999, (here) => reply(here, 2)],
   [
     'in its card',
     380,
@@ -177,25 +177,27 @@ for (const opened of [false, true])
   )
 
 test(
-  'the keyboard in the details beside a card stays there as an answer leaves, and J goes on from its row',
-  inList(async (here) => {
-    await goTo(here, 2)
-    await here.key('ArrowRight')
-    await here.settle(A_MOMENT)
-    await here.key('1')
-    await here.key('ArrowRight', rowOf(here, 2))
-    await here.settle(A_MOMENT)
-    await here.key('ArrowRight', rowOf(here, 2))
-    here.root.all('.ev-body')[0]!.focus()
-    await here.settle(LEAVES)
-    await here.change(but(five(), { 2: working }))
-    await here.settle(SAID)
-    assert.ok(focused().matches('.ev-body'))
-    await go(here, 'Escape')
-    assert.equal(on(), 2)
-    await go(here, 'j')
-    assert.equal(on(), 3)
-  })
+  'the keyboard in the item at the right stays there as an answer leaves, and J goes on from its row',
+  inList(
+    async (here) => {
+      await goTo(here, 2)
+      await here.key('ArrowRight')
+      await here.settle(A_MOMENT)
+      await here.key('1')
+      assert.ok(focused().matches('.ev-body'))
+      await here.settle(LEAVES)
+      assert.ok(focused().matches('.ev-body'), 'once its Undo is gone')
+      assert.deepEqual(answered(here), [2])
+      await here.change(but(five(), { 2: working }))
+      await here.settle(SAID)
+      assert.ok(focused().matches('.ev-body'))
+      await go(here, 'j')
+      assert.equal(on(), 3)
+      assert.equal(focused(), rowOf(here, 3))
+    },
+    five(),
+    { width: 1585 }
+  )
 )
 
 test(

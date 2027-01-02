@@ -7,9 +7,9 @@
 // The room all this takes at the top or the end goes again once nobody needs it.
 import { useEffect, useLayoutEffect, useRef } from '../vendor/preact.mjs'
 import { movedUndrawn } from './at-hand'
-import { isTypedIn, keyRows, openRow } from './keys'
+import { isTypedIn, keyOf, openCard, openRow } from './keys'
 import type { Room } from './layout'
-import { LIST, listScroller, listViewTop, type Side } from './sides'
+import { ITEM, LIST, type Side } from './sides'
 
 /** What of a card is read and pressed: its head over it may grow by itself. */
 const BODY = '.detail'
@@ -97,42 +97,92 @@ const canScroll = (side: Side, page = side.scroller()) =>
 type End = 'paddingTop' | 'paddingBottom'
 type Added = { to: HTMLElement; own: number; px: number }
 /** What a place in the list or in the open card is known by, whatever the width makes of the rest. */
-const READ = ['h3', 'h4', 'p', 'li', 'tr', 'pre', 'blockquote', 'button'].map((one) => `.left ${one}`).join(', ')
+const READ = ['h3', 'h4', 'p', 'li', 'tr', 'pre', 'blockquote', 'button'].join(', ')
 const ROW = 'button.item'
 /** These stay in view however far it is scrolled: no place is known by them. */
 const STUCK = '.send-bar, .to-replies'
+/** What is read in the card, whose parts are drawn anew where the card comes to stand elsewhere. */
+const readIn = (card: Element | null) => [...(card?.querySelector(BODY)?.querySelectorAll(READ) ?? [])]
+/** Names a row by its item, and a part of the card by its words: the how many-th with just those. */
+type Name = { row: string } | { words: string; nth: number }
+const wordsOf = (one: Element) => `${one.localName} ${one.textContent}`
+const sameAs = (card: Element | null, words: string) => readIn(card).filter((one) => wordsOf(one) === words)
+function nameOf(one: Element): Name {
+  if (one.matches(ROW)) return { row: one.getAttribute('data-key') ?? '' }
+  const words = wordsOf(one)
+  return { words, nth: sameAs(openCard(), words).indexOf(one) }
+}
+const named = (name: Name): Element | null =>
+  'row' in name
+    ? ([...document.querySelectorAll(ROW)].find((one) => one.getAttribute('data-key') === name.row) ?? null)
+    : (sameAs(openCard(), name.words)[name.nth] ?? null)
 /**
- * A place in the list: `into` of the height of what it is known by is `under` px under the edge of the view. `on` is
- * null where nothing is that it can be known by: then it is only as far down as it was scrolled.
+ * A place on a side: `into` of the height of what it is known by is `under` px under the edge of the view. `name` is
+ * null where nothing is that it can be known by: then it is only as far from the top of the open card as it was, which
+ * is `card` px under that edge, and with none open as far down as it was scrolled.
  */
-type PlaceInView = { on: Element | null; into: number; under: number; scrolled: number }
+type PlaceInView = { name: Name | null; into: number; under: number; card: number | null; scrolled: number }
+const isKeyed = (row: Element | null) => !!row?.closest('li')?.contains(document.activeElement)
 /**
- * The row the keyboard is in where that is in view, else the head of the open card, else the first that begins there,
- * else what goes on over the whole of it, such as a long paragraph; null at the very top, which stays the top.
+ * In the list the row the keyboard is in where that is in view, else the head of the open card, else the first that
+ * begins there, else what goes on over the whole of it, such as a long paragraph; in the item at the right only what
+ * is read of it. Null at the very top, which stays the top.
  */
-const placeInView = (): PlaceInView | null => {
-  const scrolled = listScroller().scrollTop
+const placeInView = (side: Side): PlaceInView | null => {
+  const scrolled = side.scroller().scrollTop
   if (!scrolled) return null
-  const from = listViewTop()
+  const from = side.viewTop()
   const begins = (one: Element | null) => !!one && topOf(one) >= from && topOf(one) < globalThis.innerHeight
   const goesOn = (one: Element) => topOf(one) < from && one.getBoundingClientRect().bottom > from
-  const keyed = document.activeElement && keyRows(document.activeElement as HTMLElement).own
-  const [card, open] = [LIST.card(), openRow()]
-  const all = [...document.querySelectorAll(READ)].filter(
-    (one) => (one.matches(ROW) || (card !== one && card?.contains(one))) && !one.closest(STUCK)
+  const card = side.card()
+  const body = card?.querySelector(BODY)
+  const at = { scrolled, card: body ? topOf(body) - from : null }
+  const inList = [...(side.column()?.querySelectorAll(READ) ?? [])].filter(
+    (one) => one.matches(ROW) || (card !== one && card?.contains(one))
   )
-  const first = [keyed, open].find(begins) ?? all.find(begins)
-  if (first) return { on: first, into: 0, under: topOf(first) - from, scrolled }
+  const all = (side === LIST ? inList : readIn(card)).filter((one) => !one.closest(STUCK))
+  const rows = all.filter((one) => one.matches(ROW))
+  const first =
+    [rows.find(isKeyed) ?? null, rows.find((row) => row === openRow()) ?? null].find(begins) ?? all.find(begins)
+  if (first) return { ...at, name: nameOf(first), into: 0, under: topOf(first) - from }
   // the innermost of those one in another
   const around = all.filter(goesOn).at(-1)
-  if (!around) return { on: null, into: 0, under: 0, scrolled }
-  return { on: around, into: (from - topOf(around)) / around.getBoundingClientRect().height, under: 0, scrolled }
+  if (!around) return { ...at, name: null, into: 0, under: 0 }
+  const into = (from - topOf(around)) / around.getBoundingClientRect().height
+  return { ...at, name: nameOf(around), into, under: 0 }
 }
-/** How far what scrolls now has to be scrolled to have that place where it was. */
-const scrollTo = (place: PlaceInView | null): number => {
-  if (!place?.on?.isConnected) return place?.scrolled ?? 0
-  const { top, height } = place.on.getBoundingClientRect()
-  return listScroller().scrollTop + top + place.into * height - listViewTop() - place.under
+type Places = { list: PlaceInView | null; item: PlaceInView | null }
+const NOWHERE: Places = { list: null, item: null }
+/** How far that side has to be scrolled to have that place where it was. */
+const scrollTo = (side: Side, place: PlaceInView): number => {
+  const on = place.name && named(place.name)
+  const body = openCard()?.querySelector(BODY)
+  const from = side.scroller().scrollTop - side.viewTop()
+  if (!on) return place.card !== null && body ? from + topOf(body) - place.card : place.scrolled
+  // a pinned thread stands over the list there
+  if (!side.column()?.contains(on)) return 0
+  const { top, height } = on.getBoundingClientRect()
+  return from + top + place.into * height - place.under
+}
+/**
+ * Takes what was in view to where it stands with another width. The open card goes from its row to the right side and
+ * back: what was read of it is in view there, and its row at the left.
+ */
+function crossTo(list: PlaceInView | null, item: PlaceInView | null): void {
+  const to = (side: Side, place: PlaceInView | null) => {
+    side.scroller().scrollTop = place ? scrollTo(side, place) : 0
+  }
+  const row = openRow()
+  const head = row && { name: nameOf(row), into: 0, under: 0, card: null, scrolled: 0 }
+  const isOnCard = (place: PlaceInView | null) => !!place && (place.name ? 'words' in place.name : place.card !== null)
+  if (ITEM.card()) {
+    if (isOnCard(list)) to(ITEM, list)
+    return to(LIST, isOnCard(list) ? head : list)
+  }
+  const at = list?.name && named(list.name)
+  // with the keyboard in the list, or on its open row, that is what is looked at
+  if (!openCard() || at === row || isKeyed(at ?? null)) return to(LIST, list)
+  to(LIST, item ?? (list && head))
 }
 
 /**
@@ -141,13 +191,10 @@ const scrollTo = (place: PlaceInView | null): number => {
  * did not move by itself. Another `room` may have another scroll: what was in view there is in view here.
  */
 function useSteadySide(side: Side, asked: { current: number }, room: Room): () => void {
-  const nowInView = () => (side === LIST ? placeInView() : null)
+  /** What is in view on both sides is kept by one of them: with another width one goes on in the other. */
+  const nowInView = (): Places => (side === LIST ? { list: placeInView(LIST), item: placeInView(ITEM) } : NOWHERE)
   /** Where the person was in the list as it was last drawn or scrolled: a browser lays a new width out before it says so. */
-  const last = useRef<{ room: Room; width: number; place: PlaceInView | null }>({
-    room,
-    width: 0,
-    place: null
-  })
+  const last = useRef<{ room: Room; width: number; place: Places }>({ room, width: 0, place: NOWHERE })
   const pressed = useRef<{ on: Element | null; at: number; key?: boolean }>({ on: null, at: -BY_HAND_MS })
   const added = useRef(new Map<End, Added>())
   const addedTo = (to: HTMLElement, end: End) => {
@@ -170,6 +217,7 @@ function useSteadySide(side: Side, asked: { current: number }, room: Room): () =
     }
     // what of added room was scrolled out of sight goes at once, as nothing moves
     const scrolled = (event: Event) => {
+      if (side === LIST && ITEM.isScroll(event)) look()
       if (!side.isScroll(event)) return
       look()
       const page = side.scroller()
@@ -247,7 +295,7 @@ function useSteadySide(side: Side, asked: { current: number }, room: Room): () =
     places: places.flatMap((on) => (on ? [{ on, top: topOf(on) }] : [])),
     // pressed in its body, or by a key that may come from anywhere: its row may be out of view
     inCard: byHand && card !== null && (pressed.current.key || !!pressed.current.on?.closest(BODY)),
-    id: card?.id,
+    key: keyOf(card),
     place: card && placeOf(card),
     rest: card && !byHand ? restsOn(card, side.column()!) : null,
     width: globalThis.innerWidth,
@@ -255,14 +303,14 @@ function useSteadySide(side: Side, asked: { current: number }, room: Room): () =
   }
   useLayoutEffect(() => {
     const was = last.current
-    last.current = { room, width: globalThis.innerWidth, place: null }
+    last.current = { room, width: globalThis.innerWidth, place: NOWHERE }
     hold(was.room === room ? null : was)
     last.current.place = nowInView()
     if (added.current.size && !untilStill.current) closeOnceStill()
   })
-  const hold = (other: { place: PlaceInView | null } | null) => {
+  const hold = (other: { place: Places } | null) => {
     const now = side.card()
-    const { id, place, rest, width, edge } = before
+    const { key, place, rest, width, edge } = before
     const left = side.column()
     if (!left || width !== globalThis.innerWidth) return
     const page = side.scroller()
@@ -271,14 +319,16 @@ function useSteadySide(side: Side, asked: { current: number }, room: Room): () =
     if (below && below.to !== under(side)) add(below.to, 'paddingBottom', 0)
     // with another room the list may be scrolled by something else: what was in view there is in view here
     if (other) {
-      page.scrollTop = scrollTo(other.place)
+      if (side === LIST) crossTo(other.place.list, other.place.item)
       return
     }
     // what comes over both sides, or goes, moves no row of a list that is scrolled
     const pushed = side.top() - edge
     const holdsNothing = byHand ? !before.places.some(({ on }) => left.contains(on)) : !before.places.length
-    if (holdsNothing && pushed && page.scrollTop) page.scrollTop += pushed
-    if (!before.places.length || (!byHand && now?.id !== id)) return
+    // another item at the right opens where it was left
+    const isSameItem = side === LIST || keyOf(now) === key
+    if (holdsNothing && isSameItem && pushed && page.scrollTop) page.scrollTop += pushed
+    if (!before.places.length || (!byHand && keyOf(now) !== key)) return
     const held = before.places.find(({ on }) => left.contains(on))
     /** How far the open card went by itself, its body where it had one. */
     const went = () => {
@@ -293,7 +343,7 @@ function useSteadySide(side: Side, asked: { current: number }, room: Room): () =
       return topOf(held.on) - top
     }
     // an open card that went to another place by itself, into a thread or out of it, is held as it was
-    const moved = !asked.current && now !== card && now?.id === id && (!byHand || !held)
+    const moved = !asked.current && now !== card && now && keyOf(now) === key && (!byHand || !held)
     const rested = now && rest && wentUnder(now, left, rest)
     const by = rested ?? (now && place && (moved || (!byHand && now === card)) ? went() : pressedOn())
     if (Math.abs(by) < 1) return
@@ -312,4 +362,7 @@ function useSteadySide(side: Side, asked: { current: number }, room: Room): () =
 }
 
 /** Holds what is on each side. */
-export const useSteadyCards = (asked: { current: number }, room: Room): (() => void) => useSteadySide(LIST, asked, room)
+export function useSteadyCards(asked: { current: number }, room: Room): () => void {
+  const sides = [useSteadySide(LIST, asked, room), useSteadySide(ITEM, asked, room)]
+  return () => sides.forEach((holds) => holds())
+}

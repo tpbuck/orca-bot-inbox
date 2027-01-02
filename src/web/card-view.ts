@@ -47,8 +47,15 @@ import { snoozeChoices } from './view'
 /** An answer given from the panel: waiting out its undo delay, under way, gone, or refused with why. */
 export type QuickState = 'pending' | 'sending' | 'sent' | { error: string }
 
-/** The merges a card asked about, and the steps of one: a press asks, the confirm merges. */
-export type MergeActions = { entries: MergeEntry[]; onStep: (pr: MergeablePr, step: MergeStep) => void }
+/**
+ * The merges a card asked about, and the steps of one: a press asks, the confirm merges. `isAnswer`: one answered what
+ * the card asks, which the board does not show yet.
+ */
+export type MergeActions = {
+  entries: MergeEntry[]
+  isAnswer: boolean
+  onStep: (pr: MergeablePr, step: MergeStep) => void
+}
 
 /** Where the details of a card are, by the room the panel has: in a column of their own, or in the card by a press. */
 export type EvidenceHere = {
@@ -59,8 +66,6 @@ export type EvidenceHere = {
       beside: true
       /** Brings the pictures into view there. */
       onPictures: () => void
-      /** The keyboard goes there. */
-      onGo: () => void
       /** Brings the details of that question into view, by where it stands among several, with the keyboard. */
       onQuestion: (index: number) => void
     }
@@ -179,6 +184,7 @@ export function Detail({
   quality,
   merge,
   notes,
+  closed = false,
   foot = null
 }: {
   item: BotItem
@@ -212,6 +218,8 @@ export function Detail({
   merge: MergeActions
   /** The notes put on its pictures. */
   notes: NotesHere
+  /** The item is over: it is there to read, and takes nothing. */
+  closed?: boolean
   /** What else the end of the card offers. */
   foot?: unknown
 }) {
@@ -278,19 +286,26 @@ export function Detail({
     target?.focus()
     setFocusNext(null)
   })
+  const toUndo = () => {
+    // at the right a digit answers from the row, or from the text, and the keyboard goes on from there
+    const on = document.activeElement
+    const isElsewhere = on && on !== document.body && !rootRef.current?.contains(on)
+    if (!evidence.beside || !isElsewhere) setFocusNext('undo')
+  }
   /** The bot's new questions in the place of the ones begun, with the answers that still fit. */
   const goOn = (from: Draft) => {
     onDraft(carried(from, detail!.questionId, detail!.decisions, Date.now()))
     setFocusNext('open')
   }
   // while a merge runs no reply is given: it would reach the bot after it was told of the merge
-  const resting = isMerging(merge.entries)
+  // at the right what the bot no longer asks only stands there to read, until the new question is asked for
+  const resting = isMerging(merge.entries) || merge.isAnswer || closed || (evidence.beside && replaced)
   function leave(from: Draft): void {
     if (resting) return
     // what the bot no longer asks is never sent: the last answer only brings its new questions
     if (replaced) return goOn(from)
     onAnswer(answersOf(from, asks), from.question)
-    setFocusNext('undo')
+    toUndo()
   }
   function hold(index: number, reply: string): void {
     if (resting) return
@@ -346,7 +361,7 @@ export function Detail({
     })
     const after = save({ held: Object.fromEntries(replies) })
     onAnswer(answersOf(after, asks), after.question)
-    setFocusNext('undo')
+    toUndo()
   }
   const inUse = (text: string) =>
     draft.unused?.includes(text) ? { unused: draft.unused.filter((one) => one !== text) } : {}
@@ -828,7 +843,7 @@ export function Detail({
     ${saidBefore.length ? html`<${YouSaid} answer=${{ at: item.yourAnswer!.at, answers: saidBefore }} now=${now} />` : null}
     ${item.noLongerAsked.length ? html`<p class="no-longer">${t().several.noLongerAsked(item.noLongerAsked)}</p>` : null}
     <section class="decision" aria-label=${asksNow ? strings.botAsks : strings.itemStands}>
-      ${mergeButtons}
+      ${closed ? null : mergeButtons}
       ${
         replaced
           ? html`<div class="replaced" role="status">
@@ -859,7 +874,7 @@ export function Detail({
     <div class="acts">
       ${
         // setting aside is for what waits on you, and not once it is answered
-        (item.status === 'needs_you' || isSnoozed(item, now)) && (!given || (inBoxes && quick === 'sent'))
+        !closed && (item.status === 'needs_you' || isSnoozed(item, now)) && (!given || (inBoxes && quick === 'sent'))
           ? html`<${Snooze}
               key=${itemKey(item)}
               item=${item}
@@ -877,17 +892,15 @@ export function Detail({
           : null
       }
       ${
-        evidence.beside
-          ? html`<button class="act to-details" onClick=${evidence.onGo}>${turn.toDetails}</button>`
-          : label
-            ? html`<button
-                class=${`act evidence-link${evidence.open ? ' on' : ''}`}
-                aria-expanded=${evidence.open}
-                onClick=${evidence.onToggle}
-              >
-                <span class="chevron"><${Icon} name="chevron" size=${12} /></span>${label}
-              </button>`
-            : null
+        !evidence.beside && label
+          ? html`<button
+              class=${`act evidence-link${evidence.open ? ' on' : ''}`}
+              aria-expanded=${evidence.open}
+              onClick=${evidence.onToggle}
+            >
+              <span class="chevron"><${Icon} name="chevron" size=${12} /></span>${label}
+            </button>`
+          : null
       }
       ${foot} ${chatNote ? html`<p class="note chat-note" role="status">${chatNote}</p>` : null}
     </div>

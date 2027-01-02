@@ -85,6 +85,7 @@ export function PictureThumbs({
   pictures,
   states,
   current = null,
+  about = () => null,
   onPick = () => undefined,
   onOpen,
   onRetry,
@@ -94,6 +95,8 @@ export function PictureThumbs({
   states: States
   /** The large one; the first that can be seen until another is picked. */
   current?: string | null
+  /** What the large one belongs to, in words. */
+  about?: (id: string) => string | null
   onPick?: (id: string) => void
   onOpen: (id: string) => void
   onRetry: () => void
@@ -135,7 +138,12 @@ export function PictureThumbs({
   return html`<div class="pictures" role="group" aria-label=${strings.section}>
     ${
       large &&
-      html`${picture(large, drawn.length > 1 ? strings.count(drawn.indexOf(large) + 1, drawn.length) : null)}
+      html`${picture(
+        large,
+        [about(large.id), drawn.length > 1 ? strings.count(drawn.indexOf(large) + 1, drawn.length) : null]
+          .filter(Boolean)
+          .join(' · ') || null
+      )}
       ${
         drawn.length > 1
           ? html`<div class="picture-strip">
@@ -304,17 +312,20 @@ export function usePictures(item: PicturesOf, pictures: readonly Picture[]) {
 export function SmallPictures({
   item,
   pictures,
+  among = pictures,
   shown,
   onShow
 }: {
   item: PicturesOf
   pictures: readonly Picture[]
+  /** All that the large one is picked from. */
+  among?: readonly Picture[]
   /** The evidence is open, with one of them large. */
   shown: boolean
   onShow: () => void
 }) {
   const { states, current, pick } = usePictures(item, pictures)
-  const large = pictures.find(({ id }) => id === current) ?? pictures[0]
+  const large = among.find(({ id }) => id === current) ?? among[0]
   return html`<div class="small-pictures" role="group" aria-label=${t().picture.section}>
     ${pictures.map(({ id, name }) => {
       const src = srcOf(states[id])
@@ -339,10 +350,12 @@ export function SmallPictures({
 export function QuestionPictures({
   item,
   pictures,
+  about,
   onLarge
 }: {
   item: PicturesOf
   pictures: readonly Picture[]
+  about?: (id: string) => string | null
   onLarge: (pictures: readonly Picture[], id: string) => void
 }) {
   const { states, current, pick, read, setState } = usePictures(item, pictures)
@@ -350,6 +363,7 @@ export function QuestionPictures({
     pictures=${pictures}
     states=${states}
     current=${current}
+    about=${about}
     onPick=${pick}
     onOpen=${(id: string) => onLarge(pictures, id)}
     onRetry=${read}
