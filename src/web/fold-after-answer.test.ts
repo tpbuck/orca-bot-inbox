@@ -21,6 +21,7 @@ import {
   repliesSent,
   replyIn,
   rowOf,
+  scrollerAt,
   sent,
   THREE,
   three,
@@ -574,33 +575,44 @@ test(
   )
 )
 
-for (const by of ['mouse', 'key', 'digit with the keyboard on nothing'])
-  test(
-    `the row of a long card answered far down comes into view under the header as the card folds (${by})`,
-    opened(async (here) => {
-      const page = document.documentElement
-      const line = rowOf(here, 1).closest('li')!
-      const top = () => 300 - page.scrollTop
-      line.getBoundingClientRect = () => ({ ...here.root.getBoundingClientRect(), top: top(), bottom: top() + 30 })
-      // a stand-in element is lower with every test before this one
-      const header = here.root.all('.header')[0]!
-      header.getBoundingClientRect = () => ({ ...here.root.getBoundingClientRect(), top: 0, bottom: 50 })
-      page.scrollTop = 900
-      if (by === 'mouse') await mouse(here, replyIn(here, 'No'))
-      else {
-        const target = by === 'key' ? replyIn(here, 'No') : here.root.all('body')[0]!
-        // the stand-in document has no body of its own
-        Object.assign(document, { body: here.root.all('body')[0] })
-        target.focus()
-        await here.key('2', target)
-      }
-      assert.equal(isOpen(here), false)
-      assert.equal(top(), 58, 'just under the header')
-      const at = page.scrollTop
-      await here.settle(LEAVES + SAID)
-      assert.equal(page.scrollTop, at, 'and nothing moves as the answer leaves')
-    })
-  )
+for (const width of [380, 1585])
+  for (const by of ['mouse', 'key', 'digit with the keyboard on nothing'])
+    test(
+      `the row of a long card answered far down comes into view at the top of the list as the card folds (${by}, ${width} px)`,
+      opened(
+        async (here) => {
+          const page = scrollerAt(here.root, width)
+          const line = rowOf(here, 1).closest('li')!
+          const top = () => 300 - page.scrollTop
+          line.getBoundingClientRect = () => ({ ...here.root.getBoundingClientRect(), top: top(), bottom: top() + 30 })
+          // a stand-in element is lower with every test before this one
+          const header = here.root.all('.header')[0]!
+          header.getBoundingClientRect = () => ({
+            ...here.root.getBoundingClientRect(),
+            top: 0,
+            bottom: width < 1_000 ? 50 : 40
+          })
+          // from 1,000 px the list begins under its own edge
+          const side = here.root.all('.left-side')[0]!
+          side.getBoundingClientRect = () => ({ ...here.root.getBoundingClientRect(), top: 50, bottom: 850 })
+          page.scrollTop = 900
+          if (by === 'mouse') await mouse(here, replyIn(here, 'No'))
+          else {
+            const target = by === 'key' ? replyIn(here, 'No') : here.root.all('body')[0]!
+            // the stand-in document has no body of its own
+            Object.assign(document, { body: here.root.all('body')[0] })
+            target.focus()
+            await here.key('2', target)
+          }
+          assert.equal(isOpen(here), false)
+          assert.equal(top(), 58, 'just under the edge')
+          const at = page.scrollTop
+          await here.settle(LEAVES + SAID)
+          assert.equal(page.scrollTop, at, 'and nothing moves as the answer leaves')
+        },
+        { width }
+      )
+    )
 
 const threadRow = ({ root }: Panel) => root.all('.threads button.item')[0]!
 test(

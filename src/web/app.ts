@@ -56,7 +56,8 @@ import { answerField, isInField, useKeyboard } from './keyboard'
 import { isTypedIn, keyRows } from './keys'
 import { newerOf, stillIn, type OpenFile } from './files-view'
 import { useAimedPresses, useAtHand, useOnePress, useSettledKeys } from './at-hand'
-import { headBottom, useSteadyCards } from './steady'
+import { listViewTop, useSideKeys } from './sides'
+import { useSteadyCards } from './steady'
 import { useCutLabels } from './cut-labels'
 import { cut, KEPT, named, ToldBar, type Undo } from './told-view'
 import {
@@ -427,7 +428,7 @@ const numberIn = (key: string) => key.slice(key.lastIndexOf('#') + 1)
 const drawnRows = () => [...document.querySelectorAll<HTMLButtonElement>('button.item[data-key]')]
 /** Whether the middle of it can be seen, under what stays at the top of the panel. */
 const isInView = (element: Element) => {
-  const over = headBottom()
+  const over = listViewTop()
   const { top, bottom } = element.getBoundingClientRect()
   const middle = (top + bottom) / 2
   return middle >= over && middle <= globalThis.innerHeight
@@ -464,7 +465,13 @@ export function App() {
   const drawnTurns = useRef(new Map<string, string>())
   // before the open card is held: what it leaves out changes how high a row is
   useCutLabels()
-  const holdCards = useSteadyCards(asked)
+  const [room, setRoom] = useState(() => roomOf(globalThis.innerWidth ?? 0))
+  useEffect(() => {
+    const measure = () => setRoom(roomOf(globalThis.innerWidth))
+    globalThis.addEventListener('resize', measure)
+    return () => globalThis.removeEventListener('resize', measure)
+  }, [])
+  const holdCards = useSteadyCards(asked, room)
   const atHand = useAtHand()
   useAimedPresses()
   const onePress = useOnePress(UNDO_MS)
@@ -533,12 +540,6 @@ export function App() {
     switchTab('inbox')
     setFocus(item)
   }
-  const [room, setRoom] = useState(() => roomOf(globalThis.innerWidth ?? 0))
-  useEffect(() => {
-    const measure = () => setRoom(roomOf(globalThis.innerWidth))
-    globalThis.addEventListener('resize', measure)
-    return () => globalThis.removeEventListener('resize', measure)
-  }, [])
   const [choosing, setChoosing] = useState<{ key: ItemKey; kind: Choosing } | null>(null)
   const [answering, setAnswering] = useState<ItemKey[]>([])
   /** The threads whose older closed items show. */
@@ -1527,8 +1528,8 @@ export function App() {
         next.scrollIntoView({ block: 'nearest' })
       }
       const key = event.key.length === 1 ? event.key.toLowerCase() : event.key
-      // arrows scroll the panel as usual until a card has the focus; J and K start from the top
-      const onRow = at >= 0 || keyboard.hasPlace()
+      // arrows scroll the panel as usual until a card has the focus, and the details always; J and K start from the top
+      const onRow = at >= 0 || (keyboard.hasPlace() && !detailsBody()?.contains(target))
       if (key === 'j' || (key === 'ArrowDown' && onRow)) move(1)
       else if (key === 'k' || (key === 'ArrowUp' && onRow)) move(-1)
       else if (key === '?') setKeysShown((shown) => !shown)
@@ -1545,6 +1546,7 @@ export function App() {
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
   })
+  useSideKeys()
 
   const strings = t().panel
   const refreshButton = html`<button
@@ -1597,8 +1599,9 @@ export function App() {
   useEffect(() => lookAway.current())
   useEffect(() => {
     const look = () => lookAway.current()
-    globalThis.addEventListener('scroll', look, { passive: true })
-    return () => globalThis.removeEventListener('scroll', look)
+    // a side tells of its scroll only on the way down to it
+    globalThis.addEventListener('scroll', look, { passive: true, capture: true })
+    return () => globalThis.removeEventListener('scroll', look, true)
   }, [])
   useEffect(() => {
     // by then the keyboard is where it went, which may be another field of theirs, and a press has done what it does
@@ -1941,7 +1944,7 @@ export function App() {
     // other rows are read from the first one, with what narrows them in view
     setTimeout(() => {
       const shown = document.querySelector<HTMLElement>('.items-list')
-      if (shown && shown.getBoundingClientRect().top < headBottom()) shown.scrollIntoView({ block: 'start' })
+      if (shown && shown.getBoundingClientRect().top < listViewTop()) shown.scrollIntoView({ block: 'start' })
     })
   }
   /** Clears the filter, with the keyboard on what follows its button, which goes. */
@@ -2045,62 +2048,61 @@ export function App() {
         ${refreshButton}
       </div>
     </div>
-    ${
-      statusOpen
-        ? html`<${StatusPanel}
-            status=${status}
-            showAll=${allCounts}
-            onShowAll=${(name: string) =>
-              setAllCounts((list) => (list.includes(name) ? list.filter((one) => one !== name) : [...list, name]))}
-            onOpenItem=${(item: ItemRef) => {
-              setStatusOpen(false)
-              showInInbox(item)
-            }}
-          />`
-        : null
-    }
-    ${
-      keysShown
-        ? html`<dl class="keys" aria-label=${strings.keysTitle}>
-            <dt><kbd>J</kbd> <kbd>K</kbd></dt>
-            <dd>${strings.keys.move}</dd>
-            <dt><kbd>1</kbd>…<kbd>9</kbd></dt>
-            <dd>${strings.keys.pick}</dd>
-            <dt><kbd>→</kbd> <kbd>←</kbd></dt>
-            <dd>${strings.keys.fold}</dd>
-            <dt><kbd>R</kbd></dt>
-            <dd>${strings.keys.snooze}</dd>
-            <dt><kbd>C</kbd></dt>
-            <dd>${strings.keys.chat}</dd>
-            <dt><kbd>?</kbd></dt>
-            <dd>${strings.keys.help}</dd>
-          </dl>`
-        : null
-    }
+    <div class="above">
+      ${
+        statusOpen
+          ? html`<${StatusPanel}
+              status=${status}
+              showAll=${allCounts}
+              onShowAll=${(name: string) =>
+                setAllCounts((list) => (list.includes(name) ? list.filter((one) => one !== name) : [...list, name]))}
+              onOpenItem=${(item: ItemRef) => {
+                setStatusOpen(false)
+                showInInbox(item)
+              }}
+            />`
+          : null
+      }
+      ${
+        keysShown
+          ? html`<dl class="keys" aria-label=${strings.keysTitle}>
+              <dt><kbd>J</kbd> <kbd>K</kbd></dt>
+              <dd>${strings.keys.move}</dd>
+              <dt><kbd>1</kbd>…<kbd>9</kbd></dt>
+              <dd>${strings.keys.pick}</dd>
+              <dt><kbd>→</kbd> <kbd>←</kbd></dt>
+              <dd>${strings.keys.fold}</dd>
+              <dt><kbd>R</kbd></dt>
+              <dd>${strings.keys.snooze}</dd>
+              <dt><kbd>C</kbd></dt>
+              <dd>${strings.keys.chat}</dd>
+              <dt><kbd>?</kbd></dt>
+              <dd>${strings.keys.help}</dd>
+            </dl>`
+          : null
+      }
+      ${notices}
+      ${
+        tab === 'inbox' && threadError
+          ? html`<div class="notice danger" role="alert"><strong>${t().focus.notSaved}</strong>${threadError}</div>`
+          : null
+      }
+    </div>
     ${
       tab === 'requests'
-        ? html`${notices}
-            <${RequestsList}
-              view=${requests!}
-              unfolded=${unfoldedRequests}
-              releasedOpen=${releasedOpen}
-              colors=${board.colors}
-              chevron=${html`<${Icon} name="chevron" size=${12} />`}
-              onToggle=${(uid: string) =>
-                setUnfoldedRequests((list) =>
-                  list.includes(uid) ? list.filter((one) => one !== uid) : [...list, uid]
-                )}
-              onToggleReleased=${() => setReleasedOpen(!releasedOpen)}
-              onOpenItem=${showInInbox}
-            />`
-        : html`${notices}
-          ${
-            threadError
-              ? html`<div class="notice danger" role="alert"><strong>${t().focus.notSaved}</strong>${threadError}</div>`
-              : null
-          }
-          <div class="turns">
-            <div class="left">
+        ? html`<${RequestsList}
+            view=${requests!}
+            unfolded=${unfoldedRequests}
+            releasedOpen=${releasedOpen}
+            colors=${board.colors}
+            chevron=${html`<${Icon} name="chevron" size=${12} />`}
+            onToggle=${(uid: string) =>
+              setUnfoldedRequests((list) => (list.includes(uid) ? list.filter((one) => one !== uid) : [...list, uid]))}
+            onToggleReleased=${() => setReleasedOpen(!releasedOpen)}
+            onOpenItem=${showInInbox}
+          />`
+        : html`<div class="turns">
+            <div class="left-side"><div class="left">
               <${ClosedNotes} items=${notes.ofClosed()} />
           ${
             !pinned && board.items.length
@@ -2135,7 +2137,7 @@ export function App() {
                 </ul>
                 ${listed.all || filtered ? null : html`<p class="empty">${nothing}</p>`}
               </${ItemsList}>
-            </div>
+            </div></div>
             ${
               wide || sideItem
                 ? html`<div class=${wide ? 'side' : 'side over'}>

@@ -98,6 +98,24 @@ test(
 )
 
 test(
+  'from 1,000 px a turn of the wheel over the details lets go of no press on the left, and one over the left side does',
+  opened(
+    async (here) => {
+      await mouse(here, replyIn(here, 'No'))
+      await here.settle(LEAVES)
+      await here.pass(10_000)
+      await here.fire('document wheel', { target: here.root.all('.side')[0]! })
+      await here.pressAt(rowOf(here, 2), { by: 20 })
+      assert.equal(isOpen(here), false)
+      await here.fire('document wheel', { target: rowOf(here, 2) })
+      await here.pressAt(rowOf(here, 2), { by: 2 })
+      assert.equal(openRow(here), `${BOT}#2`)
+    },
+    { width: 1585 }
+  )
+)
+
+test(
   'its own Undo takes a press the pointer went to, however near, and none it slid under',
   inEnglish(async () => {
     for (const [by, isBack] of [
