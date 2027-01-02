@@ -172,6 +172,19 @@ test(
   })
 )
 
+test(
+  'a pinned thread that the wheel brought there takes a press at once, where the threads scroll in their half',
+  walked(1390, async (on) => {
+    await on.rest(row(on, 1))
+    Object.assign(document, { elementFromPoint: () => row(on, 2) })
+    void on.fire('document wheel', { target: row(on, 1) })
+    await on.scrolls('scroll', on.root.all('.standing')[0]!)
+    await on.rest(row(on, 2))
+    await on.pressAt(row(on, 2), { slid: true })
+    assert.match(on.root.all('.open-item')[0]?.attributes['data-key'] ?? '', /#2$/)
+  })
+)
+
 for (const [from, to] of [
   [999, 1_000],
   [1_000, 999]

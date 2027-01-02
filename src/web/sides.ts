@@ -1,5 +1,5 @@
-// What scrolls. Under 1,000 px the page does. From there the page stands still: the left side, with the threads and the
-// list, and the details of the open item beside it each scroll by themselves, and the end of one never moves the other.
+// What scrolls. Under 1,000 px the page does. From there the page stands still: the list under the pinned
+// threads and the open item beside it each scroll by themselves, and the end of one never moves the other.
 import { useEffect } from '../vendor/preact.mjs'
 import { isTypedIn, openCard } from './keys'
 import { lineTo, MAX_PX } from './page-line'

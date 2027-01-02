@@ -149,12 +149,14 @@ test(
     await at.key('j', rowOf(at, 1))
     await at.settle(300)
     assert.equal(shown(at), key(2))
-    assert.equal(on(), rowOf(at, 2), 'the keyboard is on the row')
+    assert.ok(on() === rowOf(at, 2), 'the keyboard is on the row')
     const reads = () => at.asked.filter(({ name }) => name === 'item.show').map(({ input }) => input)
     const before = reads().length
     // pressed one right after the other
     const go = (row: MountedNode) => at.key('j', row)
     void go(rowOf(at, 2))
+    await new Promise((done) => wait(done, 3))
+    assert.equal(shown(at), key(2), 'not before the keyboard rested there')
     await go(rowOf(at, 3))
     await at.settle(300)
     assert.equal(shown(at), key(4))
@@ -171,9 +173,9 @@ test(
     await at.settle()
     await at.settle()
     assert.equal(shown(at), key(2))
-    assert.equal(on(), body(at))
+    assert.ok(on() === body(at))
     await at.key('Escape')
-    assert.equal(on(), rowOf(at, 2))
+    assert.ok(on() === rowOf(at, 2))
     assert.equal(shown(at), key(2))
     await at.key('Escape')
     assert.equal(shown(at), null)
@@ -342,10 +344,10 @@ test(
     await at.type('By the gate', field)
     await at.widen(900)
     assert.equal(at.root.all('li.expanded .own')[0]!.value, 'By the gate')
-    assert.equal(on(), at.root.all('li.expanded .own')[0])
+    assert.ok(on() === at.root.all('li.expanded .own')[0])
     await at.widen(1390)
     assert.equal(at.root.all('.side .own')[0]!.value, 'By the gate')
-    assert.equal(on(), at.root.all('.side .own')[0])
+    assert.ok(on() === at.root.all('.side .own')[0])
   }, WIDE)
 )
 
@@ -387,5 +389,138 @@ test(
       assert.match(rowOf(at, 2).all('.whose')[0]!.text.trim(), /^You: (new )?question$/)
     },
     { width: 999 }
+  )
+)
+
+test(
+  'the head of an item in a thread of another name says that name too',
+  inEnglish(() =>
+    panel(
+      four(),
+      [pin(1), pin(2), { do: 'rename', thread: 't0-0', name: 'Spring' }],
+      async (at) => {
+        const title = () => at.root.all('.ev-title')[0]!.text.replace(/\s+/g, ' ').trim()
+        assert.match(title(), /^Spring ?Item 1$/)
+        rowOf(at, 2).press()
+        await at.settle()
+        await at.settle()
+        assert.match(title(), /^Item 2$/)
+      },
+      {},
+      {},
+      { ...WIDE, opened: 1 }
+    )
+  )
+)
+
+const ofThread = () =>
+  [pin(1), { do: 'add', thread: 't0-0', bot: BOT, number: 2 }] satisfies Parameters<typeof panel>[1]
+
+test(
+  'with the keyboard on another item of the thread, under the open one, no key answers, snoozes or opens a chat',
+  inEnglish(() =>
+    panel(
+      four(),
+      ofThread(),
+      async (at) => {
+        await at.settle(SETTLED)
+        at.root.all('.side .thread-items .item-link')[0]!.focus()
+        for (const pressed of ['1', 'r', 'c']) await at.key(pressed)
+        await at.settle(5_000)
+        assert.deepEqual(
+          at.asked.filter(({ name }) => ['item.answer', 'item.snooze', 'chat.open'].includes(name)),
+          []
+        )
+      },
+      {},
+      {},
+      { ...WIDE, opened: 1 }
+    )
+  )
+)
+
+test(
+  'a digit from the row answers and leaves the keyboard there, Enter on a reply takes it to Undo',
+  opened(async (at) => {
+    await at.settle(SETTLED)
+    rowOf(at, 1).focus()
+    await at.key('1')
+    assert.equal(at.root.all('.side .take-back').length, 1)
+    assert.ok(on() === rowOf(at, 1))
+    await at.pressAt(at.root.all('.side .take-back')[0]!)
+    await at.settle(SETTLED)
+    const reply = replyIn(at, 'Yes')
+    reply.focus()
+    reply.send('click', { detail: 0 })
+    await at.settle()
+    assert.ok(on() === at.root.all('.side .take-back')[0])
+  }, WIDE)
+)
+
+test(
+  'the keyboard on a button that goes as the item closes stays in the item, not on its row',
+  opened(async (at) => {
+    at.root
+      .all('.side button')
+      .find((one) => /^Snooze until/.test(one.text.trim()))!
+      .focus()
+    await at.finish(1)
+    assert.equal(shown(at), key(1))
+    assert.ok(on() === body(at))
+  }, WIDE)
+)
+
+/** Silent for as long as each other: only the item tells two of them apart. */
+const SILENT_SINCE = Date.now() - 86_400_000
+const quiet = (number: number) =>
+  ask(number, {
+    status: 'in_progress',
+    question: null,
+    questionId: null,
+    stalled: { kind: 'quiet', at: SILENT_SINCE, nudgedAt: null, autoNudged: false }
+  })
+test(
+  'a nudge under a still pointer, which came with another item, takes no press until the pointer moves',
+  opened(
+    async (at) => {
+      const nudged = () => at.asked.filter(({ name }) => name === 'item.nudge').map(({ input }) => input)
+      const nudge = () => at.root.all('.side .nudge')[0]!
+      await at.rest(nudge())
+      rowOf(at, 1).focus()
+      await at.key('j', rowOf(at, 1))
+      // longer than any press near the place where something moved is refused
+      await at.settle(6_000)
+      assert.equal(shown(at), key(2))
+      await at.pressAt(nudge(), { slid: true })
+      assert.deepEqual(nudged(), [])
+      await at.pressAt(nudge())
+      assert.deepEqual(
+        nudged().map((one) => (one as { number: number }).number),
+        [2]
+      )
+    },
+    WIDE,
+    [quiet(1), quiet(2), ask(3)]
+  )
+)
+
+test(
+  'with a file of the item in its place, the header offers the Undo of an answer that is leaving',
+  opened(
+    async (at) => {
+      const inHeader = () => at.root.all('.header .take-back').length
+      await at.settle(SETTLED)
+      await at.pressAt(replyIn(at, 'Yes'))
+      assert.equal(inHeader(), 0, 'the item says it itself')
+      await at.pressAt(at.root.all('.side button').find((one) => one.text.includes('Open beds.md'))!)
+      assert.equal(at.root.all('.side .open-file').length, 1)
+      assert.equal(inHeader(), 1)
+    },
+    {
+      ...WIDE,
+      details: () => ({
+        files: { attached: [{ id: 'f1', name: 'beds.md', type: 'text/markdown' }], names: [], on: null }
+      })
+    }
   )
 )
