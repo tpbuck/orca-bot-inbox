@@ -316,3 +316,26 @@ test('a draft that many panels wrote in knows the latest of them, and is still n
   first.sync(9_000)
   assert.equal(first.words(), 'Panel 12')
 })
+
+test('words typed after a removal are newer than it, whatever the clocks of the panels say', () => {
+  for (const [what, ofA, ofB] of [
+    ['set back in both', 0, 0],
+    ['an hour behind in the one that types', 0, 3_600_000],
+    ['an hour behind in the one that removed', 3_600_000, 0]
+  ] as const) {
+    const { a, b, stored } = two()
+    const HOURS = 10_000_000
+    a.change(typed('first', 0), HOURS + ofA)
+    for (const one of [a, b]) one.sync(0)
+    a.change(null, 5_000 + ofA)
+    for (const one of [a, b]) one.sync(0)
+    for (const [at, one] of [a, a, b, b, a].entries()) {
+      one.change(typed(`again ${at}`, 0), 6_000 + (one === a ? ofA : ofB))
+      for (const each of [one, a, b]) each.sync(0)
+      assert.deepEqual([a.words(), b.words(), wordsIn(stored())], Array(3).fill(`again ${at}`), `${what}, ${at}`)
+      one.change(null, 7_000 + (one === a ? ofA : ofB))
+      for (const each of [one, a, b]) each.sync(0)
+      assert.deepEqual([a.words(), b.words(), wordsIn(stored())], Array(3).fill(undefined), `${what}, ${at} removed`)
+    }
+  }
+})

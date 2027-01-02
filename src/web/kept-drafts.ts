@@ -75,7 +75,7 @@ export function stampDrafts(before: KeptDrafts, next: Drafts, now: number | null
     if (!draft) continue
     const isOwn = now !== null && !(was && sameButNotes(was, draft))
     // later than all before, also once the clock was set back
-    const by = isOwn ? versionOfAll(seen, { [me]: Math.max(now, latestIn({ ...seen, [me]: 0 }) + 1) }) : was?.by
+    const by = isOwn ? versionOfAll(seen, { [me]: Math.max(now, latestIn(seen) + 1) }) : was?.by
     const { by: _, ...rest } = draft
     drafts[key] = by ? { ...rest, by } : rest
   }
