@@ -121,8 +121,8 @@ const didNothing = (event: MouseEvent) => {
 /** On the Undo of an answer, while it can be taken back: the item that was answered. */
 const UNDOES = 'data-undoes'
 const undoRefused = new Set<(item: string) => void>()
-const tellOfUndo = (on: Element) => {
-  const item = on.closest(`[${UNDOES}]`)?.getAttribute(UNDOES)
+const tellOfUndo = (on: Element | undefined) => {
+  const item = on?.closest(`[${UNDOES}]`)?.getAttribute(UNDOES)
   if (item) undoRefused.forEach((hear) => hear(item))
 }
 /** `hear` is told of each press and key that was kept from the Undo of an answer, with the item that was answered. */
@@ -230,7 +230,10 @@ type OwnMoves = Record<'setsAside' | 'foldsMerged', () => () => void>
  * one. `foldsMerged` is for the card that folds after a merge: nobody goes on with the next row by pressing at that place.
  * Both return what ends this, once the change is drawn.
  */
-function useJustMoved(): OwnMoves & { hasJustMoved: (button: Element, at: Point) => boolean } {
+function useJustMoved(): OwnMoves & {
+  hasJustMoved: (button: Element, at: Point) => boolean
+  undoStoodAt: (at: Point) => Element | undefined
+} {
   const places = useRef(new Map<Element, Stood>())
   const changes = useRef(new Set<Change>())
   /** Those that count for the press under way, however long it is held. */
@@ -346,6 +349,11 @@ function useJustMoved(): OwnMoves & { hasJustMoved: (button: Element, at: Point)
       globalThis.removeEventListener('resize', read)
     }
   }, [])
+  /** The Undo of an answer that stood there until just now. */
+  const undoStoodAt = (at: Point) =>
+    [...held.current, ...[...changes.current].filter((change) => counts(change, at))]
+      .flatMap(({ stood }) => [...stood])
+      .find(([on, box]) => box && holds(box, at) && on.matches(`[${UNDOES}]`))?.[0]
   const hasJustMoved = (button: Element, at: Point) => {
     const now = [...changes.current].filter((change) => counts(change, at))
     const isOther = [...held.current, ...now].some(({ stood }) => {
@@ -364,7 +372,7 @@ function useJustMoved(): OwnMoves & { hasJustMoved: (button: Element, at: Point)
     moves.current++
     return () => void setTimeout(() => moves.current--, DRAWN_MS)
   }
-  return { hasJustMoved, setsAside: during(aside), foldsMerged: during(merges) }
+  return { hasJustMoved, undoStoodAt, setsAside: during(aside), foldsMerged: during(merges) }
 }
 
 /**
@@ -377,14 +385,16 @@ function useJustMoved(): OwnMoves & { hasJustMoved: (button: Element, at: Point)
  */
 export function useAimedPresses(): OwnMoves {
   const isAtHand = useHand(AIMED, aboutAimed)
-  const { hasJustMoved, ...ownMoves } = useJustMoved()
+  const { hasJustMoved, undoStoodAt, ...ownMoves } = useJustMoved()
   const latest = useRef(isAtHand)
   latest.current = isAtHand
   useEffect(() => {
     // before any button hears of it
     const pressed = (event: MouseEvent) => {
       // `useOnePress` may have kept it
-      if (!event.detail || event.defaultPrevented) return
+      if (!event.detail) return
+      const undo = undoStoodAt({ x: event.clientX, y: event.clientY })
+      if (event.defaultPrevented) return tellOfUndo(undo)
       const on = event.target as Element
       const [pressable, aimed] = [on.closest('label') ?? on.closest(PRESSED), on.closest(AIMED)]
       // the second press of a double one is the same press
@@ -393,6 +403,8 @@ export function useAimedPresses(): OwnMoves {
       const button = came ? pressable : aimed && !latest.current(aimed) ? aimed : null
       unmark()
       if (!pressable) pressesOn()
+      // what the press did not reach was the Undo that stood there
+      if (button || !pressable) tellOfUndo(undo)
       if (!button) return
       event.stopPropagation()
       refuse(button, event)
