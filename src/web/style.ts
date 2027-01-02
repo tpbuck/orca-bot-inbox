@@ -872,7 +872,7 @@ main.wide { position: relative; box-sizing: border-box; width: 100%; max-width: 
 .wide .turns { flex: 1; min-height: 0; display: grid; grid-template-columns: clamp(360px, 30%, 560px) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 0; margin-top: -3px; padding: 0; }
 .wide .left-pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; margin-left: -6px; }
 /* many pinned threads scroll in their half: the list keeps the other. The bar has its room, so that these rows end where those of the list do */
-.wide .standing { position: relative; flex: none; display: flex; flex-direction: column; gap: 8px; box-sizing: border-box; max-height: 50%; overflow: hidden auto; scrollbar-gutter: stable; overscroll-behavior: contain; padding: 3px 4px 8px 6px; }
+.wide .standing { position: relative; flex: none; display: flex; flex-direction: column; gap: 8px; box-sizing: border-box; max-height: 50%; overflow: hidden auto; scrollbar-gutter: stable; overscroll-behavior: contain; padding: 3px 4px 8px 6px; border-bottom: 1px solid var(--input); }
 .wide .standing:empty { display: none; }
 .wide .left-side { position: relative; --head: 0px; display: block; flex: 1; min-height: 0; overflow: hidden scroll; overscroll-behavior: contain; padding: 0 4px 0 6px; }
 /* the line that says a filter is on lies over what is scrolled up: the keyboard goes to nothing under it */
@@ -888,6 +888,8 @@ main.wide { position: relative; box-sizing: border-box; width: 100%; max-width: 
 .wide .ev-body { position: relative; flex: 1; min-height: 0; overflow: hidden scroll; overscroll-behavior: contain; padding: 14px 10px 24px 16px; }
 /* the bar that sends the answers lies over the end of what is scrolled: the keyboard goes to nothing under it */
 .wide .ev-body:has(.send-bar) { scroll-padding-bottom: 84px; }
+/* 8px over the edge: it is held inside the padding there */
+.wide .ev-body .send-bar { bottom: -16px; }
 .wide .ev-body:focus-visible { border-radius: 0; }
 .wide .side-none { margin: 14px 16px; }
 .item-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; align-content: start; }
@@ -935,7 +937,7 @@ main.wide { position: relative; box-sizing: border-box; width: 100%; max-width: 
 .wide .thread .item > .whose, .wide .thread > .line > .whose { max-width: 58%; }
 .wide .thread .also { display: none; }
 /* an item in two lines: its number, its title, when; then its bot, its question, who has to act */
-.wide .items-list { border-width: 1px 0 0; border-radius: 0; }
+.wide .items-list { border: 0; border-radius: 0; }
 .wide .list-head, .wide .filter-hides { padding-inline: 8px; }
 .wide .filters { padding-inline: 6px; }
 .wide .list-body { padding-inline: 0; }
