@@ -180,6 +180,33 @@ test(
   })
 )
 
+for (const [what, { theirs, at }] of Object.entries({
+  'behind the cursor leave it': { theirs: 'Mine, and theirs', at: 2 },
+  'behind a cursor at the end leave it': { theirs: 'Mine, and theirs', at: 4 },
+  'before the cursor move it along with the word it is in': { theirs: 'Theirs. Mine', at: 2 }
+}))
+  test(
+    `words of the other panel that come in ${what}`,
+    both(
+      async (on, b) => {
+        const typing = Object.assign(field(on.root), {
+          selectionEnd: at,
+          setSelectionRange(_from: number, to: number) {
+            this.selectionEnd = to
+          }
+        })
+        Object.defineProperty(typing, 'value', { get: () => inField(on.root) })
+        typing.focus()
+        const behind = inField(on.root).slice(at)
+        await on.type(theirs, field(b))
+        assert.equal(inField(on.root), theirs)
+        assert.equal(typing.selectionEnd, theirs.startsWith('Mine') ? at : theirs.length - behind.length)
+      },
+      {},
+      (on) => on.type('Mine')
+    )
+  )
+
 test(
   'an answer on its way from one panel can’t be sent again from the other, and is back there once it is taken back',
   both(async (on, b) => {

@@ -28,8 +28,8 @@ function draftsKeeper(drawn: () => void) {
   /** The items with an answer on its way, by until when: from here, and from another open panel. */
   const leaving = new Map<ItemKey, number>()
   const leavingThere = new Map<ItemKey, number>()
-  /** The field the keyboard is in, and how far from its end: words of another panel come in before those typed here. */
-  let caret: { field: HTMLTextAreaElement; fromEnd: number } | null = null
+  /** The field the keyboard is in, and what stands before and behind its cursor: words of another panel go to either side. */
+  let caret: { field: HTMLTextAreaElement; before: string; behind: number } | null = null
 
   /** By item, the questions whose words another panel changed just now, each until it can have been read. */
   const cameIn = new Map<ItemKey, Map<string, ReturnType<typeof setTimeout>>>()
@@ -52,7 +52,10 @@ function draftsKeeper(drawn: () => void) {
   function take(next: typeof mine): void {
     if (next.drafts !== mine.drafts) {
       const field = document.activeElement as HTMLTextAreaElement | null
-      if (field?.localName === 'textarea') caret = { field, fromEnd: field.value.length - field.selectionEnd }
+      if (field?.localName === 'textarea') {
+        const before = field.value.slice(0, field.selectionEnd)
+        caret = { field, before, behind: field.value.length - before.length }
+      }
       for (const [key, { typed }] of Object.entries({ ...mine.drafts, ...next.drafts })) {
         const [was, now] = [mine.drafts[key]?.typed ?? {}, next.drafts[key]?.typed ?? {}]
         for (const question of Object.keys({ ...was, ...typed }))
@@ -158,7 +161,8 @@ export function useDrafts(board: Board | null) {
   useLayoutEffect(() => {
     const was = keeper.caret()
     if (!was || document.activeElement !== was.field) return
-    const at = Math.max(0, was.field.value.length - was.fromEnd)
+    const now = was.field.value
+    const at = now.startsWith(was.before) ? was.before.length : Math.max(0, now.length - was.behind)
     was.field.setSelectionRange(at, at)
   }, [drafts])
   return keeper
