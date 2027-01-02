@@ -96,7 +96,19 @@ const unmark = () => {
   refused?.on.removeAttribute(REFUSED)
   refused = null
 }
-const refuse = (on: Element, { clientX: x, clientY: y }: MouseEvent) => {
+/** Which press of a quick row of them is the first that may act: one that was refused did nothing. */
+let first = 1
+/**
+ * Whether a press is the second of a double one, or a later one of a quick row: the same press as the one before, which
+ * did something. The browser counts the refused ones too.
+ */
+export const isAgain = ({ detail }: MouseEvent): boolean => {
+  if (detail <= 1) first = 1
+  return detail > first
+}
+const refuse = (on: Element, event: MouseEvent) => {
+  const { clientX: x, clientY: y } = event
+  if (!isAgain(event)) first = event.detail + 1
   unmark()
   on.setAttribute(REFUSED, '')
   refused = { on, x, y }
@@ -111,7 +123,7 @@ export function useAtHand(rows = 'li'): (act: () => void) => (event: MouseEvent)
   // a key on a button is a click without a count: it acts where the keyboard is. The second press of a double one is
   // the same press: it does not take back what the first did
   return (act) => (event) => {
-    if (event.detail > 1) return
+    if (isAgain(event)) return
     const on = event.target as Element
     if (!event.detail || isAtHand(on)) act()
     else refuse(on.closest(PRESSED) ?? on, event)
@@ -120,7 +132,7 @@ export function useAtHand(rows = 'li'): (act: () => void) => (event: MouseEvent)
 
 /** Keeps the keyboard where the first press of a double one took it: the second is the same press. */
 export const keepsKeyboard = (event: MouseEvent): void => {
-  if (event.detail > 1 && !(event.target as Element).matches('textarea')) event.preventDefault()
+  if (isAgain(event) && !(event.target as Element).matches('textarea')) event.preventDefault()
 }
 
 /**
@@ -315,7 +327,7 @@ export function useAimedPresses(): () => () => void {
       const on = event.target as Element
       const [pressable, aimed] = [on.closest('label') ?? on.closest(PRESSED), on.closest(AIMED)]
       // the second press of a double one is the same press
-      const isSame = event.detail > 1 && pressable !== null && refused?.on === pressable
+      const isSame = isAgain(event) && pressable !== null && refused?.on === pressable
       const came = pressable && (isSame || hasJustMoved(pressable, { x: event.clientX, y: event.clientY }))
       const button = came ? pressable : aimed && !latest.current(aimed) ? aimed : null
       unmark()

@@ -7,7 +7,7 @@ import { plainText } from '../detail'
 import { t } from '../i18n'
 import { claimText, isSameClaim, isSameThing, MAX_NOTE, type Claim, type Note, type Place } from '../notes'
 import type { Picture } from '../pictures'
-import { keepsKeyboard } from './at-hand'
+import { isAgain, keepsKeyboard } from './at-hand'
 import { hasRoom, type DraftNote } from './draft-notes'
 import { LargeDialog } from './large-dialog'
 import { onlyOnce, removes } from './notes-keyboard'
@@ -790,7 +790,7 @@ export function useMarking({
         title=${strings.keysHint}
         disabled=${!isReady || (here.closed && !isMarked)}
         onMouseDown=${keepsKeyboard}
-        onClick=${(event: MouseEvent) => event.detail > 1 || onMarking(!marking)}
+        onClick=${(event: MouseEvent) => isAgain(event) || onMarking(!marking)}
       >
         ${isMarked ? strings.doneMarking : strings.markUp(unsent.length)}
       </button>`,

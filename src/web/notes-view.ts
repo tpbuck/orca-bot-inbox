@@ -8,7 +8,7 @@ import { claimText, MAX_NOTE, type Note, type Place } from '../notes'
 import type { Picture } from '../pictures'
 import type { NoteSending } from '../protocol'
 import { clock } from '../stall'
-import { keepsKeyboard } from './at-hand'
+import { isAgain, keepsKeyboard } from './at-hand'
 import type { DraftNote } from './draft-notes'
 import { keepKeysQuiet } from './keyboard'
 import { changes, onlyOnce, removes, restores } from './notes-keyboard'
@@ -331,7 +331,7 @@ function NoteRow({
                     aria-label=${strings.changeNote(number)}
                     onClick=${(event: MouseEvent) => {
                       // the second press of a double one is on what the first put there
-                      if (event.detail > 1) return
+                      if (isAgain(event)) return
                       if (isOpen) end()
                       else openField(here, note.id)
                     }}

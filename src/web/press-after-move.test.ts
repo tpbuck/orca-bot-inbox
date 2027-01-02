@@ -13,7 +13,7 @@ const WIDE = 40
 /** How much higher an open card is. */
 const CARD = 400
 
-/** How far down the replies of the open card stand, as a picture over them has it. */
+/** How far down the buttons and the replies of the open card stand, as a picture over them has it. */
 let over = 0
 /** Draws as on screen while it checks: a row under the one before it, its buttons at its end, one beside the other. */
 const onScreen = (check: (on: Panel) => Promise<void>) => async (on: Panel) => {
@@ -34,7 +34,7 @@ const onScreen = (check: (on: Panel) => Promise<void>) => async (on: Panel) => {
       if (this.matches('.item') || this === row) return rect(0, top, 300, ROW)
       // what a card has under its head, with the button that confirms a merge where the next row stands once it folds
       if (this.text.trim() === 'Merge') return rect(260, top + 2 * ROW, WIDE, ROW)
-      return rect(1_000 + row.all('button').indexOf(this) * WIDE, top + ROW, WIDE, ROW)
+      return rect(1_000 + row.all('button').indexOf(this) * WIDE, top + ROW + over, WIDE, ROW)
     }
     const replies = on.root.all('.reply')
     if (replies.includes(this)) return rect(0, 5_000 + over + replies.indexOf(this) * ROW, 300, ROW)
@@ -259,10 +259,125 @@ test(
     await press(on, aim)
     assert.deepEqual([done(on), marked(on).length], [[], 1])
     await press(on, aim, 2)
-    assert.deepEqual([done(on), marked(on).length], [[], 1], 'the second of a double press is the same press')
-    move(on, { ...aim, clientX: aim.clientX + 5 })
+    assert.deepEqual([done(on).length, marked(on).length], [1, 0], 'the one refused is not the first of a double press')
+  })
+)
+
+/** Presses as fast as the browser counts them together, until the 0.6 s are over and once more. */
+const pressesOn = async (on: Panel, to: Point, acted: () => boolean) => {
+  void press(on, to)
+  void press(on, to, 2)
+  assert.deepEqual([acted(), marked(on).length], [false, 1], 'too soon')
+  await on.settle(A_MOMENT)
+  await press(on, to, 3)
+  assert.equal(acted(), true, 'the 0.6 s are over')
+}
+
+for (const name of ['row', 'tick', 'clock', 'pin'])
+  test(
+    `the ${name} of a row that is pressed on and on after the rows moved takes the first press after 0.6 s, and no more`,
+    listed(async (on) => {
+      await on.change(more())
+      const aim = middle(act(on, 2, name))
+      move(on, aim)
+      const undo = () => on.root.all('.row-undo').length
+      await pressesOn(on, aim, () => done(on).length + opened(on) + undo() === 1)
+      // where the tick was its Undo stands now, where a snoozed row was the next one
+      await press(on, aim, 4)
+      assert.deepEqual([name === 'row' ? [2] : done(on), undo()], name === 'tick' ? [[], 1] : [[2], 0])
+      await on.settle(LEAVES)
+      assert.deepEqual(name === 'row' ? [2] : done(on), [2])
+    })
+  )
+
+const answerSecond = async (on: Panel) => {
+  const tick = middle(act(on, 2, 'tick'))
+  move(on, tick)
+  await press(on, tick)
+  await on.settle()
+}
+const undoOf = ({ root }: Panel) => root.all('.row-undo')[0]!
+
+test(
+  'Undo that moved with its row and is pressed on and on takes the answer back once the 0.6 s are over',
+  listed(async (on) => {
+    await answerSecond(on)
+    await on.change(more())
+    const aim = middle(undoOf(on))
+    move(on, aim)
+    await pressesOn(on, aim, () => on.root.all('.row-undo').length === 0)
+    await on.settle(LEAVES)
+    assert.deepEqual(answered(on), [])
+  })
+)
+
+test(
+  'a double press on its way to the next row does not take back the answer whose Undo came there',
+  listed(async (on) => {
+    await answerSecond(on)
+    const aim = middle(act(on, 3, 'tick'))
+    await on.change(more())
+    assert.ok(at(on, aim) === undoOf(on), 'the Undo of the row before is there')
+    move(on, aim)
+    void press(on, aim)
+    await press(on, aim, 2)
+    await on.settle(LEAVES)
+    assert.deepEqual(answered(on), [2])
+  })
+)
+
+test(
+  'quick presses after one that snoozed a row do nothing to the next one, however many',
+  listed(async (on) => {
+    const aim = middle(act(on, 2, 'clock'))
+    move(on, aim)
     await press(on, aim)
-    assert.deepEqual([done(on).length, marked(on).length], [1, 0])
+    void press(on, aim, 2)
+    await on.settle(A_MOMENT)
+    await press(on, aim, 3)
+    await press(on, aim, 4)
+    assert.deepEqual(done(on), [2])
+  })
+)
+
+test(
+  'a reply that is pressed on and on after it moved takes the first press after 0.6 s',
+  inEnglish(() =>
+    panel(
+      [ask(1)],
+      [pin(1)],
+      onScreen(async (on) => {
+        await openFirst(on)
+        await on.settle(A_MOMENT)
+        over = ROW
+        void on.fire('document load', { target: on.root })
+        const aim = middle(on.root.all('.reply')[1]!)
+        move(on, aim)
+        await pressesOn(on, aim, () => on.root.all('[data-aimed="undo"]').length === 1)
+        await on.settle(LEAVES)
+        assert.deepEqual(repliesSent(on.asked), [['No']])
+      })
+    )
+  )
+)
+
+test(
+  'Merge that is pressed on and on after it moved takes the first press after 0.6 s, and asks before it merges',
+  inEnglish(() => {
+    const { item: one, quality } = toMerge(1)
+    const check = onScreen(async (on) => {
+      const head = middle(rowOf(on, 1))
+      move(on, head)
+      await press(on, head)
+      await on.settle(A_MOMENT)
+      over = ROW
+      void on.fire('document load', { target: on.root })
+      const aim = middle(on.button('Merge example/garden-app#42')!)
+      move(on, aim)
+      await pressesOn(on, aim, () => !!on.button('Merge'))
+      assert.ok(!on.asked.some(({ name }) => name === 'pr.merge'))
+    })
+    return panel([one, ...five().slice(1)], [], check, quality, undefined, { width: 1585 })
   })
 )
 
