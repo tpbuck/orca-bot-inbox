@@ -1,6 +1,6 @@
 // The panel: a header with the Inbox and Requests switch, then the pinned threads, those that wait on the person first, and the list of
-// everything else under them, all in one column. One card is open at a time; its details stand in a column beside
-// where there is room, else in the card. What is open, picked and typed is kept in the plugin's store: Orca closes this page whenever its sidebar is collapsed.
+// everything else under them, all in one column. One item is open at a time; it stands whole at the right
+// where there is room, else under its row. What is open, picked and typed is kept in the plugin's store: Orca closes this page whenever its sidebar is collapsed.
 import { html, useEffect, useMemo, useRef, useState } from '../vendor/preact.mjs'
 import { asksForYou, asOf, findItem, isSilent, isSnoozed, itemKey, waitsForYou, type ItemKey } from '../items'
 import { t } from '../i18n'
@@ -178,6 +178,7 @@ export function Row({
   acts = null,
   expanded,
   here = false,
+  apart,
   fresh,
   label,
   unsent,
@@ -198,6 +199,8 @@ export function Row({
   expanded: boolean
   /** Its item is open at the right. */
   here?: boolean
+  /** An open item stands at the right, apart from its row. */
+  apart: boolean
   fresh: boolean
   /** Who has to act on the item, or on the thread whose row this is, and what for. */
   label: TurnLabel
@@ -240,6 +243,7 @@ export function Row({
                 failed=${failedChecks(item, quality)}
                 room=${room}
                 label=${label}
+                apart=${apart}
                 now=${now}
                 colors=${colors}
               />`
@@ -347,6 +351,7 @@ function rowOf(
     colors=${board.colors}
     expanded=${expanded}
     here=${open && actions.apart}
+    apart=${actions.apart}
     fresh=${actions.fresh(item)}
     label=${thread && !(expanded && inParts(thread, item)) ? actions.labelOfThread(thread) : actions.labelOf(item)}
     unsent=${actions.unsent(item)}

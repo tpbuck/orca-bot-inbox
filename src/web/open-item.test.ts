@@ -369,3 +369,23 @@ test(
     )
   )
 )
+
+test(
+  'a row that shows its one question says only that it is for you, and the item at the right says what for',
+  opened(async (at) => {
+    const said = (row: MountedNode) => row.all('.whose')[0]!.text.trim()
+    assert.equal(said(rowOf(at, 1)), 'You')
+    assert.equal(said(rowOf(at, 2)), 'You')
+    assert.match(at.root.all('.ev-head .whose')[0]!.text, /^You: (new )?question$/)
+  }, WIDE)
+)
+
+test(
+  'under 1,000 px the label of a row says what for, as it did',
+  opened(
+    async (at) => {
+      assert.match(rowOf(at, 2).all('.whose')[0]!.text.trim(), /^You: (new )?question$/)
+    },
+    { width: 999 }
+  )
+)

@@ -208,6 +208,13 @@ function underOf(item: BotItem, group: GroupKind, unsent: string | null, now: nu
   return { tone: '', text: [askOf(item, now), more ? moreAsksLabel(more) : null].filter(Boolean).join(' · ') }
 }
 
+/** The label beside the one question of an item: whose turn it is, as the question itself says what for. */
+function besideQuestion(label: TurnLabel): TurnLabel {
+  const { leads, questions } = t().whose
+  const asks = [0, 1].map((fresh) => leads.you + questions(1, fresh))
+  return asks.includes(label.text) ? { ...label, text: leads.you.replace(/\s*:\s*$/, '') } : label
+}
+
 /** One item in the list: its number, its bot, its title, who has to act and when it last moved; its question under it. */
 export function ListLine({
   item,
@@ -218,6 +225,7 @@ export function ListLine({
   failed,
   room,
   label,
+  apart = false,
   now,
   colors
 }: {
@@ -233,6 +241,8 @@ export function ListLine({
   /** The group whose room the item was raised in, by name. */
   room: string | null
   label: TurnLabel
+  /** Its item opens at the right, and the row stays narrow. */
+  apart?: boolean
   now: number
   colors: Readonly<Record<string, Hue>>
 }) {
@@ -248,7 +258,7 @@ export function ListLine({
     <span class="top"
       ><span class="title">${item.title}</span
       ><span class="when"
-        ><${Whose} label=${label} />${
+        ><${Whose} label=${apart && under?.text ? besideQuestion(label) : label} />${
           expanded || group === 'snoozed'
             ? null
             : html`<span class="age tabular">${whenLabel(item.activityAt, now)}</span>`

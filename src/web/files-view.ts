@@ -1,5 +1,5 @@
 // The files of the question a card asks that are no pictures: a button for each, which reads the file and shows it in
-// the column of the details, or over the panel where there is none. Markdown and text are drawn as text, never as HTML; a web page is drawn sealed in a frame,
+// the place of the item at the right, or over the panel where there is none. Markdown and text are drawn as text, never as HTML; a web page is drawn sealed in a frame,
 // and marked from a layer over that, as a picture is (marks-view.ts).
 import { html, useEffect, useLayoutEffect, useMemo, useRef, useState } from '../vendor/preact.mjs'
 import type { BotItem } from '../protocol'

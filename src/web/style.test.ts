@@ -70,7 +70,7 @@ test('a name pill and the badge of the work are quiet: normal weight, no fill of
 })
 
 test('only what waits on the person has a filled label, and its room is as wide as it is', () => {
-  const filled = STYLES.split('\n').filter((line) => /\.whose/.test(line) && /background/.test(line))
+  const filled = STYLES.split('\n').filter((line) => /\.whose/.test(line) && /background: (?!none)/.test(line))
   assert.deepEqual(
     filled.map((line) => line.slice(0, line.indexOf(' {'))),
     ['.whose.you .whose-said']
@@ -156,27 +156,30 @@ test('what says an answer was sent reads at 4.5:1 or more, on the darkest tint i
   }
 })
 
-/** The rules of the wide panel, from 1,000 px. */
-const wide = STYLES.slice(STYLES.indexOf('@media (min-width: 1000px)'))
-
 test('the column a card stands in is as wide whatever is open, so nothing on it wraps anew when an item opens', () => {
   const columns = STYLES.split('\n').filter((line) => /\.turns\b.*grid-template-columns/.test(line))
-  // one rule from 1,000 px and one for the widest panels: none for a panel with an item open
+  // one rule from 1,000 px: none for a panel with an item open
   assert.deepEqual(
-    columns.map((line) => /^\s*([^{]+?) \{/.exec(line)![1]),
-    ['.wide .turns', '.wide .turns']
+    columns.map((line) => /^\s*([^{]+?) \{.*columns: ([^;]+);/.exec(line)!.slice(1)),
+    [['.wide .turns', 'clamp(360px, 30%, 560px) minmax(0, 1fr)']]
   )
   assert.match(block('html'), /scrollbar-gutter: stable;/, 'the scrollbar has its room, shown or not')
   assert.match(block('html'), /overflow-y: scroll;/, 'also where the system lays its scrollbars over the page')
 })
 
-test('from 1,000 px the page stands still, and the left side and the details each scroll by themselves', () => {
+test('from 1,000 px the page stands still, and the list and the open item each scroll by themselves', () => {
   // by the class alone, without the width: the left side keeps its place until the panel is drawn for the other width
   assert.match(block('main.wide'), / height: 100vh;[^}]*overflow: clip;/)
   for (const own of ['.wide .left-side', '.wide .ev-body']) {
-    assert.match(block(own), /overflow: hidden scroll; overscroll-behavior: contain;/, own)
+    assert.match(block(own), /flex: 1; min-height: 0;[^}]*overflow: hidden scroll; overscroll-behavior: contain;/, own)
     assert.match(block(`${own}::-webkit-scrollbar-thumb`), /background: /, 'its scroll bar can be seen')
   }
+  assert.match(block('.wide .left-side'), /display: block;/, 'a box of its own, unlike under 1,000 px')
+  assert.match(block('.wide .left-pane'), /display: flex; flex-direction: column;/)
+  // over the list, and never so many that it has no room: the rest of them scrolls
+  const standing = block('.wide .standing')
+  assert.match(standing, /flex: none;[^}]*max-height: 50%; overflow: hidden auto;[^}]*overscroll-behavior: contain;/)
+  assert.match(standing, /scrollbar-gutter: stable;/, 'its rows end where those of the list do, with a bar or without')
   assert.ok(!/scrollbar-width/.test(STYLES), 'it would give the bar to the system, which hides it')
   assert.match(
     block('.wide .above'),
@@ -213,7 +216,7 @@ test('that a filter is on stays in sight, at the top of what scrolls', () => {
 })
 
 test('under 1,000 px what the sides are made of is not there for the page', () => {
-  assert.match(block('.left-side, .above'), /display: contents;/)
+  assert.match(block('.left-pane, .left-side, .above'), /display: contents;/)
 })
 
 test('a small picture has one size, read or not', () => {
@@ -232,6 +235,8 @@ test('what comes and goes as an answer leaves takes no room, so nothing on scree
     'over the status line, however long what it says'
   )
   assert.match(block('.line-acts'), /opacity: 0; pointer-events: none;/)
+  const hides = STYLES.split('\n').filter((line) => /\.when\b.*visibility: hidden/.test(line))
+  assert.ok(hides.length === 1 && hides[0]!.startsWith('main:not(.wide) '), 'a wide row has none, and says all it says')
   assert.match(STYLES, /\.line-acts, [^{]*\.row-undo \{ position: absolute;/)
 })
 
@@ -245,12 +250,6 @@ test('the label in the head of an open thread has a room that does not go by its
   assert.match(block('.head-end'), /flex: 0 0 \d+%;/)
   assert.ok(STYLES.includes('.thread-head h3, .thread-head > .head-end { flex: 1 0 100%; }'), 'or a line of its own')
 })
-
-/** The declarations of a rule at the start of a line, or in the wide panel's part. */
-const wideRule = (selector: string) => {
-  const at = wide.indexOf(`\n  ${selector} {`)
-  return at < 0 ? '' : wide.slice(at, wide.indexOf('}', at))
-}
 
 test('a title keeps a width to read it in beside a label of any length, which gives way', () => {
   // in an open thread each row divides its own width: in a column they share, the longest label takes the room of every title
@@ -268,13 +267,15 @@ test('a title keeps a width to read it in beside a label of any length, which gi
     'its row and its open item'
   )
   assert.match(block('.thread .name'), /flex: 0 1 auto/, "and a bot's long name gives way there too")
-  assert.match(wideRule('.pile-rows .item .title'), /min-width: 1[4-9]\dpx/, 'the list of all items')
-  assert.match(wideRule('.pile-rows .when'), /flex: 0 1 auto/)
-  // the bots have one column, whose longest name leaves that room
+  // at the left of a wide panel a title has the first line to itself, beside the age alone, and under it the bot and the
+  // label leave room for the question
   assert.match(
-    wideRule('.pile-rows'),
-    /grid-template-columns: 12px auto fit-content\(150px\) minmax\(288px, 1fr\) auto 12px/
+    block('.wide .pile-rows .item'),
+    /grid-template-columns: auto fit-content\(92px\) minmax\(0, 1fr\) fit-content\(170px\) auto;/
   )
+  assert.match(block('.wide .pile-rows .item .title'), /grid-area: 1 \/ 2 \/ 2 \/ 5;/)
+  assert.match(block('.wide .pile-rows .whose'), /grid-area: 2 \/ 4 \/ 3 \/ 6;/)
+  assert.match(block('.wide .thread .line-main'), /min-width: 1[2-9]\dpx/, 'a pinned thread in its one line')
 })
 
 test('a label gives way before the name of the bot, down to where it still says who has to act', () => {
@@ -288,18 +289,15 @@ test('a label gives way before the name of the bot, down to where it still says 
   assert.match(block('.whose'), /min-width: 78px/)
   assert.match(block('.whose.unknown'), /min-width: 110px/)
   assert.match(block('.whose[data-short]'), /min-width: max-content/)
-  assert.match(
-    STYLES,
-    /\(max-width: 1159px\) \{\n  \.thread\.open \.item \{ flex-wrap: wrap; \}\n[^\n]*order: 1; flex: 1 0 100%;/,
-    'the title of an open item has its own line where there is no room for both'
-  )
+  assert.match(block('.ev-title'), /flex: 1 1 0; min-width: 0;/, 'the title of the open item wraps beside them')
   const editing = STYLES.slice(STYLES.indexOf('\n  .edit-thread .thread-items ul.bots-named {'))
   assert.match(
     editing,
     /^\n[^\n]*fit-content\(150px\) minmax\(160px, 1fr\) auto; \}\n  \.edit-thread \.bots-named \.entry \{ flex-wrap: wrap; \}\n[^\n]*order: 1; flex: 1 0 100%; \}/,
-    'and so has each title while its thread is edited, where a button to take it out stands beside it'
+    'a title has its own line while its thread is edited, where a button to take it out stands beside it'
   )
   // what holds a label is never less wide than it and the button beside it
+  assert.match(STYLES, /\n@container part \(max-width: 619px\) \{\n  \.edit-thread /)
   for (const rule of ['.row-end', '.pile-rows .when']) assert.ok(!/min-width: 0/.test(block(rule)), rule)
   assert.match(block('.whose'), /grid-template-columns: minmax\(0, max-content\)/)
 })

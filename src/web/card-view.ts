@@ -57,7 +57,7 @@ export type MergeActions = {
   onStep: (pr: MergeablePr, step: MergeStep) => void
 }
 
-/** Where the details of a card are, by the room the panel has: in a column of their own, or in the card by a press. */
+/** Where the details of a card are, by the room the panel has: with the item at the right, or in the card by a press. */
 export type EvidenceHere = {
   /** Opens a file of a card for the question it is marked for there. */
   onFile: (file: QuestionFile, question: Note['question'] | null) => void

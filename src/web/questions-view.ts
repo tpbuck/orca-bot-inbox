@@ -46,7 +46,7 @@ export function shownReplies(ask: ItemDetail['decisions'][number]): ItemDetail['
   )
 }
 
-/** Where the details of one question are: in the column beside the card, or in its own box. */
+/** Where the details of one question are: with those of the others under the card at the right, or in its own box. */
 export type PartHere = { beside: true; onGo: (index: number) => void } | { beside: false }
 
 export function Questions({

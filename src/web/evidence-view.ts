@@ -1,6 +1,6 @@
 // The evidence of a question: what is read before deciding, always in full and in the card itself, and what can wait
-// (pictures, pull requests, how to undo it, history): its details, in a column of their own on a wide panel, and in the
-// card by a press on a narrow one.
+// (pictures, pull requests, how to undo it, history): with the card at the right of a wide panel, where the open item
+// stands whole, and in the card by a press on a narrow one.
 import { html, useLayoutEffect, useRef, useState } from '../vendor/preact.mjs'
 import type { BotItem, FocusRequest, ItemDetail, LinkedPr, PrQuality } from '../protocol'
 import { briefParts, type Brief } from '../brief'
@@ -434,7 +434,7 @@ export function ItemAtRight({
             />
             <div class="ev-title">
               ${thread?.name ? html`<span class="muted clamp1">${thread.name}</span>` : null}
-              <b class="clamp2">${item.title}</b>
+              <b>${item.title}</b>
             </div>
             <span class="ev-end"
               ><${WorkBadge} item=${item} quality=${props.quality} />${
