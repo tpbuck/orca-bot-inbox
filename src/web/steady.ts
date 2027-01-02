@@ -24,25 +24,17 @@ const EDGE_PX = 8
 const BY_HAND_MS = 100
 /** For how long the hand has to be still before added room goes, and a press after that is no longer one on its way. */
 const STILL_MS = 600
-/** What only a hand does: where the keyboard is changes with what is drawn too, and is no sign of one. */
-const ACTS = ['pointerdown', 'pointerup', 'pointercancel', 'wheel', 'keydown', 'keyup']
-/** A browser says these too when only what is under the pointer changed. */
-const MOVES = ['pointermove', 'pointerout']
-/** These take an answer or a note back, for a few seconds only. */
-const UNDO = '.row-undo, [data-aimed^="undo"], [data-aimed^="restore"]'
+/** What the hand does: the wait for it to be still starts anew. */
+const STIRS = ['pointermove', 'pointerout', 'pointerdown', 'pointerup', 'pointercancel', 'wheel', 'keydown', 'keyup']
 /**
- * Whether nothing on the left side may move: the pointer rests there, the person types there, or something can be taken
- * back there, for which the time runs out. An Undo whose time is over keeps its place, and is off.
+ * Whether nothing on the left side may move: a card is open, as a press that comes back to it blindly would give
+ * another answer; the pointer rests there, the person types there, or an answer can be taken back on its row, for which
+ * the time runs out.
  */
 const isNeeded = () => {
   const on = document.activeElement as HTMLElement | null
   const types = document.hasFocus() && !!on?.closest('.left-side') && isTypedIn(on)
-  const undos = document.querySelector('.left-side')?.querySelectorAll(UNDO) ?? []
-  return (
-    types ||
-    !!document.querySelector('.left-side:hover') ||
-    [...undos].some((one) => one.getAttribute('disabled') === null)
-  )
+  return types || !!document.querySelector(`${CARD}, .left-side:hover, .left .row-undo`)
 }
 /** On what a press shows that it came too soon. */
 const TOO_SOON = 'data-too-soon'
@@ -231,19 +223,13 @@ export function useSteadyCards(asked: { current: number }, room: Room): () => vo
     }, STILL_MS)
   }
   useEffect(() => {
-    const at = { x: NaN, y: NaN }
-    const acted = ({ buttons }: Event & { buttons?: number }) => {
+    const stirred = ({ buttons }: Event & { buttons?: number }) => {
       if (buttons !== undefined) isHeld.current = buttons > 0
       closeOnceStill()
     }
-    const stirred = (event: Event) => {
-      const { clientX: x, clientY: y } = event as PointerEvent
-      if (x === at.x && y === at.y) return
-      Object.assign(at, { x, y })
-      acted(event)
-    }
+    // no browser says that the pointer left a panel that was hidden
     const hidden = () => {
-      if (document.visibilityState === 'hidden') closeRoom()
+      if (document.visibilityState === 'hidden' && !document.querySelector(CARD)) closeRoom()
     }
     /** Whether the button went down before the person can have seen that the room went, and what it was kept from. */
     let isTooSoon = false
@@ -254,8 +240,7 @@ export function useSteadyCards(asked: { current: number }, room: Room): () => vo
     }
     const down = ({ target }: PointerEvent) => {
       unmark()
-      const on = target as Element
-      isTooSoon = untilAimed.current !== undefined && !!on.closest('.left-side') && !on.closest(UNDO)
+      isTooSoon = untilAimed.current !== undefined && !!(target as Element).closest('.left-side')
     }
     const pressed = (event: MouseEvent) => {
       // a key on a button is a click without a count
@@ -269,8 +254,7 @@ export function useSteadyCards(asked: { current: number }, room: Room): () => vo
       if (kept && Math.hypot(clientX - kept.x, clientY - kept.y) > TREMBLE_PX) unmark()
     }
     const early = { passive: true, capture: true }
-    ACTS.forEach((type) => document.addEventListener(type, acted, early))
-    MOVES.forEach((type) => document.addEventListener(type, stirred, early))
+    STIRS.forEach((type) => document.addEventListener(type, stirred, early))
     document.addEventListener('visibilitychange', hidden)
     document.addEventListener('pointerdown', down, true)
     document.addEventListener('pointermove', wentOn)
@@ -278,8 +262,7 @@ export function useSteadyCards(asked: { current: number }, room: Room): () => vo
     return () => {
       clearTimeout(untilStill.current)
       clearTimeout(untilAimed.current)
-      ACTS.forEach((type) => document.removeEventListener(type, acted, true))
-      MOVES.forEach((type) => document.removeEventListener(type, stirred, true))
+      STIRS.forEach((type) => document.removeEventListener(type, stirred, true))
       document.removeEventListener('visibilitychange', hidden)
       document.removeEventListener('pointerdown', down, true)
       document.removeEventListener('pointermove', wentOn)
@@ -306,18 +289,10 @@ export function useSteadyCards(asked: { current: number }, room: Room): () => vo
   }
   useLayoutEffect(() => {
     const was = last.current
-    const roomNow = () => [...added.current.values()].reduce((all, { px }) => all + px, 0)
-    const had = roomNow()
     last.current = { room, width: globalThis.innerWidth, place: null }
     hold(was.room === room ? null : was)
     last.current.place = placeInView()
-    // an open card may be read, wherever the keyboard is: it moves only after the person did something since
-    const isRead = !!document.querySelector(CARD)
-    if (isRead && !byHand && roomNow() > had) {
-      clearTimeout(untilStill.current)
-      untilStill.current = undefined
-    }
-    if (added.current.size && !untilStill.current && !isRead) closeOnceStill()
+    if (added.current.size && !untilStill.current) closeOnceStill()
   })
   const hold = (other: { place: PlaceInView | null } | null) => {
     const now = document.querySelector<HTMLElement>(CARD)

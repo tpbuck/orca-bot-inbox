@@ -1,5 +1,5 @@
-// The room that kept a row in its place goes once nobody needs it: height at the top of the list is scarce. While the
-// pointer, a button or words hold the left side, nothing there moves by itself.
+// The room that kept a row in its place goes once nobody needs it: height at the top of the list is scarce. An open
+// card, the pointer, a button or words hold it: nothing moves by itself that is read, or that a press is on its way to.
 import { assert, test } from 'orca/testing'
 import { MountedNode } from './mounted'
 import { ask, inEnglish, panel, scrollerAt, undos, type Panel } from './whole-panel'
@@ -21,8 +21,11 @@ type Room = {
   row: MountedNode
   hear: (event: string, fields?: object) => void
 }
-/** Item 2 is open, and what stood over it went by itself: the card kept its place by room over the list. */
-const withRoom = (width: number, check: (room: Room) => Promise<void>, { scrolled = 0 } = {}) =>
+/**
+ * Item 2 is open, and what stood over it went by itself: the card kept its place by room over the list. Unless it is to
+ * stay open it is folded then, and the room stays until the pointer, which rested on the row, is told to be elsewhere.
+ */
+const withRoom = (width: number, check: (room: Room) => Promise<void>, { scrolled = 0, open = false } = {}) =>
   inEnglish(async () => {
     try {
       await panel(
@@ -56,6 +59,14 @@ const withRoom = (width: number, check: (room: Room) => Promise<void>, { scrolle
           let moves = 0
           const hear = (event: string, fields: object = {}) =>
             void on.fire(event, { buttons: 0, target: root, clientX: ++moves, clientY: 0, ...fields })
+          if (!open) {
+            MountedNode.hovered = row
+            row.all('button.item')[0]!.press()
+            await on.settle(LONG)
+            assert.equal(root.all('li.expanded').length, 0)
+            assert.equal(above(), WENT - scrolled)
+            MountedNode.hovered = null
+          }
           await check({ on, above, top, page, details: root.all('.side')[0] ?? root, row, hear })
         },
         {},
@@ -72,8 +83,6 @@ for (const width of [380, 999, 1_390, 2_880]) {
   test(
     `the room over the list goes once the pointer rests elsewhere, at ${width} px`,
     withRoom(width, async ({ on, above, top, details, hear }) => {
-      await on.settle(LONG)
-      assert.equal(above(), WENT, 'nobody did anything: what is read stays where it is')
       hear('document pointermove', { target: details })
       await on.settle(SHORT)
       assert.equal(above(), WENT, 'a press may be on its way')
@@ -121,10 +130,17 @@ test(
   })
 )
 
+/** A field on the left side, as the one for the name of a thread, with the keyboard in it. */
+const typesIn = (row: MountedNode) => {
+  const field = new MountedNode('input')
+  row.appendChild(field)
+  Object.assign(document, { activeElement: field })
+}
+
 test(
   'no room goes while words are typed on the left side, until the keyboard goes elsewhere',
   withRoom(1_390, async ({ on, above, row, details, hear }) => {
-    row.all('.own')[0]!.focus()
+    typesIn(row)
     hear('document pointermove', { target: details })
     await on.settle(LONG)
     assert.equal(above(), WENT)
@@ -138,7 +154,7 @@ test(
 test(
   'a field of the left side holds no room while the keyboard is in another window',
   withRoom(1_390, async ({ on, above, row, details, hear }) => {
-    row.all('.own')[0]!.focus()
+    typesIn(row)
     Object.assign(document, { hasFocus: () => false })
     hear('document pointermove', { target: details })
     await on.settle(LONG)
@@ -146,66 +162,51 @@ test(
   })
 )
 
-test(
-  'an open card stays where it is read while the keyboard is outside the panel, as in the chat beside it',
-  withRoom(1_390, async ({ on, above }) => {
-    Object.assign(document, { hasFocus: () => false })
-    await on.change([ask(1), ask(2, { title: 'Moved up again' })])
-    await on.settle(LONG)
-    assert.equal(above(), WENT)
-  })
-)
-
-for (const [what, event, fields] of [
-  ['a row with the keyboard goes', 'focusout', {}],
-  ['the keyboard is given to another row', 'focusin', {}],
-  ['something else comes under a resting pointer', 'pointermove', { clientX: 5, clientY: 5 }],
-  ['what the pointer rests on goes', 'pointerout', { clientX: 5, clientY: 5 }]
-] as const)
+for (const width of [380, 999, 1_390, 2_880])
   test(
-    `an open card stays where it is read as ${what} by itself: that is nothing the person did`,
-    withRoom(1_390, async ({ on, above, row, details, hear }) => {
-      // where the pointer came to rest, which the room stood for
-      MountedNode.hovered = row
-      hear('document pointermove', { target: details, clientX: 5, clientY: 5 })
-      await on.settle(LONG)
-      MountedNode.hovered = null
-      hear(`document ${event}`, { target: details, ...fields })
-      await on.settle(LONG)
-      assert.equal(above(), WENT)
-      hear('document pointermove', { target: details, clientX: 6, clientY: 5 })
-      await on.settle(LONG)
-      assert.equal(above(), 0)
-    })
+    `the room stays while a card is open, whatever the hand does, and goes once it is folded, at ${width} px`,
+    withRoom(
+      width,
+      async ({ on, above, top, row, details, hear }) => {
+        const was = top()
+        const acts = [
+          ['pointermove', {}],
+          ['pointerout', {}],
+          ['pointerdown', { buttons: 1 }],
+          ['pointerup', {}],
+          ['wheel', {}],
+          ['keydown', { key: 'Shift' }],
+          ['keyup', { key: 'Shift' }]
+        ] as const
+        for (const [event, fields] of acts) hear(`document ${event}`, { target: details, ...fields })
+        await on.settle(LONG)
+        assert.deepEqual([above(), top()], [WENT, was])
+        Object.assign(document, { hasFocus: () => false })
+        await on.change([ask(1), ask(2, { title: 'Moved up again' })])
+        hear('document pointermove', { target: details })
+        await on.settle(LONG)
+        assert.deepEqual([above(), top()], [WENT, was], 'nor while the keyboard is in the chat beside it')
+        row.all('button.item')[0]!.press()
+        await on.settle(LONG)
+        assert.equal(on.root.all('li.expanded').length, 0)
+        assert.equal(above(), 0)
+      },
+      { open: true }
+    )
   )
 
 test(
-  'what was done before a change does not take the room that came with it',
-  withRoom(1_390, async ({ on, above, top, row, details, hear }) => {
-    MountedNode.hovered = row
-    hear('document pointermove', { target: details })
-    await on.settle(LONG)
-    hear('document pointermove', { target: details })
-    MountedNode.hovered = null
-    const was = top()
-    const title = 'Moved up twice'
-    const further = () => was - (row.text.includes(title) ? WENT : 0) + above() - WENT
-    const at = () => ({ top: further(), bottom: further() + 10, left: 0, right: 9, width: 9, height: 10 })
-    for (const part of [row, ...row.all('.detail')]) part.getBoundingClientRect = at
-    await on.change([ask(1), ask(2, { title })])
-    await on.settle(LONG)
-    assert.equal(above(), 2 * WENT)
-  })
-)
-
-test(
-  'once no card is open the room goes by itself',
-  withRoom(1_390, async ({ on, above }) => {
-    await on.change([ask(1)])
-    assert.equal(on.root.all('li.expanded').length, 0)
-    await on.settle(LONG)
-    assert.equal(above(), 0)
-  })
+  'once the open card is gone by itself the room goes too',
+  withRoom(
+    1_390,
+    async ({ on, above }) => {
+      await on.change([ask(1)])
+      assert.equal(on.root.all('li.expanded').length, 0)
+      await on.settle(LONG)
+      assert.equal(above(), 0)
+    },
+    { open: true }
+  )
 )
 
 test(
@@ -218,6 +219,20 @@ test(
     assert.equal(above(), 0)
     await on.settle()
   })
+)
+
+test(
+  'an open card of a hidden panel stands where it stood as it is seen again',
+  withRoom(
+    1_390,
+    async ({ on, above, hear }) => {
+      isHidden(true)
+      hear('document visibilitychange')
+      await on.settle(LONG)
+      assert.equal(above(), WENT)
+    },
+    { open: true }
+  )
 )
 
 test(
@@ -261,9 +276,9 @@ const once = (check: (room: Room & { press: (on: MountedNode) => { letGo: () => 
 test(
   'a press on its way as the room went acts on nothing and shows it; one after that, or by a key, does act',
   once(async ({ on, row, details, hear, press }) => {
-    // no button for an aimed press alone: those are kept from it by at-hand.ts too
-    const target = row.all('.detail')[0]!
-    const button = row.all('.detail button')[0]!
+    const target = row
+    const button = row.all('button.item')[0]!
+    // at-hand.ts keeps a press for an aimed one alone as well
     button.removeAttribute('data-aimed')
     const isShown = () => button.getAttribute('data-too-soon') !== null
     assert.ok(!press(target).letGo(), 'it was aimed at what stood there')
@@ -285,74 +300,33 @@ test(
 test(
   'a press counts from when the button went down: held until the wait is over it still acts on nothing',
   once(async ({ on, row, press }) => {
-    const held = press(row.all('.detail')[0]!)
+    const held = press(row)
     await on.settle(LONG)
     assert.ok(!held.letGo())
-    assert.ok(press(row.all('.detail')[0]!).letGo(), 'the next one does')
-  })
-)
-
-test(
-  'an answer can be taken back at any time: no room goes while Undo shows, and a press on Undo always acts',
-  once(async ({ row, hear, press }) => {
-    const undo = row.all('.detail button')[0]!
-    undo.setAttribute('data-aimed', 'undo')
-    // the pointer was moved on it
-    Object.assign(document, { elementFromPoint: () => undo })
-    hear('document pointermove', { target: undo, clientX: 50, clientY: 50 })
-    assert.ok(press(undo).letGo())
-  })
-)
-
-test(
-  'the room stays while an answer can be taken back, so that Undo stays where it is',
-  withRoom(1_390, async ({ on, above, row, details, hear }) => {
-    const undo = row.all('.detail button')[0]!
-    const was = undo.attributes['data-aimed']!
-    undo.setAttribute('data-aimed', 'undo')
-    hear('document pointermove', { target: details })
-    await on.settle(LONG)
-    assert.equal(above(), WENT)
-    undo.setAttribute('data-aimed', was)
-    hear('document pointermove', { target: details })
-    await on.settle(LONG)
-    assert.equal(above(), 0)
-  })
-)
-
-test(
-  'the Undo of a removed note holds the room as well, one whose time is over does not',
-  withRoom(1_390, async ({ on, above, row, details, hear }) => {
-    const undo = row.all('.detail button')[0]!
-    undo.setAttribute('data-aimed', 'restore 1')
-    hear('document pointermove', { target: details })
-    await on.settle(LONG)
-    assert.equal(above(), WENT)
-    // it keeps its place, so that nothing under it moves
-    undo.setAttribute('data-aimed', 'undo notes')
-    undo.setAttribute('disabled', '')
-    hear('document pointermove', { target: details })
-    await on.settle(LONG)
-    assert.equal(above(), 0)
+    assert.ok(press(row).letGo(), 'the next one does')
   })
 )
 
 for (const width of [380, 1_390]) {
   test(
     `a card that folded as it was answered keeps the room until its answer left, at ${width} px`,
-    withRoom(width, async ({ on, above, row, details, hear }) => {
-      row.all('button.reply')[0]!.press()
-      await on.settle()
-      assert.equal(on.root.all('li.expanded').length, 0)
-      assert.equal(undos(on).length, 1)
-      const room = above()
-      assert.ok(room > 0)
-      hear('document pointermove', { target: details })
-      await on.settle(LONG)
-      assert.equal(above(), room, 'Undo stays where it is')
-      for (let tries = 0; above() && tries < 300; tries++) await new Promise((next) => setTimeout(next, 100))
-      assert.equal(above(), 0, 'nobody has to move for it: no card is read')
-      assert.equal(undos(on).length, 0)
-    })
+    withRoom(
+      width,
+      async ({ on, above, row, details, hear }) => {
+        row.all('button.reply')[0]!.press()
+        await on.settle()
+        assert.equal(on.root.all('li.expanded').length, 0)
+        assert.equal(undos(on).length, 1)
+        const room = above()
+        assert.ok(room > 0)
+        hear('document pointermove', { target: details })
+        await on.settle(LONG)
+        assert.equal(above(), room, 'Undo stays where it is')
+        for (let tries = 0; above() && tries < 300; tries++) await new Promise((next) => setTimeout(next, 100))
+        assert.equal(above(), 0, 'nobody has to move for it: no card is open')
+        assert.equal(undos(on).length, 0)
+      },
+      { open: true }
+    )
   )
 }
