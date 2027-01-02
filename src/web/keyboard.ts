@@ -7,9 +7,8 @@
 import { useEffect, useLayoutEffect, useRef } from '../vendor/preact.mjs'
 import { itemKey } from '../items'
 import type { BotItem } from '../protocol'
-import { isTypedIn, keyRows } from './keys'
+import { isTypedIn, keyRows, openCard, openRow } from './keys'
 
-const CARD = 'li.expanded'
 /** The keys that give the panel its keys back once a field is gone, as a press does: they are no part of a sentence. */
 const GOES_ON = ['Tab', 'Escape', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown']
 
@@ -63,7 +62,7 @@ const ROW = 'button.item[data-key]'
 const rowsNow = () => [...document.querySelectorAll<HTMLElement>(ROW)]
 /** The row the keyboard is in: with its card, the other parts of its thread, and the details beside it. */
 const rowWith = (on: HTMLElement | null): HTMLElement | null =>
-  on && (on.closest('.ev-body') ? document.querySelector<HTMLElement>(`${CARD} ${ROW}`) : keyRows(on).from)
+  on && (on.closest('.ev-body') ? openRow() : keyRows(on).from)
 
 /** The item a key there acts on: none in the other parts of a thread's card. */
 const actsOn = (on: HTMLElement | null) => (on && keyRows(on).own?.getAttribute('data-key')) ?? null
@@ -187,7 +186,7 @@ export function useKeyboard(
   // read while the panel is still drawn as it was: a card that moves is taken out of the page or drawn anew
   look()
   const on = onNothing() ? null : (holder() as HTMLElement & Partial<HTMLTextAreaElement>)
-  const card = on?.closest(CARD) ?? null
+  const card = openCard()?.contains(on) ? openCard() : null
   const had = on && {
     on,
     card,
@@ -235,7 +234,7 @@ export function useKeyboard(
       return
     }
     if (had.on.isConnected) return had.on.focus({ preventScroll: true })
-    const now = document.querySelector<HTMLElement>(CARD)
+    const now = openCard()
     if (asked.current) return
     // a button of the row or its card went: the row is there still
     if (had.row?.isConnected) return give(had.row)

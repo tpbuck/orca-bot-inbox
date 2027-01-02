@@ -7,11 +7,10 @@
 // The room all this takes at the top or the end goes again once nobody needs it.
 import { useEffect, useLayoutEffect, useRef } from '../vendor/preact.mjs'
 import { movedUndrawn } from './at-hand'
-import { isTypedIn, keyRows } from './keys'
+import { isTypedIn, keyRows, openCard, openRow } from './keys'
 import type { Room } from './layout'
 import { isListScroll, listScroller, scrollerTop, listViewTop } from './sides'
 
-const CARD = '.left li.expanded'
 /** What of a card is read and pressed: its head over it may grow by itself. */
 const BODY = '.detail'
 /** What a pointer rests on to press it, and what a press was on. */
@@ -34,7 +33,7 @@ const STIRS = ['pointermove', 'pointerout', 'pointerdown', 'pointerup', 'pointer
 const isNeeded = () => {
   const on = document.activeElement as HTMLElement | null
   const types = document.hasFocus() && !!on?.closest('.left-side') && isTypedIn(on)
-  return types || !!document.querySelector(`${CARD}, .left-side:hover, .left .row-undo`)
+  return types || !!(openCard() ?? document.querySelector('.left-side:hover, .left .row-undo'))
 }
 
 /**
@@ -97,10 +96,8 @@ const canScroll = (page: HTMLElement) =>
 type Side = 'paddingTop' | 'paddingBottom'
 type Added = { to: HTMLElement; own: number; px: number }
 /** What a place in the list or in the open card is known by, whatever the width makes of the rest. */
-const READ = [
-  '.left button.item',
-  ...['h3', 'h4', 'p', 'li', 'tr', 'pre', 'blockquote', 'button'].map((one) => `.left li.expanded ${one}`)
-].join(', ')
+const READ = ['h3', 'h4', 'p', 'li', 'tr', 'pre', 'blockquote', 'button'].map((one) => `.left ${one}`).join(', ')
+const ROW = 'button.item'
 /** These stay in view however far it is scrolled: no place is known by them. */
 const STUCK = '.send-bar, .to-replies'
 /**
@@ -119,8 +116,10 @@ const placeInView = (): PlaceInView | null => {
   const begins = (one: Element | null) => !!one && topOf(one) >= from && topOf(one) < globalThis.innerHeight
   const goesOn = (one: Element) => topOf(one) < from && one.getBoundingClientRect().bottom > from
   const keyed = document.activeElement && keyRows(document.activeElement as HTMLElement).own
-  const open = document.querySelector(`${CARD} button.item`)
-  const all = [...document.querySelectorAll(READ)].filter((one) => !one.closest(STUCK))
+  const [card, open] = [openCard(), openRow()]
+  const all = [...document.querySelectorAll(READ)].filter(
+    (one) => (one.matches(ROW) || (card !== one && card?.contains(one))) && !one.closest(STUCK)
+  )
   const first = [keyed, open].find(begins) ?? all.find(begins)
   if (first) return { on: first, into: 0, under: topOf(first) - from, scrolled }
   // the innermost of those one in another
@@ -223,7 +222,7 @@ export function useSteadyCards(asked: { current: number }, room: Room): () => vo
     }
     // no browser says that the pointer left a panel that was hidden
     const hidden = () => {
-      if (document.visibilityState === 'hidden' && !document.querySelector(CARD)) closeRoom()
+      if (document.visibilityState === 'hidden' && !openCard()) closeRoom()
     }
     const early = { passive: true, capture: true }
     STIRS.forEach((type) => document.addEventListener(type, stirred, early))
@@ -236,7 +235,7 @@ export function useSteadyCards(asked: { current: number }, room: Room): () => vo
   }, [])
   // read while the panel is still drawn as it was: what was pressed, else the open card
   const byHand = Date.now() - pressed.current.at < BY_HAND_MS
-  const card = document.querySelector<HTMLElement>(CARD)
+  const card = openCard()
   // a digit answers the open card with the keyboard on nothing
   const places =
     byHand && pressed.current.on !== document.body
@@ -260,7 +259,7 @@ export function useSteadyCards(asked: { current: number }, room: Room): () => vo
     if (added.current.size && !untilStill.current) closeOnceStill()
   })
   const hold = (other: { place: PlaceInView | null } | null) => {
-    const now = document.querySelector<HTMLElement>(CARD)
+    const now = openCard()
     const { id, place, rest, width, edge } = before
     const left = document.querySelector<HTMLElement>('.left')
     if (!left || width !== globalThis.innerWidth) return

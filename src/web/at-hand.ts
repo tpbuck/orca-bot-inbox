@@ -4,7 +4,7 @@
 import { useEffect, useLayoutEffect, useRef } from '../vendor/preact.mjs'
 import { UNDO_MS } from '../notes'
 import type { ItemDetail } from '../protocol'
-import { isTypedIn } from './keys'
+import { isTypedIn, openCard } from './keys'
 import { isListScroll, isListWheel } from './sides'
 
 /** A hand on the mouse trembles by this many px: it has not moved to the row that slid under the pointer. */
@@ -538,7 +538,7 @@ function keyedRow(): Element | null {
   const on = document.activeElement
   // each reply, and each item of a thread's list, stands in an `li` of its own
   if (on?.closest('li')) return on.closest('li[id^="item-"]')
-  return on?.closest('button, a, summary, [tabindex]') ? null : document.querySelector('li.expanded')
+  return on?.closest('button, a, summary, [tabindex]') ? null : openCard()
 }
 /** What a key there is about: the item, the question its bot asks, and what its open card asks. */
 const aboutKeys = (): (string | null)[] => {

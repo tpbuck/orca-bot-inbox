@@ -2,6 +2,11 @@
 
 const ROW = 'button.item'
 
+/** The open card, wherever it is drawn; null while none is open. The one place that looks for it. */
+export const openCard = (): HTMLElement | null => document.querySelector<HTMLElement>('li.expanded')
+/** The row of the item whose card is open. */
+export const openRow = (): HTMLButtonElement | null => openCard()?.querySelector<HTMLButtonElement>(ROW) ?? null
+
 /** Whether keys pressed there are for the field or the menu itself: a box to tick leaves them to the panel. */
 export const isTypedIn = (target: HTMLElement): boolean =>
   !target.matches('[type="checkbox"]') && !!target.closest('input, textarea, select, [role="menu"]')
@@ -37,7 +42,7 @@ export function inView(element: Element | null | undefined): boolean {
 export function hasKeys(block: Element, target: HTMLElement): boolean {
   const question = block.querySelector('.q')
   if (!question?.matches('.visually-hidden') && !inView(question)) return false
-  const card = target.closest('li.expanded')
-  if (card) return card.contains(block)
+  const card = openCard()
+  if (card?.contains(target)) return card.contains(block)
   return !target.closest('button, a, summary, [tabindex]')
 }
