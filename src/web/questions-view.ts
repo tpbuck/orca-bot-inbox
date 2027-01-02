@@ -5,13 +5,23 @@
 import { html, useEffect, useRef, useState } from '../vendor/preact.mjs'
 import { MAX_REPLY, plainText } from '../detail'
 import { t } from '../i18n'
-import { itemKey } from '../items'
+import { itemKey, type ItemKey } from '../items'
 import type { BotItem, ItemDetail } from '../protocol'
 import type { QuestionPart } from '../question-parts'
 import { useAtHand } from './at-hand'
 import { BriefFirst, BriefScope, BriefWhy } from './brief-view'
 import { asked, isSeveral, picksOf, repliesIn, replyIn, ticksOf, unsentIn, type Answer, type Draft } from './drafts'
-import { briefOf, mayMark, PartLater, QuestionNumber, questionOf, wholeOf, Why, withFiles } from './evidence-view'
+import {
+  briefOf,
+  hasLater,
+  mayMark,
+  PartLater,
+  QuestionNumber,
+  questionOf,
+  wholeOf,
+  Why,
+  withFiles
+} from './evidence-view'
 import { QuestionFiles, withoutFileLines, type FileOpener } from './files-view'
 import { Icon } from './icon'
 import { answerField } from './keyboard'
@@ -36,7 +46,11 @@ export function shownReplies(ask: ItemDetail['decisions'][number]): ItemDetail['
   )
 }
 
-/** Where the details of one question are: in the column beside the card, or in its own box. */
+/** By question: folded by hand, or since it is answered. */
+type Folds = Record<string, 'hand' | 'answered' | undefined>
+export type BoxFolds = Map<ItemKey, Folds>
+
+/** Where the details of one question are: with those of the others under the card at the right, or in its own box. */
 export type PartHere = { beside: true; onGo: (index: number) => void } | { beside: false }
 
 export function Questions({
@@ -58,7 +72,8 @@ export function Questions({
   onDraft,
   onSend,
   onUndo,
-  onFold
+  onFold,
+  kept
 }: {
   item: BotItem
   detail: ItemDetail
@@ -87,6 +102,8 @@ export function Questions({
   onUndo: () => void
   /** A box is about to fold or open: the panel is drawn again with it, so that the page stays where it is. */
   onFold: () => void
+  /** Keeps which boxes are folded, for when the card is drawn anew as it was. */
+  kept?: BoxFolds
 }) {
   const strings = t().several
   const atHand = useAtHand('.qb, .send-bar')
@@ -98,13 +115,16 @@ export function Questions({
   /** What the question is answered with now: what is picked, else what was sent. */
   const replyAt = (index: number) => picked(index) ?? sentTo(names[index]!)
   // by question: folded by hand, or folded since it is answered; one that is asked again without an answer is open
-  const [folds, setFolds] = useState<Record<string, 'hand' | 'answered' | undefined>>(() =>
-    Object.fromEntries(asks.map((_, at) => [names[at], replyAt(at) === undefined ? undefined : 'answered']))
+  const [folds, setFolds] = useState<Folds>(
+    () =>
+      kept?.get(itemKey(item)) ??
+      Object.fromEntries(asks.map((_, at) => [names[at], replyAt(at) === undefined ? undefined : 'answered']))
   )
+  useEffect(() => void kept?.set(itemKey(item), folds), [folds])
   const isFolded = (index: number) =>
     folds[names[index]!] === 'hand' || (folds[names[index]!] === 'answered' && replyAt(index) !== undefined)
   const [laterOpen, setLaterOpen] = useState<string[]>([])
-  const fold = (change: Record<string, 'hand' | 'answered' | undefined>) => {
+  const fold = (change: Folds) => {
     onFold()
     setFolds((all) => ({ ...all, ...change }))
   }
@@ -318,8 +338,9 @@ export function Questions({
           ? html`<${SmallPictures}
               item=${item}
               pictures=${pictures}
+              among=${here.beside ? detail.pictures : pictures}
               shown=${here.beside || laterOpen.includes(names[index]!)}
-              onShow=${() => (here.beside ? here.onGo(index) : showLater(index, true))}
+              onShow=${() => (here.beside ? onPictures() : showLater(index, true))}
             />`
           : null
       }`
@@ -330,6 +351,7 @@ export function Questions({
   const later = (part: QuestionPart, index: number) => {
     const open = laterOpen.includes(names[index]!)
     const pictures = picturesOf(part)
+    if (here.beside && !hasLater(part)) return null
     if (here.beside)
       return html`<button class="act more" onClick=${() => here.onGo(index)}>${strings.toDetails(index + 1)} →</button>`
     return html`<button

@@ -173,6 +173,8 @@ for (const width of [380, 1585])
             await settle()
             assert.ok(!root.text.includes('Nothing was sent'))
             if (!reworded) {
+              // at the right the ones before stay until the new ones are asked for
+              if (width > 1_000) await press('Show the new questions')
               assert.equal(root.all('.replaced').length, 0)
               assert.deepEqual(states(root), ['Open', 'Open'])
               assert.match(words(root, '.qb')[0]!, /You wrote this for an earlier question/)
@@ -226,6 +228,7 @@ test(
           })
         ])
         await settle()
+        await press('Show the new questions')
         assert.equal(field(0), 'My words')
         await press('Done')
         assert.deepEqual(states(root), ['Picked, not sent', 'Open'])

@@ -136,13 +136,14 @@ test(
 )
 
 /** What makes a thread go on from 1 to 2 by itself, and what was done to 1 by then. */
-const goesOn: Record<string, { how: (here: Panel) => Promise<void>; done?: string[] }> = {
+const goesOn: Record<string, { how: (here: Panel) => Promise<void>; done?: string[]; inRow?: true }> = {
   'its item closed': { how: (here) => here.change(without(1)) },
   'its item closed while its card was open': {
     how: async (here) => {
       await open(here)
       await here.change(without(1))
-    }
+    },
+    inRow: true
   },
   'the bot of its item works': { how: (here) => here.change(but(five(), { 1: working })) },
   'the person answered its item, and the answer left': {
@@ -154,12 +155,14 @@ const goesOn: Record<string, { how: (here: Panel) => Promise<void>; done?: strin
       if (isOpen(here)) await here.change(without(1))
       await here.settle(SAID)
     },
-    done: ['item.answer 1']
+    done: ['item.answer 1'],
+    inRow: true
   },
   'the person snoozed its item': { how: async (here) => void (await act(here, 'r')), done: ['item.snooze 1'] }
 }
-for (const [why, { how, done = [] }] of Object.entries(goesOn))
-  for (const width of [380, 1585])
+for (const [why, { how, done = [], inRow = false }] of Object.entries(goesOn))
+  // an item that was open at the right stays there, and the keyboard with it
+  for (const width of inRow ? [380, 999] : [380, 1585])
     test(
       `a thread that went on to its next item takes no key there until the person goes on: ${why} (${width} px)`,
       inThread(async (here) => {
@@ -194,14 +197,14 @@ test(
     assert.equal(heard(here), '')
     await act(here, 'r')
     assert.deepEqual(did(here), ['item.snooze 1'])
-  })
+  }, 999)
 )
 
 /** Every way to fold the card of a thread by hand: a press on the button, or Enter on it, or a key. */
 const FOLDS: [string, number, (here: Panel) => Promise<void>][] = (
   [
     ['the Fold button', 380, ({ root }: Panel) => root.all('.thread .act').find((one) => one.text.trim() === 'Fold')],
-    ['the name of the thread', 1585, ({ root }: Panel) => root.all('.thread .thread-name')[0]]
+    ['the name of the thread', 999, ({ root }: Panel) => root.all('.thread .thread-name')[0]]
   ] as const
 )
   .flatMap(([what, width, find]): [string, number, (here: Panel) => Promise<void>][] => [
@@ -213,7 +216,8 @@ const FOLDS: [string, number, (here: Panel) => Promise<void>][] = (
         await here.fire('window pointerdown', { target: button })
         button.focus()
         button.send('click', { detail: 1 })
-        await here.settle(200)
+        // the row it gives the keyboard to waits for a moment, as any row does
+        await here.settle(A_MOMENT)
       }
     ],
     [
@@ -228,10 +232,20 @@ const FOLDS: [string, number, (here: Panel) => Promise<void>][] = (
   .concat(
     ['ArrowLeft', 'Escape', 'Enter'].map((key) => [
       `${key} on the row`,
-      1585,
+      999,
       async (here) => void (await act(here, key))
     ])
   )
+  .concat([
+    [
+      'Escape in the item at the right, and once more on its row',
+      1585,
+      async (here) => {
+        await act(here, 'Escape')
+        await act(here, 'Escape')
+      }
+    ]
+  ])
 for (const [way, width, fold] of FOLDS) {
   test(
     `a thread folded by ${way} that shows the item it was opened from takes keys at once`,

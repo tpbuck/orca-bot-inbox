@@ -38,7 +38,7 @@ import { Icon } from './icon'
 import { answerField } from './keyboard'
 import { hasKeys, inView, isTypedIn } from './keys'
 import { NotesBeside, NotesUnder, type NotesHere } from './notes-view'
-import { MAX_REPLIES, Questions, shownReplies } from './questions-view'
+import { MAX_REPLIES, Questions, shownReplies, type BoxFolds } from './questions-view'
 import { InlineOrTable, LinkedText } from './markdown-view'
 import { asksOnlyToMerge, isMerging, MergeButtons, NotReadyLines, type MergeEntry, type MergeStep } from './merge-view'
 import { NamePill, SentReplies, YouSaid } from './meta-view'
@@ -47,10 +47,17 @@ import { snoozeChoices } from './view'
 /** An answer given from the panel: waiting out its undo delay, under way, gone, or refused with why. */
 export type QuickState = 'pending' | 'sending' | 'sent' | { error: string }
 
-/** The merges a card asked about, and the steps of one: a press asks, the confirm merges. */
-export type MergeActions = { entries: MergeEntry[]; onStep: (pr: MergeablePr, step: MergeStep) => void }
+/**
+ * The merges a card asked about, and the steps of one: a press asks, the confirm merges. `isAnswer`: one answered what
+ * the card asks, which the board does not show yet.
+ */
+export type MergeActions = {
+  entries: MergeEntry[]
+  isAnswer: boolean
+  onStep: (pr: MergeablePr, step: MergeStep) => void
+}
 
-/** Where the details of a card are, by the room the panel has: in a column of their own, or in the card by a press. */
+/** Where the details of a card are, by the room the panel has: with the item at the right, or in the card by a press. */
 export type EvidenceHere = {
   /** Opens a file of a card for the question it is marked for there. */
   onFile: (file: QuestionFile, question: Note['question'] | null) => void
@@ -59,8 +66,6 @@ export type EvidenceHere = {
       beside: true
       /** Brings the pictures into view there. */
       onPictures: () => void
-      /** The keyboard goes there. */
-      onGo: () => void
       /** Brings the details of that question into view, by where it stands among several, with the keyboard. */
       onQuestion: (index: number) => void
     }
@@ -171,6 +176,7 @@ export function Detail({
   onAnswer,
   onUndo,
   onFold,
+  boxFolds,
   evidence,
   snoozedHere = false,
   onSnooze,
@@ -179,6 +185,7 @@ export function Detail({
   quality,
   merge,
   notes,
+  closed = false,
   foot = null
 }: {
   item: BotItem
@@ -201,6 +208,8 @@ export function Detail({
   onUndo: () => void
   /** Something on the card is about to fold or open. */
   onFold: () => void
+  /** Which boxes of several questions are folded, by item, where Undo brings the card back as it was. */
+  boxFolds?: BoxFolds
   evidence: EvidenceHere
   /** Set aside from this panel, which can bring it back. */
   snoozedHere?: boolean
@@ -212,6 +221,8 @@ export function Detail({
   merge: MergeActions
   /** The notes put on its pictures. */
   notes: NotesHere
+  /** The item is over: it is there to read, and takes nothing. */
+  closed?: boolean
   /** What else the end of the card offers. */
   foot?: unknown
 }) {
@@ -284,7 +295,8 @@ export function Detail({
     setFocusNext('open')
   }
   // while a merge runs no reply is given: it would reach the bot after it was told of the merge
-  const resting = isMerging(merge.entries)
+  // at the right what the bot no longer asks only stands there to read, until the new question is asked for
+  const resting = isMerging(merge.entries) || merge.isAnswer || closed || (evidence.beside && replaced)
   function leave(from: Draft): void {
     if (resting) return
     // what the bot no longer asks is never sent: the last answer only brings its new questions
@@ -779,6 +791,7 @@ export function Detail({
         onSend=${(given: Answer[]) => onAnswer(given, draft.question)}
         onUndo=${onUndo}
         onFold=${onFold}
+        kept=${boxFolds}
       />`
     : sentHere
       ? asks.map(
@@ -828,7 +841,7 @@ export function Detail({
     ${saidBefore.length ? html`<${YouSaid} answer=${{ at: item.yourAnswer!.at, answers: saidBefore }} now=${now} />` : null}
     ${item.noLongerAsked.length ? html`<p class="no-longer">${t().several.noLongerAsked(item.noLongerAsked)}</p>` : null}
     <section class="decision" aria-label=${asksNow ? strings.botAsks : strings.itemStands}>
-      ${mergeButtons}
+      ${closed ? null : mergeButtons}
       ${
         replaced
           ? html`<div class="replaced" role="status">
@@ -859,7 +872,7 @@ export function Detail({
     <div class="acts">
       ${
         // setting aside is for what waits on you, and not once it is answered
-        (item.status === 'needs_you' || isSnoozed(item, now)) && (!given || (inBoxes && quick === 'sent'))
+        !closed && (item.status === 'needs_you' || isSnoozed(item, now)) && (!given || (inBoxes && quick === 'sent'))
           ? html`<${Snooze}
               key=${itemKey(item)}
               item=${item}
@@ -877,17 +890,15 @@ export function Detail({
           : null
       }
       ${
-        evidence.beside
-          ? html`<button class="act to-details" onClick=${evidence.onGo}>${turn.toDetails}</button>`
-          : label
-            ? html`<button
-                class=${`act evidence-link${evidence.open ? ' on' : ''}`}
-                aria-expanded=${evidence.open}
-                onClick=${evidence.onToggle}
-              >
-                <span class="chevron"><${Icon} name="chevron" size=${12} /></span>${label}
-              </button>`
-            : null
+        !evidence.beside && label
+          ? html`<button
+              class=${`act evidence-link${evidence.open ? ' on' : ''}`}
+              aria-expanded=${evidence.open}
+              onClick=${evidence.onToggle}
+            >
+              <span class="chevron"><${Icon} name="chevron" size=${12} /></span>${label}
+            </button>`
+          : null
       }
       ${foot} ${chatNote ? html`<p class="note chat-note" role="status">${chatNote}</p>` : null}
     </div>

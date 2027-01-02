@@ -2,7 +2,7 @@
 import { assert, test } from 'orca/testing'
 import type { BotItem, ThreadChange } from '../protocol'
 import { MountedNode } from './mounted'
-import { ask, BOT, inEnglish, NOW, panel, pin, words, scrollerAt, type Panel, type World } from './whole-panel'
+import { ask, BOT, cardOf, inEnglish, NOW, panel, pin, words, scrollerAt, type Panel, type World } from './whole-panel'
 
 const HOUR = 3_600_000
 const working: Partial<BotItem> = { status: 'in_progress', question: null, questionId: null, quickReply: null }
@@ -100,7 +100,7 @@ test(
   )
 )
 
-for (const width of [380, 1585])
+for (const width of [380, 999])
   test(
     `a new question out of sight beside an open card is named in the header until its row is in sight, at ${width} px`,
     inEnglish(() =>
@@ -207,7 +207,7 @@ const PLACES: { place: string; pins: ThreadChange[]; world?: World; at: string }
   { place: 'its card in the list', pins: [pin(2)], world: { opened: 1 }, at: '.items-list li.expanded .nudge' }
 ]
 for (const { place, pins, world, at } of PLACES)
-  for (const width of [380, 1585])
+  for (const width of [380, 999])
     test(
       `a nudge from ${place} sends one message however often it is pressed, and hands the item to its bot, at ${width} px`,
       inEnglish(async () => {
@@ -329,11 +329,13 @@ for (const width of [380, 1585])
               const row = (title: string) =>
                 on.root.all(rows).find((one) => one.all('.nudge, .item').length && one.text.includes(title))!
               const pressed = async (title: string) => {
-                if (card) {
-                  row(title).all('button.item')[0]!.press()
-                  await on.settle(200)
-                }
-                await on.pressAt(row(title).all('.nudge')[0]!)
+                // from 1,000 px it is at the right alone, apart from the rows
+                if (!card && width < 1_000) return on.pressAt(row(title).all('.nudge')[0]!)
+                row(title).all('button.item')[0]!.press()
+                await on.settle(200)
+                const open = width < 1_000 ? row(title) : cardOf(on)!
+                assert.ok(open.text.includes(title))
+                await on.pressAt(open.all('.nudge')[0]!)
               }
               await pressed('Hoses')
               assert.deepEqual(nudges(on), [there])
@@ -429,7 +431,7 @@ test(
   )
 )
 
-for (const width of [380, 1087])
+for (const width of [380, 999])
   test(
     `the open card stays where it is as the head of its thread grows over it, at ${width} px`,
     inEnglish(() =>
@@ -584,7 +586,7 @@ for (const [what, type, event] of [
     )
   )
 
-for (const width of [380, 1585])
+for (const width of [380, 999])
   test(
     `a question of another item of the open thread is named only while that item and the head are out of sight, at ${width} px`,
     inEnglish(() =>

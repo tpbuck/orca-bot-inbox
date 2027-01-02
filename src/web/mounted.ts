@@ -22,6 +22,7 @@ export class MountedNode {
   onchange = null
   onload = null
   onwheel = null
+  onscroll = null
   onfocus = null
   onpointerdown = null
   onmousedown = null
@@ -50,6 +51,9 @@ export class MountedNode {
   }
   get text(): string {
     return this.data + this.childNodes.map((child) => child.text).join('')
+  }
+  get textContent(): string {
+    return this.text
   }
   insertBefore(child: MountedNode, before: MountedNode | null) {
     // what is moved loses the keyboard, as in a browser

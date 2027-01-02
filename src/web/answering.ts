@@ -2,8 +2,8 @@
 import type { ItemKey } from '../items'
 
 /**
- * A card folds as soon as the answer is given on it, and its row holds the Undo. The one place that decides so; one
- * given from a folded row leaves the card open elsewhere as it is.
+ * The open item folds as soon as the answer is given on it, and its row holds the Undo; at the right of a wide panel
+ * nothing is open then. The one place that decides so; one given from a folded row leaves the item open elsewhere as it is.
  */
 export const foldsOnAnswer = (open: ItemKey | null, key: ItemKey): boolean => open === key
 

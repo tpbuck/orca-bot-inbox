@@ -630,7 +630,7 @@ kbd { font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px;
 .pr-ci.success { color: var(--success); }
 .pr-ci.failure { color: var(--destructive); }
 .prs-more { align-self: flex-start; margin: 2px 6px 0; }
-/* the pinned threads with the list under them, and the details of the open item beside them where there is room */
+/* the pinned threads with the list under them, and the open item beside them where there is room */
 .focus-hint { display: flex; align-items: flex-start; gap: 7px; margin: -2px 6px; font-size: 11.5px; color: var(--muted-fg); }
 .focus-hint .icon { margin-top: 2px; }
 .need { color: var(--waiting-ink); }
@@ -807,7 +807,7 @@ kbd { font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px;
 .line-acts, .pile-rows li:not(.expanded) > .row-undo { position: absolute; right: 6px; top: 4px; z-index: 1; }
 .pile-rows li:has(.under) > :is(.line-acts, .row-undo) { top: auto; bottom: 4px; }
 .line-acts { display: flex; gap: 2px; padding-left: 4px; border-radius: 6px; background: var(--hover-solid); opacity: 0; pointer-events: none; }
-.pile-rows li:not(.expanded):not(:has(.under)):is(:hover, :focus-within) :is(.when, .row-arrow) { visibility: hidden; }
+main:not(.wide) .pile-rows li:not(.expanded):not(:has(.under)):is(:hover, :focus-within) :is(.when, .row-arrow) { visibility: hidden; }
 .pile-rows li:is(:hover, :focus-within) > .line-acts { opacity: 1; pointer-events: auto; }
 /* a nudge that is the person's to send stays in sight; what else the row does comes with the pointer, as on any row */
 .line-acts:has(.nudge) { align-items: center; opacity: 1; pointer-events: auto; }
@@ -843,7 +843,7 @@ li:hover:not([data-at-hand]) > .line-acts > .icon-button:not(:focus-visible)::af
 .pile-rows .stallbar { margin: 0 8px 8px 24px; padding: 0; }
 .pile-rows .chooser { flex: 1 0 100%; margin: 0; }
 .pile-rows .to-replies { margin: 0; background: var(--muted); }
-/* the details of the open item, beside its card, with a scroll of their own; a file opens in their place */
+/* the open item, with a scroll of its own; a file of it opens in its place */
 .evidence { min-width: 0; border: 1px solid var(--input); border-radius: 10px; font-size: 12px; }
 .ev-head { display: flex; align-items: center; gap: 10px; padding: 9px 14px; border-bottom: 1px solid var(--border); }
 .ev-body { display: flex; flex-direction: column; gap: 12px; min-width: 0; padding: 12px 14px 14px; }
@@ -857,69 +857,119 @@ li:hover:not([data-at-hand]) > .line-acts > .icon-button:not(:focus-visible)::af
 dialog.open-file { position: static; width: auto; max-width: none; height: auto; max-height: none; margin: 0; border: 0; background: none; color: inherit; }
 .side.over, .side.over > .evidence { display: contents; }
 .side-none { margin: 0; padding: 14px 16px; border: 1px dashed var(--border); border-radius: 10px; font-size: 12.5px; }
-/* for the keyboard: it shows once Tab reaches it */
-.to-details:not(:focus) { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-/* what the page is made of from 1,000 px, where it stands still: the left side and the details each scroll by themselves.
-   Under that the parts are not there for the page, which scrolls. It goes by the class, not by the width: the left side
+/* what the page is made of from 1,000 px, where it stands still: the pinned threads stand over the list, and the list and
+   the open item each scroll by themselves. Under that the parts are not there for the page, which scrolls. It goes by the class, not by the width: the left side
    keeps its place until the panel is drawn for the other width.
    What scrolls has a position, so that what is placed absolutely in it scrolls and ends with it: else it belongs to
    the page, and makes that longer */
-.left-side, .above { display: contents; }
+.left-pane, .left-side, .above { display: contents; }
 main.wide { position: relative; box-sizing: border-box; width: 100%; max-width: 2276px; height: 100vh; margin: 0 auto; padding: 10px 16px 0; overflow: clip; }
 .wide > .header { flex: none; }
 /* notices, the checks and the list of keys: in sight whatever is scrolled, and never so much that they push both sides out */
 .wide .above { position: relative; flex: none; display: flex; flex-direction: column; gap: 12px; max-height: 45%; overflow-y: auto; overscroll-behavior: contain; margin-top: -6px; padding-top: 6px; }
 .wide .above:empty { display: none; }
 .wide .above > * { flex: none; }
-.wide .turns { flex: 1; min-height: 0; display: grid; grid-template-columns: min(720px, 54%) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 32px; margin-top: -3px; padding: 0; }
-/* its scroll bar stands between the sides, and the frame of the keyboard has room: the cards are as wide as they were */
-.wide .left-side { position: relative; --head: 0px; display: block; overflow: hidden scroll; overscroll-behavior: contain; margin: 0 -18px 0 -6px; padding: 0 8px 0 6px; }
+.wide .turns { flex: 1; min-height: 0; display: grid; grid-template-columns: clamp(360px, 30%, 560px) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 0; margin-top: -3px; padding: 0; }
+.wide .left-pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; margin-left: -6px; }
+/* many pinned threads scroll in their half: the list keeps the other. The bar has its room, so that these rows end where those of the list do */
+.wide .standing { position: relative; flex: none; display: flex; flex-direction: column; gap: 8px; box-sizing: border-box; max-height: 50%; overflow: hidden auto; scrollbar-gutter: stable; overscroll-behavior: contain; padding: 3px 4px 8px 6px; border-bottom: 1px solid var(--input); }
+.wide .standing:empty { display: none; }
+.wide .left-side { position: relative; --head: 0px; display: block; flex: 1; min-height: 0; overflow: hidden scroll; overscroll-behavior: contain; padding: 0 4px 0 6px; }
 /* the line that says a filter is on lies over what is scrolled up: the keyboard goes to nothing under it */
 .wide .filtered > :not(.filter-on) :is(button, a, select, summary, textarea, [tabindex]) { scroll-margin-top: 72px; }
-.wide .left { padding: 3px 0 20px; }
-.wide .side { min-width: 0; min-height: 0; padding: 3px 0 20px; }
-.wide .evidence { box-sizing: border-box; display: flex; flex-direction: column; max-height: 100%; }
-.wide .evidence:has(> .open-file) { height: 100%; }
-.wide .ev-head { flex: none; }
-.wide .ev-body { position: relative; flex: 1; min-height: 0; overflow: hidden scroll; overscroll-behavior: contain; }
-.wide .left-side::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--muted-fg) 80%, transparent); border-width: 2px; background-clip: padding-box; }
-.wide .ev-body::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--muted-fg) 80%, transparent); border-width: 2px; background-clip: padding-box; }
-@media (min-width: 1000px) {
-  .pile-rows { display: grid; grid-template-columns: 12px auto fit-content(150px) minmax(288px, 1fr) auto 12px; column-gap: 8px; }
-  .pile-rows > .part { grid-column: 1 / -1; }
-  .pile-rows > li:not(.part), .pile-rows .item { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; }
-  .pile-rows > li > .machine-stall { grid-column: 1 / -1; }
-  ul.pile-rows .name { max-width: 100%; }
-  ul.pile-rows .top { grid-column: 4 / 6; display: flex; align-items: baseline; gap: 9px; min-width: 0; }
-  .pile-rows .item .title { flex: 1 1 0; min-width: 160px; }
-  .pile-rows .under { grid-column: 4 / -1; }
-  .pile-rows .when { flex: 0 1 auto; max-width: 60%; }
-  .pile-rows .row-arrow { grid-column: 6; }
-  .pile-rows :is(.detail, .stallbar) { grid-column: 2 / -1; margin: 0; padding: 4px 8px 12px 0; }
-  .pile-rows > li > .chooser { grid-column: 2 / -1; }
+.wide .left { padding: 0 0 20px; }
+.wide .side { min-width: 0; min-height: 0; margin-right: -14px; border-left: 1px solid var(--input); }
+.wide .evidence { container: item / inline-size; display: flex; flex-direction: column; height: 100%; border: 0; border-radius: 0; }
+.wide .ev-head { flex: none; box-sizing: border-box; min-height: 42px; padding: 4px 6px 4px 16px; }
+.ev-title { flex: 1 1 0; min-width: 0; font-size: 14px; line-height: 1.3; overflow-wrap: anywhere; }
+.ev-title > .muted { font-size: 12px; }
+.ev-end { flex: 0 1 auto; display: inline-flex; align-items: center; gap: 10px; min-width: 0; }
+.ev-end > .whose { justify-content: end; }
+.wide .ev-body { position: relative; flex: 1; min-height: 0; overflow: hidden scroll; overscroll-behavior: contain; padding: 14px 10px 24px 16px; }
+/* the bar that sends the answers lies over the end of what is scrolled: the keyboard goes to nothing under it */
+.wide .ev-body:has(.send-bar) { scroll-padding-bottom: 84px; }
+/* 8px over the edge: it is held inside the padding there */
+.wide .ev-body .send-bar { bottom: -16px; }
+.wide .ev-body:focus-visible { border-radius: 0; }
+.wide .side-none { margin: 14px 16px; }
+.item-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; align-content: start; }
+.item-card, .of-thread { container: part / inline-size; font-size: 13px; }
+.item-card, .of-thread, .item-later { min-width: 0; max-width: 720px; }
+.item-card { display: flex; flex-direction: column; gap: 12px; }
+.item-card .detail { max-width: none; padding: 0; }
+.item-card .edit-thread { flex: none; margin: 0; }
+.item-later { display: flex; flex-direction: column; gap: 12px; }
+.item-pictures { min-width: 0; max-width: 1100px; }
+.closed-note { margin: 0; padding: 8px 12px; border: 1px solid var(--input); border-radius: 9px; color: var(--muted-fg); }
+/* room for the pictures beside the questions: they stand still while the text goes by */
+@container item (min-width: 800px) {
+  .item-body.has-pictures { grid-template-columns: clamp(440px, 50cqw, 720px) minmax(0, 1fr); grid-template-rows: auto auto 1fr; column-gap: 22px; }
+  .has-pictures > :not(.item-pictures) { grid-column: 1; }
+  .has-pictures > .item-pictures { grid-area: 1 / 2 / span 3; position: sticky; top: 0; align-self: start; }
+  /* one question has them all there: small in its card, they would be there twice */
+  .has-pictures > .item-card:not(:has(.several)) .small-pictures { display: none; }
+  .has-pictures .picture img { max-height: max(160px, calc(100vh - 330px)); }
 }
-@media (min-width: 1000px) and (max-width: 1333px) {
-  /* a usual name is whole, and one much longer leaves the label its words */
-  .thread .item > .name, .thread > .line > .name { max-width: 130px; }
-}
-/* nor has the head of an open item room for its bot, its badge and its label beside the title */
-@media (min-width: 1000px) and (max-width: 1159px) {
-  .thread.open .item { flex-wrap: wrap; }
-  .thread.open .item > :is(.line-main, .line-name) { order: 1; flex: 1 0 100%; }
-  /* nor a row of a thread being edited, with its button to take it out */
+/* a row of a thread being edited has no room for its bot, its label and its button beside the title */
+@container part (max-width: 619px) {
   .edit-thread .thread-items ul.bots-named { grid-template-columns: auto fit-content(150px) minmax(160px, 1fr) auto; }
   .edit-thread .bots-named .entry { flex-wrap: wrap; }
   .edit-thread .bots-named .entry > :is(.item-link, .item-name) { order: 1; flex: 1 0 100%; }
   .edit-thread .bots-named .entry > :is(.turn, .row-end) { max-width: 100%; margin-left: auto; }
 }
+.wide .left-side::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--muted-fg) 80%, transparent); border-width: 2px; background-clip: padding-box; }
+.wide .ev-body::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--muted-fg) 80%, transparent); border-width: 2px; background-clip: padding-box; }
+.wide .standing::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--muted-fg) 80%, transparent); border-width: 2px; background-clip: padding-box; }
+/* the row whose item is open at the right */
+.wide li.here { --muted-fg: color-mix(in srgb, var(--fg) 74%, var(--surface)); }
+.wide .pile-rows li.here { border-radius: 7px; background: color-mix(in srgb, var(--fg) 16%, var(--surface)); box-shadow: inset 3px 0 0 var(--fg); }
+.wide .thread:has(li.here) { background: color-mix(in srgb, var(--fg) 24%, var(--surface)); }
+.wide .thread:not(.yours):has(li.here) { box-shadow: inset 3px 0 0 var(--fg); }
+/* a pinned thread in one line: its number, its name, who has to act. Its bot is named where there is room */
+.wide .threads { gap: 3px; }
+.wide .thread { border-radius: 7px; }
+.wide .thread.yours { box-shadow: inset 3px 0 0 var(--needs); }
+.wide .thread :is(.rows > li, .line) { flex-wrap: nowrap; gap: 0 8px; min-height: 34px; }
+.wide .thread .item, .wide .thread > .line { padding: 0 8px 0 10px; gap: 0 8px; }
+.wide .thread .item { min-height: 34px; }
+.wide .thread .line-main { min-width: 120px; }
+.wide .thread .line-name { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wide .thread .item > .whose, .wide .thread > .line > .whose { max-width: 58%; }
+.wide .thread .also { display: none; }
+/* an item in two lines: its number, its title, when; then its bot, its question, who has to act */
+.wide .items-list { border: 0; border-radius: 0; }
+.wide .list-head, .wide .filter-hides { padding-inline: 8px; }
+.wide .filters { padding-inline: 6px; }
+.wide .list-body { padding-inline: 0; }
+.wide .pile-rows .item { grid-template-columns: auto fit-content(92px) minmax(0, 1fr) fit-content(170px) auto; gap: 2px 8px; padding: 6px 8px 7px 10px; }
+.wide .pile-rows .number { grid-area: 1 / 1; }
+.wide .pile-rows .unread { grid-area: 1 / 2; display: none; }
+.wide .pile-rows .unread.on { display: block; }
+.wide .pile-rows .item .title { grid-area: 1 / 2 / 2 / 5; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.wide .pile-rows .unread.on ~ .top .title { padding-left: 13px; }
+.wide .pile-rows .when { display: contents; }
+.wide .pile-rows .age { grid-area: 1 / 5; justify-self: end; font-size: 12px; color: var(--muted-fg); }
+.wide .pile-rows .name { grid-area: 2 / 2; max-width: 100%; }
+.wide .pile-rows .under { grid-area: 2 / 3; white-space: nowrap; }
+.wide .pile-rows .whose { grid-area: 2 / 4 / 3 / 6; justify-self: end; min-width: 0; }
+.wide .pile-rows .item:not(:has(.under)) .whose { grid-column-start: 3; }
+.wide .pile-rows .whose.you .whose-said { padding: 0; background: none; color: var(--waiting-ink); font-weight: 500; }
+/* a longer label cuts the title in its one line and moves nothing: no room is kept for it */
+.wide :is(.thread, .pile-rows) .room::after { content: none; }
+.wide .pile-rows .row-arrow { display: none; }
+.wide .pile-rows li.here .title, .wide .thread li.here .line-name { font-weight: 700; }
+/* at the end of the second line: the label ends before it */
+.wide .pile-rows li > .row-undo { top: auto; bottom: 4px; }
+.wide .pile-rows li:has(> .row-undo) .whose { margin-right: 68px; }
+.wide .pile-rows .stallbar { margin: 0; padding: 4px 8px 12px 10px; }
+@media (max-width: 1729px) {
+  .wide .thread .name { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); }
+}
 /* too narrow for a name and a label side by side: each has a line */
-@media (max-width: 1333px) {
+@media (max-width: 999px) {
   .thread-head h3, .thread-head > .head-end { flex: 1 0 100%; }
   .thread-head .whose { margin-right: auto; }
   .thread-head .whose .room { justify-items: start; }
-}
-@media (min-width: 2300px) {
-  .wide .turns { grid-template-columns: 880px minmax(0, 1fr); }
 }
 @media (max-width: 999px) {
   .thread.open.parts, .thread.yours.open.parts { padding: 10px 0 8px; }

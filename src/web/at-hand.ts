@@ -4,7 +4,7 @@
 import { useEffect, useLayoutEffect, useRef } from '../vendor/preact.mjs'
 import { UNDO_MS } from '../notes'
 import type { ItemDetail } from '../protocol'
-import { isTypedIn } from './keys'
+import { isTypedIn, itemAround, keyAtRight, keyOf, keyRows, openCard } from './keys'
 import { isListScroll, isListWheel } from './sides'
 
 /** A hand on the mouse trembles by this many px: it has not moved to the row that slid under the pointer. */
@@ -22,7 +22,7 @@ type About = { item: string | null; asks: string | null }
 
 /** What a press on the row is about: its item, or the part of a card it is, and the question its check answers, the silence its nudge ends, or that it can be cleared, while it has one. */
 const aboutRow = (row: Element): About => ({
-  item: row.getAttribute('id'),
+  item: row.getAttribute('id') ?? keyOf(itemAround(row)),
   asks: row.querySelector('.line-acts, .nudge, .clear')?.getAttribute('data-asks') ?? null
 })
 
@@ -191,7 +191,7 @@ const holds = ({ left, right, top, bottom }: DOMRect, { x, y }: Point) =>
 const whichIs = (button: Element): string => {
   const { item, asks } = aboutAimed(button)
   const acts = button.closest('.line-acts, .nudge, .clear')?.getAttribute('data-asks')
-  return JSON.stringify([item, asks, acts, button.closest('li[id]')?.getAttribute('id')])
+  return JSON.stringify([item, asks, acts, keyOf(itemAround(button))])
 }
 
 let lookAgain = () => {}
@@ -204,7 +204,8 @@ type OwnMoves = Record<'setsAside' | 'foldsMerged', () => () => void>
 /**
  * `hasJustMoved` says of a press whether it can't have been meant for the button it is on: what stands at that very place came there
  * just now, or while the pointer rested there. It counts from the moment the button of the mouse goes down. What did not
- * move takes each press, and so does what a press of the person's own brought that was nowhere before, as a menu.
+ * move takes each press, and so does what a press of the person's own brought that was nowhere before, as a menu; the
+ * buttons of another item at the right do not.
  *
  * `setsAside` is for a press that takes a row out of the list to go on with the next one: the pointer stays there for that
  * one. `foldsMerged` is for the card that folds after a merge: nobody goes on with the next row by pressing at that place.
@@ -217,6 +218,8 @@ function useJustMoved(): OwnMoves & { hasJustMoved: (button: Element, at: Point)
   const held = useRef<Change[]>([])
   const isDown = useRef(false)
   const byHand = useRef(false)
+  /** The item that stood at the right as the panel was last drawn. */
+  const atRight = useRef<string | null>(null)
   const isTouch = useRef(false)
   /** The presses that are setting a row aside. */
   const aside = useRef(0)
@@ -235,6 +238,10 @@ function useJustMoved(): OwnMoves & { hasJustMoved: (button: Element, at: Point)
   }
   const look = () => {
     const before = read()
+    const item = keyAtRight()
+    // a press brought another item there, all of it: its buttons stand where those of the one before did
+    if (item !== null && item !== atRight.current) byHand.current = false
+    atRight.current = item
     const stood: Change['stood'] = new Map()
     for (const [on, { box, is }] of places.current) {
       const was = before.get(on)
@@ -418,21 +425,19 @@ export function useReadFirst(isUnread: (item: string, field: string | null) => b
         unmark = () => {}
       }
     }
-    const rowOf = (element: Element) => element.closest('li[id^="item-"]')
-    const isNews = (row: Element, field: string | null) =>
-      latest.current(row.getAttribute('id')!.slice('item-'.length), field)
+    const isNews = (row: Element, field: string | null) => latest.current(keyOf(row)!, field)
     const keyed = (event: KeyboardEvent) => {
       unmark()
       // with the keyboard on nothing it is the document
       if (event.key !== 'Enter' || event.isComposing || event.target === document) return
       const on = event.target as HTMLElement
-      const row = rowOf(on)
+      const row = itemAround(on)
       if (row && isNews(row, on.getAttribute('data-field') ?? '')) keep(event, row, KEY_REFUSED)
     }
     const pressed = (event: MouseEvent) => {
       unmark()
       const button = (event.target as Element).closest(`[${SENDS}]`)
-      const row = button && rowOf(button)
+      const row = button && itemAround(button)
       if (!row || !isNews(row, null)) return
       // a key on a button is a click without a count
       if (event.detail) keep(event, button, REFUSED, 'unread')
@@ -535,18 +540,19 @@ export function useOnePress(undoMs: number): (folded?: string) => void {
 
 /** The item's row or card that a key acts on: the one the keyboard is in, or with the keyboard on nothing the open one. */
 function keyedRow(): Element | null {
-  const on = document.activeElement
-  // each reply, and each item of a thread's list, stands in an `li` of its own
-  if (on?.closest('li')) return on.closest('li[id^="item-"]')
-  return on?.closest('button, a, summary, [tabindex]') ? null : document.querySelector('li.expanded')
+  const on = document.activeElement as HTMLElement | null
+  if (on && keyRows(on).own !== null) return itemAround(on)
+  // each item of a thread's list stands in an `li` of its own
+  return on?.closest('li, button, a, summary, [tabindex]') ? null : openCard()
 }
-/** What a key there is about: the item, the question its bot asks, and what its open card asks. */
+/** What a key there is about: the item, the question its bot asks, and what its open card asks, wherever that is drawn. */
 const aboutKeys = (): (string | null)[] => {
   const row = keyedRow()
+  const [key, card] = [keyOf(row), openCard()]
   return [
-    row?.getAttribute('id') ?? null,
-    row?.querySelector('button.item')?.getAttribute('data-asks') ?? null,
-    row?.querySelector(`[${ASKED}]`)?.getAttribute(ASKED) ?? null
+    key,
+    row?.querySelector('button.item, .ev-head')?.getAttribute('data-asks') ?? null,
+    (card && keyOf(card) === key ? card : row)?.querySelector(`[${ASKED}]`)?.getAttribute(ASKED) ?? null
   ]
 }
 
@@ -560,7 +566,8 @@ const isOther = (before: readonly (string | null)[], now: readonly (string | nul
  * key or a press, takes the next key at once, unless the key brought other questions to the card: it was meant for the
  * ones before, and may be pressed twice. A key held down never acts again. While `isGiven`, the keyboard came to
  * another item by itself and the person has not gone on from there: no time ends that wait, and `onKept` hears of each
- * key it kept. Runs after the keyboard was put back where it was (keyboard.ts).
+ * key it kept. At the right each item comes in the place of another: a number key waits for a moment there whoever
+ * brought it. Runs after the keyboard was put back where it was (keyboard.ts).
  *
  * The function it returns says that a key just folded or opened a card: pressed twice, it does nothing there either.
  */
@@ -571,6 +578,8 @@ export function useSettledKeys(isGiven: () => boolean, onKept: () => void): () =
   /** The wait is for what a key brought: Enter waits in a field too. */
   const byKey = useRef(false)
   const settling = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  /** What the item at the right asks, and the wait for it to be read. */
+  const atRight = useRef<{ asked: string | null; wait?: ReturnType<typeof setTimeout> | undefined }>({ asked: null })
   /** The last thing the person used was the keyboard. */
   const withKeys = useRef(false)
   const refused = useRef<Element | null>(null)
@@ -580,14 +589,32 @@ export function useSettledKeys(isGiven: () => boolean, onKept: () => void): () =
     refused.current?.removeAttribute(KEY_REFUSED)
     refused.current = null
   }
+  const isWaiting = () => settling.current !== undefined || atRight.current.wait !== undefined || isGiven()
   const settled = () => {
     clearTimeout(settling.current)
     settling.current = undefined
     byKey.current = false
-    if (!isGiven()) unmark()
+    if (!isWaiting()) unmark()
+  }
+  const lookAtRight = () => {
+    const card = openCard()
+    const isApart = !!card && !card.matches('li')
+    const asked = (isApart && card.querySelector(`[${ASKED}]`)?.getAttribute(ASKED)) || null
+    // one that is being read asks nothing yet
+    if (asked === atRight.current.asked || (isApart && asked === null)) return
+    clearTimeout(atRight.current.wait)
+    const wait =
+      asked === null
+        ? undefined
+        : setTimeout(() => {
+            atRight.current.wait = undefined
+            if (!isWaiting()) unmark()
+          }, SETTLE_MS)
+    atRight.current = { asked, wait }
   }
   const look = () => {
-    if (settling.current === undefined && !isGiven()) unmark()
+    lookAtRight()
+    if (!isWaiting()) unmark()
     const [before, now] = [about.current, aboutKeys()]
     about.current = now
     if (!isOther(before, now)) return
@@ -600,7 +627,7 @@ export function useSettledKeys(isGiven: () => boolean, onKept: () => void): () =
   useLayoutEffect(look)
   useEffect(() => {
     const hand = (by: 'key' | 'pointer') => {
-      if (settling.current === undefined && !isGiven()) unmark()
+      if (!isWaiting()) unmark()
       byHand.current = by
       withKeys.current = by === 'key'
       // by then a key or a press has moved the keyboard, and drawn what it changed here
@@ -617,7 +644,7 @@ export function useSettledKeys(isGiven: () => boolean, onKept: () => void): () =
     const refuse = (event: KeyboardEvent, row: Element | null) => {
       event.preventDefault()
       event.stopPropagation()
-      if (settling.current === undefined && !isGiven()) return
+      if (!isWaiting()) return
       unmark()
       row?.setAttribute(KEY_REFUSED, '')
       refused.current = row
@@ -627,7 +654,8 @@ export function useSettledKeys(isGiven: () => boolean, onKept: () => void): () =
     let space: (string | null)[] | null = null
     const pressed = (event: KeyboardEvent) => {
       const acts = ACTS.test(event.key) && !event.metaKey && !event.ctrlKey && !event.altKey
-      const waits = settling.current !== undefined || event.repeat || isGiven()
+      const isUnread = atRight.current.wait !== undefined && DIGIT.test(event.key)
+      const waits = settling.current !== undefined || isUnread || event.repeat || isGiven()
       // Enter in a field gives an answer too: it is the one key there that may come twice
       const twice = event.key === 'Enter' && !event.isComposing && (byKey.current || event.repeat)
       const row = waits && acts && (twice || !isTypedIn(event.target as HTMLElement)) ? keyedRow() : null
@@ -650,6 +678,7 @@ export function useSettledKeys(isGiven: () => boolean, onKept: () => void): () =
     document.addEventListener('focusin', look)
     return () => {
       settled()
+      clearTimeout(atRight.current.wait)
       globalThis.removeEventListener('keydown', pressed, true)
       globalThis.removeEventListener('keyup', letGo, true)
       globalThis.removeEventListener('pointerdown', pointed, true)

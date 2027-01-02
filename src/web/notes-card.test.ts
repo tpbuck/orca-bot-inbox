@@ -875,6 +875,7 @@ for (const width of [380, 1_585])
         await on.change([AGAIN, ask(2)])
         const row = () => on.root.all('li.thread .item')[0]!.text
         assert.ok(row().includes('You: new question, 2 notes not sent'), row())
+        if (width > 1_000) await on.press('Show the new questions')
         await on.press('Yes')
         await on.settle(LEAVES)
         assert.match(on.root.all('.told')[0]!.text, /2 notes not sent\. .*was sent to Garden Builder/)

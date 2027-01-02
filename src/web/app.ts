@@ -1,6 +1,6 @@
 // The panel: a header with the Inbox and Requests switch, then the pinned threads, those that wait on the person first, and the list of
-// everything else under them, all in one column. One card is open at a time; its details stand in a column beside
-// where there is room, else in the card. What is open, picked and typed is kept in the plugin's store: Orca closes this page whenever its sidebar is collapsed.
+// everything else under them, all in one column. One item is open at a time; it stands whole at the right
+// where there is room, else under its row. What is open, picked and typed is kept in the plugin's store: Orca closes this page whenever its sidebar is collapsed.
 import { html, useEffect, useMemo, useRef, useState } from '../vendor/preact.mjs'
 import { asksForYou, asOf, findItem, isSilent, isSnoozed, itemKey, waitsForYou, type ItemKey } from '../items'
 import { t } from '../i18n'
@@ -29,7 +29,7 @@ import {
   type Answer,
   type Draft
 } from './drafts'
-import { DetailsBeside, questionOf, questionOfFile } from './evidence-view'
+import { ItemAtRight, questionOf, questionOfFile } from './evidence-view'
 import { NO_PLACE, folded, mergedPlace, opened, placeFrom, roomOf, type Place, type Spot } from './layout'
 import { NO_FILTER, filterName, isOn, listOf, type Filter } from './list'
 import { FilterBar, ItemsList, LineActs, ListLine } from './list-view'
@@ -48,10 +48,11 @@ import { useNotes } from './use-notes'
 import { useNotesKeyboard } from './notes-keyboard'
 import { Icon } from './icon'
 import { followBoard } from './live-updates'
+import type { BoxFolds } from './questions-view'
 import { readNotice } from './read-notice'
 import { isFresh as isFreshAsk, markSeen as markRead, seenFrom, type Seen } from './seen'
 import { answerField, isInField, useKeyboard } from './keyboard'
-import { isTypedIn, keyRows } from './keys'
+import { isTypedIn, itemAround, keyOf, keyRows, openCard } from './keys'
 import { newerOf, stillIn, type OpenFile } from './files-view'
 import { useAimedPresses, useAtHand, useOnePress, useReadFirst, useSettledKeys } from './at-hand'
 import { listViewTop, useSideKeys } from './sides'
@@ -82,6 +83,7 @@ import {
   ThreadChooser,
   ThreadLine,
   ThreadHead,
+  Strays,
   ItemHead,
   ItemList,
   inParts,
@@ -112,60 +114,18 @@ const MERGE_TIMEOUT_MS = 120_000
 /** How long the panel says what was just done. */
 const SAID_MS = 6_000
 const FIRST_READ_RETRIES = 3
+/** How long the keyboard is on a row before its item shows at the right. */
+const REST_MS = 150
 const RETRY_AFTER_MS = 3_000
 
 const rowId = (item: BotItem) => `item-${itemKey(item)}`
 
-export function Row({
-  item,
-  thread = null,
-  group = null,
-  order,
-  acts = null,
-  room,
-  now,
-  expanded,
-  detail,
-  openNote,
-  chatNote,
-  folds,
-  snoozedHere,
-  quality,
-  fresh,
-  label,
-  quick,
-  unsent,
-  answers,
-  answeredAs,
-  onToggle,
-  onOpenChat,
-  onSnooze,
-  onAnswer,
-  onUndo,
-  onFold,
-  draft,
-  unsaved,
-  onDraft,
-  evidence,
-  nudge,
-  onNudge,
-  merge,
-  notes,
-  colors
-}: {
+/** What the card of an item is drawn with, in its row or at the right. */
+type CardProps = {
   item: BotItem
-  /** The pinned thread whose card this row is in: the card says its name and turn, the row the rest. */
-  thread?: ThreadView | null
-  /** The group of the list this row is in. */
-  group?: GroupKind | null
-  /** What orders this row among the others, as it is drawn now. */
-  order?: string | undefined
-  /** What takes an answer back; on an open card also what changes its thread, or pins the item. */
-  acts?: unknown
   /** The group whose room the item was raised in, by name. */
   room: string | null
   now: number
-  expanded: boolean
   detail: DetailState | undefined
   openNote: string | null
   /** That the chat could not be opened. */
@@ -174,21 +134,14 @@ export function Row({
   snoozedHere: boolean
   /** What the item's pull requests do to the code health counts. */
   quality: PrQuality[]
-  fresh: boolean
-  /** Who has to act on the item, or on the thread whose row this is, and what for. */
-  label: TurnLabel
   quick: QuickState | undefined
-  /** That an answer given to it did not leave, and why. */
-  unsent: string | null
   answers: Answer[] | undefined
-  /** The item as it was answered, while the answer is on its way and its bot asks something else: the row says that. */
-  answeredAs: BotItem | null
-  onToggle: (event: MouseEvent) => void
   onOpenChat: () => void
   onSnooze: (until: number | null) => void
   onAnswer: (answers: Answer[], question: string | null) => void
   onUndo: () => void
   onFold: () => void
+  boxFolds: BoxFolds | undefined
   draft: Draft | undefined
   /** What was written or picked last is not stored. */
   unsaved: boolean
@@ -199,21 +152,82 @@ export function Row({
   merge: MergeActions
   /** The notes put on its pictures. */
   notes: NotesHere
+}
+
+/** The card of an item: that its bot is silent, then what it asks and is answered with. */
+function OpenCard({
+  now,
+  detail,
+  folds,
+  nudge,
+  onNudge,
+  ...card
+}: CardProps & {
+  /** What the end of the card offers beside, and that the item takes nothing any more. */
+  foot?: unknown
+  closed?: boolean
+}) {
+  const { item } = card
+  return html`${
+      item.stalled ? html`<${StallLine} item=${item} now=${now} nudge=${nudge} onNudge=${onNudge} />` : null
+    }<${Detail} key=${`${itemKey(item)} ${folds?.seq ?? 0}`} state=${detail} folds=${folds?.open ?? []} ...${card} />`
+}
+
+export function Row({
+  thread = null,
+  group = null,
+  order,
+  acts = null,
+  expanded,
+  here = false,
+  apart,
+  fresh,
+  label,
+  unsent,
+  answeredAs,
+  onToggle,
+  colors,
+  ...card
+}: CardProps & {
+  /** The pinned thread whose card this row is in: the card says its name and turn, the row the rest. */
+  thread?: ThreadView | null
+  /** The group of the list this row is in. */
+  group?: GroupKind | null
+  /** What orders this row among the others, as it is drawn now. */
+  order?: string | undefined
+  /** What takes an answer back; on an open card also what changes its thread, or pins the item. */
+  acts?: unknown
+  /** Its card is open in it. */
+  expanded: boolean
+  /** Its item is open at the right. */
+  here?: boolean
+  /** An open item stands at the right, apart from its row. */
+  apart: boolean
+  fresh: boolean
+  /** Who has to act on the item, or on the thread whose row this is, and what for. */
+  label: TurnLabel
+  /** That an answer given to it did not leave, and why. */
+  unsent: string | null
+  /** The item as it was answered, while the answer is on its way and its bot asks something else: the row says that. */
+  answeredAs: BotItem | null
+  onToggle: (event: MouseEvent) => void
   /** The colours the Bot colors setting chooses, by name in lower case. */
   colors: Readonly<Record<string, Hue>>
 }) {
+  const { item, room, now, quality } = card
   // open in a thread of several, or of another name, it is a sheet on the ground of the thread, under the head of that
   const sheet = thread !== null && expanded && inParts(thread, item)
   const said = (!expanded && answeredAs) || item
   const ask = askOf(said, now)
-  return html`<li id=${rowId(item)} class=${expanded ? 'expanded' : ''}>
+  return html`<li id=${rowId(item)} class=${expanded ? 'expanded' : here ? 'here' : ''}>
     <button
       class="item"
       data-key=${itemKey(item)}
       data-asks=${item.questionId ?? undefined}
       data-order=${order}
       data-aimed=${thread ? undefined : 'open'}
-      aria-expanded=${expanded}
+      aria-expanded=${here ? undefined : expanded}
+      aria-current=${here ? 'true' : undefined}
       title=${`${item.number} ${said.title}${ask ? `\n${ask}` : ''}`}
       onClick=${onToggle}
     >
@@ -231,44 +245,13 @@ export function Row({
                 failed=${failedChecks(item, quality)}
                 room=${room}
                 label=${label}
+                apart=${apart}
                 now=${now}
                 colors=${colors}
               />`
       }
     </button>
-    ${group && expanded ? null : acts}
-    ${
-      item.stalled && expanded ? html`<${StallLine} item=${item} now=${now} nudge=${nudge} onNudge=${onNudge} />` : null
-    }
-    ${
-      expanded
-        ? html`<${Detail}
-            key=${`${itemKey(item)} ${folds?.seq ?? 0}`}
-            item=${item}
-            room=${room}
-            state=${detail}
-            openNote=${openNote}
-            chatNote=${chatNote}
-            quick=${quick}
-            answers=${answers}
-            onAnswer=${onAnswer}
-            onUndo=${onUndo}
-            onFold=${onFold}
-            foot=${group ? acts : null}
-            draft=${draft}
-            unsaved=${unsaved}
-            onDraft=${onDraft}
-            evidence=${evidence}
-            snoozedHere=${snoozedHere}
-            onSnooze=${onSnooze}
-            onOpenChat=${onOpenChat}
-            folds=${folds?.open ?? []}
-            quality=${quality}
-            merge=${merge}
-            notes=${notes}
-          />`
-        : null
-    }
+    ${group && expanded ? null : acts} ${expanded ? html`<${OpenCard} ...${card} foot=${group ? acts : null} />` : null}
   </li>`
 }
 
@@ -283,17 +266,20 @@ type RowActions = {
   onAnswer: (item: BotItem, answers: Answer[], question: string | null) => void
   onUndo: (item: BotItem) => void
   onFold: () => void
+  boxFolds: BoxFolds | undefined
   isOpen: (item: BotItem) => boolean
+  /** The open item stands at the right, apart from its row. */
+  apart: boolean
   draft: (item: BotItem) => Draft | undefined
   /** What was written or picked last in the cards is not stored. */
   draftsUnsaved: boolean
   onDraft: (item: BotItem, draft: Draft | null) => void
   evidence: (item: BotItem) => EvidenceHere
   details: Record<ItemKey, DetailState>
-  openNote: { key: ItemKey; text: string } | null
+  openNote: (item: BotItem) => string | null
   chatNote: (item: BotItem) => string | null
   foldsOpen: { key: ItemKey; open: FocusRequest['open']; seq: number } | null
-  onToggle: (item: BotItem) => void
+  onToggle: (item: BotItem, event: MouseEvent) => void
   /** What orders a row among the others, as it is drawn now (keyboard.ts). */
   order: (item: BotItem, thread: ThreadView | null) => string | undefined
   /** Makes a press act only on what the pointer was moved on (at-hand.ts). */
@@ -303,15 +289,49 @@ type RowActions = {
   nudge: (item: BotItem) => NudgeState | undefined
   onNudge: (item: BotItem) => void
   merges: (item: BotItem) => MergeEntry[]
+  isMergeAnswer: (item: BotItem) => boolean
   notes: (item: BotItem) => NotesHere
   onMerge: (item: BotItem, pr: MergeablePr, step: MergeStep) => void
   /** The buttons of a row; what pins an item of the list is also in words at the end of its card. */
-  acts: (item: BotItem, thread: ThreadView | null) => unknown
+  acts: (item: BotItem, thread: ThreadView | null, isAtRight?: boolean) => unknown
 }
 
 /** The group whose room the item was raised in, by name. */
 const roomNameOf = (item: BotItem, board: Board): string | null =>
   board.groups.find((entry) => entry.id === item.groupId)?.name ?? null
+
+/** What the panel holds for the card of an item. */
+const cardProps = (item: BotItem, board: Board, actions: RowActions): CardProps => ({
+  item,
+  room: roomNameOf(item, board),
+  now: board.loadedAt,
+  detail: actions.details[itemKey(item)],
+  openNote: actions.openNote(item),
+  chatNote: actions.chatNote(item),
+  folds: actions.foldsOpen?.key === itemKey(item) ? actions.foldsOpen : null,
+  snoozedHere: board.snoozedHere.includes(itemKey(item)),
+  quality: board.quality[itemKey(item)] ?? [],
+  quick: actions.quick(item),
+  answers: actions.answers(item),
+  onOpenChat: () => actions.onOpenChat(item),
+  onSnooze: (until) => actions.onSnooze(item, until),
+  onAnswer: (answers, question) => actions.onAnswer(item, answers, question),
+  onUndo: () => actions.onUndo(item),
+  onFold: actions.onFold,
+  boxFolds: actions.boxFolds,
+  draft: actions.draft(item),
+  unsaved: actions.draftsUnsaved,
+  onDraft: (draft) => actions.onDraft(item, draft),
+  evidence: actions.evidence(item),
+  nudge: actions.nudge(item),
+  onNudge: actions.atHand(() => actions.onNudge(item)),
+  merge: {
+    entries: actions.merges(item),
+    isAnswer: actions.isMergeAnswer(item),
+    onStep: (pr, step) => actions.onMerge(item, pr, step)
+  },
+  notes: actions.notes(item)
+})
 
 /** An item's row with what the panel holds for it, listed or in the card of its thread. */
 function rowOf(
@@ -322,48 +342,25 @@ function rowOf(
   group: GroupKind | null = null
 ) {
   const open = actions.isOpen(item)
-  const toggle = () => actions.onToggle(item)
+  const expanded = open && !actions.apart
+  const toggle = (event: MouseEvent) => actions.onToggle(item, event)
   // a card's row stays the same one as the thread goes on to its next item, so the keyboard stays on it
   return html`<${Row}
     key=${thread ? undefined : itemKey(item)}
-    item=${item}
+    ...${cardProps(item, board, actions)}
     thread=${thread}
     group=${group}
     order=${actions.order(item, thread)}
     acts=${actions.acts(item, thread)}
-    room=${roomNameOf(item, board)}
     colors=${board.colors}
-    now=${board.loadedAt}
-    expanded=${open}
-    detail=${actions.details[itemKey(item)]}
-    openNote=${actions.openNote?.key === itemKey(item) ? actions.openNote.text : null}
-    chatNote=${actions.chatNote(item)}
-    folds=${actions.foldsOpen?.key === itemKey(item) ? actions.foldsOpen : null}
-    snoozedHere=${board.snoozedHere.includes(itemKey(item))}
-    quality=${board.quality[itemKey(item)] ?? []}
+    expanded=${expanded}
+    here=${open && actions.apart}
+    apart=${actions.apart}
     fresh=${actions.fresh(item)}
-    label=${thread && !(open && inParts(thread, item)) ? actions.labelOfThread(thread) : actions.labelOf(item)}
-    quick=${actions.quick(item)}
+    label=${thread && !(expanded && inParts(thread, item)) ? actions.labelOfThread(thread) : actions.labelOf(item)}
     unsent=${actions.unsent(item)}
-    answers=${actions.answers(item)}
     answeredAs=${actions.answeredAs(item)}
-    onToggle=${thread ? actions.atHand(toggle) : toggle}
-    onOpenChat=${() => actions.onOpenChat(item)}
-    onSnooze=${(until: number | null) => actions.onSnooze(item, until)}
-    onAnswer=${(answers: Answer[], question: string | null) => actions.onAnswer(item, answers, question)}
-    onUndo=${() => actions.onUndo(item)}
-    onFold=${actions.onFold}
-    draft=${actions.draft(item)}
-    unsaved=${actions.draftsUnsaved}
-    onDraft=${(draft: Draft | null) => actions.onDraft(item, draft)}
-    evidence=${actions.evidence(item)}
-    nudge=${actions.nudge(item)}
-    onNudge=${actions.atHand(() => actions.onNudge(item))}
-    merge=${{
-      entries: actions.merges(item),
-      onStep: (pr: MergeablePr, step: MergeStep) => actions.onMerge(item, pr, step)
-    }}
-    notes=${actions.notes(item)}
+    onToggle=${thread ? (event: MouseEvent) => actions.atHand(() => toggle(event))(event) : toggle}
   />`
 }
 
@@ -414,14 +411,13 @@ const askedAround = (element: Element) => element.closest('[data-asked]')?.getAt
 function keyboardIn(item: BotItem): InCard | null {
   const on = document.activeElement as (HTMLElement & Partial<HTMLTextAreaElement>) | null
   const by = ['data-field', 'data-aimed'].find((name) => on?.matches(`[${name}]`))
-  if (!on || !by || !on.closest('.detail') || on.closest('li[id^="item-"]') !== rowButton(item)?.closest('li'))
-    return null
+  if (!on || !by || !on.closest('.detail') || keyOf(itemAround(on)) !== itemKey(item)) return null
   const caret =
     typeof on.selectionStart === 'number' ? ([on.selectionStart, on.selectionEnd!] as [number, number]) : null
   return { by, name: on.getAttribute(by)!, asked: askedAround(on), caret }
 }
 function findIn(item: BotItem, { by, name, asked, caret }: InCard): HTMLElement | null {
-  const card = rowButton(item)?.closest('li')
+  const card = keyOf(openCard()) === itemKey(item) ? openCard() : null
   const found = [...(card?.querySelectorAll<HTMLElement>(`[${by}]`) ?? [])].find(
     (one) => one.getAttribute(by) === name && askedAround(one) === asked
   )
@@ -434,10 +430,12 @@ const numberIn = (key: string) => key.slice(key.lastIndexOf('#') + 1)
 const drawnRows = () => [...document.querySelectorAll<HTMLButtonElement>('button.item[data-key]')]
 /** Whether the middle of it can be seen, under what stays at the top of the panel. */
 const isInView = (element: Element) => {
-  const over = listViewTop()
+  // what stands over the list may have a scroll of its own
+  const standing = element.closest('.standing')?.getBoundingClientRect()
+  const from = standing?.top ?? listViewTop()
   const { top, bottom } = element.getBoundingClientRect()
   const middle = (top + bottom) / 2
-  return middle >= over && middle <= globalThis.innerHeight
+  return middle >= from && middle <= (standing?.bottom ?? globalThis.innerHeight)
 }
 /** Where the keyboard goes in the list: its first row, else the list itself. */
 const listStart = () =>
@@ -477,8 +475,10 @@ export function App() {
     globalThis.addEventListener('resize', measure)
     return () => globalThis.removeEventListener('resize', measure)
   }, [])
+  /** The open item stands at the right, apart from its row. */
+  const wide = room === 'wide'
   const holdCards = useSteadyCards(asked, room)
-  const atHand = useAtHand()
+  const atHand = useAtHand('li, .open-item .stallbar')
   // first: a press it keeps is none for the others
   const onePress = useOnePress(UNDO_MS)
   const { setsAside, foldsMerged } = useAimedPresses()
@@ -597,6 +597,13 @@ export function App() {
   /** The item whose card is open, in a thread or in the list. */
   const openItem = board?.items.find((item) => itemKey(item) === place.chosen) ?? null
   const openKey = openItem && itemKey(openItem)
+  /** The open item as it was last read: one that closes at the right stays there to read, until another one is opened. */
+  const lastOpen = useRef<BotItem | null>(null)
+  if (openItem) lastOpen.current = openItem
+  const gone =
+    wide && !openItem && lastOpen.current && itemKey(lastOpen.current) === place.chosen ? lastOpen.current : null
+  /** Its bot was read since the worker started: until then items may be missing. */
+  const isBotRead = (bot: string) => board?.readAt?.[bot] !== undefined && !board.reading?.includes(bot)
   const isOpen = (item: BotItem) => itemKey(item) === openKey
   const listItem = openKey !== null && !threadOf(openKey) ? openItem : null
   const fold = (key: ItemKey) => setPlace((all) => folded(all, key))
@@ -604,10 +611,9 @@ export function App() {
   // never read since the worker started, whose items may be missing until then
   useEffect(() => {
     const key = place.chosen
-    if (key === null || !board || !placeRead || openItem) return
-    const bot = key.slice(0, key.lastIndexOf('#'))
-    if (board.readAt?.[bot] !== undefined && !board.reading?.includes(bot)) fold(key)
-  }, [board, placeRead, place.chosen])
+    if (key === null || !board || !placeRead || openItem || gone) return
+    if (isBotRead(key.slice(0, key.lastIndexOf('#')))) fold(key)
+  }, [board, placeRead, place.chosen, gone])
   /** Where the items answered in the list stood then: their rows stay there until the panel has said it was sent. */
   const spots = useRef(new Map<ItemKey, Spot>())
   const spotOf = (item: BotItem): Spot => ({ kind: groupOf(item, board!, Date.now()), at: item.activityAt })
@@ -625,7 +631,10 @@ export function App() {
   const keptItem = keptSpot && board?.items.find((item) => itemKey(item) === keptKey)
   rowHeld.current =
     !!keptItem && (keptSpot.at !== keptItem.activityAt || keptSpot.kind !== groupOf(keptItem, live!, now))
-  const listed = live && listOf(live, place.filter, now, listItem && { key: itemKey(listItem), spot: place.spot }, held)
+  // apart from its row, the open item stays whatever the filter hides
+  if (wide && listItem && place.spot && !held.has(openKey!)) held.set(openKey!, place.spot)
+  const openIn = wide ? null : listItem && { key: itemKey(listItem), spot: place.spot }
+  const listed = live && listOf(live, place.filter, now, openIn, held)
   drawnSpots.current = new Map(
     listed?.groups.flatMap(({ kind, items }) =>
       items.map((item) => {
@@ -636,7 +645,14 @@ export function App() {
     )
   )
   const [details, setDetails] = useState<Record<ItemKey, DetailState>>({})
-  const [openNote, setOpenNote] = useState<{ key: ItemKey; text: string } | null>(null)
+  const lastState = useRef<DetailState | undefined>(undefined)
+  if (openKey !== null) lastState.current = details[openKey] ?? lastState.current
+  const scrolled = useRef(new Map<ItemKey, number>())
+  /** Which question boxes of each item at the right were folded as it left: only Undo brings them back so. */
+  const boxFolds = useRef<BoxFolds>(new Map())
+  if (!wide) boxFolds.current.clear()
+  /** Why the open item was not set aside, and the question that was for: with another one it is over. */
+  const [openNote, setOpenNote] = useState<{ key: ItemKey; about: string | null; text: string } | null>(null)
   /** That a chat could not be opened, and the question its item asked then: with another one it is over. */
   const [chatNote, setChatNote] = useState<{ key: ItemKey; about: string | null; text: string } | null>(null)
 
@@ -847,11 +863,9 @@ export function App() {
     const folds = foldsOnAnswer(openKey, key)
     before.current.set(key, {
       // what is picked and typed to several questions stays on the card as they are sent, and goes on there
-      ...(folds && asksNow(item).length < 2 ? { draft: drafts[key] ?? null } : {}),
+      ...(isOpen(item) && asksNow(item).length < 2 ? { draft: drafts[key] ?? null } : {}),
       quick: quick[key],
-      card: folds
-        ? { spot: place.spot, details: place.details, file: isOpenHere ? file : null, at: keyboardIn(item) }
-        : null
+      card: folds ? { spot: place.spot, details: place.details, at: keyboardIn(item) } : null
     })
     onlyOnce(folds ? item : undefined)
     setAnswering((list) => [...list, key])
@@ -867,7 +881,8 @@ export function App() {
     if (folds) {
       fold(key)
       // a row is not its Undo: the key that answered may be pressed once more
-      focusSoon(() => intoView(rowButton(item)), keyboard.afterPress(), 0)
+      // apart from it the list stays where it was scrolled: the header has the Undo of a row out of sight
+      focusSoon(() => (wide ? rowButton(item) : intoView(rowButton(item))), keyboard.afterPress(), 0)
     }
     return true
   }
@@ -881,7 +896,7 @@ export function App() {
       {
         draft?: Draft | null
         quick: Leaving | undefined
-        card: (Pick<Place, 'spot' | 'details'> & { file: OpenedFile | null; at: InCard | null }) | null
+        card: (Pick<Place, 'spot' | 'details'> & { at: InCard | null }) | null
       }
     >()
   )
@@ -950,9 +965,8 @@ export function App() {
     // an unfolded card puts the keyboard back on the question itself
     if (isOpen(item)) return
     if (was?.card) {
-      const { spot, details: open, file: beside, at } = was.card
+      const { spot, details: open, at } = was.card
       setPlace((all) => ({ ...opened(all, key, spot), details: open }))
-      if (beside) setFile(beside)
       return void focusSoon(() => intoView(at && findIn(item, at)) ?? rowButton(item), keyboard.afterPress(), 0)
     }
     const thread = threadOf(key)
@@ -1032,7 +1046,13 @@ export function App() {
       if (from) keyboard.expect(from)
       return fold(key)
     }
+    return showItem(item)
+  }
+  /** Opens the item, in the place of the one open. */
+  async function showItem(item: BotItem): Promise<void> {
+    const key = itemKey(item)
     delete readFor.current[key]
+    boxFolds.current.delete(key)
     pressed.current = key
     const spot = threadOf(key) ? null : (held.get(key) ?? spotOf(item))
     setPlace((all) => opened(all, key, spot))
@@ -1042,6 +1062,28 @@ export function App() {
     setChatNote(null)
     const state = details[key]
     if (state?.status !== 'ready' || state.unread !== undefined) await readDetail(item)
+  }
+  /** A press on its row: apart from that, an open item stays, and Enter or Space goes into it. */
+  function pressRow(item: BotItem, { detail }: Pick<MouseEvent, 'detail'>): void {
+    if (!wide) return void toggleItem(item)
+    if (isOpen(item)) sawCard(item)
+    else void showItem(item)
+    if (detail === 0) goInto()
+  }
+  /** The keyboard goes back to the row of the open item. */
+  const leaveItem = () => ((openItem && rowButton(openItem)) ?? listStart())?.focus()
+  const goInto = () => void focusSoon(detailsBody, keyboard.afterPress(), 0)
+  /** Where the keyboard goes as a button of the item is gone. */
+  const homeOf = (item: BotItem) => (wide && isOpen(item) ? detailsBody() : rowButton(item))
+  const resting = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  /** Shows the item of a row that the keyboard came to, once it rests there: those it only passes are not opened. */
+  const showOnceAtRest = (row: HTMLElement) => {
+    clearTimeout(resting.current)
+    resting.current = setTimeout(() => {
+      const { board: current, openKey: shown, show } = latest.current
+      const item = current?.items.find((one) => itemKey(one) === row.dataset.key)
+      if (item && itemKey(item) !== shown && document.activeElement === row) void show(item)
+    }, REST_MS)
   }
   /** The card opened by a press, until what it asks is on screen. */
   const pressed = useRef<ItemKey | null>(null)
@@ -1106,9 +1148,12 @@ export function App() {
         bot: item.bot,
         server: item.server
       })
-      const { details: shown, drafts: kept } = latest.current
+      const { details: shown, drafts: kept, openKey: openNow, wide: isApart } = latest.current
       const was = shown[key]
+      // at the right a question is never changed for another one before the eyes of who reads it: they ask for the new one
+      const isRead = isApart && openNow === key && pressed.current !== key
       const isIn = (question: string) =>
+        isRead ||
         isInField(answerField(question, item)) ||
         (kept[key]?.notes ?? []).some((note) => note.question.text === question && isInField(noteField(note.id)))
       const staying = was?.status === 'ready' ? stayingOn(kept[key], was.detail, detail, isIn, Date.now()) : null
@@ -1180,7 +1225,7 @@ export function App() {
       if (!answer.sent) return refused(answer.reason ?? t().stall.notNudged)
       tell(key, t().told.nudged(cut(item.title), bot))
       // its button goes
-      if (onButton) focusSoon(() => rowButton(item), mayMove)
+      if (onButton) focusSoon(() => homeOf(item), mayMove)
     } catch (failure) {
       refused(failure instanceof Error ? failure.message : String(failure))
     } finally {
@@ -1223,6 +1268,8 @@ export function App() {
   // the merges under way, by item and pull request, each with its item: a second press before the card redraws sends
   // nothing, and neither does a reply
   const mergingNow = useRef(new Map<string, ItemKey>())
+  /** The open items a merge has answered, until the board is read again. */
+  const [mergeAnswers, setMergeAnswers] = useState<Record<ItemKey, boolean>>({})
   /** A press asks to confirm; only the confirm merges, and the card then says how it went. */
   async function mergeStep(item: BotItem, pr: MergeablePr, step: MergeStep): Promise<void> {
     const key = `${itemKey(item)} ${prKey(pr)}`
@@ -1255,10 +1302,13 @@ export function App() {
       goOnLater(item)
       changeDraft(item, (draft) => (draft ? afterMerge(draft, Date.now()) : null))
       if (latest.current.openKey !== itemKey(item)) return
+      const isAnswer = (is: boolean) => setMergeAnswers((all) => ({ ...all, [itemKey(item)]: is }))
+      // opened again at the right, it takes no other answer until the board shows this one
+      if (latest.current.wide) isAnswer(true)
       const isDrawn = foldsMerged()
       fold(itemKey(item))
       isDrawn()
-      void refresh()
+      void refresh().finally(() => isAnswer(false))
     } finally {
       mergingNow.current.delete(key)
     }
@@ -1278,7 +1328,7 @@ export function App() {
       (onCard?.replaced || (state?.status === 'ready' && state.unread !== undefined))
     ) {
       // the question of now is not on the card: set aside, it would not have been seen
-      setOpenNote({ key, text: t().notSnoozedAsksElse(item.bot) })
+      setOpenNote({ key, about: item.questionId, text: t().notSnoozedAsksElse(item.bot) })
       return readDetail(item)
     }
     // from its row it was not opened: a new question is still new when it comes back
@@ -1300,7 +1350,7 @@ export function App() {
       })
     } catch (failure) {
       const why = failure instanceof Error ? failure.message : String(failure)
-      if (latest.current.openKey === key) setOpenNote({ key, text: why })
+      if (latest.current.openKey === key) setOpenNote({ key, about: asked, text: why })
       // folded, nothing else would say it
       else tell(key, (until === null ? t().told.notAwake : t().told.notSnoozed)(cut(item.title), why))
     } finally {
@@ -1332,8 +1382,10 @@ export function App() {
   /** Whether a thread holds the item: one that closed in the meantime can't be pinned or added. */
   const isPinned = (next: Board | null, item: BotItem) =>
     next?.threads.some((thread) => thread.items.some((one) => itemKey(one) === itemKey(item))) ?? false
+  /** What was pinned or taken out moves, and folds; not apart from its row, where it stays as it was. */
+  const foldMoved = (key: ItemKey) => void (wide || fold(key))
   /** Folds whichever item of the thread is open: once it is not pinned any more, none opens in the list. */
-  const foldAll = (thread: ThreadView) => thread.entries.forEach((one) => fold(itemKey(one)))
+  const foldAll = (thread: ThreadView) => thread.entries.forEach((one) => foldMoved(itemKey(one)))
   async function pinItem(item: BotItem, replace?: string): Promise<void> {
     const mayMove = keyboard.afterPress()
     const { bot, number } = item
@@ -1345,11 +1397,11 @@ export function App() {
     isAside?.()
     if (!isPinned(changed, item)) return
     say(t().focus.pinned(named(item)))
-    fold(itemKey(item))
+    foldMoved(itemKey(item))
     if (replaced) foldAll(replaced)
     setTimeout(() => {
       if (!mayMove()) return
-      rowButton(item)?.focus()
+      homeOf(item)?.focus()
       rowButton(item)?.closest('.thread')?.scrollIntoView({ block: 'nearest' })
     }, 100)
   }
@@ -1360,7 +1412,8 @@ export function App() {
     const { bot, number } = item
     if (!isPinned(await changeThread({ do: 'add', thread: thread.id, bot, number }), item)) return
     say(t().focus.added(named(item), thread.name))
-    fold(itemKey(item))
+    foldMoved(itemKey(item))
+    if (wide && isOpen(item)) return void focusSoon(() => homeOf(item), mayMove)
     focusSoon(() => (fromCard ? inCard(thread.id, '.item') : (rows[at + 1] ?? listStart())), mayMove)
   }
   async function unpin(thread: ThreadView): Promise<void> {
@@ -1371,13 +1424,17 @@ export function App() {
     // a thread of one item that has no name of its own is that item
     const alone = thread.entries.length === 1 && first?.title === thread.name
     if (!thread.done) say(t().focus.backInList(alone ? named(first) : thread.name))
-    focusSoon(() => document.querySelector<HTMLElement>('.thread .item') ?? listStart(), mayMove)
+    const isHere = wide && thread.entries.some((one) => itemKey(one) === openKey)
+    focusSoon(
+      () => (isHere ? detailsBody() : (document.querySelector<HTMLElement>('.thread .item') ?? listStart())),
+      mayMove
+    )
   }
   async function takeOut(thread: ThreadView, { bot, number, title, item }: ThreadEntry): Promise<void> {
     const mayMove = keyboard.afterPress()
     if (!(await changeThread({ do: 'take_out', thread: thread.id, bot, number }))) return
     if (item) say(t().focus.backInList(named({ number, title })))
-    fold(itemKey({ bot, number }))
+    foldMoved(itemKey({ bot, number }))
     focusSoon(() => inCard(thread.id, '.edit') ?? listStart(), mayMove)
   }
   async function leaveOut(thread: ThreadView, { bot, number }: BotItem): Promise<void> {
@@ -1417,8 +1474,6 @@ export function App() {
     const last = answering.filter((key) => leaving.includes(key)).at(-1)
     return itemOnCard(view, (item) => itemKey(item) === last, openKey)
   }
-  /** The details of the open item stand beside its card, not in it. */
-  const wide = room === 'wide'
   // a file open beside its card, or over the panel where there is no room for that, and what had the keyboard as it
   // was opened. It goes with its card, and with the question that had it: it stays through one that still has it, and
   // shows what is attached anew under its name. One that is marked, or has notes on it, stays as it is, for the
@@ -1447,10 +1502,10 @@ export function App() {
     else if (file && file.room !== room) setFile({ ...file, room })
   }, [file, !fileNow, wide, isOpenHere, isCardGone, room])
   /**
-   * What the column beside the cards is about: the open item, or one that closed while a page of it is marked. Without
+   * What the right side is about: the open item, or one that closed while it was open. Without
    * room for it, it holds only the file that is open over the panel, which is the same one as the panel gets wider.
    */
-  const sideItem = wide ? (openItem ?? (isCardGone ? file!.item : null)) : fileNow && file!.item
+  const sideItem = wide ? (openItem ?? gone ?? (isCardGone ? file!.item : null)) : fileNow && file!.item
   const sideKey = sideItem && itemKey(sideItem)
   function openFile(item: BotItem, one: QuestionFile, question: Note['question'] | null): void {
     const from = document.activeElement as HTMLElement | null
@@ -1478,11 +1533,11 @@ export function App() {
     const from = file?.from
     setFile(null)
     // drawn again first: the details, where its button may be, are hidden behind it
-    focusSoon(() => (from?.isConnected ? from : openItem && rowButton(openItem)), keyboard.afterPress(), 0)
+    focusSoon(() => (from?.isConnected ? from : openItem && homeOf(openItem)), keyboard.afterPress(), 0)
   }
   const detailsBody = () => document.querySelector<HTMLElement>('.ev-body')
-  /** Its own card is on screen, which says what becomes of an answer. */
-  const inSight = (item: BotItem) => tab === 'inbox' && isOpen(item)
+  /** Its own card is on screen, which says what becomes of an answer: at the right a file may stand in its place. */
+  const inSight = (item: BotItem) => tab === 'inbox' && isOpen(item) && !(wide && file)
   /** So is its row, folded or not, with an Undo of its own while an answer leaves. */
   const rowInSight = (item: BotItem) => {
     const thread = threadOf(itemKey(item))
@@ -1521,7 +1576,7 @@ export function App() {
     // with the head of its thread, which stands over it
     setTimeout(() => {
       const row = document.getElementById(rowId(item))
-      ;(row?.closest('.thread') ?? row)?.scrollIntoView({ block: 'start' })
+      ;(row?.closest('.thread') ?? row)?.scrollIntoView({ block: wide ? 'nearest' : 'start' })
     }, 100)
   }, [focus, board, placeRead])
 
@@ -1541,8 +1596,9 @@ export function App() {
 
   // the keyboard walks the rows on screen, top to bottom; a row's own keys act on the one the keyboard is on
   const [keysShown, setKeysShown] = useState(false)
-  const latest = useRef({ board, openKey, details, drafts, notesLeft: notes.left })
-  latest.current = { board, openKey, details, drafts, notesLeft: notes.left }
+  const asDrawn = { board, openKey, details, drafts, notesLeft: notes.left, wide, show: showItem }
+  const latest = useRef(asDrawn)
+  latest.current = asDrawn
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement
@@ -1551,7 +1607,7 @@ export function App() {
       const { own, from } = keyRows(target)
       const at = from ? rows.indexOf(from) : -1
       const { board: current, openKey: shown } = latest.current
-      const item = own ? current?.items.find((one) => itemKey(one) === own.dataset.key) : undefined
+      const item = own === null ? undefined : current?.items.find((one) => itemKey(one) === own)
       const move = (step: number) => {
         const next =
           keyboard.beside(step) ??
@@ -1559,16 +1615,20 @@ export function App() {
         if (!next) return
         next.focus()
         next.scrollIntoView({ block: 'nearest' })
+        if (wide) showOnceAtRest(next)
       }
       const key = event.key.length === 1 ? event.key.toLowerCase() : event.key
-      // arrows scroll the panel as usual until a card has the focus, and the details always; J and K start from the top
-      const onRow = at >= 0 || (keyboard.hasPlace() && !detailsBody()?.contains(target))
+      // arrows scroll the panel as usual until a card has the focus, and the right side always; J and K start from the top
+      const isAtRight = !!target.closest('.side')
+      const onRow = !isAtRight && (at >= 0 || keyboard.hasPlace())
       if (key === 'j' || (key === 'ArrowDown' && onRow)) move(1)
       else if (key === 'k' || (key === 'ArrowUp' && onRow)) move(-1)
       else if (key === '?') setKeysShown((shown) => !shown)
       else if (key === 'Escape' && keysShown) setKeysShown(false)
       else if (!item) return
+      else if (key === 'ArrowRight' && wide && !isAtRight) pressRow(item, { detail: 0 })
       else if (key === 'ArrowRight' && itemKey(item) !== shown) void toggleItem(item)
+      else if (key === 'ArrowLeft' && isAtRight) leaveItem()
       else if ((key === 'ArrowLeft' || key === 'Escape') && itemKey(item) === shown) void toggleItem(item)
       else if (key === 'r' && !isSnoozed(item, Date.now()) && (waitsForYou(item) || readyRefs(item).length))
         void snooze(item, snoozeChoices(Date.now())[0]!.until)
@@ -1599,8 +1659,10 @@ export function App() {
    */
   const handOnThreads = (): boolean => {
     const on = document.activeElement as HTMLElement | null
-    const inThreads = !!on?.closest('.threads') && (isTypedIn(on) || keyboard.keptRow() !== null)
-    return pointerOn.current || pressing.current || inThreads
+    const typed = !!on?.closest('.threads') && isTypedIn(on)
+    // the open item at the right has the keyboard for its row
+    const keyed = keyboard.keptRow() as ItemKey | null
+    return pointerOn.current || pressing.current || typed || (keyed !== null && !!threadOf(keyed))
   }
   /** The threads may take their places again: a hand went. */
   const letGo = () => tick((count) => count + 1)
@@ -1618,7 +1680,7 @@ export function App() {
             const thread = document.querySelector<HTMLElement>(`.thread[data-thread="${view.id}"]`)
             if (!fresh || !thread) return []
             // in the open thread its line is among the items, and the head over the card says the question too
-            const own = thread.querySelector<HTMLElement>(`[data-entry="${CSS.escape(itemKey(fresh))}"]`)
+            const own = wide ? null : thread.querySelector<HTMLElement>(`[data-entry="${CSS.escape(itemKey(fresh))}"]`)
             const says = own ? [own, thread.querySelector('.thread-head')] : [thread]
             return says.some((one) => one && isInView(one)) ? [] : [{ fresh, row: own ?? thread }]
           })
@@ -1709,7 +1771,7 @@ export function App() {
   /** Folded by an answer it says that this one leaves until it has; what else waits in the thread comes back after. */
   const labelOfThread = (view: ThreadView) => {
     const item = shownIn(view)
-    return threadLabel(view, heldOf, now, item && !isOpen(item) && heldOf(item).leaving ? item : null)
+    return threadLabel(view, heldOf, now, item && (wide || !isOpen(item)) && heldOf(item).leaving ? item : null)
   }
   /** The button that nudges the item's bot from a row, while that is the person's to do. */
   const nudgeButton = (item: BotItem) =>
@@ -1725,11 +1787,8 @@ export function App() {
           onPictures: () => {
             setFile(null)
             // hidden behind the file, they can't be scrolled
-            setTimeout(() => {
-              if (detailsBody()) detailsBody()!.scrollTop = 0
-            })
+            setTimeout(() => document.querySelector('.side .ev-pictures')?.scrollIntoView({ block: 'nearest' }))
           },
-          onGo: () => (document.querySelector<HTMLElement>('.open-file') ?? detailsBody())?.focus(),
           onQuestion: (index) => {
             setFile(null)
             setTimeout(() => {
@@ -1763,11 +1822,62 @@ export function App() {
           onUnpin=${view.done ? atHand(() => void unpin(view)) : () => void unpin(view)}
         />`
       : null
+  /** The items of a thread of several, for the card of the one that is open. */
+  const itemsIn = (view: ThreadView, item: BotItem) =>
+    editing?.thread !== view.id && view.entries.length > 1
+      ? html`<${ItemList}
+          view=${view}
+          now=${now}
+          colors=${board.colors}
+          onOpenItem=${setFocus}
+          here=${itemKey(item)}
+          labelOf=${labelOf}
+          nudgeOf=${nudgeButton}
+          older=${olderIn.includes(view.id)}
+          onOlder=${() =>
+            setOlderIn((all) => (all.includes(view.id) ? all.filter((id) => id !== view.id) : [...all, view.id]))}
+        />`
+      : null
+  /** What the bots of the thread opened since. */
+  const straysOf = (view: ThreadView) => ({
+    strays: view.strays,
+    labelOf,
+    onOpenItem: setFocus,
+    onAdd: (one: BotItem) => void addItem(one, view, true),
+    onLeaveOut: (one: BotItem) => void leaveOut(view, one)
+  })
+  /** The open item at the right: what its card is drawn with, and the thread it is in. */
+  const atRight = (item: BotItem) => {
+    const view = threadOf(itemKey(item))
+    const items = view && itemsIn(view, item)
+    const isGone = item !== openItem
+    const state = isGone ? lastState.current : details[itemKey(item)]
+    return {
+      card: html`<${OpenCard}
+        ...${cardProps(item, live!, actions)}
+        detail=${state}
+        closed=${isGone}
+        foot=${view || isGone ? null : actions.acts(item, null, true)}
+      />`,
+      closed: isGone && isBotRead(item.bot),
+      state: isGone ? state : besideOf(itemKey(item)),
+      label: labelOf(item),
+      thread: view
+        ? {
+            id: view.id,
+            name: view.name === item.title ? null : view.name,
+            act: threadActs(view),
+            form: editForm(view),
+            items: items || view.strays.length ? html`<${Strays} ...${straysOf(view)} />${items}` : null
+          }
+        : null
+    }
+  }
   /** A thread's line or card, about the item open in it, else the one that matters most. */
   const cardOf = (view: ThreadView) => {
     const item = shownIn(view)
     const inEdit = editing?.thread === view.id
-    const parts = item && isOpen(item) && inParts(view, item)
+    const parts = !wide && item && isOpen(item) && inParts(view, item)
     return html`<${ThreadCard}
       key=${view.id}
       view=${view}
@@ -1787,30 +1897,13 @@ export function App() {
             />`
           : null
       }
-      list=${
-        parts && !inEdit && view.entries.length > 1
-          ? html`<${ItemList}
-              view=${view}
-              now=${now}
-              colors=${board.colors}
-              onOpenItem=${setFocus}
-              here=${itemKey(item)}
-              labelOf=${labelOf}
-              nudgeOf=${nudgeButton}
-              older=${olderIn.includes(view.id)}
-              onOlder=${() =>
-                setOlderIn((all) => (all.includes(view.id) ? all.filter((id) => id !== view.id) : [...all, view.id]))}
-            />`
-          : null
-      }
-      open=${item !== null && isOpen(item)}
+      list=${parts ? itemsIn(view, item) : null}
+      open=${!wide && item !== null && isOpen(item)}
       editing=${inEdit}
       edit=${item ? null : editForm(view)}
       onEdit=${() => editThread(view)}
-      onOpenItem=${setFocus}
       onUnpin=${view.done ? atHand(() => void unpin(view)) : () => void unpin(view)}
-      onAdd=${(one: BotItem) => void addItem(one, view, true)}
-      onLeaveOut=${(one: BotItem) => void leaveOut(view, one)}
+      ...${straysOf(view)}
     />`
   }
   const editThread = (view: ThreadView) => {
@@ -1845,6 +1938,7 @@ export function App() {
       return spot && `${spot.kind} ${spot.at}`
     },
     isOpen,
+    apart: wide,
     atHand,
     labelOf,
     labelOfThread,
@@ -1856,7 +1950,12 @@ export function App() {
     },
     evidence: evidenceHere,
     details,
-    openNote,
+    openNote: (item) => {
+      if (openNote?.key !== itemKey(item)) return null
+      const state = details[itemKey(item)]
+      const shown = state?.status === 'ready' ? asksOn(drafts[itemKey(item)], state.detail).question : item.questionId
+      return [shown, item.questionId].includes(openNote.about) ? openNote.text : null
+    },
     chatNote: (item) => (chatNote?.key === itemKey(item) && chatNote.about === item.questionId ? chatNote.text : null),
     foldsOpen,
     fresh: isFresh,
@@ -1868,7 +1967,8 @@ export function App() {
     onUndo: undoQuick,
     // the page is held by what is drawn with the whole panel (steady.ts)
     onFold: () => tick((count) => count + 1),
-    onToggle: toggleItem,
+    boxFolds: wide ? boxFolds.current : undefined,
+    onToggle: pressRow,
     onOpenChat: openChat,
     onSnooze: snooze,
     nudge: nudgeOf,
@@ -1880,9 +1980,10 @@ export function App() {
           asks.includes(item.questionId) ||
           !(typeof state === 'object' && 'merged' in state)
       ),
+    isMergeAnswer: (item: BotItem) => mergeAnswers[itemKey(item)] === true,
     onMerge: (item: BotItem, pr: MergeablePr, step: MergeStep) => void mergeStep(item, pr, step),
     notes: (item: BotItem) => notes.here(item),
-    acts: (item: BotItem, thread: ThreadView | null) => {
+    acts: (item: BotItem, thread: ThreadView | null, isAtRight = false) => {
       const state = quick[itemKey(item)]?.state
       if (!isOpen(item) && isLeaving(item))
         return html`<button
@@ -1900,6 +2001,8 @@ export function App() {
           aria-label=${state === 'sent' ? strings.sentShort(item.bot) : strings.sendingNow}
           >${state === 'sent' ? html`<${Icon} name="check" size=${12} />${strings.sentHere}` : '…'}</span
         >`
+      // beside the item at the right, a row only opens it
+      if (wide && !isAtRight) return null
       if (thread && !isOpen(item)) return nudgeButton(item)
       if (thread) return inParts(thread, item) ? null : html`${threadActs(thread)}${editForm(thread)}`
       const kind = choosing?.key === itemKey(item) ? choosing.kind : null
@@ -1909,7 +2012,7 @@ export function App() {
       }
       const cancel = () => {
         setChoosing(null)
-        focusSoon(() => rowButton(item))
+        focusSoon(() => homeOf(item))
       }
       const pick = (id: string) =>
         void (kind === 'pin'
@@ -1972,9 +2075,9 @@ export function App() {
   const filtered = isOn(filter)
   const freshHidden = listed.hidden.filter(isFresh).length
   const filterBy = (next: Filter) => {
-    // the card open in the list goes with what the filter hides
+    // the card open in a row of the list goes with what the filter hides
     const stays = listOf(live!, next, now, null).groups.some(({ items }) => listItem && items.includes(listItem))
-    setPlace((all) => ({ ...(listItem && !stays ? folded(all, itemKey(listItem)) : all), filter: next }))
+    setPlace((all) => ({ ...(!wide && listItem && !stays ? folded(all, itemKey(listItem)) : all), filter: next }))
     // other rows are read from the first one, with what narrows them in view
     setTimeout(() => {
       const shown = document.querySelector<HTMLElement>('.items-list')
@@ -1986,12 +2089,18 @@ export function App() {
     filterBy(NO_FILTER)
     focusSoon(() => document.querySelector<HTMLElement>('.items-list .chip'))
   }
-  /** What was just done, less what an open card says itself, with the Undo of an answer whose row is not in sight. */
+  /**
+   * What was just done, less what an open card says itself, with the Undo of an answer: in a wide panel always, where
+   * its row may be scrolled out of sight, else where that is not drawn.
+   */
   const toldNow = told.flatMap(({ id, text, undo, onCard }) => {
     const item = live!.items.find((one) => itemKey(one) === id)
     const state = item && quickOf(item)
     if (item && ((state && state !== 'sent') || onCard) && inSight(item)) return []
-    const reply = item && state === 'pending' && !rowInSight(item) ? repliesOf(quick[id as ItemKey]!.answers) : null
+    const reply =
+      item && state === 'pending' && (wide || isOpen(item) || !rowInSight(item))
+        ? repliesOf(quick[id as ItemKey]!.answers)
+        : null
     const takeBack = item && reply !== null ? { label: strings.undoLabel(reply), act: () => undoQuick(item) } : undo
     return [{ id, number: id ? Number(numberIn(id)) : null, text, undo: takeBack ?? null }]
   })
@@ -2054,6 +2163,28 @@ export function App() {
     fresh=${freshHidden}
     onClear=${clearFilter}
   />`
+  /** What is over the list: at a side of its own it stands still, and only the list is scrolled. */
+  const standing = html`<${ClosedNotes} items=${notes.ofClosed()} /> ${
+      !pinned && board.items.length
+        ? html`<p class="focus-hint"><${Icon} name="pin" size=${12} /><span>${t().focus.hint}</span></p>`
+        : null
+    }
+    ${
+      pinned
+        ? html`<section class="pinned" aria-label=${t().turn.pinned}>
+            <ul
+              class="threads"
+              onPointerEnter=${() => void (pointerOn.current = true)}
+              onPointerLeave=${() => {
+                pointerOn.current = false
+                letGo()
+              }}
+            >
+              ${inOrder.map(cardOf)}
+            </ul>
+          </section>`
+        : null
+    }`
   return html`<main class=${tab === 'inbox' && wide ? 'wide' : ''} style=${`--number: ${digits}ch`}>
     <div class="header">
       <${ViewSwitch}
@@ -2136,29 +2267,10 @@ export function App() {
             onOpenItem=${showInInbox}
           />`
         : html`<div class="turns">
-            <div class="left-side"><div class="left">
-              <${ClosedNotes} items=${notes.ofClosed()} />
-          ${
-            !pinned && board.items.length
-              ? html`<p class="focus-hint"><${Icon} name="pin" size=${12} /><span>${t().focus.hint}</span></p>`
-              : null
-          }
-            ${
-              pinned
-                ? html`<section class="pinned" aria-label=${t().turn.pinned}>
-                    <ul
-                      class="threads"
-                      onPointerEnter=${() => void (pointerOn.current = true)}
-                      onPointerLeave=${() => {
-                        pointerOn.current = false
-                        letGo()
-                      }}
-                    >
-                      ${inOrder.map(cardOf)}
-                    </ul>
-                  </section>`
-                : null
-            }
+            <div class="left-pane">
+              ${wide ? html`<div class="standing">${standing}</div>` : null}
+              <div class="left-side"><div class="left">
+                ${wide ? null : standing}
               <${ItemsList}
                 listed=${listed}
                 filter=${filter}
@@ -2171,17 +2283,19 @@ export function App() {
                 </ul>
                 ${listed.all || filtered ? null : html`<p class="empty">${nothing}</p>`}
               </${ItemsList}>
-            </div></div>
+              </div></div>
+            </div>
             ${
               wide || sideItem
                 ? html`<div class=${wide ? 'side' : 'side over'}>
                     ${
                       sideItem
-                        ? html`<${DetailsBeside}
+                        ? html`<${ItemAtRight}
+                            ...${wide ? atRight(sideItem) : { label: labelOf(sideItem), closed: false, card: null, thread: null, state: besideOf(sideKey!) }}
                             opened=${`${sideKey} ${foldsOpen?.key === sideKey ? foldsOpen.seq : 0}`}
+                            scrolled=${scrolled.current}
                             item=${sideItem}
                             room=${roomNameOf(sideItem, board)}
-                            state=${besideOf(sideKey!)}
                             quality=${board.quality[sideKey!] ?? []}
                             folds=${foldsOpen?.key === sideKey ? foldsOpen.open : []}
                             file=${openedFile}
@@ -2193,10 +2307,10 @@ export function App() {
                             over=${!wide}
                             onFileClosed=${closeFile}
                             onLarge=${notes.here(sideItem).onLarge}
-                            onLeave=${() => rowButton(sideItem)?.focus()}
+                            onLeave=${leaveItem}
                             colors=${board.colors}
                           />`
-                        : html`<p class="muted side-none">${t().turn.detailsHere}</p>`
+                        : html`<p class="muted side-none">${t().turn.opensHere}</p>`
                     }
                   </div>`
                 : null

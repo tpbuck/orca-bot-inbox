@@ -3,6 +3,7 @@
 // never on to a reply, which the next key would send. After a press of the mouse it is beside the buttons, on the head of
 // their notes: the next Space is for the scroll, and must not send, or take back, what the mouse just did.
 import { useEffect, useLayoutEffect, useRef } from '../vendor/preact.mjs'
+import { openCard, openRow } from './keys'
 
 /** What a button there does, and around them the question of their notes. */
 const DOES = 'data-notes-do'
@@ -95,13 +96,11 @@ export function useNotesKeyboard(): void {
       (isBeside ? null : wanted.map(find).find(Boolean)) ??
       own[0] ??
       (isBeside ? had.over : null) ??
-      document.querySelector<HTMLElement>(
-        had.over
-          ? 'dialog .mark-toggle, .open-file .mark-toggle'
-          : had.closed
-            ? '.closed-notes-head'
-            : 'li.expanded button.item'
-      )
+      (had.over || had.closed
+        ? document.querySelector<HTMLElement>(
+            had.over ? 'dialog .mark-toggle, .open-file .mark-toggle' : '.closed-notes-head'
+          )
+        : (openCard()?.querySelector<HTMLElement>('.ev-body') ?? openRow()))
     next?.focus({ preventScroll: true })
   })
 }

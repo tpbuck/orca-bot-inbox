@@ -3,7 +3,7 @@
 import { assert, test } from 'orca/testing'
 import { MountedNode } from './mounted'
 import { focused, on as onItem, but, five, working } from './on-rows'
-import { ask, BOT, inEnglish, NOW, panel, pin, TWO, type Panel } from './whole-panel'
+import { ask, BOT, cardOf, inEnglish, NOW, openRow, panel, pin, TWO, type Panel } from './whole-panel'
 
 type Change = Parameters<typeof panel>[2]
 
@@ -100,7 +100,7 @@ test(
   walked(
     1390,
     async (on) => {
-      for (const target of [row(on, 2), details(on), on.root.all('.own')[0]!])
+      for (const target of [row(on, 5), details(on), on.root.all('.own')[0]!])
         for (const key of ['PageDown', 'End', ' ']) assert.ok(!(await takes(on, key, target)), key)
       assert.deepEqual([side(on).scrollTop, details(on).scrollTop], [0, 0])
     },
@@ -123,6 +123,26 @@ test(
   )
 )
 
+test(
+  'an item opens where it was left, another one at its top, wherever the head over it ends',
+  walked(
+    1390,
+    async (on) => {
+      const open = async (number: number) => {
+        await on.pressAt(row(on, number))
+        await on.settle()
+      }
+      details(on).scrollTop = 300
+      details(on).send('scroll')
+      await open(5)
+      assert.equal(details(on).scrollTop, 0)
+      await open(1)
+      assert.equal(details(on).scrollTop, 300)
+    },
+    1
+  )
+)
+
 for (const width of [380, 999])
   test(
     `the page scrolls by itself, as before, at ${width} px`,
@@ -136,19 +156,32 @@ for (const width of [380, 999])
 test(
   'what the wheel brought under the pointer on the left side takes a press, and what a scroll elsewhere brought does not',
   walked(1390, async (on) => {
-    const opened = () => on.root.all('li.expanded').length
+    const opened = () => on.root.all('.open-item').length
     await on.rest(row(on, 5))
     Object.assign(document, { elementFromPoint: () => row(on, 6) })
-    void on.fire('document wheel', {})
+    void on.fire('document wheel', { target: row(on, 5) })
     await on.scrolls('scroll', on.root.all('.side')[0]!)
     await on.pressAt(row(on, 6), { slid: true })
     assert.equal(opened(), 0, 'the details scrolled: the row came there by itself')
     await on.rest(row(on, 5))
     Object.assign(document, { elementFromPoint: () => row(on, 6) })
-    void on.fire('document wheel', {})
+    void on.fire('document wheel', { target: row(on, 5) })
     await on.scrolls()
     await on.pressAt(row(on, 6), { slid: true })
     assert.equal(opened(), 1)
+  })
+)
+
+test(
+  'a pinned thread that the wheel brought there takes a press at once, where the threads scroll in their half',
+  walked(1390, async (on) => {
+    await on.rest(row(on, 1))
+    Object.assign(document, { elementFromPoint: () => row(on, 2) })
+    void on.fire('document wheel', { target: row(on, 1) })
+    await on.scrolls('scroll', on.root.all('.standing')[0]!)
+    await on.rest(row(on, 2))
+    await on.pressAt(row(on, 2), { slid: true })
+    assert.match(on.root.all('.open-item')[0]?.attributes['data-key'] ?? '', /#2$/)
   })
 )
 
@@ -225,17 +258,17 @@ test(
 )
 
 test(
-  'an open card at the end of a short list keeps its place: the room for that is under the left side, not under the page',
+  'what is read at the right keeps its place by room under it, not under the page or the list, until another item comes',
   inEnglish(() =>
     panel(
-      [ask(1), ask(2, { status: 'in_progress', question: null, questionId: null, quickReply: null })],
-      [pin(1), { do: 'add', thread: 't0-0', bot: BOT, number: 2 }],
+      [ask(1), ask(2)],
+      [],
       async (on) => {
-        const left = on.root.all('.left')[0]!
+        const left = on.root.all('.item-body')[0]!
         const room = () => parseFloat(left.style.paddingBottom || '0')
         const ends = () => 700 + room()
         let scrolled = 0
-        Object.defineProperties(side(on), {
+        Object.defineProperties(details(on), {
           clientHeight: { value: 1_000 },
           scrollHeight: { get: () => Math.max(1_000, ends()) },
           scrollTop: {
@@ -244,24 +277,25 @@ test(
           }
         })
         const at = (top: number) => ({ left: 0, top, width: 100, height: 10, right: 100, bottom: top + 10 })
-        side(on).getBoundingClientRect = () => at(50)
+        details(on).getBoundingClientRect = () => at(50)
         left.getBoundingClientRect = () => ({ ...at(50 - scrolled), bottom: 50 + ends() - scrolled })
-        const label = () => on.root.all('.thread-head .whose')[0]!.text
-        const short = label()
-        const top = () => 300 + (label() === short ? 0 : 46) - scrolled
-        on.root.all('li.expanded .detail')[0]!.getBoundingClientRect = () => at(top())
-        await on.change([ask(1), ask(2)])
-        assert.notEqual(label(), short)
+        // that it was closed is said over it
+        const isClosed = () => on.root.all('.closed-note').length > 0
+        const top = () => 300 + (isClosed() ? 46 : 0) - scrolled
+        on.root.all('.side .detail')[0]!.getBoundingClientRect = () => at(top())
+        await on.finish(1)
+        assert.ok(isClosed())
         assert.deepEqual([top(), room(), document.body?.style?.paddingBottom], [300, 346, undefined])
+        assert.equal(on.root.all('.left')[0]!.style.paddingBottom, undefined)
         scrolled = 0
-        await on.scrolls('scrollend')
+        await on.scrolls('scrollend', details(on))
         assert.equal(room(), 300, 'what of it is out of sight goes: the end of the list may be seen with the rest')
         await on.fire('document pointermove', { target: details(on), buttons: 0 })
         await on.settle(1_500)
-        assert.equal(room(), 300, 'the rest stays while the card is open')
-        on.root.all('li.expanded button.item')[0]!.press()
+        assert.equal(room(), 300, 'the rest stays while it is open')
+        row(on, 2).press()
         await on.settle(1_500)
-        assert.equal(room(), 0, 'and goes once it is folded')
+        assert.equal(on.root.all('.item-body')[0]!.style.paddingBottom, undefined, 'and goes with it')
       },
       {},
       {},
@@ -280,20 +314,20 @@ const SAID =
 type Box = { top: number; height: number }
 /**
  * The open card of item 1 with only those of its parts in sight, each where it says, less what was scrolled: under a
- * header of 60 px on a narrow panel, in a side 50 px down on a wide one. `stuck` are on screen however far it is scrolled.
+ * header of 60 px on a narrow panel, in the item at the right 50 px down on a wide one, where it is drawn anew. `stuck`
+ * are on screen however far it is scrolled.
  */
 const reading = (
   width: number,
   check: (
     on: Panel,
-    places: { put: (part: string, box: () => Box) => MountedNode; stuck: (part: string) => void }
+    places: { put: (part: string, box: () => Box) => () => MountedNode; stuck: (part: string) => void }
   ) => Promise<void>,
   world: Parameters<typeof panel>[5] = {}
 ) =>
   inEnglish(async () => {
     const measure = MountedNode.prototype.getBoundingClientRect
-    const boxes = new Map<MountedNode, () => Box>()
-    const held = new Set<MountedNode>()
+    const boxes: { one: () => MountedNode | undefined; box: () => Box; isHeld: boolean }[] = []
     MountedNode.prototype.getBoundingClientRect = function () {
       const at = (top: number, height: number) => ({
         left: 0,
@@ -304,15 +338,12 @@ const reading = (
         bottom: top + height
       })
       if (this.matches('.header')) return at(0, 60)
-      if (this.matches('.left-side')) return at(50, 800)
-      const box = boxes.get(this)?.()
-      if (!box) return at(-1_000_000, 10)
-      const by = held.has(this)
-        ? 0
-        : this.closest('.wide .left-side')
-          ? this.closest('.left-side')!.scrollTop
-          : page().scrollTop
-      return at(box.top - by, box.height)
+      if (this.matches('.left-side, .ev-body')) return at(50, 800)
+      const own = boxes.find(({ one }) => one() === this)
+      if (!own) return at(-1_000_000, 10)
+      const { top, height } = own.box()
+      const scroller = this.closest('.wide .left-side, .ev-body') ?? page()
+      return at(top - (own.isHeld ? 0 : scroller.scrollTop), height)
     }
     try {
       await panel(
@@ -320,13 +351,13 @@ const reading = (
         [],
         async (on) => {
           globalThis.innerHeight = 900
-          const put = (part: string, box: () => Box) => {
-            const found = on.root.all(`li.expanded ${part}`)[0]
-            assert.ok(found, `no ${part} in the card`)
-            boxes.set(found, box)
-            return found
+          const put = (part: string, box: () => Box, isHeld = false) => {
+            const one = () => cardOf(on)?.all(part)[0]
+            assert.ok(one(), `no ${part} in the card`)
+            boxes.push({ one, box, isHeld })
+            return () => one()!
           }
-          await check(on, { put, stuck: (part) => void held.add(put(part, () => ({ top: 700, height: 40 }))) })
+          await check(on, { put, stuck: (part) => void put(part, () => ({ top: 700, height: 40 }), true) })
         },
         {},
         {},
@@ -336,16 +367,23 @@ const reading = (
       MountedNode.prototype.getBoundingClientRect = measure
     }
   })
-const scrollerOf = (on: Panel) => (globalThis.innerWidth < 1_000 ? page() : side(on))
+const scrollerOf = (on: Panel) => (globalThis.innerWidth < 1_000 ? page() : details(on))
 const edgeOf = () => (globalThis.innerWidth < 1_000 ? 60 : 50)
 async function scrollTo(on: Panel, to: number): Promise<void> {
   scrollerOf(on).scrollTop = to
-  await on.scrolls('scrollend')
+  await on.scrolls('scrollend', globalThis.innerWidth < 1_000 ? undefined : details(on))
 }
 /** The same page at another width, the other scroll of which was never used. */
 async function crosses(on: Panel, to: number): Promise<number> {
   await on.widen(to)
   return scrollerOf(on).scrollTop
+}
+
+/** Where the body of the card stands at each width, and how far that is scrolled to have as much of it over the edge. */
+const inCard = () => ({ top: globalThis.innerWidth < 1_000 ? 400 : 100, height: 9_000 })
+const asFar = (from: number, to: number) => {
+  const over = (width: number) => (width < 1_000 ? 400 - 60 : 100 - 50)
+  return 1_700 - over(from) + over(to)
 }
 
 for (const [from, to] of WIDTHS) {
@@ -360,9 +398,9 @@ for (const [from, to] of WIDTHS) {
       reading(from, async (on, { put }) => {
         const shown = put(part, () => ({ top: 2_000, height: 20 }))
         await scrollTo(on, 1_700)
-        const was = shown.getBoundingClientRect().top - edgeOf()
+        const was = shown().getBoundingClientRect().top - edgeOf()
         await crosses(on, to)
-        assert.equal(shown.getBoundingClientRect().top - edgeOf(), was)
+        assert.equal(shown().getBoundingClientRect().top - edgeOf(), was)
       })
     )
 
@@ -378,20 +416,23 @@ for (const [from, to] of WIDTHS) {
     )
 
   test(
-    `a place that is not known is as far down as it was, never the top, as the panel goes from ${from} to ${to} px`,
-    reading(from, async (on) => {
+    `a place that is not known is as far down in the card as it was, never the top, as the panel goes from ${from} to ${to} px`,
+    reading(from, async (on, { put }) => {
+      put('.detail', inCard)
       await scrollTo(on, 1_700)
-      assert.equal(await crosses(on, to), 1_700)
+      assert.equal(await crosses(on, to), asFar(from, to))
     })
   )
 
   test(
     `so is one of which the words are gone, from ${from} to ${to} px`,
     reading(from, async (on, { put }) => {
+      put('.detail', inCard)
       const shown = put('.md li', () => ({ top: 2_000, height: 20 }))
+      // drawn anew it has other words
+      shown().childNodes.forEach((one) => Object.assign(one, { data: 'Roots' }))
       await scrollTo(on, 1_700)
-      Object.defineProperty(shown, 'isConnected', { value: false })
-      assert.equal(await crosses(on, to), 1_700)
+      assert.equal(await crosses(on, to), asFar(from, to))
     })
   )
 
@@ -409,10 +450,11 @@ for (const [from, to] of WIDTHS) {
     `the bar with what is to send is always in view, and no place is known by it, from ${from} to ${to} px`,
     reading(
       from,
-      async (on, { stuck }) => {
+      async (on, { put, stuck }) => {
+        put('.detail', inCard)
         stuck('.send-bar button')
         await scrollTo(on, 1_700)
-        assert.equal(await crosses(on, to), 1_700)
+        assert.equal(await crosses(on, to), asFar(from, to))
       },
       { details: () => ({ decisions: TWO }) }
     )
@@ -423,13 +465,13 @@ for (const [from, to] of WIDTHS) {
     reading(from, async (on, { put }) => {
       const shown = put('.md li', () => ({ top: 2_000, height: 20 }))
       await scrollTo(on, 1_700)
-      const was = shown.getBoundingClientRect().top - edgeOf()
+      const was = shown().getBoundingClientRect().top - edgeOf()
       const old = scrollerOf(on)
       Object.assign(globalThis, { innerWidth: to })
       old.scrollTop = 0
       await on.scrolls('scrollend', from < 1_000 ? (document as unknown as MountedNode) : side(on))
       await crosses(on, to)
-      assert.equal(shown.getBoundingClientRect().top - edgeOf(), was)
+      assert.equal(shown().getBoundingClientRect().top - edgeOf(), was)
     })
   )
 
@@ -437,11 +479,12 @@ for (const [from, to] of WIDTHS) {
     `the room added under everything at ${from} px goes at ${to} px, where something else scrolls`,
     reading(from, async (on, { put }) => {
       const left = on.root.all('.left')[0]!
+      const ofItem = () => on.root.all('.item-body')[0]
       const body = on.root.all('body')[0]!
       Object.assign(document, { body })
       const room = (one: MountedNode) => parseFloat(one.style.paddingBottom || '0')
-      const own = from < 1_000 ? body : left
-      for (const one of [page(), side(on)]) Object.assign(one, { clientHeight: 1_000, scrollHeight: 1_000 })
+      const own = from < 1_000 ? body : ofItem()!
+      for (const one of [page(), scrollerOf(on)]) Object.assign(one, { clientHeight: 1_000, scrollHeight: 1_000 })
       own.getBoundingClientRect = () => {
         const bottom = 700 + room(own) - scrollerOf(on).scrollTop
         return { left: 0, right: 100, width: 100, height: bottom, top: 0, bottom }
@@ -454,7 +497,7 @@ for (const [from, to] of WIDTHS) {
       assert.notEqual(rows(), before)
       assert.ok(room(own) > 0, 'there is room to take away')
       await on.widen(to)
-      assert.deepEqual([room(body), room(left)], [0, 0])
+      assert.deepEqual([room(body), room(left), ofItem() ? room(ofItem()!) : 0], [0, 0, 0])
     })
   )
 }
@@ -579,7 +622,7 @@ test(
     assert.deepEqual([side(on).scrollTop, await gone()], [760, 0])
     for (const key of ['1', 'j', 'r', '?']) await on.key(key, nothing(on))
     assert.ok(!on.asked.some(({ name }) => name === 'item.answer' || name === 'item.snooze'))
-    assert.equal(on.root.all('li.expanded').length, 1)
+    assert.equal(openRow(on), `${BOT}#1`)
   })
 )
 

@@ -7,6 +7,7 @@ import { working } from './on-rows'
 import {
   ask,
   BOT,
+  cardOf,
   four,
   inEnglish,
   isOff,
@@ -39,8 +40,8 @@ const PLAN = () => ({
 const A_MOMENT = 1_000
 
 const focused = () => document.activeElement as unknown as MountedNode
-const own = ({ root }: Panel) => root.all('li.expanded textarea.own')[0]!
-const useOwn = ({ root }: Panel) => root.all('li.expanded [data-aimed="own"]')[0]!
+const own = (here: Panel) => cardOf(here)!.all('textarea.own')[0]!
+const useOwn = (here: Panel) => cardOf(here)!.all('[data-aimed="own"]')[0]!
 const announced = ({ root }: Panel) => words(root, '.told .said')
 /** Enter on a button: the key, then the click without a count that a browser makes of it unless it was kept. */
 const enter = async (here: Panel, button = focused(), repeat = false) => {
@@ -94,7 +95,7 @@ const WAYS: [string, string, (here: Panel) => Promise<void>][] = [
   ]
 ]
 for (const [how, reply, give] of WAYS)
-  for (const width of [380, 1585])
+  for (const width of [380, 999, 1585])
     for (const pinned of [false, true])
       test(
         `a card answered by ${how} folds at once, with one Undo on its row (${width} px${pinned ? ', pinned' : ''})`,
@@ -118,10 +119,15 @@ for (const [how, reply, give] of WAYS)
         )
       )
 
-for (const pinned of [false, true])
+for (const [width, pinned] of [
+  [380, false],
+  [380, true],
+  [1585, false],
+  [1585, true]
+] as const)
   for (const [how, reply, give] of WAYS)
     test(
-      `Undo after ${how} opens the card as it was before the press${pinned ? ', pinned' : ''}`,
+      `Undo after ${how} opens the card as it was before the press (${width} px${pinned ? ', pinned' : ''})`,
       opened(
         async (here) => {
           // where the keyboard is as the answer is given
@@ -139,14 +145,14 @@ for (const pinned of [false, true])
           await here.settle(200)
           assert.equal(openRow(here), `${BOT}#1`)
           assert.equal(own(here).attributes.value ?? '', typed ? reply : '')
-          assert.deepEqual(words(here.root, 'li.expanded .reply.chosen'), [], 'nothing was given before the press')
+          assert.deepEqual(words(here.root, '.reply.chosen'), [], 'nothing was given before the press')
           assert.equal(place(), before, 'the keyboard is where it was')
           await here.settle(LEAVES + SAID)
           assert.deepEqual(sent(here.asked), [])
           assert.equal(openRow(here), `${BOT}#1`, 'and it stays open')
           assert.equal(rowOf(here, 1).text, row, 'its row says what it said before')
         },
-        {},
+        { width },
         four(),
         pinned
       )
@@ -244,23 +250,6 @@ test(
 )
 
 test(
-  'the file that was open beside the card is open again after Undo',
-  opened(
-    async (here) => {
-      await mouse(here, here.root.all('li.expanded .file-open button')[0]!)
-      const files = () => here.root.all('.open-file').length
-      assert.equal(files(), 1)
-      await mouse(here, replyIn(here, 'No'))
-      assert.equal(files(), 0)
-      await mouse(here, undos(here)[0]!)
-      await here.settle(200)
-      assert.equal(files(), 1)
-    },
-    { width: 1585, details: PLAN, files: () => ({ state: 'read', type: 'text/plain', data: btoa('# Beds'), parts: 1 }) }
-  )
-)
-
-test(
   'a pointer that moved on to another row opens it',
   opened(async (here) => {
     await mouse(here, replyIn(here, 'No'))
@@ -307,7 +296,7 @@ test(
       },
       {},
       {},
-      { width: 1585 }
+      { width: 999 }
     )
   )
 )
@@ -570,12 +559,12 @@ test(
       },
       {},
       {},
-      { width: 1585, opened: 1 }
+      { width: 999, opened: 1 }
     )
   )
 )
 
-for (const width of [380, 1585])
+for (const width of [380, 999])
   for (const by of ['mouse', 'key', 'digit with the keyboard on nothing'])
     test(
       `the row of a long card answered far down comes into view at the top of the list as the card folds (${by}, ${width} px)`,
@@ -618,7 +607,7 @@ const threadRow = ({ root }: Panel) => root.all('.threads button.item')[0]!
 test(
   'the folded row of a thread says that the answer leaves while its Undo is there, then what else waits in it',
   inEnglish(async () => {
-    for (const width of [380, 1585])
+    for (const width of [380, 999, 1585])
       await panel(
         [ask(1), ask(2), ask(3)],
         [pin(1), ...[2, 3].map((number) => ({ do: 'add' as const, thread: 't0-0', bot: BOT, number }))],
@@ -629,7 +618,8 @@ test(
           assert.ok(!threadRow(here).text.includes('You:'))
           await mouse(here, undos(here)[0]!)
           await here.settle(200)
-          assert.match(here.root.all('.thread-head')[0]!.text, /You: 3 questions/, 'taken back, all three wait')
+          const head = width < 1_000 ? here.root.all('.thread-head')[0]! : threadRow(here)
+          assert.match(head.text, /You: 3 questions/, 'taken back, all three wait')
           await mouse(here, replyIn(here, 'No'))
           await here.settle(LEAVES)
           await here.change([ask(1, working), ask(2), ask(3)])

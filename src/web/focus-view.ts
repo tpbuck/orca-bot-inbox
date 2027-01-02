@@ -1,4 +1,4 @@
-// Focus: the pinned threads, each a line that says who has to act and opens into its card. Stateless: the panel keeps
+// Focus: the pinned threads, each a line that says who has to act and opens its item. Stateless: the panel keeps
 // what is open and typed.
 import { html } from '../vendor/preact.mjs'
 import { MAX_NAME, MAX_THREADS, inOrder, isYourTurn, type ThreadEntry, type ThreadView } from '../focus'

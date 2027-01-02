@@ -1,11 +1,11 @@
 // The evidence of a question: what is read before deciding, always in full and in the card itself, and what can wait
-// (pictures, pull requests, how to undo it, history): its details, in a column of their own on a wide panel, and in the
-// card by a press on a narrow one.
-import { html, useState } from '../vendor/preact.mjs'
+// (pictures, pull requests, how to undo it, history): with the card at the right of a wide panel, where the open item
+// stands whole, and in the card by a press on a narrow one.
+import { html, useLayoutEffect, useRef, useState } from '../vendor/preact.mjs'
 import type { BotItem, FocusRequest, ItemDetail, LinkedPr, PrQuality } from '../protocol'
 import { briefParts, type Brief } from '../brief'
 import { plainText } from '../detail'
-import { itemKey } from '../items'
+import { itemKey, type ItemKey } from '../items'
 import type { Note } from '../notes'
 import { language, t } from '../i18n'
 import type { QuestionPart } from '../question-parts'
@@ -18,9 +18,10 @@ import { asked } from './drafts'
 import { HistoryEvent } from './history-view'
 import { Icon } from './icon'
 import { Markdown } from './markdown-view'
-import { FactoryChecks, ItemNumber, NamePill } from './meta-view'
+import { FactoryChecks, ItemNumber, NamePill, Whose, WorkBadge } from './meta-view'
 import type { NotesHere } from './notes-view'
 import { QuestionPictures } from './pictures-view'
+import type { TurnLabel } from './turn-label'
 import { prSummary } from './view'
 
 /** The events of the history shown before the older ones. */
@@ -284,53 +285,98 @@ export function evidenceLabel(item: Pick<BotItem, 'prs'>, detail: ItemDetail): s
   return list[0]!.toUpperCase() + list.slice(1)
 }
 
-/** The details of one of several questions, under its number: its pictures, then what can wait of its explanation. */
-function QuestionDetails({
-  at,
-  ask,
-  part,
-  item,
-  detail,
-  onFile,
-  onLarge
-}: {
-  at: number
-  ask: string
-  part: QuestionPart
-  item: BotItem
-  detail: ItemDetail
-  onFile: FileOpener
-  onLarge: NotesHere['onLarge']
-}) {
+/** Whether something is left to say of a question after its replies. */
+export const hasLater = (part: QuestionPart): boolean => {
   const { later } = briefParts(briefOf(part))
-  const pictures = detail.pictures.filter(({ id }) => part.pictures.includes(id))
-  const nothing = !pictures.length && !later.lines.length && !later.evidence
-  return html`<section class="of-question" data-question=${at} tabindex="-1" aria-label=${ask}>
-    <h3 class="of-question-h"><${QuestionNumber} at=${at} /><span>${ask}</span></h3>
-    <div class="of-question-body">
-      ${nothing ? html`<p class="muted">${t().several.noDetails}</p>` : null}
-      ${
-        pictures.length
-          ? html`<${QuestionPictures}
-              item=${item}
-              pictures=${pictures}
-              onLarge=${(all: ItemDetail['pictures'], id: string) => onLarge(all, id, questionOf(detail, at))}
-            />`
-          : null
-      }
-      <${PartLater} item=${item} detail=${detail} part=${part} onFile=${onFile} />
-    </div>
-  </section>`
+  return later.lines.length > 0 || !!later.evidence
 }
 
-/** The details of the open item in their own column, with a scroll of its own; a file of it opens in their place. */
-export function DetailsBeside({
+/** What can wait of one of several questions, under its number. */
+const QuestionLater = ({ at, ask, ...props }: { at: number; ask: string } & Parameters<typeof PartLater>[0]) =>
+  html`<section class="of-question" data-question=${at} tabindex="-1" aria-label=${ask}>
+    <h3 class="of-question-h"><${QuestionNumber} at=${at} /><span>${ask}</span></h3>
+    <div class="of-question-body"><${PartLater} ...${props} /></div>
+  </section>`
+
+/** What can wait of the whole open item: of each of several questions, then the rest. */
+function LaterAtRight({ detail, ...props }: Omit<LaterProps, 'onLarge'>) {
+  const parts = detail.decisions.length > 1 ? detail.parts?.parts : undefined
+  const ofQuestions = detail.decisions.flatMap((ask, at) => {
+    const part = parts?.[at]
+    return part && hasLater(part)
+      ? [
+          html`<${QuestionLater}
+            key=${`${detail.questionId} ${ask.question}`}
+            at=${at}
+            ask=${plainText(ask.question)}
+            part=${part}
+            item=${props.item}
+            detail=${detail}
+            onFile=${props.onFile}
+          />`
+        ]
+      : []
+  })
+  const whole = { ...(parts ? wholeOf(detail) : detail), pictures: [] }
+  const rest =
+    evidenceLabel(props.item, whole) === null
+      ? null
+      : html`<${Rest} key=${`rest ${detail.questionId}`} ...${props} detail=${whole} />`
+  return html`${ofQuestions}${
+    rest && ofQuestions.length
+      ? html`<section class="of-question whole">
+          <h3 class="of-question-h">${t().several.whole}</h3>
+          ${rest}
+        </section>`
+      : rest
+  }`
+}
+
+/** Where the question stands that names the picture; -1 for none. */
+const questionAt = ({ parts }: ItemDetail, id: string): number =>
+  parts?.parts.findIndex((part) => part?.pictures.includes(id)) ?? -1
+
+/**
+ * Every picture of the open item, one of them large, with the question it belongs to. Made large over the panel it goes
+ * on to those of its own question alone: a note put there is for that one.
+ */
+const AllPictures = ({ item, detail, onLarge }: Pick<LaterProps, 'item' | 'detail' | 'onLarge'>) =>
+  html`<section class="ev-pictures">
+    <h3 class="brief-h">
+      ${t().turn.pictures(detail.pictures.length)}<span class="muted ev-hint">${t().turn.enlarge}</span>
+    </h3>
+    <${QuestionPictures}
+      key=${`pictures ${detail.questionId}`}
+      item=${item}
+      pictures=${detail.pictures}
+      about=${(id: string) => {
+        const at = questionAt(detail, id)
+        return at < 0 || detail.decisions.length < 2 ? null : t().several.question(at + 1, detail.decisions.length)
+      }}
+      onLarge=${(all: ItemDetail['pictures'], id: string) => {
+        const at = questionAt(detail, id)
+        const beside = all.filter((one) => questionAt(detail, one.id) === at)
+        onLarge(beside, id, questionOf(detail, Math.max(at, 0)))
+      }}
+    />
+  </section>`
+
+/**
+ * The right side: the open item whole, with a scroll of its own, or a file of it in the place of that. Drawn anew for
+ * each item, so that nothing of one goes on into another.
+ */
+export function ItemAtRight({
   item,
   room,
   state,
+  label,
+  closed,
+  card,
+  thread,
   file,
   notes,
   opened,
+  scrolled,
   over,
   onFileClosed,
   onLeave,
@@ -340,74 +386,61 @@ export function DetailsBeside({
   /** The group whose room it was raised in, by name. */
   room: string | null
   state: DetailState | undefined
+  /** Who has to act on it, and what for. */
+  label: TurnLabel
+  /** It is over, and only there to read. */
+  closed: boolean
+  /** What it asks and is answered with. */
+  card: unknown
+  /** The pinned thread it is in: its name where that is another one, what changes it, and its other items. */
+  thread: { id: string; name: string | null; act: unknown; form: unknown; items: unknown } | null
   /** The file open in their place, and the notes of its item. */
   file: OpenFile | null
   notes: NotesHere
-  /** Changes as the details are opened anew: they start at their top then, with their folds as asked. */
+  /** Changes as the item is opened anew: with its folds as asked. */
   opened: string
-  /** There is no room beside the card: only the file is there, over the panel. */
+  /** How far each item was scrolled when it was left. */
+  scrolled: Map<ItemKey, number>
+  /** There is no room for a right side: only the file is there, over the panel. */
   over: boolean
   onFileClosed: () => void
-  /** Escape: the keyboard goes back to the card. */
+  /** Escape: the keyboard goes back to its row. */
   onLeave: () => void
   colors: Readonly<Record<string, Hue>>
 }) {
   const detail = state?.status === 'ready' ? state.detail : null
-  const parts = detail && detail.decisions.length > 1 ? detail.parts?.parts : undefined
-  const whole = detail && wholeOf(detail)
-  const body = over
-    ? null
-    : !detail || !whole
-      ? state?.status === 'failed'
-        ? null
-        : html`<div class="skeleton small" role="status" aria-label=${t().panel.loadingItem}></div>`
-      : parts
-        ? html`${detail.decisions.map(
-            (ask, at) =>
-              parts[at] &&
-              html`<${QuestionDetails}
-                key=${`${detail.questionId} ${ask.question}`}
-                at=${at}
-                ask=${plainText(ask.question)}
-                part=${parts[at]}
-                item=${item}
-                detail=${detail}
-                onFile=${props.onFile}
-                onLarge=${props.onLarge}
-              />`
-          )}
-          ${
-            evidenceLabel(item, whole) === null
-              ? null
-              : html`<section class="of-question whole">
-                  <h3 class="of-question-h">${t().several.whole}</h3>
-                  <${Pictures}
-                    key=${`pictures ${detail.questionId}`}
-                    item=${item}
-                    detail=${whole}
-                    onLarge=${props.onLarge}
-                  /><${Rest} key=${`rest ${detail.questionId}`} item=${item} detail=${whole} ...${props} />
-                </section>`
-          }`
-        : evidenceLabel(item, detail) === null
-          ? html`<p class="muted">${t().turn.noDetails}</p>`
-          : html`<${Pictures}
-                key=${`pictures ${detail.questionId}`}
-                item=${item}
-                detail=${detail}
-                onLarge=${props.onLarge}
-              /><${Rest} key=${`rest ${detail.questionId}`} item=${item} detail=${detail} ...${props} />`
-  return html`<section class="evidence" aria-label=${t().turn.details}>
+  const body = useRef<HTMLDivElement | null>(null)
+  const restored = useRef<string | null>(null)
+  useLayoutEffect(() => {
+    // until it is read there is nothing to scroll
+    if (!body.current || restored.current === opened || !state || state.status === 'loading') return
+    restored.current = opened
+    body.current.scrollTop = scrolled.get(itemKey(item)) ?? 0
+  })
+  return html`<section
+    class=${over ? 'evidence' : 'evidence open-item'}
+    data-key=${over ? undefined : itemKey(item)}
+    data-thread=${thread?.id}
+    aria-label=${over ? t().turn.details : t().turn.openItem(item.number)}
+  >
     ${
       over
         ? null
-        : html`<div class="ev-head">
+        : html`<div class="ev-head" data-asks=${item.questionId ?? undefined}>
             <${ItemNumber} number=${item.number} /><${NamePill}
               name=${item.bot}
               label=${room ? t().panel.inGroup(item.bot, room) : item.bot}
               colors=${colors}
             />
-            <b class="clamp2">${item.title}</b>
+            <div class="ev-title">
+              ${thread?.name ? html`<span class="muted clamp1">${thread.name}</span>` : null}
+              <b>${item.title}</b>
+            </div>
+            <span class="ev-end"
+              ><${WorkBadge} item=${item} quality=${props.quality} />${
+                closed ? html`<span class="whose">${t().turn.closed}</span>` : html`<${Whose} label=${label} />`
+              }${thread?.act}</span
+            >
           </div>`
     }
     ${
@@ -427,16 +460,32 @@ export function DetailsBeside({
         ? null
         : html`<div
             key=${opened}
+            ref=${body}
             class="ev-body"
             tabindex="0"
             hidden=${file !== null}
+            onScroll=${({ currentTarget }: Event) =>
+              scrolled.set(itemKey(item), (currentTarget as HTMLElement).scrollTop)}
             onKeyDown=${(event: KeyboardEvent) => {
-              if (event.key !== 'Escape') return
+              if (event.key !== 'Escape' || event.isComposing) return
               event.stopPropagation()
               onLeave()
             }}
           >
-            ${body}
+            <div class=${`item-body${detail?.pictures.length ? ' has-pictures' : ''}`}>
+              <div class="item-card">
+                ${closed ? html`<p class="closed-note" role="status">${t().turn.closedHere}</p>` : null}${thread?.form}${card}
+              </div>
+              ${
+                detail?.pictures.length
+                  ? html`<div class="item-pictures">
+                      <${AllPictures} item=${item} detail=${detail} onLarge=${props.onLarge} />
+                    </div>`
+                  : null
+              }
+              ${thread?.items ? html`<div class="of-thread">${thread.items}</div>` : null}
+              ${detail ? html`<div class="item-later"><${LaterAtRight} item=${item} detail=${detail} ...${props} /></div>` : null}
+            </div>
           </div>`
     }
   </section>`

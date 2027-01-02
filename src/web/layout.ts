@@ -4,7 +4,7 @@ import { GROUPS, type GroupKind } from '../focus'
 import type { ItemKey } from '../items'
 import { NO_FILTER, filterFrom, type Filter } from './list'
 
-/** Narrow: one column. Wide: the threads and the list in one, the details of the open item in another. */
+/** Narrow: one column. Wide: the threads and the list at the left, the open item at the right. */
 export type Room = 'narrow' | 'wide'
 export const roomOf = (width: number): Room => (width < 1_000 ? 'narrow' : 'wide')
 
@@ -16,7 +16,7 @@ export type Place = {
   chosen: ItemKey | null
   /** Where it stood in the list as it was opened: its row stays there until it is folded, whatever moves it. */
   spot: Spot | null
-  /** Its details are open in the card, as on a narrow panel; on a wide one they stand beside it. */
+  /** Its details are open in the card, as on a narrow panel; on a wide one they always stand with it. */
   details: boolean
   /** What narrows the list, until the person clears it. */
   filter: Filter
