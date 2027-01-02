@@ -434,6 +434,7 @@ export function Detail({
           <button
             class="answer take-back"
             data-aimed="undo"
+            data-undoes=${itemKey(item)}
             onClick=${undo}
             aria-label=${strings.undoLabel(pendingLabel)}
           >

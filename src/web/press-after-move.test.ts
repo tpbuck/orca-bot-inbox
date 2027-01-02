@@ -2,7 +2,7 @@
 // its place. Here the rows of the list, the threads and the replies of a card stand one under the other, as on screen.
 import { assert, test } from 'orca/testing'
 import { MountedNode } from './mounted'
-import { answered, five, inList, rowOf } from './on-rows'
+import { answered, five, inList, reply, rowOf } from './on-rows'
 import { ask, inEnglish, openFirst, panel, pin, repliesSent, toMerge, type Panel } from './whole-panel'
 
 /** Longer than a press waits after what is under it moved. */
@@ -637,3 +637,89 @@ test(
     )
   )
 )
+
+/** Presses at a place of the screen again and again, for longer than the four seconds, as the rows go up and down under it. */
+const pressesAsRowsMove = async (on: Panel, find: () => Point) => {
+  for (let time = 0; time < 12; time++) {
+    const aim = find()
+    await on.change(time % 2 ? five() : more())
+    move(on, aim)
+    await press(on, aim)
+  }
+}
+const undoAt = (on: Panel, number: number) => middle(rowOf(on, number).parentNode!.all('.row-undo')[0]!)
+
+for (const from of ['afar', 'the button that answered'])
+  test(
+    `a press where Undo stood until just now keeps the answer, with the pointer from ${from}`,
+    listed(async (on) => {
+      const tick = middle(act(on, 2, 'tick'))
+      move(on, tick)
+      await press(on, tick)
+      if (from === 'afar') move(on, { clientX: 20, clientY: 9_000 })
+      await pressesAsRowsMove(on, () => undoAt(on, 2))
+      assert.deepEqual(done(on), [])
+      await on.settle(LEAVES)
+      assert.deepEqual(done(on), [2])
+    })
+  )
+
+test(
+  'a press elsewhere on the rows that move keeps nothing',
+  listed(async (on) => {
+    const tick = middle(act(on, 2, 'tick'))
+    move(on, tick)
+    await press(on, tick)
+    await pressesAsRowsMove(on, () => middle(act(on, 4, 'clock')))
+    assert.deepEqual(done(on), [2])
+  })
+)
+
+test(
+  'a press on the empty ground where Undo stood until just now keeps the answer',
+  listed(async (on) => {
+    await reply(on, 5)
+    const aim = undoAt(on, 5)
+    const event = { ...aim, target: on.root, detail: 1 }
+    for (let time = 0; time < 6; time++) {
+      await on.change(five().slice(1))
+      assert.ok(!at(on, aim), 'nothing stands there')
+      void on.fire('document pointerdown', event)
+      await on.fire('document click', event)
+      await on.change(five())
+    }
+    assert.deepEqual(done(on), [])
+    await on.settle(LEAVES)
+    assert.deepEqual(done(on), [5])
+  })
+)
+
+for (const way of ['down', 'up'])
+  test(
+    `of two answers whose Undo stood at the place of a press until just now neither leaves, as the rows go ${way}`,
+    listed(async (on) => {
+      const above = (count: number) => [
+        ...Array.from({ length: count }, (_, at) => ask(20 + at, { activityAt: Date.now() + 60_000 })),
+        ...five()
+      ]
+      let count = way === 'down' ? 0 : 8
+      await on.change(above(count))
+      await on.settle(A_MOMENT)
+      for (const number of [2, 3]) {
+        const tick = middle(act(on, number, 'tick'))
+        move(on, tick)
+        await press(on, tick)
+      }
+      for (let time = 0; time < 4; time++) {
+        // the row that stands there first, and then the other one
+        const aim = undoAt(on, way === 'down' ? 3 : 2)
+        move(on, aim)
+        for (let moves = 0; moves < 2; moves++) await on.change(above((count += way === 'down' ? 1 : -1)))
+        assert.ok(!at(on, aim).matches('.row-undo'), 'another button stands there')
+        await press(on, aim)
+      }
+      assert.deepEqual(done(on), [])
+      await on.settle(LEAVES)
+      assert.deepEqual(done(on).sort(), [2, 3])
+    })
+  )

@@ -14,7 +14,8 @@ export const named = ({ number, title }: { number: number; title: string }) => `
 /** The place for why a key did nothing, as the item of what is told. */
 export const KEPT = 'keyboard'
 
-export type Undo = { label: string; act: () => void }
+/** `answerOf`: the item, where it takes an answer back. */
+export type Undo = { label: string; act: () => void; answerOf?: string }
 export type Told = {
   /** The item it is about, by key; empty for anything else, and `KEPT`. */
   id: string
@@ -43,7 +44,12 @@ export function ToldBar({ told }: { told: readonly Told[] }) {
         >
           ${number === null ? null : html`<${ItemNumber} number=${number} /> `}<span class="said">${text}</span>${
             undo
-              ? html`<button class="small-button take-back" aria-label=${undo.label} onClick=${undo.act}>
+              ? html`<button
+                  class="small-button take-back"
+                  data-undoes=${undo.answerOf}
+                  aria-label=${undo.label}
+                  onClick=${undo.act}
+                >
                   ${t().panel.undo}
                 </button>`
               : null

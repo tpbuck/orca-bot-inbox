@@ -983,7 +983,7 @@ const en = {
     newPrefix: 'New, ',
     undoLabel: (reply: string) => `Undo sending ${reply}`,
     undo: 'Undo',
-    undoTitle: (reply: string) => `Undo sending "${reply}" (4s)`,
+    undoTitle: (reply: string) => `Undo sending "${reply}"`,
     sendingNow: 'Sending',
     keyboardWent: (over: string | null, now: string) =>
       `${over === null ? '' : `${over} was closed. `}The keyboard is now on ${now}.`,
@@ -1874,7 +1874,7 @@ const fr: Strings = {
     newPrefix: 'Nouvelle, ',
     undoLabel: (reply) => `Annuler l'envoi de ${reply}`,
     undo: 'Annuler',
-    undoTitle: (reply) => `Annuler l'envoi de « ${reply} » (4 s)`,
+    undoTitle: (reply) => `Annuler l'envoi de « ${reply} »`,
     sendingNow: 'Envoi en cours',
     keyboardWent: (over, now) => `${over === null ? '' : `${over} est close. `}Le clavier est maintenant sur ${now}.`,
     sentHere: 'Envoyée',
@@ -2715,7 +2715,7 @@ const ko: Strings = {
     newPrefix: '새 항목, ',
     undoLabel: (reply) => `「${reply}」 전송 취소`,
     undo: '취소',
-    undoTitle: (reply) => `「${reply}」 전송 취소 (4초)`,
+    undoTitle: (reply) => `「${reply}」 전송 취소`,
     sendingNow: '전송 중',
     keyboardWent: (over, now) =>
       `${over === null ? '' : `${over} 항목이 닫혔습니다. `}키보드가 이제 ${now} 항목에 있습니다.`,
