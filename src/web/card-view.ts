@@ -40,7 +40,7 @@ import { hasKeys, inView, isTypedIn } from './keys'
 import { NotesBeside, NotesUnder, type NotesHere } from './notes-view'
 import { MAX_REPLIES, Questions, shownReplies } from './questions-view'
 import { InlineOrTable, LinkedText } from './markdown-view'
-import { isMerging, MergeButtons, NotReadyLines, type MergeEntry, type MergeStep } from './merge-view'
+import { asksOnlyToMerge, isMerging, MergeButtons, NotReadyLines, type MergeEntry, type MergeStep } from './merge-view'
 import { NamePill, SentReplies, YouSaid } from './meta-view'
 import { snoozeChoices } from './view'
 
@@ -490,7 +490,10 @@ export function Detail({
   const readyFirst =
     readyPrs(item, quality).length > 0 &&
     asks.some((ask) => !isSeveral(ask) && ask.replies.some((reply) => saysMerged(plainText(reply.label))))
+  // the title and the button say what such a question does
+  const saysOnlyMerge = !replaced && asksOnlyToMerge(item, detail, quality, merge.entries)
   const mergeButtons = html`<${MergeButtons}
+      title=${item.title}
       ready=${readyPrs({ ...item, merged: [] }, quality)}
       merges=${merge.entries}
       merged=${item.merged}
@@ -673,7 +676,9 @@ export function Detail({
     const replies = shownReplies(ask)
     return html`<div class="ask-block open" key=${textAt(index)}>
       <p class="q-at">${changing ? turn.changing(index + 1, asks.length) : null}</p>
-      <div class="q"><${InlineOrTable} source=${shownAsk(ask.question)} /></div>
+      <div class=${`q${saysOnlyMerge ? ' visually-hidden' : ''}`}>
+        <${InlineOrTable} source=${shownAsk(ask.question)} />
+      </div>
       ${reasons}
       <${NotesUnder} here=${notes} question=${noted(index)} withAnswer=${!replaced} resting=${resting} />
       ${notesBeside}
@@ -681,7 +686,11 @@ export function Detail({
         isSeveral(ask)
           ? picksForm(index)
           : replies.length
-            ? html`<ol class=${`replies${readyFirst ? ' plain' : ''}`} aria-label=${textAt(index)}>
+            ? html`<ol
+                  class=${`replies${readyFirst ? ' plain' : ''}`}
+                  aria-label=${textAt(index)}
+                  title=${saysOnlyMerge ? textAt(index) : undefined}
+                >
                   ${replies.map((option, at) => {
                     const label = plainText(option.label)
                     const chosen = before === label

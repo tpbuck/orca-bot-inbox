@@ -9,6 +9,8 @@ export type Brief = {
   scope: string | null
   /** "Your decision" without its scope line, and without the question and replies the ask already shows. Markdown. */
   decision: string
+  /** Nothing but its scope line stands under "Your decision", not even the question or a reply again. */
+  saysNothing?: true
   risk: {
     rating: RiskRating | null
     /** What the bot says beside the rating, such as which path the rating comes from. Markdown. */
@@ -251,6 +253,7 @@ export function parseBrief(markdown: string, ask?: { question: string; replies: 
   return {
     scope,
     decision: text(decision),
+    ...(text(rest) ? {} : { saysNothing: true as const }),
     risk: riskOf(parts.risk),
     situation: text(parts.situation),
     evidence: text(parts.evidence)

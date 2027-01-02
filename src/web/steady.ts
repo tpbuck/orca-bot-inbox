@@ -2,7 +2,8 @@
 // of its own thread too: an
 // answer that left moves its row and sends its thread to the bots, and a press on its way to a reply must not land on
 // the one beside it. A row pressed open stays under the pointer too, whatever card folds over it, and a question
-// box or a card stays where it is as it folds, or comes into view when its top was over the panel.
+// box or a card stays where it is as it folds, or comes into view when its top was over the panel. A button the pointer
+// rests on in the card, or on a row below it, stays under it when what is over that button changes by itself.
 import { useEffect, useLayoutEffect, useRef } from '../vendor/preact.mjs'
 import { keyRows } from './keys'
 import type { Room } from './layout'
@@ -11,6 +12,8 @@ import { isListScroll, listScroller, scrollerTop, listViewTop } from './sides'
 const CARD = '.left li.expanded'
 /** What of a card is read and pressed: its head over it may grow by itself. */
 const BODY = '.detail'
+/** What a pointer rests on to press it. */
+const BUTTONS = 'button, a, label, textarea'
 /** What a press is in, the nearest first: a question box, the card under its head, a thread, or a row of the list. */
 const PRESSED_IN = ['.qb', BODY, '.thread, .pile-rows > li']
 /** How far under the header a box or a row that folded out of view is put. */
@@ -44,6 +47,28 @@ const topOf = (element: Element) => element.getBoundingClientRect().top
 const placeOf = (card: Element) => {
   const body = card.querySelector(BODY)
   return { card: topOf(card), body: body && topOf(body) }
+}
+/** What the card asks, by the board and by what was read of it since, and the rows as they follow each other. */
+const askedBy = (card: Element) =>
+  ['data-asks', 'data-asked'].map((by) => card.querySelector(`[${by}]`)?.getAttribute(by)).join('\n')
+const rowsNow = () => [...document.querySelectorAll('.left li[id]')].map((row) => row.getAttribute('id')).join('\n')
+/** `rows`: as they were, for a row of the list; null for a button of the card. */
+type Rest = { on: Element; top: number; asked: string; rows: string | null }
+/** The button in the body of the card, or the row under the card, that the pointer rests on, and where it stands. */
+function restsOn(card: Element): Rest | null {
+  const button = [...document.querySelectorAll('.left :hover')].filter((one) => one.matches(BUTTONS)).at(-1)
+  const isInCard = !!button && card.contains(button)
+  const on = isInCard ? button.closest(BODY) && button : button?.closest('li[id]')
+  if (!on || (!isInCard && topOf(on) < card.getBoundingClientRect().bottom)) return null
+  return { on, top: topOf(on), asked: askedBy(card), rows: isInCard ? null : rowsNow() }
+}
+/**
+ * How far that went by itself; null where it is gone, where the card is about to ask something else in its place, or
+ * where the rows follow each other otherwise now: a row is not followed to another place.
+ */
+function wentUnder(card: Element, { on, top, asked, rows }: Rest): number | null {
+  const isSame = on.isConnected && asked === askedBy(card) && (rows === null || rows === rowsNow())
+  return isSame ? topOf(on) - top : null
 }
 /** What ends with the last row, where room under everything is added: not what scrolls, whose sticky lines that moves. */
 const under = () =>
@@ -168,6 +193,7 @@ export function useSteadyCards(asked: { current: number }, room: Room): () => vo
     inCard: byHand && card !== null && (pressed.current.key || !!pressed.current.on?.closest(BODY)),
     id: card?.id,
     place: card && placeOf(card),
+    rest: card && !byHand ? restsOn(card) : null,
     width: globalThis.innerWidth,
     edge: scrollerTop()
   }
@@ -179,7 +205,7 @@ export function useSteadyCards(asked: { current: number }, room: Room): () => vo
   })
   const hold = (other: { place: PlaceInView | null } | null) => {
     const now = document.querySelector<HTMLElement>(CARD)
-    const { id, place, width, edge } = before
+    const { id, place, rest, width, edge } = before
     const left = document.querySelector<HTMLElement>('.left')
     if (!left || width !== globalThis.innerWidth) return
     const page = listScroller()
@@ -211,7 +237,8 @@ export function useSteadyCards(asked: { current: number }, room: Room): () => vo
     }
     // an open card that went to another place by itself, into a thread or out of it, is held as it was
     const moved = !asked.current && now !== card && now?.id === id && (!byHand || !held)
-    const by = now && place && (moved || (!byHand && now === card)) ? went() : pressedOn()
+    const rested = now && rest && wentUnder(now, rest)
+    const by = rested ?? (now && place && (moved || (!byHand && now === card)) ? went() : pressedOn())
     if (Math.abs(by) < 1) return
     const to = takeUp(by, {
       scrolled: page.scrollTop,
