@@ -1,0 +1,280 @@
+// The rows move by themselves while the pointer is on its way to one of them: the press must not reach the row that took
+// its place. Here the rows of the list, the threads and the replies of a card stand one under the other, as on screen.
+import { assert, test } from 'orca/testing'
+import { MountedNode } from './mounted'
+import { answered, five, inList, rowOf } from './on-rows'
+import { ask, inEnglish, openFirst, panel, pin, repliesSent, toMerge, type Panel } from './whole-panel'
+
+/** Longer than a press waits after what is under it moved. */
+const A_MOMENT = 1_000
+const LEAVES = 6_000
+const ROW = 40
+const WIDE = 40
+/** How much higher an open card is. */
+const CARD = 400
+
+/** How far down the replies of the open card stand, as a picture over them has it. */
+let over = 0
+/** Draws as on screen while it checks: a row under the one before it, its buttons at its end, one beside the other. */
+const onScreen = (check: (on: Panel) => Promise<void>) => async (on: Panel) => {
+  const own = MountedNode.prototype.getBoundingClientRect
+  const rect = (left: number, top: number, width: number, height: number) => ({
+    ...{ left, top, width, height },
+    ...{ right: left + width, bottom: top + height }
+  })
+  over = 0
+  MountedNode.prototype.getBoundingClientRect = function (this: MountedNode) {
+    const rows = on.root.all('.pile-rows > li')
+    const at = rows.findIndex((row) => row.contains(this))
+    if (at >= 0) {
+      const row = rows[at]!
+      const top = at * ROW + (rows.slice(0, at).some((one) => one.matches('.expanded')) ? CARD : 0)
+      const acts = row.all('.line-acts button, .row-undo')
+      if (acts.includes(this)) return rect(300 + acts.indexOf(this) * WIDE, top, WIDE, ROW)
+      if (this.matches('.item') || this === row) return rect(0, top, 300, ROW)
+      // what a card has under its head, with the button that confirms a merge where the next row stands once it folds
+      if (this.text.trim() === 'Merge') return rect(260, top + 2 * ROW, WIDE, ROW)
+      return rect(1_000 + row.all('button').indexOf(this) * WIDE, top + ROW, WIDE, ROW)
+    }
+    const replies = on.root.all('.reply')
+    if (replies.includes(this)) return rect(0, 5_000 + over + replies.indexOf(this) * ROW, 300, ROW)
+    return own.call(this)
+  }
+  // as it is told of a scroll, the panel looks where everything stands
+  await on.fire('document scroll', {})
+  await on.settle(A_MOMENT)
+  try {
+    await check(on)
+  } finally {
+    MountedNode.prototype.getBoundingClientRect = own
+  }
+}
+const middle = (element: MountedNode) => {
+  const { left, top, width, height } = element.getBoundingClientRect()
+  return { clientX: left + width / 2, clientY: top + height / 2 }
+}
+type Point = ReturnType<typeof middle>
+/** What can be pressed there. */
+const at = ({ root }: Panel, { clientX: x, clientY: y }: Point) =>
+  root
+    .all('button')
+    .filter((one) => {
+      const { left, right, top, bottom } = one.getBoundingClientRect()
+      return x >= left && x < right && y >= top && y < bottom
+    })
+    .at(-1)!
+// the pointer goes and presses at once: a wait of the test's is longer than one of the panel's
+const move = (on: Panel, to: Point) => {
+  Object.assign(document, { elementFromPoint: (x: number, y: number) => at(on, { clientX: x, clientY: y }) })
+  void on.fire('document pointermove', { ...to, target: at(on, to) })
+}
+const down = (on: Panel, to: Point) => void on.fire('document pointerdown', { ...to, target: at(on, to) })
+const up = async (on: Panel, to: Point) => {
+  const target = at(on, to)
+  let kept = false
+  const stop = { preventDefault: () => {}, stopPropagation: () => (kept = true) }
+  void on.fire('document click', { ...to, detail: 1, target, ...stop })
+  if (!kept) target.send('click', { detail: 1 })
+  await on.settle()
+}
+const press = (on: Panel, to: Point) => (down(on, to), up(on, to))
+
+const act = (on: Panel, number: number, name: string) =>
+  name === 'row' ? rowOf(on, number) : rowOf(on, number).parentNode!.all('.line-acts button').find(ACTS[name]!)!
+const label = (button: MountedNode) => button.attributes['aria-label'] ?? ''
+const ACTS: Record<string, (button: MountedNode) => boolean> = {
+  tick: (button) => button.matches('.send'),
+  clock: (button) => label(button).startsWith('Snooze'),
+  pin: (button) => label(button).startsWith('Pin')
+}
+/** What the panel asked for, besides what it reads. */
+const done = ({ asked }: Panel) =>
+  asked.filter(({ name }) => /answer|snooze|change/.test(name)).map(({ input }) => (input as { number: number }).number)
+const opened = ({ root }: Panel) => root.all('li.expanded').length
+const marked = ({ root }: Panel) => root.all('[data-refused]')
+const more = () => [ask(9, { activityAt: Date.now() + 60_000 }), ...five()]
+const listed = (check: (on: Panel) => Promise<void>) => inList(onScreen(check))
+
+for (const name of ['row', 'tick', 'clock', 'pin'])
+  for (const from of ['its row', 'elsewhere'])
+    test(
+      `a pointer on its way from ${from} to the ${name} of a row does nothing to the one that took its place`,
+      listed(async (on) => {
+        const aim = middle(act(on, 2, name))
+        move(on, from === 'its row' ? { ...aim, clientX: 20 } : { clientX: 20, clientY: 9_000 })
+        await on.change(more())
+        move(on, aim)
+        assert.ok(at(on, aim) !== act(on, 2, name), 'another row is there now')
+        await press(on, aim)
+        assert.ok(marked(on).length === 1 && marked(on)[0] === at(on, aim), 'the button shows it')
+        await on.settle(LEAVES)
+        assert.deepEqual([done(on), opened(on)], [[], 0])
+        await press(on, aim)
+        await on.settle(LEAVES)
+        assert.deepEqual([done(on).length, opened(on)], name === 'row' ? [0, 1] : [1, 0], 'a moment later it acts')
+        assert.equal(marked(on).length, 0, 'and the mark went')
+      })
+    )
+
+test(
+  'a finger that comes down where the rows just moved does nothing',
+  listed(async (on) => {
+    const aim = middle(act(on, 2, 'tick'))
+    await on.change(more())
+    await press(on, aim)
+    await on.settle(LEAVES)
+    assert.deepEqual(answered(on), [])
+  })
+)
+
+test(
+  'a press counts from the moment the button goes down, however long it is held',
+  listed(async (on) => {
+    const aim = middle(act(on, 2, 'tick'))
+    await on.change(more())
+    move(on, aim)
+    down(on, aim)
+    await on.settle(A_MOMENT)
+    await up(on, aim)
+    await on.settle(LEAVES)
+    assert.deepEqual(answered(on), [])
+  })
+)
+
+test(
+  'a row that took the place of the pressed one while the button was down is not answered',
+  listed(async (on) => {
+    const aim = middle(act(on, 2, 'tick'))
+    move(on, aim)
+    down(on, aim)
+    await on.change(more())
+    await on.settle(A_MOMENT)
+    await up(on, aim)
+    await on.settle(LEAVES)
+    assert.deepEqual(answered(on), [])
+  })
+)
+
+test(
+  'a change that leaves the row where it is refuses nothing there',
+  listed(async (on) => {
+    const aim = middle(act(on, 2, 'tick'))
+    move(on, { ...aim, clientX: 20 })
+    await on.change([...five(), ask(9, { activityAt: 1 })])
+    move(on, aim)
+    await press(on, aim)
+    await on.settle(LEAVES)
+    assert.deepEqual(answered(on), [2])
+  })
+)
+
+test(
+  'what the person moved by a press takes the next press at once',
+  listed(async (on) => {
+    const first = middle(rowOf(on, 1))
+    move(on, first)
+    await press(on, first)
+    assert.equal(opened(on), 1)
+    await press(on, first)
+    assert.equal(opened(on), 0, 'pressed again it folds')
+  })
+)
+
+test(
+  'a picture that is drawn over the replies moves them: a press on its way to one does not give the one before it',
+  inEnglish(() =>
+    panel(
+      [ask(1)],
+      [pin(1)],
+      onScreen(async (on) => {
+        await openFirst(on)
+        const replies = () => on.root.all('.reply')
+        await on.settle(A_MOMENT)
+        const aim = middle(replies()[1]!)
+        over = ROW
+        await on.fire('document load', { target: on.root })
+        move(on, aim)
+        assert.ok(at(on, aim) === replies()[0])
+        await press(on, aim)
+        await on.settle(LEAVES)
+        assert.deepEqual(repliesSent(on.asked), [])
+      })
+    )
+  )
+)
+
+for (const by of ['the page itself', 'the person'])
+  test(
+    `a press right after ${by} scrolled ${by === 'the person' ? 'acts' : 'does nothing'}`,
+    inEnglish(() =>
+      panel(
+        [ask(1)],
+        [pin(1)],
+        onScreen(async (on) => {
+          await openFirst(on)
+          await on.settle(A_MOMENT)
+          const aim = middle(on.root.all('.reply')[1]!)
+          if (by === 'the person') void on.fire('document wheel', {})
+          over = ROW
+          void on.fire('document scroll', {})
+          move(on, aim)
+          await press(on, aim)
+          await on.settle(LEAVES)
+          assert.equal(repliesSent(on.asked).length, by === 'the person' ? 1 : 0)
+        })
+      )
+    )
+  )
+
+test(
+  'a row that the person’s own snooze brought there is not snoozed by a press beside the first',
+  listed(async (on) => {
+    const aim = middle(act(on, 2, 'clock'))
+    move(on, aim)
+    await press(on, aim)
+    await on.settle(A_MOMENT)
+    assert.deepEqual(done(on), [2])
+    const beside = { ...aim, clientX: aim.clientX + 12 }
+    assert.ok(at(on, beside).matches('.line-acts button'), 'the clock of another row is there')
+    move(on, beside)
+    await press(on, beside)
+    await on.settle(LEAVES)
+    assert.deepEqual(done(on), [2])
+  })
+)
+
+for (const late of [200, A_MOMENT, 3_000])
+  test(
+    `${late} ms after a merge folded its card, a second press beside the first does not answer the row that came there`,
+    inEnglish(() => {
+      const { item: one, quality } = toMerge(1)
+      const check = onScreen(async (on) => {
+        const head = middle(rowOf(on, 1))
+        move(on, head)
+        await press(on, head)
+        await on.settle(A_MOMENT)
+        const merge = middle(on.button('Merge example/garden-app#42')!)
+        move(on, merge)
+        await press(on, merge)
+        const confirm = middle(on.button('Merge')!)
+        move(on, confirm)
+        await press(on, confirm)
+        await on.settle(late)
+        assert.equal(opened(on), 0, 'the card folded')
+        const beside = { ...confirm, clientX: confirm.clientX + 22 }
+        assert.ok(at(on, beside).matches('.send'), 'the tick of another row is there')
+        move(on, beside)
+        await press(on, beside)
+        await on.settle(LEAVES)
+        assert.deepEqual(answered(on), [])
+        // once the pointer went away and came back it is aimed
+        move(on, { clientX: 20, clientY: 9_000 })
+        move(on, beside)
+        await press(on, beside)
+        await on.settle(LEAVES)
+        assert.equal(answered(on).length, 1)
+      })
+      const merged = { merged: true, told: true, answered: true }
+      return panel([one, ...five().slice(1)], [], check, quality, merged, { width: 1585 })
+    })
+  )
