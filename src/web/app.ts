@@ -436,7 +436,7 @@ export function App() {
   useCutLabels()
   const holdCards = useSteadyCards(asked)
   const atHand = useAtHand()
-  const setsAside = useAimedPresses()
+  const { setsAside, foldsMerged } = useAimedPresses()
   /** The new questions of threads out of sight beside an open card, in words. */
   const [asksAway, setAsksAway] = useState<string | null>(null)
   /** Brings the first of them into view. */
@@ -1160,7 +1160,9 @@ export function App() {
       setAnswering((list) => [...list, itemKey(item)])
       goOnLater(item)
       changeDraft(item, (draft) => (draft ? afterMerge(draft, Date.now()) : null))
+      const isDrawn = foldsMerged()
       void goOnAfter(item)
+      isDrawn()
     } finally {
       mergingNow.current.delete(key)
     }

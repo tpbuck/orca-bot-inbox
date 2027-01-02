@@ -395,12 +395,15 @@ test(
   })
 )
 
-for (const late of [200, A_MOMENT, 3_000])
-  test(
-    `${late} ms after a merge folded its card, a second press beside the first does not answer the row that came there`,
-    inEnglish(() => {
-      const { item: one, quality } = toMerge(1)
-      const check = onScreen(async (on) => {
+/** Merges from the card of the first row, which folds: `check` hears where the button was that confirmed it. */
+const afterMerging = (check: (on: Panel, confirm: Point) => Promise<void>) =>
+  inEnglish(() => {
+    const { item: one, quality } = toMerge(1)
+    const merged = { merged: true, told: true, answered: true }
+    return panel(
+      [one, ...five().slice(1)],
+      [],
+      onScreen(async (on) => {
         const head = middle(rowOf(on, 1))
         move(on, head)
         await press(on, head)
@@ -411,20 +414,115 @@ for (const late of [200, A_MOMENT, 3_000])
         const confirm = middle(on.button('Merge')!)
         move(on, confirm)
         await press(on, confirm)
-        await on.settle(late)
-        assert.equal(opened(on), 0, 'the card folded')
-        const beside = { ...confirm, clientX: confirm.clientX + 22 }
-        assert.ok(at(on, beside).matches('.send'), 'the tick of another row is there')
-        move(on, beside)
-        await press(on, beside)
-        assert.deepEqual([answered(on), marked(on).length], [[], 1])
-        // the line was there to see: this one is for the row
-        if (late < A_MOMENT) await on.settle(A_MOMENT)
-        await press(on, beside)
-        await on.settle(LEAVES)
-        assert.equal(answered(on).length, 1)
-      })
-      const merged = { merged: true, told: true, answered: true }
-      return panel([one, ...five().slice(1)], [], check, quality, merged, { width: 1585 })
+        await check(on, confirm)
+      }),
+      quality,
+      merged,
+      { width: 1585 }
+    )
+  })
+/** From the confirmation onto the tick of the row that came there. */
+const TO_TICK = 22
+/** A pause between presses in which the 0.6 s do not pass, by the clock of the panel. */
+const quickly = () => new Promise((done) => setTimeout(done, 250))
+
+for (const late of [200, A_MOMENT, 3_000])
+  test(
+    `${late} ms after a merge folded its card, a second press beside the first does not answer the row that came there`,
+    afterMerging(async (on, confirm) => {
+      await on.settle(late)
+      assert.equal(opened(on), 0, 'the card folded')
+      const beside = { ...confirm, clientX: confirm.clientX + TO_TICK }
+      assert.ok(at(on, beside).matches('.send'), 'the tick of another row is there')
+      move(on, beside)
+      await press(on, beside)
+      assert.deepEqual([answered(on), marked(on).length], [[], 1])
+      // the line was there to see: this one is for the row
+      await on.settle(A_MOMENT)
+      await press(on, beside)
+      await on.settle(LEAVES)
+      assert.equal(answered(on).length, 1)
     })
   )
+
+for (const beside of [0, 6])
+  test(
+    `a hand that moves ${beside} px between its presses after a merge answers no row before it paused for 0.6 s`,
+    afterMerging(async (on, confirm) => {
+      const aim = { ...confirm, clientX: confirm.clientX + TO_TICK }
+      const places = [aim, { ...aim, clientY: aim.clientY + beside }]
+      for (const nth of [0, 1, 2, 3, 4]) {
+        const to = places[nth % 2]!
+        move(on, to)
+        assert.ok(at(on, to).matches('.send'), 'the tick of another row is there')
+        void press(on, to, beside ? 1 : nth + 1)
+        assert.equal(marked(on).length, 1, `press ${nth + 1}`)
+        await quickly()
+      }
+      assert.deepEqual(answered(on), [])
+      await on.settle(A_MOMENT)
+      await press(on, places[0]!)
+      await on.settle(LEAVES)
+      assert.equal(answered(on).length, 1, 'it paused')
+    })
+  )
+
+test(
+  'a press beside every button is no pause of a hand that presses on after a merge',
+  afterMerging(async (on, confirm) => {
+    const aim = { ...confirm, clientX: confirm.clientX + TO_TICK }
+    move(on, aim)
+    for (const nth of [0, 1, 2, 3, 4, 5]) {
+      const onNothing = nth % 3 > 0
+      if (onNothing) void on.fire('document click', { ...aim, detail: 1, target: on.root })
+      else void press(on, aim)
+      assert.equal(marked(on).length, onNothing ? 0 : 1, `press ${nth + 1}`)
+      await quickly()
+    }
+    void press(on, aim)
+    assert.equal(marked(on).length, 1)
+    await on.settle(LEAVES)
+    assert.deepEqual(answered(on), [])
+  })
+)
+
+test(
+  'pressing on after a merge ends once the pointer left the place',
+  afterMerging(async (on, confirm) => {
+    const aim = { ...confirm, clientX: confirm.clientX + TO_TICK }
+    await on.settle(A_MOMENT)
+    move(on, aim)
+    void press(on, aim)
+    assert.equal(marked(on).length, 1)
+    const row = middle(rowOf(on, 4))
+    move(on, row)
+    await press(on, row)
+    assert.equal(opened(on), 1, 'another place takes a press at once')
+  })
+)
+
+test(
+  'pressing on after a merge ends with the four seconds',
+  afterMerging(async (on, confirm) => {
+    const aim = { ...confirm, clientX: confirm.clientX + TO_TICK }
+    move(on, aim)
+    let presses = 0
+    do {
+      void press(on, aim, ++presses)
+      await quickly()
+    } while (marked(on).length && presses < 30)
+    await on.settle(LEAVES)
+    assert.ok(presses > 5 && answered(on).length === 1, `press ${presses} acted`)
+  })
+)
+
+test(
+  'quick presses after a bot moved the rows near the pointer wait for the 0.6 s since that alone',
+  listed(async (on) => {
+    const aim = middle(act(on, 2, 'tick'))
+    move(on, { ...aim, clientX: aim.clientX - 20 })
+    await on.change(more())
+    move(on, aim)
+    await pressesOn(on, aim, () => on.root.all('.row-undo').length === 1)
+  })
+)
