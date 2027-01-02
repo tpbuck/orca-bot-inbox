@@ -112,6 +112,7 @@ export const keepsKeyboard = (event: MouseEvent): void => {
 const AIMED = '[data-aimed]'
 const ASKED = 'data-asked'
 const REFUSED = 'data-refused'
+const KEY_REFUSED = 'data-key-refused'
 const aboutAimed = (button: Element): About => ({
   item: button.getAttribute('data-aimed'),
   asks: button.closest(`[${ASKED}]`)?.getAttribute(ASKED) ?? null
@@ -160,9 +161,63 @@ export function useAimedPresses(): void {
   }, [])
 }
 
+/** On a button that sends the words in a field of its card. */
+const SENDS = 'data-sends'
+/** For how long a press or a key that was kept is marked. */
+const MARKED_MS = 1_000
+
+/**
+ * Keeps Enter in a field, and a press that sends its words, while `isUnread`: another open panel changed them just now,
+ * and nobody can have read what would be sent. `field` is the name of the field, null for any of the item.
+ */
+export function useReadFirst(isUnread: (item: string, field: string | null) => boolean): void {
+  const latest = useRef(isUnread)
+  latest.current = isUnread
+  useEffect(() => {
+    let unmark = () => {}
+    const keep = (event: Event, on: Element, mark: string, value = '') => {
+      event.preventDefault()
+      event.stopPropagation()
+      on.setAttribute(mark, value)
+      const timer = setTimeout(() => unmark(), MARKED_MS)
+      unmark = () => {
+        clearTimeout(timer)
+        on.removeAttribute(mark)
+        unmark = () => {}
+      }
+    }
+    const rowOf = (element: Element) => element.closest('li[id^="item-"]')
+    const isNews = (row: Element, field: string | null) =>
+      latest.current(row.getAttribute('id')!.slice('item-'.length), field)
+    const keyed = (event: KeyboardEvent) => {
+      unmark()
+      // with the keyboard on nothing it is the document
+      if (event.key !== 'Enter' || event.isComposing || event.target === document) return
+      const on = event.target as HTMLElement
+      const row = rowOf(on)
+      if (row && isNews(row, on.getAttribute('data-field') ?? '')) keep(event, row, KEY_REFUSED)
+    }
+    const pressed = (event: MouseEvent) => {
+      unmark()
+      const button = (event.target as Element).closest(`[${SENDS}]`)
+      const row = button && rowOf(button)
+      if (!row || !isNews(row, null)) return
+      // a key on a button is a click without a count
+      if (event.detail) keep(event, button, REFUSED, 'unread')
+      else keep(event, row, KEY_REFUSED)
+    }
+    globalThis.addEventListener('keydown', keyed, true)
+    document.addEventListener('click', pressed, true)
+    return () => {
+      unmark()
+      globalThis.removeEventListener('keydown', keyed, true)
+      document.removeEventListener('click', pressed, true)
+    }
+  }, [])
+}
+
 /** For how long a key does nothing once what it acts on became something else: it was pressed for what was there before. */
 const SETTLE_MS = 600
-const KEY_REFUSED = 'data-key-refused'
 /** The keys that open, answer, snooze or go to the chat. Those that only move on are never kept. */
 const ACTS = /^(?:[1-9rc ]|Enter|ArrowRight)$/i
 

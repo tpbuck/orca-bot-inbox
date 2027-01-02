@@ -8,6 +8,8 @@ import type { JsonValue } from 'orca'
 import { isSameStored, joinDrafts, keptFrom, NO_KEPT, stampDrafts, storedForm } from './kept-drafts'
 
 const DRAFTS_KEY = 'drafts'
+/** For how long words that came in from another panel are taken as not read yet. */
+const READ_MS = 1_000
 
 /** `drawn` is called as the drafts change, or how they stand with the store. */
 function draftsKeeper(drawn: () => void) {
@@ -29,6 +31,15 @@ function draftsKeeper(drawn: () => void) {
   /** The field the keyboard is in, and how far from its end: words of another panel come in before those typed here. */
   let caret: { field: HTMLTextAreaElement; fromEnd: number } | null = null
 
+  /** By item, the questions whose words another panel changed just now, each until it can have been read. */
+  const cameIn = new Map<ItemKey, Map<string, ReturnType<typeof setTimeout>>>()
+  function wordsCome(key: ItemKey, question: string): void {
+    const all = cameIn.get(key) ?? new Map<string, ReturnType<typeof setTimeout>>()
+    clearTimeout(all.get(question))
+    const read = setTimeout(() => all.delete(question), READ_MS)
+    cameIn.set(key, all.set(question, read))
+  }
+
   /** What the store holds; fails when that can't be told, so that nothing is written over it. */
   async function read(): Promise<unknown> {
     const { value } = await orca.host.call('storage.get', { key: DRAFTS_KEY })
@@ -42,6 +53,12 @@ function draftsKeeper(drawn: () => void) {
     if (next.drafts !== mine.drafts) {
       const field = document.activeElement as HTMLTextAreaElement | null
       if (field?.localName === 'textarea') caret = { field, fromEnd: field.value.length - field.selectionEnd }
+      for (const [key, { typed }] of Object.entries({ ...mine.drafts, ...next.drafts })) {
+        const [was, now] = [mine.drafts[key]?.typed ?? {}, next.drafts[key]?.typed ?? {}]
+        for (const question of Object.keys({ ...was, ...typed }))
+          // what was kept from before stands in a field that is only now drawn
+          if ((was[question] ?? '') !== (now[question] ?? '') && (known || was[question])) wordsCome(key, question)
+      }
       drawn()
     }
     mine = next
@@ -109,6 +126,8 @@ function draftsKeeper(drawn: () => void) {
     reads: () => (known ? 2 : hasFailed ? 1 : 0),
     /** What was begun here is not stored: the store has not answered yet, or a save failed more than once. */
     isUnsaved: () => (known ? isFailing && stored !== changes : Object.values(mine.drafts).some(begun)),
+    /** The questions of the item whose words came in from another panel within the last second. */
+    unread: (key: ItemKey): string[] => [...(cameIn.get(key)?.keys() ?? [])],
     /** The field the keyboard was in when other drafts were taken in, once. */
     caret: () => {
       const was = caret

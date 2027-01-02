@@ -53,7 +53,7 @@ import { isFresh as isFreshAsk, markSeen as markRead, seenFrom, type Seen } from
 import { answerField, isInField, useKeyboard } from './keyboard'
 import { isTypedIn, keyRows } from './keys'
 import { newerOf, stillIn, type OpenFile } from './files-view'
-import { useAimedPresses, useAtHand, useSettledKeys } from './at-hand'
+import { useAimedPresses, useAtHand, useReadFirst, useSettledKeys } from './at-hand'
 import { headBottom, useSteadyCards } from './steady'
 import { useCutLabels } from './cut-labels'
 import { useDrafts } from './use-drafts'
@@ -519,6 +519,11 @@ export function App() {
   const keptDrafts = useDrafts(board)
   const drafts = keptDrafts.drafts()
   const draftReads = keptDrafts.reads()
+  useReadFirst((key, field) => {
+    const item = board?.items.find((one) => itemKey(one) === key)
+    const unread = item ? keptDrafts.unread(itemKey(item)) : []
+    return field === null ? unread.length > 0 : unread.some((question) => answerField(question, item!) === field)
+  })
   /** The picture open over the panel. It stays with its question, whatever the bot asks meanwhile. */
   const [large, setLarge] = useState<Large | null>(null)
   const notes = useNotes({

@@ -224,6 +224,11 @@ export async function panel(
   const asleep = new Set<MountedNode>()
   const hearing = (event: string) =>
     [...(heard.get(event) ?? [])].filter((hear) => !asleep.has(pageOf.get(hear) as MountedNode))
+  /** A key or a press is heard by the page it is in alone. */
+  const hearingIn = (event: string, on: MountedNode | null) => {
+    const body = on?.closest?.('body')
+    return [...(heard.get(event) ?? [])].filter((hear) => !body || (pageOf.get(hear) ?? body) === body)
+  }
   const listen = (event: string, listener: (payload: never) => void) => {
     if (opening) pageOf.set(listener, opening)
     const all = heard.get(event) ?? new Set()
@@ -481,9 +486,9 @@ export async function panel(
         event.preventDefault = () => void (event.defaultPrevented = true)
         // what listens on the window hears it first, and can keep it from all others
         let kept = false
-        heard
-          .get('window keydown')
-          ?.forEach((hear) => hear({ ...event, stopPropagation: () => (kept = true) } as never))
+        hearingIn('window keydown', on).forEach((hear) =>
+          hear({ ...event, stopPropagation: () => (kept = true) } as never)
+        )
         if (kept) return settle()
         if (on.send('keydown', fields)) await tell('document keydown', event)
         else await settle()
@@ -573,9 +578,9 @@ export async function panel(
         // what listens to the document hears the press before the element, and can keep it from it
         let kept = false
         const stop = { preventDefault: () => {}, stopPropagation: () => (kept = true) }
-        heard
-          .get('document click')
-          ?.forEach((hear) => hear({ ...pointer, detail: count, target: element, ...stop } as never))
+        hearingIn('document click', element).forEach((hear) =>
+          hear({ ...pointer, detail: count, target: element, ...stop } as never)
+        )
         if (!kept) element.send('click', { detail: count })
         await settle()
       }

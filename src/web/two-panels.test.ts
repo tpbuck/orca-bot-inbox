@@ -6,12 +6,16 @@ import { MountedNode } from './mounted'
 import {
   ask,
   BOT,
+  choice,
   inEnglish,
   panel,
   pin,
   REPLIES,
   repliesSent,
   sent,
+  THREE,
+  three,
+  wait,
   words,
   type Panel,
   type World
@@ -406,6 +410,151 @@ test(
         {},
         {},
         { stored: [['drafts', { [key]: one }]] }
+      )
+  })
+)
+
+/** Waits until it is so, as often as the page draws. */
+const until = async (isSo: () => boolean, what: string) => {
+  for (let ms = 0; !isSo(); ms++) {
+    assert.ok(ms < 2_000, what)
+    await new Promise<void>((done) => wait(done, 1))
+  }
+}
+/** The words another panel writes in the field of that item, and the first moment they stand in this one. */
+const comes = async (on: Panel, b: MountedNode, words: string) => {
+  field(b).send('input', { target: { value: words } })
+  await until(() => inField(on.root) === words, 'the words come in')
+}
+const refusals = ({ root }: Panel) => root.all('[data-key-refused]').length + root.all('[data-refused]').length
+/** Longer than an answer waits after words came in. */
+const READ = 1_500
+const BOTH = 'Yes, go\nNo, wait for me'
+
+test(
+  'Enter sends nothing just after words of another panel came into the field, shows that, and sends them a second later',
+  both(async (on, b) => {
+    await openIn(on, b)
+    await on.type('Yes, go')
+    await comes(on, b, BOTH)
+    await on.key('Enter', field(on.root))
+    assert.equal(refusals(on), 1)
+    assert.ok(!on.button(`Undo sending ${BOTH}`) && !/leaves in a few/.test(on.root.text))
+    assert.equal(inField(on.root), BOTH)
+    await on.settle(READ)
+    assert.equal(refusals(on), 0)
+    assert.deepEqual(sent(on.asked), [])
+    await on.key('Enter', field(on.root))
+    await on.settle(LEAVES)
+    assert.deepEqual(repliesSent(on.asked), [[BOTH]])
+  })
+)
+
+test(
+  'words both wrote unseen wait for an Enter too once they stand together',
+  inEnglish(() => {
+    let fails = false
+    return panel(
+      [ask(1)],
+      [],
+      async (on) => {
+        const { root: b } = await on.beside()
+        await openIn(on, b)
+        fails = true
+        await on.type('Yes, go')
+        await on.type('No, wait for me', field(b))
+        fails = false
+        await until(() => inField(on.root) === BOTH, 'both stand in the field')
+        await on.key('Enter', field(on.root))
+        assert.equal(refusals(on), 1)
+        await on.settle(LEAVES)
+        assert.deepEqual(sent(on.asked), [])
+      },
+      {},
+      {},
+      { opened: 1, unreadable: (key) => fails && key === 'drafts' }
+    )
+  })
+)
+
+test(
+  'a press that sends the words waits likewise, and typing goes on',
+  both(async (on, b) => {
+    await openIn(on, b)
+    await on.type('Yes, go')
+    const use = () =>
+      on.root
+        .all('.detail')[0]!
+        .all('button')
+        .find((one) => one.text.trim() === 'Use this answer')!
+    await on.rest(use())
+    await comes(on, b, BOTH)
+    await on.pressAt(use(), { slid: true })
+    assert.equal(refusals(on), 1)
+    await comes(on, b, `${BOTH}, please`)
+    await on.type(`${BOTH}, please.`)
+    assert.equal(inField(on.root), `${BOTH}, please.`)
+    await on.settle(READ)
+    await on.pressAt(use())
+    await on.settle(LEAVES)
+    assert.deepEqual(repliesSent(on.asked), [[`${BOTH}, please.`]])
+  })
+)
+
+test(
+  'several answers wait to be sent after words came in for one of them',
+  inEnglish(() =>
+    panel(
+      [three()],
+      [],
+      async (on) => {
+        const { root: b } = await on.beside()
+        await openIn(on, b)
+        choice(on.root, 0, 'Yes').press()
+        await on.settle()
+        const send = () => on.root.all('.send-bar .send')[0]!
+        await on.rest(send())
+        const own = b.all('.qb')[1]!.all('textarea')[0]!
+        own.send('input', { target: { value: 'Only by the gate' } })
+        await until(() => on.root.all('.qb')[1]!.all('textarea')[0]?.attributes.value === 'Only by the gate', 'came')
+        await on.pressAt(send(), { slid: true })
+        assert.equal(refusals(on), 1)
+        await on.settle(READ)
+        await on.pressAt(send())
+        await on.settle(LEAVES)
+        assert.equal(sent(on.asked).length, 1)
+      },
+      {},
+      {},
+      { opened: 1, details: () => ({ decisions: THREE, questionId: 'q1' }) }
+    )
+  )
+)
+
+test(
+  'an answer goes at once when no words came into its field: its own just typed, kept ones, or those of another item',
+  inEnglish(async () => {
+    for (const first of ['own', 'kept', 'another item'])
+      await panel(
+        [ask(1), ask(2)],
+        [],
+        async (on) => {
+          if (first === 'another item') {
+            const { root: b } = await on.beside()
+            await openIn(on, b, 2)
+            field(b).send('input', { target: { value: 'of B' } })
+            await until(() => typedIn(on, 2).includes('of B'), 'stored')
+          }
+          if (first !== 'kept') field(on.root).send('input', { target: { value: 'By hand' } })
+          await new Promise<void>((done) => wait(done, 1))
+          await on.key('Enter', field(on.root))
+          assert.equal(refusals(on), 0, first)
+          await on.settle(LEAVES)
+          assert.deepEqual(repliesSent(on.asked), [[first === 'kept' ? 'Kept' : 'By hand']], first)
+        },
+        {},
+        {},
+        first === 'kept' ? KEPT : { opened: 1 }
       )
   })
 )

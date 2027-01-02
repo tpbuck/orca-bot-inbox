@@ -391,7 +391,13 @@ export function Detail({
     ></textarea>`
   const useOwn = (index: number) =>
     draft.typed[textAt(index)]?.trim()
-      ? html`<button class="small-button" data-aimed="own" disabled=${resting} onClick=${() => holdOwn(index)}>
+      ? html`<button
+          class="small-button"
+          data-aimed="own"
+          data-sends
+          disabled=${resting}
+          onClick=${() => holdOwn(index)}
+        >
           ${turn.useThis}
         </button>`
       : null
@@ -443,6 +449,7 @@ export function Detail({
           ? html`<button
               class="answer"
               data-aimed="again"
+              data-sends
               disabled=${resting}
               onClick=${() => onAnswer(held, draft.question)}
             >
@@ -455,6 +462,7 @@ export function Detail({
                 <button
                   class="answer"
                   data-aimed="send"
+                  data-sends
                   disabled=${resting}
                   onClick=${() => (sentHere ? changeSent() : leave(draft))}
                 >
@@ -652,6 +660,7 @@ export function Detail({
         <button
           class="answer send-picks"
           data-aimed=${`${index} picks`}
+          data-sends
           disabled=${!reply || replaced || resting || reply === sentReply(index)}
           onClick=${() => (sentHere ? changeSent : hold)(index, reply)}
         >
