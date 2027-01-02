@@ -14,7 +14,7 @@ const MOVES_EVERY_MS = 10
 /** That something changed counts once in this time. */
 const STIRS_EVERY_MS = 50
 /** No page is longer: a number past it is none. */
-const MAX_PX = 10_000_000
+export const MAX_PX = 10_000_000
 
 const pxOf = (value: unknown): number =>
   typeof value === 'number' && value >= 0 && value <= MAX_PX ? Math.round(value) : 0
@@ -22,6 +22,10 @@ const pairOf = (value: unknown): [number, number] | null =>
   Array.isArray(value) ? [pxOf(value[0]), pxOf(value[1])] : null
 
 const inPage = ({ x, y, w = 0, h = 0 }: Place) => [x, y, w, h]
+
+const lines = new WeakMap<object, PageLine>()
+/** The line to the page in that frame, once it is there. */
+export const lineTo = (frame: HTMLIFrameElement): PageLine | undefined => lines.get(frame)
 
 export class PageLine {
   #port: MessagePort | null = null
@@ -39,6 +43,7 @@ export class PageLine {
   /** Begins anew with the page the frame holds now. */
   connect(frame: { contentWindow?: Pick<Window, 'postMessage'> | null }): void {
     this.close()
+    lines.set(frame, this)
     const { port1, port2 } = new MessageChannel()
     this.#port = port1
     port1.onmessage = ({ data }) => this.#hear(data)

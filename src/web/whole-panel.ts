@@ -63,6 +63,11 @@ export type Panel = {
   settle: (ms?: number) => Promise<void>
   /** Puts other items on the board and tells the panel, unless it is to find out by itself. */
   change: (items: BotItem[], told?: boolean) => Promise<void>
+  /**
+   * Tells that the list was scrolled, or that `box` was: a scroll of the page goes up to the window, one of an element
+   * is heard only on the way down to it.
+   */
+  scrolls: (type?: 'scroll' | 'scrollend', box?: MountedNode) => Promise<void>
   fire: (event: string, payload: unknown) => Promise<void>
   hide: (hidden: boolean) => Promise<void>
   /** Orca's sidebar dragged to another width: the same page, resized. */
@@ -216,7 +221,10 @@ export async function panel(
   const asked: Panel['asked'] = []
   const stored = new Map<string, unknown>(before)
   const heard = new Map<string, Set<(payload: unknown) => void>>()
-  const listen = (event: string, listener: (payload: never) => void) => {
+  /** Those that hear an event on its way down to what it is of. */
+  const onTheWayDown = new WeakSet<object>()
+  const listen = (event: string, listener: (payload: never) => void, how?: boolean | { capture?: boolean }) => {
+    if (typeof how === 'object' ? how.capture : how) onTheWayDown.add(listener)
     const all = heard.get(event) ?? new Set()
     heard.set(event, all.add(listener as never))
     return { dispose: () => void all.delete(listener as never) }
@@ -375,14 +383,16 @@ export async function panel(
       getElementById: () => null,
       elementFromPoint: elementAt,
       documentElement: { scrollTop: 0, scrollHeight: 100_000, clientHeight: 1_000 },
-      addEventListener: (type: string, listener: (event: never) => void) => listen(`document ${type}`, listener),
+      addEventListener: (type: string, listener: (event: never) => void, how?: boolean | { capture?: boolean }) =>
+        listen(`document ${type}`, listener, how),
       removeEventListener: (type: string, listener: never) => void heard.get(`document ${type}`)?.delete(listener)
     },
     innerWidth: width,
     // every element has a line of its own, far down for the last of them
     innerHeight: 1_000_000,
     getComputedStyle: () => ({ paddingTop: '0px', paddingBottom: '0px' }),
-    addEventListener: (type: string, listener: (event: never) => void) => listen(`window ${type}`, listener),
+    addEventListener: (type: string, listener: (event: never) => void, how?: boolean | { capture?: boolean }) =>
+      listen(`window ${type}`, listener, how),
     removeEventListener: (type: string, listener: never) => void heard.get(`window ${type}`)?.delete(listener),
     setTimeout: (run: () => void, ms = 0) => {
       const timer = wait(() => (drawing.delete(timer), run()), ms / FASTER)
@@ -479,7 +489,17 @@ export async function panel(
         threads = withItems(threads, items, NOW)
         if (told) await tell('board.changed', null)
       },
+      scrolls: async (type = 'scroll', box) => {
+        const own = innerWidth < 1_000 ? undefined : root.all('.left-side')[0]
+        const target = box ?? own ?? document
+        for (const on of ['window', 'document'])
+          heard
+            .get(`${on} ${type}`)
+            ?.forEach((hear) => (target === document || onTheWayDown.has(hear)) && hear({ target } as never))
+        await settle()
+      },
       fire: (event, payload) => {
+        assert.ok(!/ scroll(end)?$/.test(event), 'a scroll is told by `scrolls`, as a browser does')
         // what the browser tells the page is not sent through Orca
         if (!/^(document|window) /.test(event)) carryPost(event, payload)
         return tell(event, payload)
@@ -570,6 +590,9 @@ export async function panel(
       else delete (globalThis as Record<string, unknown>)[name]
   }
 }
+/** What the threads and the list scroll in at that width: the page, or their own side from 1,000 px. */
+export const scrollerAt = (root: MountedNode, width: number): { scrollTop: number } =>
+  width < 1_000 ? document.documentElement : root.all('.left-side')[0]!
 export const pin = (number: number): ThreadChange => ({ do: 'pin', bot: BOT, number })
 export const inEnglish = (check: () => Promise<void>) => () => inLanguage('en', check)
 export const sent = (asked: Panel['asked']) => asked.filter((one) => one.name === 'item.answer').map((one) => one.input)

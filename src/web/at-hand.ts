@@ -4,13 +4,14 @@
 import { useEffect, useLayoutEffect, useRef } from '../vendor/preact.mjs'
 import type { ItemDetail } from '../protocol'
 import { isTypedIn } from './keys'
+import { isListScroll } from './sides'
 
 /** A hand on the mouse trembles by this many px: it has not moved to the row that slid under the pointer. */
 const TREMBLE_PX = 4
 const MARK = 'data-at-hand'
 /** What only opens an item: brought under the pointer by the wheel, it takes a press too. An answer does not. */
 const OPENS = '.item'
-/** For how long after a turn of the wheel the page scrolls by it. */
+/** For how long after a turn of the wheel the list scrolls by it. */
 const WHEEL_MS = 300
 
 type About = { item: string | null; asks: string | null }
@@ -54,7 +55,8 @@ function useHand(rows: string, aboutOf: (row: Element) => About): (on: Element) 
       clearTimeout(turning)
       turning = setTimeout(() => (turning = undefined), WHEEL_MS)
     }
-    const scrolled = () => {
+    const scrolled = (event: Event) => {
+      if (!isListScroll(event)) return
       const at = rest.current
       const row = turning !== undefined && at ? rowOf(document.elementFromPoint(at.x, at.y)) : null
       if (!row?.matches(OPENS)) return
@@ -65,13 +67,14 @@ function useHand(rows: string, aboutOf: (row: Element) => About): (on: Element) 
     document.addEventListener('pointermove', moved)
     document.addEventListener('pointerdown', moved)
     document.addEventListener('wheel', turned, { passive: true })
-    document.addEventListener('scroll', scrolled, { passive: true })
+    // a side tells of its scroll only on the way down to it
+    document.addEventListener('scroll', scrolled, { passive: true, capture: true })
     return () => {
       clearTimeout(turning)
       document.removeEventListener('pointermove', moved)
       document.removeEventListener('pointerdown', moved)
       document.removeEventListener('wheel', turned)
-      document.removeEventListener('scroll', scrolled)
+      document.removeEventListener('scroll', scrolled, true)
     }
   }, [])
   useLayoutEffect(() => {
