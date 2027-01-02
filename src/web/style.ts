@@ -825,7 +825,8 @@ li:hover:not([data-at-hand]) > .row-undo:not(.gone, :focus-visible), li:hover:no
 li:hover:not([data-at-hand]) > .line-acts > .icon-button:not(:focus-visible)::after { display: none; }
 /* a button for an aimed press alone, which slid under the pointer or came to mean something else there: it takes none, and shows the one it did not take. The number of a mark just made is under the pointer anyway, and is not dimmed for it */
 [data-aimed]:not(.item, .note-pin):hover:not([data-at-hand], :focus-visible, :disabled) { opacity: .35; cursor: default; }
-[data-aimed][data-refused]:hover:not([data-at-hand]) { opacity: .5; outline: 2px dashed var(--ring); outline-offset: -2px; cursor: not-allowed; }
+[data-aimed][data-refused]:hover:not([data-at-hand]), [data-refused=unread] { opacity: .5; outline: 2px dashed var(--ring); outline-offset: -2px; cursor: not-allowed; }
+/* "unread": words of another open panel came in just before, and nobody can have read what it would send */
 /* the same for a press too near the one that folded a card, on whatever button; a finger does not hover */
 [data-refused=again] { outline: 2px dashed var(--ring); outline-offset: -2px; cursor: not-allowed; }
 /* a row stays readable under the pointer, and shows a key that came too soon for what it is about now */

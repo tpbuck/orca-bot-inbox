@@ -8,6 +8,7 @@ import {
   carried,
   draftOn,
   draftsFrom,
+  isAnswering,
   lastWins,
   leftAfter,
   looseWords,
@@ -23,6 +24,7 @@ import {
   type Draft
 } from './drafts'
 
+const DAY = 86_400_000
 const asks = (...questions: string[]): ItemDetail['decisions'] =>
   questions.map((question) => ({ question, replies: [{ label: 'Yes', recommended: true }] }))
 const draft = (fields: Partial<Draft> = {}): Draft => ({
@@ -107,19 +109,42 @@ test('going on drops a reply no longer offered, and moves words that lost their 
   assert.deepEqual(looseWords(draft({ held: { 'Table?': 'Yes' } }), now), [])
 })
 
-test('of an answer sent, only words typed to a question left out of it are kept, for whatever the bot asks next', () => {
+test('of an answer sent, only the words that did not go with it are kept, for whatever the bot asks next', () => {
   const half = draft({ held: { 'Path?': 'Yes' }, typed: { 'Path?': 'No, w', 'Table?': 'Two', 'Signs?': ' ' } })
   const kept = unsentWords(half, answersOf(half), NOW + 5)
-  assert.deepEqual(kept, { ...startDraft(null, [], NOW + 5), typed: { 'Table?': 'Two' } })
+  const typed = { 'Path?': 'No, w', 'Table?': 'Two' }
+  assert.deepEqual(kept, { ...startDraft(null, [], NOW + 5), typed, unused: ['Path?'] })
   assert.equal(unsentWords(undefined, [], NOW), null)
   assert.equal(unsentWords(draft({ typed: { 'Path?': 'x' } }), [{ question: 'Path?', reply: 'x' }], NOW), null)
 })
 
-test('a draft goes once its item closed or its answer left, and stays while its bot cannot be read', () => {
+test('words beside a choice that was sent are kept as no answer; those that were the answer, or part of it, are not', () => {
+  const left = (reply: string, fields: Partial<Draft>) =>
+    unsentWords(draft(fields), [{ question: 'Path?', reply }], NOW + 5)
+  const beside = left('Yes', { held: { 'Path?': 'Yes' }, typed: { 'Path?': 'No, w' } })
+  assert.deepEqual(beside, { ...startDraft(null, [], NOW + 5), typed: { 'Path?': 'No, w' }, unused: ['Path?'] })
+  assert.deepEqual(unsentWords(beside!, [{ question: 'Path?', reply: 'Yes' }], NOW + 5), beside, 'told twice')
+  assert.equal(left('wait', { typed: { 'Path?': ' wait\n' } }), null)
+  assert.equal(left('Yes, and wait', { picked: { 'Path?': ['Yes'] }, typed: { 'Path?': 'and wait' } }), null)
+  // the same end by chance, of a question that takes one answer
+  assert.ok(left('Yes, and wait', { typed: { 'Path?': 'and wait' } }))
+  // asked again in the same words, they are still no answer
+  const again = carried(beside!, 'q2', asks('Path?'), NOW + 9)
+  assert.deepEqual([again.typed, again.unused, isAnswering(again)], [{ 'Path?': 'No, w' }, ['Path?'], false])
+})
+
+test('a draft goes once its answer left, and stays for a week once its item closed', () => {
   const half = draft({ held: { 'Path?': 'Yes' } })
   const drafts = { 'Cofounder#7': half }
   assert.equal(stillWanted(drafts, board([asking()])), drafts, 'nothing to write again')
-  assert.deepEqual(stillWanted(drafts, board([])), {})
+  const gone = stillWanted(drafts, board([]), NOW)
+  assert.deepEqual(gone, { 'Cofounder#7': { ...half, gone: NOW } })
+  assert.equal(stillWanted(gone, board([]), NOW + 6 * DAY), gone, 'the time runs from when it was first missed')
+  assert.deepEqual(stillWanted(gone, board([asking()]), NOW + 6 * DAY), drafts, 'back, it is as it was')
+  assert.deepEqual(stillWanted(gone, board([]), NOW + 7 * DAY), {})
+  assert.deepEqual(draftsFrom(JSON.parse(JSON.stringify(gone))), gone)
+  // nothing is in it: there is nothing to keep
+  assert.deepEqual(stillWanted({ 'Cofounder#7': draft({ typed: { 'Path?': ' ' } }) }, board([]), NOW), {})
   assert.equal(stillWanted(drafts, board([], { failures: [{ bot: 'Cofounder', reason: 'locked' }] })), drafts)
   const sent = {
     at: NOW + 1,
@@ -151,7 +176,7 @@ test('a draft stays while its bot is missing from the board, or is listed but wa
   for (const read of [['Lighthouse'], ['Cofounder', 'Lighthouse']])
     assert.equal(stillWanted(drafts, { ...board([other], { read }), reading: ['Cofounder'] }), drafts)
   // read once it is back: the item is really gone
-  assert.deepEqual(stillWanted(drafts, board([other])), {})
+  assert.equal(stillWanted(drafts, board([other]), NOW)['Cofounder#7']?.gone, NOW)
 })
 
 test('a bot that stopped asking and asks again later is not given what was begun before', () => {
@@ -168,7 +193,8 @@ test('an item of the same number on another computer keeps its own draft', () =>
     'Lighthouse#7': draft({ typed: { 'Path?': 'x' } })
   }
   // both bots were read: the item of one is open, that of the other is gone
-  assert.deepEqual(Object.keys(stillWanted(drafts, board([asking({ bot: 'Lighthouse' })]))), ['Lighthouse#7'])
+  const left = stillWanted(drafts, board([asking({ bot: 'Lighthouse' })]), NOW)
+  assert.deepEqual([left['Cofounder#7']?.gone, left['Lighthouse#7']?.gone], [NOW, undefined])
 })
 
 test('what is stored fits what Orca takes, the latest drafts kept, and comes back as it was', () => {
@@ -184,6 +210,28 @@ test('what is stored fits what Orca takes, the latest drafts kept, and comes bac
   // the panel's message to the store may hold 64 KiB, less than the store itself takes
   assert.ok(Buffer.byteLength(JSON.stringify({ key: 'drafts', value: kept })) < 60 * 1024)
   assert.deepEqual(draftsFrom(JSON.parse(JSON.stringify(kept))), kept)
+})
+
+test('a full store drops the drafts of items that are gone first, the oldest of them, and never the newest draft', () => {
+  const long = { 'Path?': 'x'.repeat(3_000) }
+  const some = (from: number, count: number, fields: Partial<Draft>) =>
+    Object.entries(
+      Object.fromEntries(
+        Array.from({ length: count }, (_, at) => [
+          `Cofounder#${from + at}`,
+          draft({ at: from + at, typed: long, ...fields })
+        ])
+      )
+    )
+  // item 30 is gone and the newest of all; those gone are newer than every open one
+  const kept = Object.keys(within(Object.fromEntries([...some(1, 10, {}), ...some(11, 20, { gone: NOW })])))
+  const numbers = kept.map((key) => Number(key.split('#')[1])).sort((a, b) => a - b)
+  assert.ok(numbers.length < 30)
+  assert.deepEqual(numbers.slice(0, 10), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 'every open one')
+  assert.deepEqual(
+    numbers.slice(10),
+    Array.from({ length: numbers.length - 10 }, (_, at) => 31 - (numbers.length - 10) + at)
+  )
 })
 
 test('a question too long to store keeps its answer, and then follows the bot', () => {
@@ -215,6 +263,57 @@ test('writes go one at a time and the last one wins, even after one that failed'
   await new Promise((done) => setTimeout(done))
   save(4)
   assert.deepEqual(written, [1, 3, 4])
+})
+
+/** A store whose clock the test moves, and which fails while `fails` says so. */
+function slowly(fails: () => boolean) {
+  const written: string[] = []
+  const told: boolean[] = []
+  const waits: { run: () => void; ms: number }[] = []
+  const later = (run: () => void, ms: number) => void waits.push({ run, ms })
+  const write = async (value: string) => {
+    written.push(value)
+    if (fails()) throw new Error('locked')
+  }
+  const save = lastWins<string>(write, (isFailing) => told.push(isFailing), later)
+  const rest = () => new Promise((done) => setTimeout(done))
+  return { written, told, waits, save, rest }
+}
+
+test('a write that failed is made again after longer and longer pauses, and not for ever', async () => {
+  const { written, told, waits, save, rest } = slowly(() => true)
+  save('a')
+  await rest()
+  assert.deepEqual([written, told], [['a'], []])
+  for (let at = 0; at < waits.length; at++) {
+    waits[at]!.run()
+    await rest()
+  }
+  const pauses = waits.map(({ ms }) => ms)
+  assert.ok(pauses.length >= 5 && pauses.every((ms, at) => at === 0 || ms > pauses[at - 1]!), String(pauses))
+  assert.equal(written.length, pauses.length + 1)
+  assert.deepEqual(told, [true], 'said once, when it failed again')
+  // written on, it is tried from the start
+  save('b')
+  await rest()
+  assert.deepEqual([written.at(-1), waits.at(-1)!.ms], ['b', pauses[0]])
+})
+
+test('a write made again is of the newest value, once, and an older one is never written after it', async () => {
+  let fails = true
+  const { written, told, waits, save, rest } = slowly(() => fails)
+  save('a')
+  await rest()
+  waits[0]!.run()
+  await rest()
+  assert.deepEqual(told, [true])
+  fails = false
+  save('b')
+  await rest()
+  assert.deepEqual(told, [true, false])
+  for (const { run } of waits) run()
+  await rest()
+  assert.deepEqual(written, ['a', 'a', 'b'])
 })
 
 const seeds = (...labels: string[]): ItemDetail['decisions'][number] => ({

@@ -16,6 +16,7 @@ import {
   begun,
   carried,
   detailFor,
+  detailWith,
   draftOn,
   isSetAside,
   isSeveral,
@@ -165,6 +166,7 @@ export function Detail({
   quick,
   answers,
   draft: kept,
+  unsaved,
   onDraft,
   onAnswer,
   onUndo,
@@ -191,6 +193,8 @@ export function Detail({
   answers: Answer[] | undefined
   /** What was answered and typed here so far, and its change: null drops it. */
   draft: Draft | undefined
+  /** What was written or picked last is not stored, and goes with the panel. */
+  unsaved: boolean
   onDraft: (draft: Draft | null) => void
   /** The answers, and the question of the bot they are for. */
   onAnswer: (answers: Answer[], question: string | null) => void
@@ -214,7 +218,7 @@ export function Detail({
   const strings = t().panel
   const turn = t().turn
   const now = Date.now()
-  const detail: ItemDetail | null = state?.status === 'ready' ? state.detail : null
+  const detail: ItemDetail | null = state?.status === 'ready' ? detailWith(state, kept, item.questionId) : null
   // until the item is read there is no question on screen, so nothing to answer
   const { draft, asks, replaced } = detail
     ? draftOn(kept, detail, now)
@@ -306,6 +310,9 @@ export function Detail({
   const pickedAt = (index: number) => draft.picked?.[textAt(index)] ?? sentParts(index).picked
   const wordsAt = (index: number) =>
     draft.typed[textAt(index)] ?? (isSeveral(asks[index]) ? sentParts(index).words : '')
+  /** The ticks and words of a question that takes several, as one answer: words of an earlier question only once used. */
+  const severalAt = (index: number) =>
+    picksText(asks[index]!, pickedAt(index), isSetAside(draft, textAt(index)) ? '' : wordsAt(index))
   function tick(index: number, label: string): void {
     const picked = pickedAt(index)
     const next = picked.includes(label) ? picked.filter((one) => one !== label) : [...picked, label]
@@ -329,8 +336,7 @@ export function Detail({
   const sentReply = (index: number) => sentHere?.answers.find((answer) => answer.question === textAt(index))?.reply
   /** What a card already answered says now: the boxes and words as they stand, a change not taken yet, or what was sent. */
   const saysNow = (index: number): string | undefined =>
-    (isSeveral(asks[index]) ? picksText(asks[index]!, pickedAt(index), wordsAt(index)) : heldAt(index)) ||
-    sentReply(index)
+    (isSeveral(asks[index]) ? severalAt(index) : heldAt(index)) || sentReply(index)
   /** Another reply to a question whose answer already left: all the card says is sent again with it. */
   function changeSent(index = -1, reply = ''): void {
     if (resting) return
@@ -342,6 +348,11 @@ export function Detail({
     onAnswer(answersOf(after, asks), after.question)
     setFocusNext('undo')
   }
+  const inUse = (text: string) =>
+    draft.unused?.includes(text) ? { unused: draft.unused.filter((one) => one !== text) } : {}
+  const isWaiting = (index: number) => isSetAside(draft, textAt(index)) && !!draft.typed[textAt(index)]?.trim()
+  const waitingNote = (index: number) =>
+    isWaiting(index) ? html`<p class="moved muted small">${turn.movedHere}</p>` : null
   const ownInput = (index: number, label: string, placeholder: string, className = 'own inline') =>
     html`<textarea
       class=${className}
@@ -355,11 +366,12 @@ export function Detail({
       onInput=${(event: Event) => {
         const { value } = event.target as HTMLTextAreaElement
         const text = textAt(index)
-        const emptied = !value.trim() && draft.moved === text
+        // of a question that takes several, words that are changed are part of its answer
+        const settled = draft.moved === text && (!value.trim() || isSeveral(asks[index]))
         save({
           typed: { ...draft.typed, [text]: value },
-          ...(emptied ? { moved: null } : {}),
-          ...(draft.unused?.includes(text) ? { unused: draft.unused.filter((one) => one !== text) } : {})
+          ...(settled ? { moved: null } : {}),
+          ...inUse(text)
         })
       }}
       onKeyDown=${(event: KeyboardEvent) => {
@@ -371,7 +383,13 @@ export function Detail({
     ></textarea>`
   const useOwn = (index: number) =>
     draft.typed[textAt(index)]?.trim()
-      ? html`<button class="small-button" data-aimed="own" disabled=${resting} onClick=${() => holdOwn(index)}>
+      ? html`<button
+          class="small-button"
+          data-aimed="own"
+          data-sends
+          disabled=${resting}
+          onClick=${() => holdOwn(index)}
+        >
           ${turn.useThis}
         </button>`
       : null
@@ -428,6 +446,7 @@ export function Detail({
           ? html`<button
               class="answer"
               data-aimed="again"
+              data-sends
               disabled=${resting}
               onClick=${() => onAnswer(held, draft.question)}
             >
@@ -440,12 +459,13 @@ export function Detail({
                 <button
                   class="answer"
                   data-aimed="send"
+                  data-sends
                   disabled=${resting}
                   onClick=${() => (sentHere ? changeSent() : leave(draft))}
                 >
                   ${turn.send(held.length)}
                 </button>
-                ${sentHere ? html`<button class="small-button" data-aimed="keep" onClick=${() => onDraft(unsentWords(draft, sentHere.answers, now))}>${turn.keepAnswer}</button>` : null}
+                ${sentHere ? html`<button class="small-button" data-aimed="keep" onClick=${() => onDraft(unsentWords(draft, held, now))}>${turn.keepAnswer}</button>` : null}
               </p>`
             : null
   const actions = submit && !inBoxes ? html`<div class="actions">${submit}</div>` : null
@@ -503,7 +523,16 @@ export function Detail({
           ${t().merge.iMerged}
         </button>`
       : null
-  const ownUnsent = isMerged ? looseWords(draft, []).join('\n') : ''
+  // where the answer stands without a field: those a choice is sent over, from its press on and also when it did not
+  // leave, or that a merge came before
+  const standing = given ? answers : complete && openIndex === null && !replaced ? held : null
+  const besideGiven = standing && !inBoxes ? unsentWords(draft, standing, now) : null
+  const besideSent = besideGiven
+    ? Object.values(besideGiven.typed).map((one) => one.trim())
+    : sentHere
+      ? asks.flatMap((ask) => (isSeveral(ask) ? [] : (draft.typed[asked(ask)]?.trim() ?? [])))
+      : []
+  const ownUnsent = (isMerged ? looseWords(draft, []) : besideSent).filter(Boolean).join('\n')
   const begunOn = inBoxes ? repliesIn(draft, asks) : held
   const replacedText = (isSentBefore ? turn.replacedSince : turn.replaced)(item.bot)
   const goesOn = replaced ? carried(draft, detail.questionId, detail.decisions, now) : null
@@ -582,7 +611,7 @@ export function Detail({
   const picksForm = (index: number) => {
     const ask = asks[index]!
     const question = textAt(index)
-    const reply = picksText(ask, pickedAt(index), wordsAt(index))
+    const reply = severalAt(index)
     return html`<div role="group" aria-label=${`${question} ${turn.pickSeveral}`}>
         <p class="muted small pick-hint">${turn.pickSeveral}</p>
         <ol class="replies">
@@ -606,13 +635,28 @@ export function Detail({
               </label>
             </li>`
           })}
-          <li class="other"><label class="reply">${ownInput(index, turn.addWords, turn.addWords)}</label></li>
+          <li class="other">
+            <label class="reply">${ownInput(index, turn.addWords, turn.addWords)}</label>${
+              isWaiting(index)
+                ? html`<button
+                    class="small-button"
+                    data-aimed="own"
+                    disabled=${resting}
+                    onClick=${() => save({ moved: null, ...inUse(question) })}
+                  >
+                    ${turn.useThis}
+                  </button>`
+                : null
+            }
+          </li>
         </ol>
       </div>
+      ${waitingNote(index)}
       <div class="actions">
         <button
           class="answer send-picks"
           data-aimed=${`${index} picks`}
+          data-sends
           disabled=${!reply || replaced || resting || reply === sentReply(index)}
           onClick=${() => (sentHere ? changeSent : hold)(index, reply)}
         >
@@ -670,11 +714,7 @@ export function Detail({
                 ${ownInput(index, strings.yourAnswer, strings.write, 'own')}${useOwn(index)}
               </div>`
       }
-      ${
-        isSetAside(draft, textAt(index)) && draft.typed[textAt(index)]?.trim()
-          ? html`<p class="moved muted small">${turn.movedHere}</p>`
-          : null
-      }
+      ${isSeveral(ask) ? null : waitingNote(index)}
       ${
         changing && before !== undefined
           ? html`<p class="keep">
@@ -688,7 +728,7 @@ export function Detail({
                   const asItWas = isSeveral(ask) && {
                     picked: { ...draft.picked, [textAt(index)]: picked },
                     // words that came from another question are not of this answer
-                    ...(draft.moved === textAt(index) ? {} : { typed: { ...draft.typed, [textAt(index)]: words } })
+                    ...(isSetAside(draft, textAt(index)) ? {} : { typed: { ...draft.typed, [textAt(index)]: words } })
                   }
                   const back = save({ reopened: null, ...asItWas })
                   if (complete) leave(back)
@@ -795,6 +835,7 @@ export function Detail({
       ${sentHere && !isMerged && asks.some((ask) => !isSeveral(ask)) ? html`<p class="muted small">${strings.changeAnswer}</p>` : null}
       ${shown.moreDecisions && !inBoxes ? html`<p class="muted small">${strings.moreQuestions(shown.moreDecisions)}</p>` : null}
       ${actions}
+      ${unsaved && kept && (kept.question !== null || begun(kept)) ? html`<p class="note error" role="status">${turn.unsaved}</p>` : null}
       ${
         quick === 'sent'
           ? html`<p class="sent"><${Icon} name="check" size=${12} />${strings.sentTo(item.bot)}</p>`

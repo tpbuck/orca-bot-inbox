@@ -206,6 +206,18 @@ export class MountedNode {
   setPointerCapture() {}
   select() {}
   scrollIntoView() {}
+  /** What a field holds, and where its cursor is: at the end unless it was put elsewhere. */
+  get value(): string {
+    return this.attributes.value ?? ''
+  }
+  set value(text: string) {
+    this.attributes.value = text
+  }
+  selectionStart?: number
+  selectionEnd?: number
+  setSelectionRange(from: number, to: number) {
+    Object.assign(this, { selectionStart: from, selectionEnd: to })
+  }
   /** A `dialog`, open over the page with the keyboard on its first button until `close`, which tells it closed. */
   open = false
   private isModal = false
