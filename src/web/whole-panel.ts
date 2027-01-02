@@ -606,7 +606,7 @@ export async function panel(
         const press = { ...at, detail: count, defaultPrevented: false, stopPropagation: () => (kept = true) }
         const event = { ...press, preventDefault: () => void (event.defaultPrevented = true) }
         hearingIn('document click', element).forEach((hear) => hear(event as never))
-        if (!kept) element.send('click', { detail: count })
+        if (!kept) element.send('click', { detail: count, preventDefault: event.preventDefault })
         await settle()
       }
     })

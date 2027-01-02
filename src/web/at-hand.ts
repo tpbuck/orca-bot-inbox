@@ -118,13 +118,33 @@ export const isAgain = ({ detail }: MouseEvent): boolean => {
 const didNothing = (event: MouseEvent) => {
   if (!isAgain(event)) first = event.detail + 1
 }
+/** On the Undo of an answer, while it can be taken back: the item that was answered. */
+const UNDOES = 'data-undoes'
+const undoRefused = new Set<(item: string) => void>()
+const tellOfUndo = (on: Element) => {
+  const item = on.closest(`[${UNDOES}]`)?.getAttribute(UNDOES)
+  if (item) undoRefused.forEach((hear) => hear(item))
+}
+/** `hear` is told of each press and key that was kept from the Undo of an answer, with the item that was answered. */
+export function useRefusedUndo(hear: (item: string) => void): void {
+  const latest = useRef(hear)
+  latest.current = hear
+  useEffect(() => {
+    const tell = (item: string) => latest.current(item)
+    undoRefused.add(tell)
+    return () => void undoRefused.delete(tell)
+  }, [])
+}
 const refuse = (on: Element, event: MouseEvent, mark = '') => {
   const { clientX: x, clientY: y } = event
+  // it is none for the other guards either
+  event.preventDefault()
   didNothing(event)
   pressesOn()
   unmark()
   on.setAttribute(REFUSED, mark)
   refused = { on, x, y }
+  tellOfUndo(on)
 }
 
 /**
@@ -374,7 +394,6 @@ export function useAimedPresses(): OwnMoves {
       unmark()
       if (!pressable) pressesOn()
       if (!button) return
-      event.preventDefault()
       event.stopPropagation()
       refuse(button, event)
     }
@@ -458,13 +477,13 @@ const AGAIN_PX = 24
 
 /**
  * Keeps a second press from what came under the pointer as the first one folded or opened a card: a double one, and one
- * more because nothing seemed to happen. Near an answer that folded its card nothing takes one for `undoMs`, while it
- * can be taken back, nor later until the pointer has left that place; only its own Undo does once the pointer moved
- * there. The press refused is marked. A finger leaves as it is lifted.
+ * more because nothing seemed to happen. Near an answer that folded its card nothing takes one while it can be taken
+ * back, which `canUndo` says of its row, nor later until the pointer has left that place; only its own Undo does once
+ * the pointer moved there. The press refused is marked. A finger leaves as it is lifted.
  *
  * The function it returns says, during a press, that the card changes by it; `folded` is the row an answer folded.
  */
-export function useOnePress(undoMs: number): (folded?: string) => void {
+export function useOnePress(canUndo: (row: string) => boolean): (folded?: string) => void {
   type Place = { x: number; y: number }
   const pressing = useRef<(Place & { finger: boolean }) | null>(null)
   const done = useRef<(Place & { at: number; folded: string | undefined; moved: boolean; left: boolean }) | null>(null)
@@ -477,7 +496,7 @@ export function useOnePress(undoMs: number): (folded?: string) => void {
       if (since < SETTLE_MS) return far <= AGAIN_PX
       const isUndo = (event.target as Element).closest('.row-undo')?.closest('li')?.getAttribute('id') === one.folded
       if (one.folded === undefined || isUndo) return !one.moved && far <= TREMBLE_PX
-      return (!one.left || since < undoMs) && far <= AGAIN_PX
+      return (!one.left || canUndo(one.folded)) && far <= AGAIN_PX
     }
     // it takes the keyboard nowhere either
     const down = (event: MouseEvent) => {
@@ -621,6 +640,7 @@ export function useSettledKeys(isGiven: () => boolean, onKept: () => void): () =
       unmark()
       row?.setAttribute(KEY_REFUSED, '')
       refused.current = row
+      if (/^(?: |Enter)$/.test(event.key)) tellOfUndo(event.target as Element)
       if (isGiven()) kept.current()
     }
     /** What Space was pressed on: a button hears of it once the key is let go. */

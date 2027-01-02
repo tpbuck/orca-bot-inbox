@@ -31,6 +31,7 @@ import {
 } from './drafts'
 import { DetailsBeside, questionOf, questionOfFile } from './evidence-view'
 import { NO_PLACE, folded, mergedPlace, opened, placeFrom, roomOf, type Place, type Spot } from './layout'
+import { leavesIn } from './leaves-in'
 import { NO_FILTER, filterName, isOn, listOf, type Filter } from './list'
 import { FilterBar, ItemsList, LineActs, ListLine } from './list-view'
 import { NudgeButton, nudgeAbout, StallLine, type NudgeState } from './meta-view'
@@ -53,7 +54,7 @@ import { isFresh as isFreshAsk, markSeen as markRead, seenFrom, type Seen } from
 import { answerField, isInField, useKeyboard } from './keyboard'
 import { isTypedIn, keyRows } from './keys'
 import { newerOf, stillIn, type OpenFile } from './files-view'
-import { useAimedPresses, useAtHand, useOnePress, useReadFirst, useSettledKeys } from './at-hand'
+import { useAimedPresses, useAtHand, useOnePress, useReadFirst, useRefusedUndo, useSettledKeys } from './at-hand'
 import { listViewTop, useSideKeys } from './sides'
 import { useSteadyCards } from './steady'
 import { useCutLabels } from './cut-labels'
@@ -98,6 +99,13 @@ const REFRESH_EVERY_MS = 3 * 60_000
 /** For how long another open panel takes an answer to be on its way: past the time to take it back, and once it leaves. */
 const LATE_MS = 3_000
 const LEAVING_MS = ANSWER_WAIT_MS + LATE_MS
+/**
+ * How long an answer stays after a press on its Undo that was refused: until that Undo takes one, 0.6 seconds after it
+ * moved, with time to look where it is now and press once more.
+ */
+const PRESS_AGAIN_MS = 2_000
+/** How long an answer stays at the most, however often its Undo is pressed: its bot waits for it. */
+const LONGEST_UNDO_MS = 20_000
 /** How long after its item could not be read again an open card waits for the next list: as often as the worker reads one. */
 const UNREAD_AGAIN_MS = 45_000
 /** How often the counts and ages follow the clock while nothing is read. */
@@ -480,7 +488,7 @@ export function App() {
   const holdCards = useSteadyCards(asked, room)
   const atHand = useAtHand()
   // first: a press it keeps is none for the others
-  const onePress = useOnePress(UNDO_MS)
+  const onePress = useOnePress((row) => row.slice('item-'.length) in going.current)
   const { setsAside, foldsMerged } = useAimedPresses()
   /** The new questions of threads out of sight beside an open card, in words. */
   const [asksAway, setAsksAway] = useState<string | null>(null)
@@ -747,7 +755,14 @@ export function App() {
 
   // an answer leaves after a few seconds, so a slip of the finger can still be taken back
   const [quick, setQuick] = useState<Record<ItemKey, Leaving>>({})
-  const timers = useRef<Record<ItemKey, ReturnType<typeof setTimeout>>>({})
+  const going = useRef<Record<ItemKey, ReturnType<typeof leavesIn>>>({})
+  /** Other open panels take it to be on its way for as long as it can be taken back here. */
+  const sayLeaving = (key: ItemKey) => keptDrafts.leaves(key, Date.now() + UNDO_MS + LATE_MS)
+  useRefusedUndo((key) => {
+    if (!going.current[key]) return
+    going.current[key].keep(PRESS_AGAIN_MS)
+    sayLeaving(key)
+  })
   /**
    * The answer on its way from here, whatever the board says is asked: a card may have read a new question
    * before the board did. One that left is said until the board shows it as given, or asks something else;
@@ -842,7 +857,7 @@ export function App() {
     // from its row it was not opened: it is seen once the answer has left
     if (isOpen(item)) sawQuestion(item, question)
     stopAnswering(item)
-    keptDrafts.leaves(key, Date.now() + UNDO_MS + LATE_MS)
+    sayLeaving(key)
     if (!threadOf(key)) spots.current.set(key, (isOpen(item) ? place.spot : null) ?? held.get(key) ?? spotOf(item))
     const folds = foldsOnAnswer(openKey, key)
     before.current.set(key, {
@@ -863,7 +878,8 @@ export function App() {
     // an open card says it itself while it is in sight
     const leaves = [t().told.leaves(cut(repliesOf(answers)), cut(item.title)), ...ofNotes].filter(Boolean).join(', ')
     tell(key, aboutWords(item, drafts[key], answers) + leaves, true)
-    timers.current[key] = setTimeout(() => void deliver(item, key, answers, question, marked), UNDO_MS)
+    const leave = () => void deliver(item, key, answers, question, marked)
+    going.current[key] = leavesIn(leave, UNDO_MS, LONGEST_UNDO_MS)
     if (folds) {
       fold(key)
       // a row is not its Undo: the key that answered may be pressed once more
@@ -931,8 +947,8 @@ export function App() {
   }
   function undoQuick(item: BotItem): void {
     const key = itemKey(item)
-    clearTimeout(timers.current[key])
-    delete timers.current[key]
+    going.current[key]?.stop()
+    delete going.current[key]
     onlyOnce()
     stopAnswering(item)
     notes.withAnswer.stays(key)
@@ -965,7 +981,7 @@ export function App() {
     question: string | null,
     marked: readonly DraftNote[]
   ): Promise<void> {
-    delete timers.current[key]
+    delete going.current[key]
     const fromCard = !!before.current.get(key)?.card
     before.current.delete(key)
     holdCards()
@@ -1887,6 +1903,7 @@ export function App() {
       if (!isOpen(item) && isLeaving(item))
         return html`<button
           class="small-button take-back row-undo"
+          data-undoes=${itemKey(item)}
           aria-label=${strings.undoLabel(repliesOf(quick[itemKey(item)]!.answers))}
           title=${strings.undoTitle(repliesOf(quick[itemKey(item)]!.answers))}
           onClick=${atHand(() => undoQuick(item))}
@@ -1992,7 +2009,8 @@ export function App() {
     const state = item && quickOf(item)
     if (item && ((state && state !== 'sent') || onCard) && inSight(item)) return []
     const reply = item && state === 'pending' && !rowInSight(item) ? repliesOf(quick[id as ItemKey]!.answers) : null
-    const takeBack = item && reply !== null ? { label: strings.undoLabel(reply), act: () => undoQuick(item) } : undo
+    const takeBack =
+      item && reply !== null ? { label: strings.undoLabel(reply), act: () => undoQuick(item), answerOf: id } : undo
     return [{ id, number: id ? Number(numberIn(id)) : null, text, undo: takeBack ?? null }]
   })
   // last, so that no Undo moves for it, and not beside an answer that was not sent: that one needs the room
