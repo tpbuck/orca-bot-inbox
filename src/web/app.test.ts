@@ -35,7 +35,8 @@ import {
   part,
   type Panel,
   type World,
-  toMerge
+  toMerge,
+  scrollerAt
 } from './whole-panel'
 
 const STALLED: BotItem['stalled'] = { kind: 'quiet', at: NOW - DAY, nudgedAt: null, autoNudged: false }
@@ -1987,7 +1988,7 @@ test(
 )
 
 test(
-  'words begun for a bot that is missing when the panel opens stay in the store; those of an item gone from a bot that was read do not',
+  'words begun stay in the store for a bot that is missing when the panel opens, and for a week for an item gone from one that was read',
   inEnglish(() => {
     const begunOn = (question: string) => ({
       question,
@@ -2000,16 +2001,23 @@ test(
       at: NOW
     })
     const away = begunOn('far')
+    const gone = { ...begunOn('q8'), gone: NOW - DAY }
     return panel(
       [ask(1)],
       [pin(1)],
       async ({ stored, settle }) => {
         await settle(1_500)
-        assert.deepEqual(stored.get('drafts'), { 'Far Keeper#9': away })
+        const { removed, ...drafts } = stored.get('drafts') as Record<string, unknown>
+        assert.deepEqual(drafts, { 'Far Keeper#9': away, [`${BOT}#8`]: gone })
+        assert.deepEqual(Object.keys(removed as object), [`${BOT}#7`], 'that it is gone is told to other panels')
       },
       {},
       {},
-      { stored: [['drafts', { 'Far Keeper#9': away, [`${BOT}#8`]: begunOn('q8') }]] }
+      {
+        stored: [
+          ['drafts', { 'Far Keeper#9': away, [`${BOT}#8`]: gone, [`${BOT}#7`]: { ...gone, gone: NOW - 8 * DAY } }]
+        ]
+      }
     )
   })
 )
@@ -4993,11 +5001,17 @@ test(
       [ask(1), ask(2)],
       [pin(1), pin(2)],
       async (on) => {
-        const { root, fire, change, pass, settle } = on
+        const { root, fire, scrolls, change, pass, settle } = on
         const left = root.all('.left')[0]!
-        const page = document.documentElement
-        const room = () => parseFloat(left.style.paddingTop || '0')
+        const page = scrollerAt(root, 1585)
         const at = (top: () => number) => () => ({ ...root.getBoundingClientRect(), top: top() - page.scrollTop })
+        // it begins at the top of the screen here
+        Object.assign(page, {
+          clientHeight: 1_000,
+          scrollHeight: 100_000,
+          getBoundingClientRect: at(() => page.scrollTop)
+        })
+        const room = () => parseFloat(left.style.paddingTop || '0')
         const pressed = root.all('button.item').find((row) => rowNumber(row) === 2)!
         // the card of the first item is 200 px high and stands over the second
         const second = at(() => room() + (allOpen(root).includes(1) ? 300 : 100))
@@ -5016,10 +5030,10 @@ test(
         assert.deepEqual([allOpen(root), room()], [[], 200], 'nothing moves by itself')
         Object.assign(left, { getBoundingClientRect: at(() => 0) })
         page.scrollTop = 120
-        await fire('document scrollend', {})
+        await scrolls('scrollend')
         assert.deepEqual([room(), page.scrollTop], [80, 0], 'what was out of sight went, and nothing in view moved')
         page.scrollTop = 90
-        await fire('document scrollend', {})
+        await scrolls('scrollend')
         assert.deepEqual([room(), page.scrollTop], [0, 10])
       },
       {},
@@ -5038,7 +5052,7 @@ test(
       async (on) => {
         const { root, change } = on
         const card = () => root.all('li.expanded')[0]!
-        const top = () => card().getBoundingClientRect().top - document.documentElement.scrollTop
+        const top = () => card().getBoundingClientRect().top - scrollerAt(root, 1585).scrollTop
         ownField(root).focus()
         await typeOn(on, 'half ')
         const before = top()
@@ -5349,7 +5363,7 @@ for (const width of [380, 800, 1585])
         [pin(1), pin(2)],
         async (on) => {
           const { root, press, settle } = on
-          const page = document.documentElement
+          const page = scrollerAt(root, width)
           page.scrollTop = 40
           await press('Edit thread Item 1')
           await settle(200)

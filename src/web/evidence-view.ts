@@ -428,7 +428,7 @@ export function DetailsBeside({
         : html`<div
             key=${opened}
             class="ev-body"
-            tabindex="-1"
+            tabindex="0"
             hidden=${file !== null}
             onKeyDown=${(event: KeyboardEvent) => {
               if (event.key !== 'Escape') return

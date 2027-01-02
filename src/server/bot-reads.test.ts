@@ -1,6 +1,8 @@
 // How the bots of a paired server that is slow, silent or gone for a moment are read, on a stand-in
 // `orca` whose seconds pass a hundred times faster than the clock's.
 import { assert, test } from 'orca/testing'
+import { wasRead } from '../items'
+import { startDraft, stillWanted } from '../web/drafts'
 import { botReads } from './bot-reads'
 
 const FASTER = 100
@@ -179,4 +181,37 @@ test('a long run of bots read one after another is no gap, and a server that was
   const again = setup({ answers: 1 })
   await again.reads.restore(reads.copies(), now(), reads.gaps())
   assert.deepEqual(again.reads.gaps(), reads.gaps())
+})
+
+test('an item that changes between two pages of its bot is in neither for one read, and the words typed on it stay', async () => {
+  // Orca lists the latest change first: the last item of 101 is changed once the first hundred were given
+  const order = Array.from({ length: 101 }, (_, at) => at + 1)
+  let changes = false
+  const runner = async (args: string[]): Promise<string> => {
+    if (args[1] === 'list') return JSON.stringify({ ok: true, result: { bots: [{ name: LAPTOP }], unreachable: [] } })
+    const from = args.includes('--cursor') ? Number(args[args.indexOf('--cursor') + 1]) : 0
+    const items = order
+      .slice(from, from + 100)
+      .map((number) => ({ number, status: 'needs_you', title: `Bed ${number}`, createdAt: 1 }))
+    const nextCursor = from + 100 < order.length ? String(from + 100) : null
+    if (changes && from === 0) order.unshift(order.pop()!)
+    return JSON.stringify({ ok: true, result: { items, nextCursor } })
+  }
+  const reads = botReads(runner)
+  const numbers = async () => {
+    await reads.read()
+    await reads.rest()
+    const board = reads.board()
+    assert.ok(wasRead(board, LAPTOP))
+    return new Set(board.items.map(({ number }) => number))
+  }
+  const begun = { [`${LAPTOP}#101`]: { ...startDraft('q1', [], 1), typed: { 'Path?': 'Only by the pond' } } }
+  assert.ok((await numbers()).has(101))
+  changes = true
+  const during = await numbers()
+  assert.equal(during.has(101), false, 'on the board it looks closed')
+  const meanwhile = stillWanted(begun, reads.board())
+  changes = false
+  assert.ok((await numbers()).has(101))
+  assert.deepEqual(stillWanted(meanwhile, reads.board()), begun)
 })

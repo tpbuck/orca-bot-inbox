@@ -219,6 +219,9 @@ li.expanded .item .title { font-size: 13px; font-weight: 600; }
 .large[open] { display: flex; flex-direction: column; gap: 8px; }
 .large-head, .large-step { flex: none; display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 11.5px; }
 .large-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+/* which picture of how many it is: right after the name, whatever comes into the head, and a long name gives way to it */
+.large-name:has(+ .tabular) { max-width: max-content; }
+.large-name + .tabular { flex: none; margin-right: auto; }
 .large-button { flex: none; min-height: 24px; padding: 0 10px; border: 1px solid var(--border); border-radius: 5px; background: transparent; color: var(--fg); font-size: 11.5px; cursor: pointer; }
 .large-button:hover { background: var(--hover); }
 .large-button:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
@@ -271,7 +274,7 @@ html:has(dialog.large[open]) { overflow: hidden; }
 .note-claim span:not(.muted)::first-letter { text-transform: uppercase; }
 .note-box .note-other { display: block; margin-top: 3px; font-weight: 600; }
 .note-claim .muted { font-size: 11px; }
-.note-box .note-said { display: block; max-height: 140px; margin: 7px 0; overflow: auto; overflow-wrap: anywhere; white-space: pre-wrap; }
+.note-box .note-said { position: relative; display: block; max-height: 140px; margin: 7px 0; overflow: auto; overflow-wrap: anywhere; white-space: pre-wrap; }
 .note-box textarea { box-sizing: border-box; width: 100%; max-height: 140px; margin: 7px 0; padding: 6px 8px; border: 1px solid var(--input); border-radius: 6px; background: transparent; color: var(--fg); font: inherit; font-size: 12.5px; resize: none; field-sizing: content; }
 .note-box textarea:focus { outline: 2px solid var(--ring); outline-offset: 0; }
 .mark-toggle.on, .mark-toggle.on:hover { background: #c81e5b; border-color: #c81e5b; color: #fff; }
@@ -284,7 +287,7 @@ html:has(dialog.large[open]) { overflow: hidden; }
 /* a picture has all the height: what is said over it stands in its head, under that on a narrow panel, and the notes beside its steps */
 @media (max-width: 999px) { .large-head:has(.large-says) { flex-wrap: wrap; } .large-head .large-says { order: 1; flex: 0 0 100%; height: 32px; } .large-head .mark-hint > span { -webkit-line-clamp: 2; } }
 @media (min-width: 1000px) {
-  .large-head:has(.large-says) .large-name { flex: 0 1 auto; max-width: 30%; }
+  .large-head:has(.large-says) .large-name, .large-name:has(+ .tabular) { flex: 0 1 auto; max-width: 30%; }
   .large-head .large-says { flex: 1; min-width: 0; height: 24px; }
   .large-head .mark-hint > span { -webkit-line-clamp: 1; }
 }
@@ -312,7 +315,7 @@ html:has(dialog.large[open]) { overflow: hidden; }
 .notes p { margin: 0; }
 .notes p.error { margin-bottom: 6px; }
 .notes .error, .notes-bar .error, .mark-hint.error { color: var(--danger-ink); }
-.notes ol { list-style: none; display: grid; gap: 7px; max-height: 300px; margin: 7px 0; padding: 0; overflow: auto; }
+.notes ol { position: relative; list-style: none; display: grid; gap: 7px; max-height: 300px; margin: 7px 0; padding: 0; overflow: auto; }
 .notes li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 1px 8px; }
 .notes li > .mark-n { grid-row: 1 / 3; align-self: start; }
 .notes li > .note-text, .notes li > .own { grid-column: 2 / 4; }
@@ -509,7 +512,7 @@ li.expanded .item:focus-visible { outline-offset: -2px; border-radius: 8px 8px 0
 .md pre { margin: 0 0 7px; padding: 8px 10px; border-radius: 6px; background: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
 .md pre code { padding: 0; background: none; }
 /* a table at its text's width, a long cell's column kept readable: past the card's width it scrolls in its own box, never the panel */
-.md-table { max-width: 100%; overflow-x: auto; }
+.md-table { position: relative; max-width: 100%; overflow-x: auto; }
 .md table { border-collapse: collapse; font-size: 11.5px; line-height: 1.45; overflow-wrap: break-word; }
 .md th, .md td { padding: 4px 8px; border: 1px solid var(--border); text-align: left; vertical-align: top; }
 .md th { background: var(--muted); font-weight: 600; }
@@ -822,7 +825,8 @@ li:hover:not([data-at-hand]) > .row-undo:not(.gone, :focus-visible), li:hover:no
 li:hover:not([data-at-hand]) > .line-acts > .icon-button:not(:focus-visible)::after { display: none; }
 /* a button for an aimed press alone, which slid under the pointer or came to mean something else there: it takes none, and shows the one it did not take. The number of a mark just made is under the pointer anyway, and is not dimmed for it */
 [data-aimed]:not(.item, .note-pin):hover:not([data-at-hand], :focus-visible, :disabled) { opacity: .35; cursor: default; }
-[data-aimed][data-refused]:hover:not([data-at-hand]) { opacity: .5; outline: 2px dashed var(--ring); outline-offset: -2px; cursor: not-allowed; }
+[data-aimed][data-refused]:hover:not([data-at-hand]), [data-refused=unread] { opacity: .5; outline: 2px dashed var(--ring); outline-offset: -2px; cursor: not-allowed; }
+/* "unread": words of another open panel came in just before, and nobody can have read what it would send */
 /* the same for a press too near the one that folded a card, on whatever button; a finger does not hover */
 [data-refused=again] { outline: 2px dashed var(--ring); outline-offset: -2px; cursor: not-allowed; }
 /* a row stays readable under the pointer, and shows a key that came too soon for what it is about now */
@@ -845,7 +849,8 @@ li:hover:not([data-at-hand]) > .line-acts > .icon-button:not(:focus-visible)::af
 .ev-pictures { min-width: 0; }
 .ev-pictures .brief-h { margin-bottom: 6px; }
 .ev-hint { font-weight: 400; }
-.ev-body:focus, .open-file:focus { outline: none; }
+.ev-body:focus:not(:focus-visible), .open-file:focus { outline: none; }
+.ev-body:focus-visible { outline: 2px solid var(--ring); outline-offset: -3px; border-radius: 10px; }
 .ev-body[hidden] { display: none; }
 .open-file { flex: 1; display: flex; flex-direction: column; gap: 8px; min-width: 0; min-height: 0; padding: 10px 14px 14px; }
 dialog.open-file { position: static; width: auto; max-width: none; height: auto; max-height: none; margin: 0; border: 0; background: none; color: inherit; }
@@ -853,14 +858,32 @@ dialog.open-file { position: static; width: auto; max-width: none; height: auto;
 .side-none { margin: 0; padding: 14px 16px; border: 1px dashed var(--border); border-radius: 10px; font-size: 12.5px; }
 /* for the keyboard: it shows once Tab reaches it */
 .to-details:not(:focus) { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* what the page is made of from 1,000 px, where it stands still: the left side and the details each scroll by themselves.
+   Under that the parts are not there for the page, which scrolls. It goes by the class, not by the width: the left side
+   keeps its place until the panel is drawn for the other width.
+   What scrolls has a position, so that what is placed absolutely in it scrolls and ends with it: else it belongs to
+   the page, and makes that longer */
+.left-side, .above { display: contents; }
+main.wide { position: relative; box-sizing: border-box; width: 100%; max-width: 2276px; height: 100vh; margin: 0 auto; padding: 10px 16px 0; overflow: clip; }
+.wide > .header { flex: none; }
+/* notices, the checks and the list of keys: in sight whatever is scrolled, and never so much that they push both sides out */
+.wide .above { position: relative; flex: none; display: flex; flex-direction: column; gap: 12px; max-height: 45%; overflow-y: auto; overscroll-behavior: contain; margin-top: -6px; padding-top: 6px; }
+.wide .above:empty { display: none; }
+.wide .above > * { flex: none; }
+.wide .turns { flex: 1; min-height: 0; display: grid; grid-template-columns: min(720px, 54%) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 32px; margin-top: -3px; padding: 0; }
+/* its scroll bar stands between the sides, and the frame of the keyboard has room: the cards are as wide as they were */
+.wide .left-side { position: relative; --head: 0px; display: block; overflow: hidden scroll; overscroll-behavior: contain; margin: 0 -18px 0 -6px; padding: 0 8px 0 6px; }
+/* the line that says a filter is on lies over what is scrolled up: the keyboard goes to nothing under it */
+.wide .filtered > :not(.filter-on) :is(button, a, select, summary, textarea, [tabindex]) { scroll-margin-top: 72px; }
+.wide .left { padding: 3px 0 20px; }
+.wide .side { min-width: 0; min-height: 0; padding: 3px 0 20px; }
+.wide .evidence { box-sizing: border-box; display: flex; flex-direction: column; max-height: 100%; }
+.wide .evidence:has(> .open-file) { height: 100%; }
+.wide .ev-head { flex: none; }
+.wide .ev-body { position: relative; flex: 1; min-height: 0; overflow: hidden scroll; overscroll-behavior: contain; }
+.wide .left-side::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--muted-fg) 80%, transparent); border-width: 2px; background-clip: padding-box; }
+.wide .ev-body::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--muted-fg) 80%, transparent); border-width: 2px; background-clip: padding-box; }
 @media (min-width: 1000px) {
-  main.wide { width: 100%; max-width: 2276px; margin: 0 auto; padding: 10px 16px 20px; }
-  .wide .turns { display: grid; grid-template-columns: min(720px, 54%) minmax(0, 1fr); gap: 32px; align-items: start; padding: 0; }
-  .wide .side { min-width: 0; position: sticky; top: var(--head); }
-  .wide .evidence { box-sizing: border-box; display: flex; flex-direction: column; max-height: calc(100vh - 72px); }
-  .wide .evidence:has(> .open-file) { height: calc(100vh - 72px); }
-  .wide .ev-head { flex: none; }
-  .wide .ev-body { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
   .pile-rows { display: grid; grid-template-columns: 12px auto fit-content(150px) minmax(288px, 1fr) auto 12px; column-gap: 8px; }
   .pile-rows > .part { grid-column: 1 / -1; }
   .pile-rows > li:not(.part), .pile-rows .item { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; }

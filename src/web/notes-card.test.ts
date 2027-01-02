@@ -42,6 +42,17 @@ const holds = (number: number, ...notes: DraftNote[]): [string, unknown] => [
 ]
 /** Past the time to take an answer back. */
 const LEAVES = 5_000
+/**
+ * Time goes by for the clock and the timers alike. What is removed goes by both: each time the board is read its timer
+ * starts again, with what the clock says is left.
+ */
+const goesBy = async (on: Panel, ms: number) => {
+  for (let gone = 0; gone < ms; gone += 1_000) {
+    await on.settle(1_000)
+    await on.pass(1_000)
+  }
+  await on.settle(1_000)
+}
 const presses = ({ asked }: Panel) =>
   asked.filter(({ name }) => name === 'item.notes').map(({ input }) => input as NoteRequest)
 const storedIds = ({ stored }: Panel, number = 1) =>
@@ -409,7 +420,7 @@ test(
       assert.ok(row().includes('1 note not sent'), row())
       await on.press('Remove note 1')
       assert.ok(!row().includes('note'), row())
-      await on.settle(LEAVES)
+      await goesBy(on, LEAVES)
       assert.equal(on.root.all('.notes').length, 0)
     },
     { stored: [holds(1, note('a'))] }
@@ -466,8 +477,7 @@ test(
     await on.press('Undo removing 2 notes')
     assert.deepEqual(words(on.root, '.closed-notes .note-text'), ['Words a', 'Words b'])
     await on.press('Remove them')
-    await on.settle(LEAVES)
-    await on.settle(1_000)
+    await goesBy(on, LEAVES)
     assert.equal(on.root.all('.closed-notes').length, 0)
     assert.deepEqual(storedIds(on), [])
   })
@@ -565,8 +575,7 @@ test(
     assert.equal(nameOf(focused()), 'Remove note 2')
     await pressWithKey(on, 'Remove note 2')
     assert.ok(focused().isConnected && !isOnReply(), nameOf(focused()))
-    await on.settle(LEAVES)
-    await on.settle()
+    await goesBy(on, LEAVES)
     assert.equal(on.root.all('.notes').length, 0)
     assert.ok(focused().matches('button.item'), nameOf(focused()))
   })
@@ -596,8 +605,7 @@ test(
     await on.pressAt(on.button('Undo removing note 1')!)
     assert.deepEqual(parts(on), ['2 notes not sent yet'])
     await on.press('Remove note 1')
-    await on.settle(LEAVES)
-    await on.settle(1_000)
+    await goesBy(on, LEAVES)
     assert.deepEqual(storedIds(on), ['b'])
     assert.ok(on.button('Remove note 2'), 'the other keeps its number')
   })
@@ -683,8 +691,7 @@ test(
     assert.deepEqual(parts(on), ['1 note not sent yet'], 'it counts for nothing')
     assert.ok(on.button('Undo removing note 1'), 'the rest of its time it can still be taken back')
     await on.press('Yes')
-    await on.settle(LEAVES)
-    await on.settle(1_000)
+    await goesBy(on, LEAVES)
     assert.deepEqual(
       (sent(on.asked)[0] as { notes: { id: string }[] }).notes.map(({ id }) => id),
       ['b']
@@ -716,8 +723,7 @@ test(
       removed
     })
     await on.fire('storage', { key })
-    await on.settle(LEAVES)
-    await on.settle(1_000)
+    await goesBy(on, LEAVES)
     assert.deepEqual(storedIds(on), ['a', 'b'])
     assert.deepEqual(words(on.root, '.notes .note-text'), ['Words a, and lower', 'Words b'])
   })

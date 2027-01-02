@@ -13,6 +13,7 @@ import {
   panel,
   pin,
   repliesSent,
+  scrollerAt,
   toMerge,
   words,
   type Panel,
@@ -505,26 +506,30 @@ const otherRow = ({ root }: Panel) => {
   const button = row.appendChild(new MountedNode('button'))
   return { row, button, remove: () => row.parentNode!.removeChild(row) }
 }
-/** Gives an element a place on screen that follows the scroll of the page, and what is drawn over it. */
+/** What the card scrolls in: the page, or from 1,000 px the left side. */
+let scroller: { scrollTop: number } = { scrollTop: 0 }
+/** Gives an element a place on screen that follows that scroll, and what is drawn over it. */
 const standsAt = (element: MountedNode, top: () => number, height: () => number = () => 10) => {
   element.getBoundingClientRect = () => {
-    const at = top() - document.documentElement.scrollTop
+    const at = top() - scroller.scrollTop
     return { left: 0, top: at, width: 100, height: height(), right: 100, bottom: at + height() }
   }
 }
-const scrolled = () => document.documentElement.scrollTop
+const scrolled = () => scroller.scrollTop
 type Where =
   'a reply' | 'nothing' | 'a row below' | 'a row above' | 'the head of the card' | 'a text' | 'the Merge button'
 /**
- * Runs the check with the page scrolled by 200 and the pointer there. The question is 90 px high, the next one 150. What is
+ * Runs the check with that scrolled by 200 and the pointer there. The question is 90 px high, the next one 150. What is
  * drawn with it puts the card 60 px lower where the pointer is over its body, and a row there 30.
  */
 const resting = (
   where: Where,
-  check: (on: Panel, reads: Parameters<Check>[1], row: MountedNode, detail: Partial<ItemDetail>) => Promise<void>
+  check: (on: Panel, reads: Parameters<Check>[1], row: MountedNode, detail: Partial<ItemDetail>) => Promise<void>,
+  width = 380
 ) => {
   const detail: Partial<ItemDetail> = {}
-  return card({ detail }, async (on, reads) => {
+  return card({ detail, world: { width } }, async (on, reads) => {
+    scroller = scrollerAt(on.root, width)
     const { row, button, remove } = otherRow(on)
     const isOver = where === 'a row above' || where === 'the head of the card'
     const more = () => (opening(on).includes(NEXT) ? 150 : opening(on).length ? 90 : 0)
@@ -558,7 +563,7 @@ const resting = (
       'the Merge button': merge!
     }[where]
     try {
-      document.documentElement.scrollTop = 200
+      scroller.scrollTop = 200
       await check(on, reads, row, detail)
     } finally {
       MountedNode.hovered = null
@@ -572,15 +577,21 @@ const GONE: PrQuality = { ...READY, newCommits: true }
 test(
   'a button the pointer rests on stays where it is as the question comes or goes; with the pointer elsewhere, or on a button that goes, the card does',
   inEnglish(async () => {
-    for (const where of ['a reply', 'a row below', 'nothing', 'a text', 'the Merge button'] as const)
-      await resting(where, async (on, reads) => {
-        await reads(GONE)
-        sees(on, [ASK])
-        assert.equal(scrolled(), where === 'a reply' || where === 'a row below' ? 290 : 200, where)
-        await reads(READY)
-        sees(on, [])
-        assert.equal(scrolled(), 200, where)
-      })
+    for (const width of [380, 1_390])
+      for (const where of ['a reply', 'a row below', 'nothing', 'a text', 'the Merge button'] as const)
+        await resting(
+          where,
+          async (on, reads) => {
+            await reads(GONE)
+            sees(on, [ASK])
+            assert.equal(scrolled(), where === 'a reply' || where === 'a row below' ? 290 : 200, `${where} ${width}`)
+            await reads(READY)
+            sees(on, [])
+            assert.equal(scrolled(), 200, `${where} ${width}`)
+            if (width > 1_000) assert.equal(document.documentElement.scrollTop, 0, 'the page stands still')
+          },
+          width
+        )
   })
 )
 
