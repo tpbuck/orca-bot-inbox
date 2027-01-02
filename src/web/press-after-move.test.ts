@@ -15,6 +15,8 @@ const CARD = 400
 
 /** How far down the buttons and the replies of the open card stand, as a picture over them has it. */
 let over = 0
+/** Where the reply "No" of a card in the list stands, if not beside its other buttons. */
+let replyAt: Point | null = null
 /** Draws as on screen while it checks: a row under the one before it, its buttons at its end, one beside the other. */
 const onScreen = (check: (on: Panel) => Promise<void>) => async (on: Panel) => {
   const own = MountedNode.prototype.getBoundingClientRect
@@ -23,7 +25,9 @@ const onScreen = (check: (on: Panel) => Promise<void>) => async (on: Panel) => {
     ...{ right: left + width, bottom: top + height }
   })
   over = 0
+  replyAt = null
   MountedNode.prototype.getBoundingClientRect = function (this: MountedNode) {
+    if (replyAt && this === on.root.all('.reply')[1]) return rect(replyAt.clientX - 5, replyAt.clientY - 5, 10, 10)
     const rows = on.root.all('.pile-rows > li')
     const at = rows.findIndex((row) => row.contains(this))
     if (at >= 0) {
@@ -41,7 +45,7 @@ const onScreen = (check: (on: Panel) => Promise<void>) => async (on: Panel) => {
     return own.call(this)
   }
   // as it is told of a scroll, the panel looks where everything stands
-  await on.fire('document scroll', {})
+  await on.scrolls()
   await on.settle(A_MOMENT)
   try {
     await check(on)
@@ -72,8 +76,9 @@ const down = (on: Panel, to: Point) => void on.fire('document pointerdown', { ..
 const up = async (on: Panel, to: Point, count = 1) => {
   const target = at(on, to)
   let kept = false
-  const stop = { preventDefault: () => {}, stopPropagation: () => (kept = true) }
-  void on.fire('document click', { ...to, detail: count, target, ...stop })
+  const press = { ...to, detail: count, target, defaultPrevented: false, stopPropagation: () => (kept = true) }
+  const event = { ...press, preventDefault: () => void (event.defaultPrevented = true) }
+  void on.fire('document click', event)
   if (!kept) target.send('click', { detail: count })
   await on.settle()
 }
@@ -217,7 +222,7 @@ for (const by of ['the page itself', 'the person'])
           const aim = middle(on.root.all('.reply')[1]!)
           if (by === 'the person') void on.fire('document wheel', {})
           over = ROW
-          void on.fire('document scroll', {})
+          void on.scrolls()
           move(on, aim)
           await press(on, aim)
           await on.settle(LEAVES)
@@ -353,7 +358,7 @@ test(
         void on.fire('document load', { target: on.root })
         const aim = middle(on.root.all('.reply')[1]!)
         move(on, aim)
-        await pressesOn(on, aim, () => on.root.all('[data-aimed="undo"]').length === 1)
+        await pressesOn(on, aim, () => on.root.all('.row-undo').length === 1)
         await on.settle(LEAVES)
         assert.deepEqual(repliesSent(on.asked), [['No']])
       })
@@ -525,4 +530,110 @@ test(
     move(on, aim)
     await pressesOn(on, aim, () => on.root.all('.row-undo').length === 1)
   })
+)
+
+/** The card of the first item is open, and answered by a press on its reply "No", which stands `x` px from the left where the row of `number` comes as it folds. */
+const answering = (x: number, number: number, check: (on: Panel, to: Point) => Promise<void>) =>
+  listed(async (on) => {
+    const to = { ...middle(rowOf(on, number)), clientX: x }
+    const head = middle(rowOf(on, 1))
+    move(on, head)
+    await press(on, head)
+    await on.settle(A_MOMENT)
+    replyAt = to
+    await on.scrolls()
+    await on.settle(A_MOMENT)
+    move(on, to)
+    assert.ok(at(on, to) === on.root.all('.reply')[1])
+    void press(on, to)
+    replyAt = null
+    await quickly()
+    assert.deepEqual([opened(on), on.root.all('.row-undo').length], [0, 1], 'it folded, with Undo on its row')
+    await check(on, to)
+  })
+
+test(
+  'a press that was refused elsewhere right after an answer does not end the wait at the place of the answer',
+  answering(150, 3, async (on, to) => {
+    const other = middle(rowOf(on, 5))
+    move(on, other)
+    void press(on, other)
+    assert.deepEqual([opened(on), marked(on).length], [0, 1])
+    await on.pass(A_MOMENT)
+    await on.settle(A_MOMENT)
+    const beside = { ...to, clientX: to.clientX + 6 }
+    move(on, beside)
+    assert.ok(at(on, beside) === rowOf(on, 3), 'another row came there')
+    await press(on, beside)
+    assert.deepEqual([opened(on), marked(on).map((one) => one.attributes['data-refused'])], [0, ['again']])
+  })
+)
+
+test(
+  'Undo beside the answer that is pressed on and on takes it back once the 0.6 s are over',
+  answering(295, 1, async (on, to) => {
+    const undo = { ...to, clientX: to.clientX + 15 }
+    move(on, undo)
+    assert.ok(at(on, undo) === undoOf(on))
+    void press(on, undo)
+    assert.equal(on.root.all('.row-undo').length, 1, 'too soon')
+    await on.pass(A_MOMENT)
+    move(on, { ...undo, clientX: undo.clientX + 2 })
+    await press(on, undo, 2)
+    assert.equal(on.root.all('.row-undo').length, 0)
+    await on.settle(LEAVES)
+    assert.deepEqual(repliesSent(on.asked), [])
+  })
+)
+
+for (const over of ['details', 'list'])
+  test(
+    `a turn of the wheel over the ${over} ${over === 'list' ? 'ends' : 'does not end'} the wait near the pointer as a bot moved the rows`,
+    inEnglish(() =>
+      panel(
+        five(),
+        [],
+        onScreen(async (on) => {
+          const aim = middle(act(on, 2, 'clock'))
+          move(on, { ...aim, clientX: aim.clientX - 20 })
+          await on.change(more())
+          const target = on.root.all(over === 'list' ? '.left-side' : '.side')[0]!
+          void on.fire('document wheel', { target })
+          await on.scrolls('scroll', target)
+          await on.settle(A_MOMENT)
+          move(on, aim)
+          await press(on, aim)
+          assert.equal(marked(on).length, over === 'list' ? 0 : 1)
+        }),
+        {},
+        undefined,
+        { width: 1_390 }
+      )
+    )
+  )
+
+test(
+  'a list that scrolls by itself while the person scrolls the details has just moved',
+  inEnglish(() =>
+    panel(
+      five(),
+      [pin(1)],
+      onScreen(async (on) => {
+        await openFirst(on)
+        await on.settle(A_MOMENT)
+        const aim = middle(on.root.all('.reply')[1]!)
+        void on.fire('document wheel', { target: on.root.all('.side')[0] })
+        over = ROW
+        void on.scrolls()
+        move(on, aim)
+        await press(on, aim)
+        assert.equal(marked(on).length, 1)
+        await on.settle(LEAVES)
+        assert.deepEqual(repliesSent(on.asked), [])
+      }),
+      {},
+      undefined,
+      { width: 1_390 }
+    )
+  )
 )

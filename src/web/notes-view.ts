@@ -180,7 +180,7 @@ export function GroupActs({
               }</span
             >`
       }<button
-        class=${`small-button${isWaiting ? '' : ' over'}`}
+        class=${`small-button take-back${isWaiting ? '' : ' over'}`}
         data-aimed="undo notes"
         data-notes-do="undo"
         aria-label=${strings.undoLabel(notes.length)}
@@ -421,7 +421,7 @@ export function RestoreAll({ here, notes }: { here: NotesHere; notes: readonly D
     <span class="muted" role="status"
       >${notes.length === 1 ? `${strings.note(notes[0]!.number)}: ` : null}${strings.removed(notes.length)}</span
     ><button
-      class="small-button"
+      class="small-button take-back"
       data-aimed="restore notes"
       data-notes-do="restore all"
       aria-label=${notes.length === 1 ? strings.undoRemove(notes[0]!.number) : strings.undoRemoveAll(notes.length)}

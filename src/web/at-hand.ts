@@ -5,6 +5,7 @@ import { useEffect, useLayoutEffect, useRef } from '../vendor/preact.mjs'
 import { UNDO_MS } from '../notes'
 import type { ItemDetail } from '../protocol'
 import { isTypedIn } from './keys'
+import { isListScroll, isListWheel } from './sides'
 
 /** A hand on the mouse trembles by this many px: it has not moved to the row that slid under the pointer. */
 const TREMBLE_PX = 4
@@ -14,7 +15,7 @@ const MARK = 'data-at-hand'
 const REFUSED = 'data-refused'
 /** What only opens an item: brought under the pointer by the wheel, it takes a press too. An answer does not. */
 const OPENS = '.item'
-/** For how long after a turn of the wheel the page scrolls by it. */
+/** For how long after a turn of the wheel the list scrolls by it. */
 const WHEEL_MS = 300
 
 type About = { item: string | null; asks: string | null }
@@ -58,7 +59,8 @@ function useHand(rows: string, aboutOf: (row: Element) => About): (on: Element) 
       clearTimeout(turning)
       turning = setTimeout(() => (turning = undefined), WHEEL_MS)
     }
-    const scrolled = () => {
+    const scrolled = (event: Event) => {
+      if (!isListScroll(event)) return
       const at = rest.current
       const row = turning !== undefined && at ? rowOf(document.elementFromPoint(at.x, at.y)) : null
       if (!row?.matches(OPENS)) return
@@ -69,13 +71,14 @@ function useHand(rows: string, aboutOf: (row: Element) => About): (on: Element) 
     document.addEventListener('pointermove', moved)
     document.addEventListener('pointerdown', moved)
     document.addEventListener('wheel', turned, { passive: true })
-    document.addEventListener('scroll', scrolled, { passive: true })
+    // a side tells of its scroll only on the way down to it
+    document.addEventListener('scroll', scrolled, { passive: true, capture: true })
     return () => {
       clearTimeout(turning)
       document.removeEventListener('pointermove', moved)
       document.removeEventListener('pointerdown', moved)
       document.removeEventListener('wheel', turned)
-      document.removeEventListener('scroll', scrolled)
+      document.removeEventListener('scroll', scrolled, true)
     }
   }, [])
   useLayoutEffect(() => {
@@ -112,12 +115,15 @@ export const isAgain = ({ detail }: MouseEvent): boolean => {
   if (detail <= 1) first = 1
   return detail > first
 }
-const refuse = (on: Element, event: MouseEvent) => {
-  const { clientX: x, clientY: y } = event
+const didNothing = (event: MouseEvent) => {
   if (!isAgain(event)) first = event.detail + 1
+}
+const refuse = (on: Element, event: MouseEvent, mark = '') => {
+  const { clientX: x, clientY: y } = event
+  didNothing(event)
   pressesOn()
   unmark()
-  on.setAttribute(REFUSED, '')
+  on.setAttribute(REFUSED, mark)
   refused = { on, x, y }
 }
 
@@ -188,6 +194,10 @@ const whichIs = (button: Element): string => {
   return JSON.stringify([item, asks, acts, button.closest('li[id]')?.getAttribute('id')])
 }
 
+let lookAgain = () => {}
+/** Says that something moved without anything being drawn. */
+export const movedUndrawn = (): void => lookAgain()
+
 /** What the person's own presses move, told as it happens. */
 type OwnMoves = Record<'setsAside' | 'foldsMerged', () => () => void>
 
@@ -257,26 +267,32 @@ function useJustMoved(): OwnMoves & { hasJustMoved: (button: Element, at: Point)
       held.current = [...changes.current].filter((change) => counts(change, { x: event.clientX, y: event.clientY }))
     }
     const letGo = () => (isDown.current = false)
-    let scrolling: ReturnType<typeof setTimeout> | undefined
-    const scrolls = () => {
-      clearTimeout(scrolling)
-      scrolling = setTimeout(() => (scrolling = undefined), WHEEL_MS)
+    /** What the person scrolls just now: the list, or the details and what else scrolls beside it. */
+    const scrolling = { list: 0, other: 0 }
+    const scrolls = (what: keyof typeof scrolling) => {
+      scrolling[what]++
+      setTimeout(() => scrolling[what]--, WHEEL_MS)
     }
-    const turned = () => {
-      // what it brings under the pointer is looked for
-      changes.current.forEach((change) => (change.near = null))
-      scrolls()
+    const turned = (event: Event) => {
+      const isList = isListWheel(event)
+      // what it brings under the pointer is looked for; over the details it brings nothing to the list
+      if (isList) changes.current.forEach((change) => (change.near = null))
+      scrolls(isList ? 'list' : 'other')
     }
-    // the page also scrolls by itself, as what it holds gets shorter: that moves everything under the pointer
-    const scrolled = () => {
-      if (scrolling === undefined && !isDown.current && !isTouch.current) return look()
-      scrolls()
+    // each also scrolls by itself, as what it holds gets shorter: that moves everything under the pointer
+    const scrolled = (event: Event) => {
+      const what = isListScroll(event) ? 'list' : 'other'
+      if (!scrolling[what] && !isDown.current && !isTouch.current) return look()
+      scrolls(what)
       read()
     }
     const acted = (event: Event) => {
       // a key on a button is a click without a count
       if (event.type === 'click' && !(event as MouseEvent).detail) return
-      if (event.type === 'keydown') scrolls()
+      if (event.type === 'keydown') {
+        scrolls('list')
+        scrolls('other')
+      }
       byHand.current = true
       // by then what it changed is drawn
       setTimeout(() => {
@@ -284,6 +300,7 @@ function useJustMoved(): OwnMoves & { hasJustMoved: (button: Element, at: Point)
         byHand.current = false
       })
     }
+    lookAgain = look
     // a picture takes its place once it is read, without anything being drawn here
     document.addEventListener('load', look, true)
     document.addEventListener('scroll', scrolled, { capture: true, passive: true })
@@ -296,7 +313,7 @@ function useJustMoved(): OwnMoves & { hasJustMoved: (button: Element, at: Point)
     document.addEventListener('keydown', acted, true)
     globalThis.addEventListener('resize', read)
     return () => {
-      clearTimeout(scrolling)
+      lookAgain = () => {}
       document.removeEventListener('load', look, true)
       document.removeEventListener('scroll', scrolled, true)
       document.removeEventListener('pointermove', moved)
@@ -346,7 +363,8 @@ export function useAimedPresses(): OwnMoves {
   useEffect(() => {
     // before any button hears of it
     const pressed = (event: MouseEvent) => {
-      if (!event.detail) return
+      // `useOnePress` may have kept it
+      if (!event.detail || event.defaultPrevented) return
       const on = event.target as Element
       const [pressable, aimed] = [on.closest('label') ?? on.closest(PRESSED), on.closest(AIMED)]
       // the second press of a double one is the same press
@@ -375,10 +393,145 @@ export function useAimedPresses(): OwnMoves {
 }
 
 const KEY_REFUSED = 'data-key-refused'
+/** On a button that sends the words in a field of its card. */
+const SENDS = 'data-sends'
+/** For how long a press or a key that was kept is marked. */
+const MARKED_MS = 1_000
+
+/**
+ * Keeps Enter in a field, and a press that sends its words, while `isUnread`: another open panel changed them just now,
+ * and nobody can have read what would be sent. `field` is the name of the field, null for any of the item.
+ */
+export function useReadFirst(isUnread: (item: string, field: string | null) => boolean): void {
+  const latest = useRef(isUnread)
+  latest.current = isUnread
+  useEffect(() => {
+    let unmark = () => {}
+    const keep = (event: Event, on: Element, mark: string, value = '') => {
+      event.preventDefault()
+      event.stopPropagation()
+      on.setAttribute(mark, value)
+      const timer = setTimeout(() => unmark(), MARKED_MS)
+      unmark = () => {
+        clearTimeout(timer)
+        on.removeAttribute(mark)
+        unmark = () => {}
+      }
+    }
+    const rowOf = (element: Element) => element.closest('li[id^="item-"]')
+    const isNews = (row: Element, field: string | null) =>
+      latest.current(row.getAttribute('id')!.slice('item-'.length), field)
+    const keyed = (event: KeyboardEvent) => {
+      unmark()
+      // with the keyboard on nothing it is the document
+      if (event.key !== 'Enter' || event.isComposing || event.target === document) return
+      const on = event.target as HTMLElement
+      const row = rowOf(on)
+      if (row && isNews(row, on.getAttribute('data-field') ?? '')) keep(event, row, KEY_REFUSED)
+    }
+    const pressed = (event: MouseEvent) => {
+      unmark()
+      const button = (event.target as Element).closest(`[${SENDS}]`)
+      const row = button && rowOf(button)
+      if (!row || !isNews(row, null)) return
+      // a key on a button is a click without a count
+      if (event.detail) keep(event, button, REFUSED, 'unread')
+      else keep(event, row, KEY_REFUSED)
+    }
+    globalThis.addEventListener('keydown', keyed, true)
+    document.addEventListener('click', pressed, true)
+    return () => {
+      unmark()
+      globalThis.removeEventListener('keydown', keyed, true)
+      document.removeEventListener('click', pressed, true)
+    }
+  }, [])
+}
+
 /** The keys that open, answer, snooze or go to the chat. Those that only move on are never kept. */
 const ACTS = /^(?:[1-9rc ]|Enter|ArrowRight)$/i
 
 const DIGIT = /^[1-9]$/
+
+/** How near to a press the next one is the same hand pressing again, while that may still be meant for the first. */
+const AGAIN_PX = 24
+
+/**
+ * Keeps a second press from what came under the pointer as the first one folded or opened a card: a double one, and one
+ * more because nothing seemed to happen. Near an answer that folded its card nothing takes one for `undoMs`, while it
+ * can be taken back, nor later until the pointer has left that place; only its own Undo does once the pointer moved
+ * there. The press refused is marked. A finger leaves as it is lifted.
+ *
+ * The function it returns says, during a press, that the card changes by it; `folded` is the row an answer folded.
+ */
+export function useOnePress(undoMs: number): (folded?: string) => void {
+  type Place = { x: number; y: number }
+  const pressing = useRef<(Place & { finger: boolean }) | null>(null)
+  const done = useRef<(Place & { at: number; folded: string | undefined; moved: boolean; left: boolean }) | null>(null)
+  useEffect(() => {
+    const between = (one: Place, { clientX, clientY }: MouseEvent) => Math.hypot(clientX - one.x, clientY - one.y)
+    const comesAgain = (event: MouseEvent) => {
+      const one = done.current
+      if (!one || !event.detail) return false
+      const [far, since] = [between(one, event), Date.now() - one.at]
+      if (since < SETTLE_MS) return far <= AGAIN_PX
+      const isUndo = (event.target as Element).closest('.row-undo')?.closest('li')?.getAttribute('id') === one.folded
+      if (one.folded === undefined || isUndo) return !one.moved && far <= TREMBLE_PX
+      return (!one.left || since < undoMs) && far <= AGAIN_PX
+    }
+    // it takes the keyboard nowhere either
+    const down = (event: MouseEvent) => {
+      if (comesAgain(event)) event.preventDefault()
+    }
+    const clicked = (event: MouseEvent) => {
+      if (comesAgain(event)) {
+        event.preventDefault()
+        event.stopPropagation()
+        const on = (event.target as Element).closest('button')
+        // sooner it is the same press still, which did what it was for
+        if (!on || Date.now() - done.current!.at < SETTLE_MS) return didNothing(event)
+        return refuse(on, event, 'again')
+      }
+      if (!event.detail) return
+      const before = done.current
+      pressing.current = { x: event.clientX, y: event.clientY, finger: (event as PointerEvent).pointerType === 'touch' }
+      setTimeout(() => {
+        pressing.current = null
+        // one that another guard kept did nothing: the next one is still near the answer
+        if (!event.defaultPrevented && done.current === before) done.current = null
+      })
+    }
+    const moved = (event: PointerEvent) => {
+      const one = done.current
+      if (!one) return
+      const far = between(one, event)
+      if (far > TREMBLE_PX && Date.now() - one.at >= SETTLE_MS) one.moved = true
+      if (far > AGAIN_PX) one.left = true
+    }
+    // what it brings under the pointer is looked for; over the details it brings nothing to the list
+    const turned = (event: Event) => {
+      if (done.current && isListWheel(event)) done.current.left = true
+    }
+    document.addEventListener('mousedown', down, true)
+    document.addEventListener('click', clicked, true)
+    document.addEventListener('pointermove', moved)
+    document.addEventListener('pointerdown', moved)
+    document.addEventListener('wheel', turned, { passive: true })
+    return () => {
+      document.removeEventListener('mousedown', down, true)
+      document.removeEventListener('click', clicked, true)
+      document.removeEventListener('pointermove', moved)
+      document.removeEventListener('pointerdown', moved)
+      document.removeEventListener('wheel', turned)
+    }
+  }, [])
+  return (folded) => {
+    const by = pressing.current
+    if (by) done.current = { x: by.x, y: by.y, at: Date.now(), folded, moved: false, left: by.finger }
+    // by a key: what the press before it folded is open again
+    else if (done.current && folded === undefined) done.current.folded = undefined
+  }
+}
 
 /** The item's row or card that a key acts on: the one the keyboard is in, or with the keyboard on nothing the open one. */
 function keyedRow(): Element | null {
@@ -408,14 +561,18 @@ const isOther = (before: readonly (string | null)[], now: readonly (string | nul
  * ones before, and may be pressed twice. A key held down never acts again. While `isGiven`, the keyboard came to
  * another item by itself and the person has not gone on from there: no time ends that wait, and `onKept` hears of each
  * key it kept. Runs after the keyboard was put back where it was (keyboard.ts).
+ *
+ * The function it returns says that a key just folded or opened a card: pressed twice, it does nothing there either.
  */
-export function useSettledKeys(isGiven: () => boolean, onKept: () => void): void {
+export function useSettledKeys(isGiven: () => boolean, onKept: () => void): () => void {
   const about = useRef<(string | null)[]>([])
   /** What the person is doing something with just now. */
   const byHand = useRef<'key' | 'pointer' | null>(null)
-  /** The wait is for the questions a key brought. */
+  /** The wait is for what a key brought: Enter waits in a field too. */
   const byKey = useRef(false)
   const settling = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  /** The last thing the person used was the keyboard. */
+  const withKeys = useRef(false)
   const refused = useRef<Element | null>(null)
   const kept = useRef(onKept)
   kept.current = onKept
@@ -445,6 +602,7 @@ export function useSettledKeys(isGiven: () => boolean, onKept: () => void): void
     const hand = (by: 'key' | 'pointer') => {
       if (settling.current === undefined && !isGiven()) unmark()
       byHand.current = by
+      withKeys.current = by === 'key'
       // by then a key or a press has moved the keyboard, and drawn what it changed here
       setTimeout(() => {
         look()
@@ -499,4 +657,10 @@ export function useSettledKeys(isGiven: () => boolean, onKept: () => void): void
       document.removeEventListener('focusin', look)
     }
   }, [])
+  return () => {
+    if (!withKeys.current) return
+    settled()
+    byKey.current = true
+    settling.current = setTimeout(settled, SETTLE_MS)
+  }
 }

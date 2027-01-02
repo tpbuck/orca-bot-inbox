@@ -31,10 +31,12 @@ export function inView(element: Element | null | undefined): boolean {
 
 /**
  * Whether a key pressed on `target` is for that open question, never one out of sight: the keyboard is in its
- * card or on nothing.
+ * card or on nothing. One that is only read aloud is never seen: there the reply in sight, which whoever asks looks for
+ * too, is enough.
  */
 export function hasKeys(block: Element, target: HTMLElement): boolean {
-  if (!inView(block.querySelector('.q'))) return false
+  const question = block.querySelector('.q')
+  if (!question?.matches('.visually-hidden') && !inView(question)) return false
   const card = target.closest('li.expanded')
   if (card) return card.contains(block)
   return !target.closest('button, a, summary, [tabindex]')

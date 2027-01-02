@@ -3,8 +3,11 @@
 import { html, render } from '../vendor/preact.mjs'
 
 const lines: MountedNode[] = []
-/** The element drawn at that height, as `document.elementFromPoint` finds it. */
-export const elementAt = (_: number, y: number): MountedNode | null => lines[Math.floor(y / 10)] ?? null
+/** The element drawn at that height, as `document.elementFromPoint` finds it: never one that is only read aloud. */
+export const elementAt = (_: number, y: number): MountedNode | null => {
+  const at = lines[Math.floor(y / 10)] ?? null
+  return at?.closest('.visually-hidden')?.parentNode ?? at
+}
 
 export class MountedNode {
   childNodes: MountedNode[] = []
@@ -116,7 +119,12 @@ export class MountedNode {
     if (type === 'keydown' && fields.key === 'Escape' && !prevented) this.closest('dialog')?.cancel()
     return !stopped
   }
-  /** Whether a selector picks it: tags, classes, `[name="value"]`, one inside another or right in it (`>`), and lists of these. */
+  /** What the pointer rests on, for `:hover`. */
+  static hovered: MountedNode | null = null
+  /**
+   * Whether a selector picks it: tags, classes, `[name="value"]`, `:hover`, one inside another or right in it (`>`), and
+   * lists of these.
+   */
   matches(selector: string): boolean {
     return selector.split(', ').some((one) => {
       const parts = one.split(/ (?![^[]*\])/)
@@ -132,7 +140,8 @@ export class MountedNode {
                 : this.attributes[attribute] === value
             : this.localName === whole
       )
-      if (!own || !parts.length) return own
+      const isHovered = !one.endsWith(':hover') || this.contains(MountedNode.hovered)
+      if (!own || !isHovered || !parts.length) return own && isHovered
       if (parts.at(-1) !== '>') return !!this.parentNode?.closest(parts.join(' '))
       return !!this.parentNode?.matches(parts.slice(0, -1).join(' '))
     })
@@ -206,6 +215,18 @@ export class MountedNode {
   setPointerCapture() {}
   select() {}
   scrollIntoView() {}
+  /** What a field holds, and where its cursor is: at the end unless it was put elsewhere. */
+  get value(): string {
+    return this.attributes.value ?? ''
+  }
+  set value(text: string) {
+    this.attributes.value = text
+  }
+  selectionStart?: number
+  selectionEnd?: number
+  setSelectionRange(from: number, to: number) {
+    Object.assign(this, { selectionStart: from, selectionEnd: to })
+  }
   /** A `dialog`, open over the page with the keyboard on its first button until `close`, which tells it closed. */
   open = false
   private isModal = false

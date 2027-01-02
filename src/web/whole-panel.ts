@@ -28,6 +28,7 @@ export const NOW = Date.now()
 /** The panel's timers run this much faster, so no test waits out the seconds an answer can be undone. */
 export const FASTER = 10
 export const wait = globalThis.setTimeout
+const stop = globalThis.clearTimeout
 export const BOT = 'Garden Builder'
 export const ask = (number: number, fields: Partial<BotItem> = {}) =>
   item({
@@ -63,12 +64,19 @@ export type Panel = {
   settle: (ms?: number) => Promise<void>
   /** Puts other items on the board and tells the panel, unless it is to find out by itself. */
   change: (items: BotItem[], told?: boolean) => Promise<void>
+  /**
+   * Tells that the list was scrolled, or that `box` was: a scroll of the page goes up to the window, one of an element
+   * is heard only on the way down to it.
+   */
+  scrolls: (type?: 'scroll' | 'scrollend', box?: MountedNode) => Promise<void>
   fire: (event: string, payload: unknown) => Promise<void>
   hide: (hidden: boolean) => Promise<void>
   /** Orca's sidebar dragged to another width: the same page, resized. */
   widen: (width: number) => Promise<void>
   /** Orca's sidebar collapsed and opened again: the page is gone without notice, timers too, and a new one starts. */
   reopen: (width?: number) => Promise<void>
+  /** A second panel opened on the same worker and store, and what makes it miss all that is told until it wakes. */
+  beside: () => Promise<{ root: MountedNode; asleep: (is: boolean) => void }>
   type: (words: string, field?: MountedNode) => Promise<void>
   /** Time goes by with the panel open and the board not read again. */
   pass: (ms: number) => Promise<void>
@@ -82,8 +90,11 @@ export type Panel = {
   rest: (element: MountedNode) => Promise<void>
   /** The item's bot is done with it, and says so. */
   finish: (number: number) => Promise<void>
-  /** A press of the pointer there, which moved there first unless what is there slid under it. */
-  pressAt: (element: MountedNode, how?: { slid?: boolean; count?: number }) => Promise<void>
+  /** A press of the pointer there, which moved there first by that many px unless what is there slid under it. */
+  pressAt: (
+    element: MountedNode,
+    how?: { slid?: boolean; count?: number; by?: number; finger?: boolean }
+  ) => Promise<void>
 }
 export type World = {
   width?: number
@@ -141,7 +152,7 @@ export type World = {
   unreadable?: (key: string) => boolean
   /** What it fails to write. */
   unwritable?: (key: string) => boolean
-  /** What it says it does not hold, though it does. */
+  /** What it says it does not hold, though it does; of the key `*`, that it holds none. */
   blank?: (key: string) => boolean
   /** Until when it takes to answer, and to write. */
   storeTakes?: (what: 'get' | 'set', key: string) => Promise<void> | undefined
@@ -216,20 +227,34 @@ export async function panel(
   const asked: Panel['asked'] = []
   const stored = new Map<string, unknown>(before)
   const heard = new Map<string, Set<(payload: unknown) => void>>()
-  const listen = (event: string, listener: (payload: never) => void) => {
+  /** What the page that is being opened listens with, by page: one asleep hears nothing. */
+  let opening: MountedNode | null = null
+  const pageOf = new Map<unknown, MountedNode>()
+  const asleep = new Set<MountedNode>()
+  const hearing = (event: string) =>
+    [...(heard.get(event) ?? [])].filter((hear) => !asleep.has(pageOf.get(hear) as MountedNode))
+  /** A key or a press is heard by the page it is in alone. */
+  const hearingIn = (event: string, on: MountedNode | null) => {
+    const body = on?.closest?.('body')
+    return [...(heard.get(event) ?? [])].filter((hear) => !body || (pageOf.get(hear) ?? body) === body)
+  }
+  /** Those that hear an event on its way down to what it is of. */
+  const onTheWayDown = new WeakSet<object>()
+  const listen = (event: string, listener: (payload: never) => void, how?: boolean | { capture?: boolean }) => {
+    if (typeof how === 'object' ? how.capture : how) onTheWayDown.add(listener)
+    if (opening) pageOf.set(listener, opening)
     const all = heard.get(event) ?? new Set()
     heard.set(event, all.add(listener as never))
     return { dispose: () => void all.delete(listener as never) }
   }
   /** Every panel hears of a change in the store, the one that made it too. */
-  const storeChanged = (key: string) => void wait(() => heard.get('storage')?.forEach((hear) => hear({ key })))
+  const storeChanged = (key: string) => void wait(() => hearing('storage').forEach((hear) => hear({ key })))
   changes.forEach(apply)
   const realNow = Date.now
   let ahead = at === undefined ? 0 : at - realNow()
   const ticks = new Set<() => void>()
   const root = new MountedNode('root')
   const timers = new Set<ReturnType<typeof setTimeout>>()
-  const slow = new Set<ReturnType<typeof setTimeout>>()
   const drawing = new Set<ReturnType<typeof setTimeout>>()
   const answerTo = (name: string, input: unknown, timeoutMs?: number): unknown => {
     asked.push({ name, input, ...(timeoutMs === undefined ? {} : { timeoutMs }) })
@@ -358,7 +383,7 @@ export async function panel(
       },
       'storage.keys': () => {
         if (unreadable('*')) throw new Error('not read')
-        return { keys: [...stored.keys()] }
+        return { keys: blank('*') ? [] : [...stored.keys()] }
       }
     }
   })
@@ -367,6 +392,7 @@ export async function panel(
     document: {
       visibilityState: 'visible',
       activeElement: null,
+      hasFocus: () => true,
       createElement: (name: string) => new MountedNode(name),
       createElementNS: (_: string, name: string) => new MountedNode(name),
       createTextNode: (data: string) => new MountedNode('#text', data),
@@ -375,22 +401,24 @@ export async function panel(
       getElementById: () => null,
       elementFromPoint: elementAt,
       documentElement: { scrollTop: 0, scrollHeight: 100_000, clientHeight: 1_000 },
-      addEventListener: (type: string, listener: (event: never) => void) => listen(`document ${type}`, listener),
+      addEventListener: (type: string, listener: (event: never) => void, how?: boolean | { capture?: boolean }) =>
+        listen(`document ${type}`, listener, how),
       removeEventListener: (type: string, listener: never) => void heard.get(`document ${type}`)?.delete(listener)
     },
     innerWidth: width,
     // every element has a line of its own, far down for the last of them
     innerHeight: 1_000_000,
     getComputedStyle: () => ({ paddingTop: '0px', paddingBottom: '0px' }),
-    addEventListener: (type: string, listener: (event: never) => void) => listen(`window ${type}`, listener),
+    addEventListener: (type: string, listener: (event: never) => void, how?: boolean | { capture?: boolean }) =>
+      listen(`window ${type}`, listener, how),
     removeEventListener: (type: string, listener: never) => void heard.get(`window ${type}`)?.delete(listener),
     setTimeout: (run: () => void, ms = 0) => {
       const timer = wait(() => (drawing.delete(timer), run()), ms / FASTER)
       timers.add(timer)
-      if (ms >= 1_000) slow.add(timer)
       if (ms <= 100) drawing.add(timer)
       return timer
     },
+    clearTimeout: (timer: ReturnType<typeof setTimeout>) => (drawing.delete(timer), stop(timer)),
     // the panel reads the board again every few minutes, which no test waits for; its clock runs by `pass`
     setInterval: (run: () => void, ms: number) => (ms <= 60_000 && ticks.add(run), run),
     clearInterval: (run: () => void) => void ticks.delete(run),
@@ -419,7 +447,7 @@ export async function panel(
   Date.now = () => realNow() + ahead
   const settle = (ms = 0) => new Promise<void>((done) => wait(done, 45 + ms / FASTER))
   const tell = async (event: string, payload: unknown) => {
-    heard.get(event)?.forEach((listener) => listener(payload))
+    hearing(event).forEach((listener) => listener(payload))
     await settle()
   }
   const button = (label: string) =>
@@ -434,13 +462,19 @@ export async function panel(
     return row?.all('.line-acts button, .row-undo')[Math.floor(x / 30)] ?? row ?? null
   }
   let page = root
-  const open = async () => {
-    page = root.appendChild(new MountedNode('body'))
-    render(html`<${App} />`, page as unknown as HTMLElement)
+  /** The other pages to end with the test: a second panel, and those that were closed before. */
+  const others: MountedNode[] = []
+  const mount = async () => {
+    const body = root.appendChild(new MountedNode('body'))
+    opening = body
+    render(html`<${App} />`, body as unknown as HTMLElement)
     await settle()
     // what opens by itself is read, then drawn
     await settle()
+    opening = null
+    return body
   }
+  const open = async () => void (page = await mount())
   try {
     await open()
     if (opened !== undefined) {
@@ -462,13 +496,13 @@ export async function panel(
       },
       key: async (key, on = document.activeElement as unknown as MountedNode, repeat = false) => {
         const fields = { key, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, repeat }
-        const event = { ...fields, target: on, defaultPrevented: false, preventDefault: () => {} }
+        const event = { ...fields, type: 'keydown', target: on, defaultPrevented: false, preventDefault: () => {} }
         event.preventDefault = () => void (event.defaultPrevented = true)
         // what listens on the window hears it first, and can keep it from all others
         let kept = false
-        heard
-          .get('window keydown')
-          ?.forEach((hear) => hear({ ...event, stopPropagation: () => (kept = true) } as never))
+        hearingIn('window keydown', on).forEach((hear) =>
+          hear({ ...event, stopPropagation: () => (kept = true) } as never)
+        )
         if (kept) return settle()
         if (on.send('keydown', fields)) await tell('document keydown', event)
         else await settle()
@@ -479,7 +513,17 @@ export async function panel(
         threads = withItems(threads, items, NOW)
         if (told) await tell('board.changed', null)
       },
+      scrolls: async (type = 'scroll', box) => {
+        const own = innerWidth < 1_000 ? undefined : root.all('.left-side')[0]
+        const target = box ?? own ?? document
+        for (const on of ['window', 'document'])
+          hearingIn(`${on} ${type}`, target as MountedNode).forEach(
+            (hear) => (target === document || onTheWayDown.has(hear)) && hear({ target } as never)
+          )
+        await settle()
+      },
       fire: (event, payload) => {
+        assert.ok(!/ scroll(end)?$/.test(event), 'a scroll is told by `scrolls`, as a browser does')
         // what the browser tells the page is not sent through Orca
         if (!/^(document|window) /.test(event)) carryPost(event, payload)
         return tell(event, payload)
@@ -499,9 +543,15 @@ export async function panel(
         ticks.clear()
         heard.clear()
         root.removeChild(page)
+        others.push(page)
         Object.assign(document, { activeElement: null })
         Object.assign(globalThis, { innerWidth: to })
         await open()
+      },
+      beside: async () => {
+        const body = await mount()
+        others.push(body)
+        return { root: body, asleep: (is) => void (is ? asleep.add(body) : asleep.delete(body)) }
       },
       type: async (words, field = root.all('.own')[0]!) => {
         field.send('input', { target: { value: words } })
@@ -544,32 +594,41 @@ export async function panel(
         }))
         await tell('board.changed', null)
       },
-      pressAt: async (element, { slid = false, count = 1 } = {}) => {
+      pressAt: async (element, { slid = false, count = 1, by = 50, finger = false } = {}) => {
         Object.assign(document, { elementFromPoint: () => element })
-        if (!slid) pointer.clientX += 50
-        if (!slid) await tell('document pointermove', { ...pointer, target: element })
-        heard.get('document pointerdown')?.forEach((hear) => hear({ ...pointer, target: element } as never))
+        if (!slid) pointer.clientX += by
+        const at = { ...pointer, target: element, ...(finger ? { pointerType: 'touch' } : {}) }
+        // a finger comes down without having moved there
+        if (!slid && !finger) await tell('document pointermove', at)
+        heard.get('document pointerdown')?.forEach((hear) => hear(at as never))
         // what listens to the document hears the press before the element, and can keep it from it
         let kept = false
-        const stop = { preventDefault: () => {}, stopPropagation: () => (kept = true) }
-        heard
-          .get('document click')
-          ?.forEach((hear) => hear({ ...pointer, detail: count, target: element, ...stop } as never))
+        const press = { ...at, detail: count, defaultPrevented: false, stopPropagation: () => (kept = true) }
+        const event = { ...press, preventDefault: () => void (event.defaultPrevented = true) }
+        hearingIn('document click', element).forEach((hear) => hear(event as never))
         if (!kept) element.send('click', { detail: count })
         await settle()
       }
     })
     assert.deepEqual(host.refusals, [], 'Orca takes all the panel sends')
   } finally {
-    // an answer still on its way must not reach the next panel; what draws is left to end
-    slow.forEach((timer) => clearTimeout(timer))
-    render(null as never, page as unknown as HTMLElement)
+    for (const one of [page, ...others]) render(null as never, one as unknown as HTMLElement)
+    // an answer still on its way must not reach the next panel; what draws ends while its page is there
+    const stopAnswers = () => timers.forEach((timer) => drawing.has(timer) || stop(timer))
+    do {
+      stopAnswers()
+      await new Promise((done) => wait(done))
+    } while (drawing.size)
+    stopAnswers()
     Date.now = realNow
     for (const [name, was] of own)
       if (was) Object.defineProperty(globalThis, name, was)
       else delete (globalThis as Record<string, unknown>)[name]
   }
 }
+/** What the threads and the list scroll in at that width: the page, or their own side from 1,000 px. */
+export const scrollerAt = (root: MountedNode, width: number): { scrollTop: number } =>
+  width < 1_000 ? document.documentElement : root.all('.left-side')[0]!
 export const pin = (number: number): ThreadChange => ({ do: 'pin', bot: BOT, number })
 export const inEnglish = (check: () => Promise<void>) => () => inLanguage('en', check)
 export const sent = (asked: Panel['asked']) => asked.filter((one) => one.name === 'item.answer').map((one) => one.input)
@@ -687,3 +746,19 @@ export const toMerge = (number: number, fields: Partial<BotItem> = {}) => {
     }
   }
 }
+
+/** Four items that ask, and one of them open: what stands in its card, and the rows around it. */
+export const four = () => [1, 2, 3, 4].map((number) => ask(number))
+export const isOpen = ({ root }: Panel) => root.all('li.expanded').length > 0
+export const openRow = ({ root }: Panel) => root.all('li.expanded button.item')[0]?.attributes['data-key'] ?? null
+export const rowOf = ({ root }: Panel, number: number) =>
+  root.querySelector(`button.item[data-key="${BOT}#${number}"]`)!
+export const undos = ({ root }: Panel) => root.all('button.row-undo')
+export const replyIn = ({ root }: Panel, label: string) =>
+  root.all('li.expanded button.reply').find((one) => one.all('.label')[0]?.text === label)!
+export const opened = (
+  check: (here: Panel) => Promise<void>,
+  world: World = {},
+  items: BotItem[] = four(),
+  pinned = false
+) => inEnglish(() => panel(items, pinned ? [pin(1)] : [], check, {}, {}, { opened: 1, ...world }))

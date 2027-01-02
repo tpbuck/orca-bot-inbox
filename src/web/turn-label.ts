@@ -261,8 +261,16 @@ function yourLabel(view: ThreadView, heldOf: (item: BotItem) => Held, now: numbe
   return toNudge ? { ...all, stays: toNudge } : all
 }
 
-/** The label of a thread: what it asks of the person, else that of the item that matters most. Its tip has every item. */
-export function threadLabel(view: ThreadView, heldOf: (item: BotItem) => Held, now: number): TurnLabel {
+/**
+ * The label of a thread: what it asks of the person, else that of the item that matters most. Its tip has every item.
+ * `only`: its row is about that item alone.
+ */
+export function threadLabel(
+  view: ThreadView,
+  heldOf: (item: BotItem) => Held,
+  now: number,
+  only: BotItem | null = null
+): TurnLabel {
   const strings = t().whose
   const more = quietly(view)
   const withMore = (label: TurnLabel, tip: string[]): TurnLabel => ({
@@ -279,9 +287,9 @@ export function threadLabel(view: ThreadView, heldOf: (item: BotItem) => Held, n
   const lessOf = ({ item }: ThreadEntry, said: Clock) =>
     item ? labelLess(item, heldOf(item), now, said) : unreadLabel()
   const open = view.entries.filter((one) => one.state !== 'closed')
-  const leaving = open.find(({ item }) => item && heldOf(item).leaving)
+  const leaving = open.find(({ item }) => item && (only ? item === only : heldOf(item).leaving))
   const shown = leaving ?? open.find(({ item }) => item === view.shown) ?? open[0]!
-  const isMine = mineIn(view, heldOf).length > 0
+  const isMine = !only && mineIn(view, heldOf).length > 0
   // of all its items: those of one that is not on show wait too
   const label = withNotes(
     isMine ? yourLabel(view, heldOf, now) : lessOf(shown, dayClock),

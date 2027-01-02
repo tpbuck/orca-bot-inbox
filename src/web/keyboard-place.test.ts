@@ -177,17 +177,21 @@ for (const opened of [false, true])
   )
 
 test(
-  'the keyboard in the details beside a card goes to its row as the card folds, and J goes on from there',
+  'the keyboard in the details beside a card stays there as an answer leaves, and J goes on from its row',
   inList(async (here) => {
     await goTo(here, 2)
     await here.key('ArrowRight')
     await here.settle(A_MOMENT)
     await here.key('1')
+    await here.key('ArrowRight', rowOf(here, 2))
+    await here.settle(A_MOMENT)
+    await here.key('ArrowRight', rowOf(here, 2))
     here.root.all('.ev-body')[0]!.focus()
     await here.settle(LEAVES)
     await here.change(but(five(), { 2: working }))
     await here.settle(SAID)
-    assert.ok(focused().matches('.item'))
+    assert.ok(focused().matches('.ev-body'))
+    await go(here, 'Escape')
     assert.equal(on(), 2)
     await go(here, 'j')
     assert.equal(on(), 3)

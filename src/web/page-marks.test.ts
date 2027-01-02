@@ -763,7 +763,7 @@ for (const start of [true, false])
         for (const where of [body!, frame(on)!, document as unknown as MountedNode])
           for (const pressed of ['1', '2', 's', 'c', 'r', 'Enter', 'ArrowDown', 'j']) await on.key(pressed, where)
         await on.settle(6_000)
-        assert.equal(on.root.all('.pending').length, 0)
+        assert.equal(on.root.all('.pending, .row-undo').length, 0)
         assert.deepEqual([sent(on.asked), on.cards().length], [[], before])
         assert.ok(!on.asked.some(({ name }) => /^item\.(answer|snooze|nudge|merge)/.test(name)))
         assert.ok(open(on))
@@ -772,13 +772,13 @@ for (const start of [true, false])
         buttonOf(on, 'Close')!.focus()
         for (const pressed of ['1', 'j', 'k']) await on.key(pressed, buttonOf(on, 'Close')!)
         assert.ok(focused() === buttonOf(on, 'Close'), 'and go to no row')
-        assert.equal(on.root.all('.pending').length, 0)
+        assert.equal(on.root.all('.pending, .row-undo').length, 0)
         await press(on, 'Close')
         await on.key('1', body!)
-        assert.equal(on.root.all('.pending').length, 0)
+        assert.equal(on.root.all('.pending, .row-undo').length, 0)
         await on.pass(2_000)
         await on.key('1', body!)
-        assert.equal(on.root.all('.pending').length, 1, 'with no file open it answers')
+        assert.equal(on.root.all('.row-undo').length, 1, 'with no file open it answers')
       },
       { start, width: 1_585 }
     )
@@ -798,10 +798,10 @@ test(
         await on.settle()
         assert.ok(!open(on))
         await on.key('1', body!)
-        assert.equal(on.root.all('.pending').length, 0)
+        assert.equal(on.root.all('.pending, .row-undo').length, 0)
         await on.pass(2_000)
         await on.key('1', body!)
-        assert.equal(on.root.all('.pending').length, 1)
+        assert.equal(on.root.all('.row-undo').length, 1)
       },
       { width: 1_585, start: false, details: (number) => (number === 1 ? now : files()) }
     )()
@@ -1224,11 +1224,18 @@ test(
   inEnglish(async () => {
     let answer: PicturePart = { state: 'waiting' }
     const reads = (on: Panel) => on.asked.filter(({ name }) => name === 'item.file').length
+    /** Opens it, and waits until it is asked for: on a busy computer that comes a while after it is drawn. */
+    const open = async (on: Panel) => {
+      const before = reads(on)
+      await on.press('Open plan.html')
+      for (let tries = 0; reads(on) === before && tries < 100; tries++) await on.settle()
+      assert.equal(reads(on), before + 1)
+    }
     await panel(
       [ask(1)],
       [pin(1)],
       async (on) => {
-        await on.press('Open plan.html')
+        await open(on)
         await on.settle(16_000)
         assert.equal(reads(on), 2)
         assert.ok(!inOpen(on, '[aria-busy="true"]').length)
@@ -1239,14 +1246,14 @@ test(
         assert.equal(reads(on), 3)
         await press(on, 'Close')
         answer = { state: 'waiting' }
-        await on.press('Open plan.html')
+        await open(on)
         await press(on, 'Close')
         await on.settle(16_000)
         assert.equal(reads(on), 4)
         // closed while it is asked for
         let says = (_: PicturePart) => {}
         answer = new Promise<PicturePart>((done) => (says = done)) as unknown as PicturePart
-        await on.press('Open plan.html')
+        await open(on)
         await press(on, 'Close')
         says({ state: 'waiting' })
         await on.settle(16_000)

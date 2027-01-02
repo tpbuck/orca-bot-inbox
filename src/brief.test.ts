@@ -99,6 +99,19 @@ test('the decision drops the replies and the question it repeats when the ask is
   )
 })
 
+test('a decision with nothing but its scope line says so, and one that only repeats the ask does not', () => {
+  const ask = { question: 'Merge the trays?', replies: ['I merged it'] }
+  const read = (decision: string) =>
+    parseBrief(
+      `## Your decision\n${decision}\n## Risk\nLow\n## The situation\nDry.\n## Evidence and links\n- A log`,
+      ask
+    )!
+  for (const nothing of ['', 'Scope: Garden', '\n  \n**Scope:** Garden\n\n'])
+    assert.equal(read(nothing).saysNothing, true)
+  for (const said of [ask.question, '- I merged it', 'No.', '---', 'Scope: Garden\nScope: Shed'])
+    assert.equal(read(said).saysNothing, undefined, said)
+})
+
 test('ratings in other spellings, a note after the rating, and the rating on the heading', () => {
   const brief = (risk: string) =>
     parseBrief(`# Your decision\nGo?\n${risk}\n- Undo: none.\n# The situation\nS.\n# Evidence and links\n- E.`)!

@@ -2,7 +2,7 @@
 import { assert, test } from 'orca/testing'
 import type { BotItem, ThreadChange } from '../protocol'
 import { MountedNode } from './mounted'
-import { ask, BOT, inEnglish, NOW, panel, pin, words, type Panel, type World } from './whole-panel'
+import { ask, BOT, inEnglish, NOW, panel, pin, words, scrollerAt, type Panel, type World } from './whole-panel'
 
 const HOUR = 3_600_000
 const working: Partial<BotItem> = { status: 'in_progress', question: null, questionId: null, quickReply: null }
@@ -118,10 +118,10 @@ for (const width of [380, 1585])
           await on.change([ask(1), ask(2, working), ask(3, { createdAt: NOW, questionId: 'q3b' })])
           assert.deepEqual(line(), ['3 asks: Item 3'])
           row(3).away = false
-          await on.fire('window scroll', {})
+          await on.scrolls()
           assert.deepEqual(line(), [])
           row(3).away = true
-          await on.fire('window scroll', {})
+          await on.scrolls()
           assert.equal(line().length, 1)
           await openItem(on, 2)
           assert.deepEqual(line(), [], 'nor with no card open')
@@ -441,7 +441,7 @@ for (const width of [380, 1087])
           const label = () => words(on.root, '.thread-head .whose')[0]!
           const short = label()
           // the name over it wraps to one more line once the label beside it is longer
-          const top = () => 300 + (label() === short ? 0 : 46) - document.documentElement.scrollTop
+          const top = () => 300 + (label() === short ? 0 : 46) - scrollerAt(on.root, width).scrollTop
           body.getBoundingClientRect = () => ({
             left: 0,
             top: top(),
@@ -598,7 +598,7 @@ for (const width of [380, 1585])
           const look = async (headAway: boolean, ownAway: boolean) => {
             head.away = headAway
             own().away = ownAway
-            await on.fire('window scroll', {})
+            await on.scrolls()
             return line()
           }
           await on.change([ask(1), ask(2, { createdAt: NOW, questionId: 'q2b' })])

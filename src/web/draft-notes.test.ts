@@ -9,17 +9,16 @@ import {
   hasRoom,
   joinedNotes,
   lockedNotes,
-  mergedDrafts,
   putNote,
   removeNote,
   stillKept,
   storedFrom,
   storedNotes,
   unsentNotes,
-  withoutNotes,
   type StoredNotes
 } from './draft-notes'
 import { startDraft, type Draft, type Drafts } from './drafts'
+import { joinDrafts, NO_KEPT } from './kept-drafts'
 
 const KEY = 'Cofounder#7'
 const note = (id: string, text = `Words ${id}`, fields: Partial<Note> = {}): Note => ({
@@ -80,7 +79,7 @@ test('whatever a draft becomes, its notes stay, as they are now', () => {
   assert.deepEqual(gone, {})
 })
 
-test('the notes stay as their item is answered, moves on, is asked anew or closes, and their draft goes', () => {
+test('the notes stay as their item is answered, moves on, is asked anew or closes, and outlast their draft', () => {
   const answered = { yourAnswer: { at: NOW + 1, asked: 'q1', answers: [], noReply: false }, answeredAt: NOW + 1 }
   const boards = {
     answered: board([asking(answered)]),
@@ -94,8 +93,11 @@ test('the notes stay as their item is answered, moves on, is asked anew or close
     assert.deepEqual(textsIn(kept), ['Words a', 'Words b'], what)
     assert.equal(stillKept(kept, now), kept, `${what}: the same object once nothing goes`)
   }
-  const held = stillKept({ [KEY]: drafted({ held: { 'Path?': 'Yes' }, notes: [note('a')] }) }, boards.closed)
-  assert.deepEqual(held[KEY]!.held, {}, 'the answer begun goes with its item, as without notes')
+  const begun = drafted({ held: { 'Path?': 'Yes' }, notes: [note('a')] })
+  const held = stillKept({ [KEY]: begun }, boards.closed)
+  assert.deepEqual(held[KEY]!.held, { 'Path?': 'Yes' }, 'the answer begun waits for its item for a time')
+  const long = stillKept({ [KEY]: { ...begun, gone: NOW - 8 * 86_400_000 } }, boards.closed)
+  assert.deepEqual([long[KEY]!.held, textsIn(long)], [{}, ['Words a']], 'then it goes, as without notes')
 })
 
 test('a note goes from those to send only once the worker says it was sent', () => {
@@ -154,18 +156,28 @@ test('notes that were sent take no room from new ones', () => {
   assert.ok(stored.some(({ id }) => id === 'a') && stored.some(({ id }) => id === 's39'), 'the oldest sent go first')
 })
 
+/** The drafts of a panel that began them before the stored ones were read, and what it stores then. */
+const readBack = (stored: Drafts, mine: Drafts) =>
+  joinDrafts({
+    mine: { ...NO_KEPT, drafts: mine },
+    theirs: { ...NO_KEPT, drafts: stored },
+    known: null,
+    syncedAt: 0,
+    leaving: new Map()
+  })
+
 test('what was read back joins what was begun meanwhile, and takes nothing from it', () => {
   const words = drafted({ typed: { 'Path?': 'May' } })
-  const onlyNotes = putNote({}, KEY, note('a'), NOW)
-  const both = mergedDrafts({ [KEY]: words }, onlyNotes)
-  assert.deepEqual(both[KEY], { ...words, notes: [{ ...note('a'), changed: NOW }] })
-  const newer = drafted({ typed: { 'Path?': 'June' } })
-  assert.equal(mergedDrafts({ [KEY]: words }, { [KEY]: newer })[KEY], newer)
+  const both = readBack({ [KEY]: words }, putNote({}, KEY, note('a'), NOW))
+  assert.deepEqual(both.here.drafts[KEY], { ...words, notes: [{ ...note('a'), changed: NOW }] })
+  assert.deepEqual(both.store.drafts, { [KEY]: words }, 'its notes have a key of their own')
+  const newer = drafted({ typed: { 'Path?': 'May or June' }, at: NOW + 1 })
+  assert.deepEqual(readBack({ [KEY]: words }, { [KEY]: newer }).here.drafts[KEY]!.typed, newer.typed)
 })
 
 test('the notes stored and those begun before they were read are both kept', () => {
-  const both = mergedDrafts({ [KEY]: drafted({ notes: [note('a')] }) }, putNote({}, KEY, note('b'), NOW))
-  assert.deepEqual(textsIn(both), ['Words a', 'Words b'])
+  const both = readBack({ [KEY]: drafted({ notes: [note('a')] }) }, putNote({}, KEY, note('b'), NOW))
+  assert.deepEqual(textsIn(both.here.drafts), ['Words a', 'Words b'])
 })
 
 test('notes of two panels are joined by their id: of each the words written last, less those removed since', () => {
@@ -237,7 +249,7 @@ test('a note is locked from its press until it is taken back or refused, and for
 
 test('the drafts are stored without their notes, which have a place of their own', () => {
   const words = drafted({ typed: { 'Path?': 'May' } })
-  assert.deepEqual(withoutNotes({ [KEY]: { ...words, notes: [note('a')] } }), { [KEY]: words })
+  assert.deepEqual(readBack({}, { [KEY]: { ...words, notes: [note('a')] } }).store.drafts, { [KEY]: words })
 })
 
 test('what the store holds is read back only when all of it has the shape it is written in', () => {
