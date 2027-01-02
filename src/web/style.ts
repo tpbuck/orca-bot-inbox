@@ -24,7 +24,7 @@ export const STYLES = `
      grey is Orca's muted grey, one shade darker on a light theme to keep that contrast */
   --hue-blue: #93c5fd; --hue-green: #86efac; --hue-pink: #f9a8d4; --hue-purple: #c4b5fd; --hue-orange: #fdba74; --hue-teal: #5eead4; --hue-yellow: #fde047; --hue-red: #fca5a5; --hue-grey: #a1a1a1;
   /* stage fills, each at least 4.5:1 under white text on either theme */
-  --on-fill: #ffffff; --fill-success: #15803d;
+  --on-fill: #ffffff; --fill-success: #15803d; --fill-undo: #2563eb;
   --hover-solid: color-mix(in srgb, var(--orca-accent, #404040) 55%, var(--surface));
   color-scheme: dark;
 }
@@ -459,6 +459,12 @@ textarea.own.inline { flex: 1; min-width: 0; min-height: 20px; padding: 0; borde
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 2px; }
 .answer { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; border: 0; border-radius: 6px; background: var(--orca-primary, #ededed); color: var(--orca-primary-foreground, #171717); font-size: 12px; font-weight: 600; cursor: pointer; }
 .answer:hover { opacity: .9; }
+/* Undo, the same wherever it is a button. In the row of a removed note it is a word among words, without room for a fill. It sets colours only: the guards against a second press go by where things stand. */
+.take-back:is(.small-button, .answer) { background: var(--fill-undo); border-color: transparent; color: var(--on-fill); }
+.take-back:is(.small-button, .answer):hover { background: color-mix(in srgb, var(--fill-undo) 86%, #000); opacity: 1; }
+.take-back:is(.small-button, .answer):active { background: color-mix(in srgb, var(--fill-undo) 70%, #000); }
+/* the dashed line of a refused press lies on the fill */
+.take-back[data-refused]:not(:focus-visible), .take-back[data-aimed][data-refused]:hover:not([data-at-hand]) { outline-color: var(--on-fill); }
 .answer:disabled { background: none; box-shadow: inset 0 0 0 1px var(--input); color: var(--muted-fg); opacity: 1; cursor: default; }
 .quiet { display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 8px; border: 0; border-radius: 6px; background: none; color: var(--muted-fg); font-size: 11.5px; cursor: pointer; }
 .quiet:hover { background: var(--hover); color: var(--fg); }
@@ -807,7 +813,8 @@ kbd { font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px;
 .pile-rows li:has(> .line-acts > .nudge) .under { padding-right: 64px; }
 /* a mouse shows them before it presses them; just after a row slid under it they are not shown yet, and the press must not go through them to the row */
 @media (hover: hover) { .line-acts { pointer-events: auto; } }
-.pile-rows li:not(.expanded) > .row-undo { min-width: 64px; justify-content: center; margin: 0; background: var(--surface); }
+.pile-rows li:not(.expanded) > .row-undo { min-width: 64px; justify-content: center; margin: 0; }
+.pile-rows li:not(.expanded) > .row-undo.gone { background: var(--surface); }
 /* a row that slid under the pointer: its buttons take no press until the pointer moves (at-hand.ts) */
 li:hover:not([data-at-hand]) > :is(.row-undo:not(.gone), .line-acts) { cursor: default; }
 li:hover:not([data-at-hand]) :is(.line-acts, .rows > li, .row-end) > .nudge:not(:focus-visible), li:hover:not([data-at-hand]) > .line > .clear:not(:focus-visible) { opacity: .35; cursor: default; }

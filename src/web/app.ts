@@ -1849,7 +1849,7 @@ export function App() {
       const state = quick[itemKey(item)]?.state
       if (!isOpen(item) && isLeaving(item))
         return html`<button
-          class="small-button row-undo"
+          class="small-button take-back row-undo"
           aria-label=${strings.undoLabel(repliesOf(quick[itemKey(item)]!.answers))}
           title=${strings.undoTitle(repliesOf(quick[itemKey(item)]!.answers))}
           onClick=${atHand(() => undoQuick(item))}

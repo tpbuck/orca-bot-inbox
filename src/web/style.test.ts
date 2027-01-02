@@ -111,6 +111,30 @@ test('the amber label of what is yours and the green suggested reply read at 4.5
   }
 })
 
+test('Undo is filled in every state, its words at 4.5:1 or more in both themes, and only its colours are its own', () => {
+  const states = ['', ':hover', ':active'].map((state) => block(`.take-back:is(.small-button, .answer)${state}`))
+  const of = (rule: string, property: string) => new RegExp(`[;{ ]${property}: ([^;]+);`).exec(rule)?.[1]
+  for (const css of [block(':root'), block(':root.light')]) {
+    const ink = resolve(of(states[0]!, 'color')!, css)
+    const fills = states.map((rule) => {
+      const value = of(rule, 'background')!
+      const [, mixed, percent] = /^color-mix\(in srgb, (var\([^)]+\)) (\d+)%, #000\)$/.exec(value) ?? []
+      const fill = channels(resolve(mixed ?? value, css))
+      return mixed ? tint(fill, [0, 0, 0], Number(percent)) : fill
+    })
+    for (const [at, fill] of fills.entries()) {
+      const ratio = contrast(fill, channels(ink))
+      assert.ok(ratio >= 4.5, `${ink} on state ${at}: ${ratio.toFixed(2)}:1`)
+    }
+    assert.equal(new Set(fills.map(String)).size, 3, 'each state is told from the others')
+    for (const other of ['--needs', '--fill-success'])
+      assert.notEqual(String(fills[0]), String(channels(resolve(`var(${other})`, css))))
+  }
+  const rules = STYLES.split('\n').filter((line) => line.startsWith('.take-back'))
+  const set = rules.flatMap((rule) => [...rule.matchAll(/[{;] ([\w-]+):/g)].map(([, property]) => property!))
+  assert.deepEqual([...new Set(set)].sort(), ['background', 'border-color', 'color', 'opacity', 'outline-color'])
+})
+
 test('what says an answer was sent reads at 4.5:1 or more, on the darkest tint it sits on in both themes', () => {
   // the tints a sent reply sits on, outermost first: the unfolded item, the replies' card, the reply itself
   const themes = [

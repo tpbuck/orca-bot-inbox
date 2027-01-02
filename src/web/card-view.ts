@@ -413,7 +413,12 @@ export function Detail({
     quick === 'pending'
       ? html`<p class="pending">
           <span>${leaves}</span>
-          <button class="answer" data-aimed="undo" onClick=${undo} aria-label=${strings.undoLabel(pendingLabel)}>
+          <button
+            class="answer take-back"
+            data-aimed="undo"
+            onClick=${undo}
+            aria-label=${strings.undoLabel(pendingLabel)}
+          >
             ${strings.undo}
           </button>
         </p>`

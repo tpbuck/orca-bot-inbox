@@ -43,7 +43,7 @@ export function ToldBar({ told }: { told: readonly Told[] }) {
         >
           ${number === null ? null : html`<${ItemNumber} number=${number} /> `}<span class="said">${text}</span>${
             undo
-              ? html`<button class="small-button" aria-label=${undo.label} onClick=${undo.act}>
+              ? html`<button class="small-button take-back" aria-label=${undo.label} onClick=${undo.act}>
                   ${t().panel.undo}
                 </button>`
               : null

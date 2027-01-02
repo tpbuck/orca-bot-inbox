@@ -460,6 +460,9 @@ test(
     assert.ok(place.text.includes('Item 1'), place.text)
     assert.deepEqual(words(place, '.notes-go button'), ['Copy', 'Remove them'])
     await on.press('Remove them')
+    const undos = on.root.all('button').filter((one) => nameOf(one) === 'Undo removing 2 notes')
+    assert.equal(undos.length, 2, 'in the header and in their place')
+    assert.ok(undos.every((one) => one.matches('.take-back')))
     await on.press('Undo removing 2 notes')
     assert.deepEqual(words(on.root, '.closed-notes .note-text'), ['Words a', 'Words b'])
     await on.press('Remove them')
@@ -589,6 +592,7 @@ test(
     assert.deepEqual(words(on.root, '.notes .note-text'), ['Words a', 'Words b'])
     assert.ok(on.button('Undo removing note 1') && on.button('Remove note 2'), 'the second press did nothing')
     assert.ok(on.root.text.includes('Send note now'), 'it does not count any more')
+    assert.ok(!on.button('Undo removing note 1')!.matches('.take-back'), 'a word beside Change and Remove')
     await on.pressAt(on.button('Undo removing note 1')!)
     assert.deepEqual(parts(on), ['2 notes not sent yet'])
     await on.press('Remove note 1')
@@ -781,6 +785,7 @@ test(
     assert.ok(!on.button('Change note 1') && !on.button('Remove note 1'))
     await on.notesBecome('sending')
     const undo = on.root.all('.notes [data-notes-do="undo"]')
+    assert.ok(undo[0]!.matches('.take-back'), 'filled like every Undo of what is leaving')
     assert.deepEqual(
       undo.map((one) => one.attributes.disabled),
       ['true']
