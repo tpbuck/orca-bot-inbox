@@ -479,8 +479,9 @@ export function App() {
   }, [])
   const holdCards = useSteadyCards(asked, room)
   const atHand = useAtHand()
-  useAimedPresses()
+  // first: a press it keeps is none for the others
   const onePress = useOnePress(UNDO_MS)
+  const { setsAside, foldsMerged } = useAimedPresses()
   /** The new questions of threads out of sight beside an open card, in words. */
   const [asksAway, setAsksAway] = useState<string | null>(null)
   /** Brings the first of them into view. */
@@ -1254,7 +1255,9 @@ export function App() {
       goOnLater(item)
       changeDraft(item, (draft) => (draft ? afterMerge(draft, Date.now()) : null))
       if (latest.current.openKey !== itemKey(item)) return
+      const isDrawn = foldsMerged()
       fold(itemKey(item))
+      isDrawn()
       void refresh()
     } finally {
       mergingNow.current.delete(key)
@@ -1280,6 +1283,7 @@ export function App() {
     }
     // from its row it was not opened: a new question is still new when it comes back
     if (until !== null && isOpen(item)) sawCard(item)
+    const isAside = until !== null && !isOpen(item) ? setsAside() : null
     try {
       setBoard(await orca.plugin.request('item.snooze', { number: item.number, bot: item.bot, until, asked }))
       // set aside, it leaves its group: fold it rather than keep it there
@@ -1299,6 +1303,8 @@ export function App() {
       if (latest.current.openKey === key) setOpenNote({ key, text: why })
       // folded, nothing else would say it
       else tell(key, (until === null ? t().told.notAwake : t().told.notSnoozed)(cut(item.title), why))
+    } finally {
+      isAside?.()
     }
   }
 
@@ -1334,7 +1340,10 @@ export function App() {
     const replaced = threads.find((one) => one.id === replace)
     // Orca refuses a request holding an undefined value, so `replace` is left out when there is none
     const change: ThreadChange = { do: 'pin', bot, number, ...(replace === undefined ? {} : { replace }) }
-    if (!isPinned(await changeThread(change), item)) return
+    const isAside = isOpen(item) ? null : setsAside()
+    const changed = await changeThread(change)
+    isAside?.()
+    if (!isPinned(changed, item)) return
     say(t().focus.pinned(named(item)))
     fold(itemKey(item))
     if (replaced) foldAll(replaced)

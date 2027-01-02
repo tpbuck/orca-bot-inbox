@@ -392,6 +392,7 @@ export async function panel(
     document: {
       visibilityState: 'visible',
       activeElement: null,
+      hasFocus: () => true,
       createElement: (name: string) => new MountedNode(name),
       createElementNS: (_: string, name: string) => new MountedNode(name),
       createTextNode: (data: string) => new MountedNode('#text', data),
@@ -602,8 +603,9 @@ export async function panel(
         heard.get('document pointerdown')?.forEach((hear) => hear(at as never))
         // what listens to the document hears the press before the element, and can keep it from it
         let kept = false
-        const stop = { preventDefault: () => {}, stopPropagation: () => (kept = true) }
-        hearingIn('document click', element).forEach((hear) => hear({ ...at, detail: count, ...stop } as never))
+        const press = { ...at, detail: count, defaultPrevented: false, stopPropagation: () => (kept = true) }
+        const event = { ...press, preventDefault: () => void (event.defaultPrevented = true) }
+        hearingIn('document click', element).forEach((hear) => hear(event as never))
         if (!kept) element.send('click', { detail: count })
         await settle()
       }

@@ -183,6 +183,8 @@ for (const [from, to] of [
     walked(from, async (on) => {
       const isNarrow = () => globalThis.innerWidth < 1_000
       const scroller = () => (isNarrow() ? page() : side(on))
+      // else it stands lower the later it is measured
+      on.root.all('.header')[0]!.getBoundingClientRect = () => ({ top: 0, bottom: 90, left: 0, right: 100 }) as never
       const edge = () => (isNarrow() ? on.root.all('.header')[0]!.getBoundingClientRect().bottom : 50)
       for (const number of [6, 7, 8, 9])
         row(on, number).getBoundingClientRect = () => {
@@ -254,6 +256,12 @@ test(
         scrolled = 0
         await on.scrolls('scrollend')
         assert.equal(room(), 300, 'what of it is out of sight goes: the end of the list may be seen with the rest')
+        await on.fire('document pointermove', { target: details(on), buttons: 0 })
+        await on.settle(1_500)
+        assert.equal(room(), 300, 'the rest stays while the card is open')
+        on.root.all('li.expanded button.item')[0]!.press()
+        await on.settle(1_500)
+        assert.equal(room(), 0, 'and goes once it is folded')
       },
       {},
       {},

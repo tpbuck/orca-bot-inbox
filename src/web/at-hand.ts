@@ -2,13 +2,17 @@
 // one row must not act on the one that slid under the pointer, however long ago. So a row's buttons take a press only
 // on the row the person last moved the pointer on; that one is marked, and the buttons of any other look off.
 import { useEffect, useLayoutEffect, useRef } from '../vendor/preact.mjs'
+import { UNDO_MS } from '../notes'
 import type { ItemDetail } from '../protocol'
 import { isTypedIn } from './keys'
 import { isListScroll, isListWheel } from './sides'
 
 /** A hand on the mouse trembles by this many px: it has not moved to the row that slid under the pointer. */
 const TREMBLE_PX = 4
+/** Whatever takes a press. */
+const PRESSED = 'button, a, summary, label, select'
 const MARK = 'data-at-hand'
+const REFUSED = 'data-refused'
 /** What only opens an item: brought under the pointer by the wheel, it takes a press too. An answer does not. */
 const OPENS = '.item'
 /** For how long after a turn of the wheel the list scrolls by it. */
@@ -89,6 +93,40 @@ function useHand(rows: string, aboutOf: (row: Element) => About): (on: Element) 
   return (on) => rowOf(on) === hand.current.row
 }
 
+/** The button that took no press, which shows it until the pointer moves or presses again, and where that was. */
+let refused: { on: Element; x: number; y: number } | null = null
+/** Runs for a moment from each press that did nothing: one that was refused, or was on nothing that takes one. */
+let pressing: ReturnType<typeof setTimeout> | undefined
+const pressesOn = () => {
+  clearTimeout(pressing)
+  pressing = setTimeout(() => (pressing = undefined), SETTLE_MS)
+}
+const unmark = () => {
+  refused?.on.removeAttribute(REFUSED)
+  refused = null
+}
+/** Which press of a quick row of them is the first that may act: one that was refused did nothing. */
+let first = 1
+/**
+ * Whether a press is the second of a double one, or a later one of a quick row: the same press as the one before, which
+ * did something. The browser counts the refused ones too.
+ */
+export const isAgain = ({ detail }: MouseEvent): boolean => {
+  if (detail <= 1) first = 1
+  return detail > first
+}
+const didNothing = (event: MouseEvent) => {
+  if (!isAgain(event)) first = event.detail + 1
+}
+const refuse = (on: Element, event: MouseEvent, mark = '') => {
+  const { clientX: x, clientY: y } = event
+  didNothing(event)
+  pressesOn()
+  unmark()
+  on.setAttribute(REFUSED, mark)
+  refused = { on, x, y }
+}
+
 /**
  * The function it returns makes a press act only on the row the pointer was moved on. `rows` picks what counts as one:
  * the rows of the list, or the question boxes of a card, which fold and move likewise.
@@ -98,14 +136,16 @@ export function useAtHand(rows = 'li'): (act: () => void) => (event: MouseEvent)
   // a key on a button is a click without a count: it acts where the keyboard is. The second press of a double one is
   // the same press: it does not take back what the first did
   return (act) => (event) => {
-    if (event.detail > 1) return
-    if (!event.detail || isAtHand(event.target as Element)) act()
+    if (isAgain(event)) return
+    const on = event.target as Element
+    if (!event.detail || isAtHand(on)) act()
+    else refuse(on.closest(PRESSED) ?? on, event)
   }
 }
 
 /** Keeps the keyboard where the first press of a double one took it: the second is the same press. */
 export const keepsKeyboard = (event: MouseEvent): void => {
-  if (event.detail > 1 && !(event.target as Element).matches('textarea')) event.preventDefault()
+  if (isAgain(event) && !(event.target as Element).matches('textarea')) event.preventDefault()
 }
 
 /**
@@ -114,8 +154,6 @@ export const keepsKeyboard = (event: MouseEvent): void => {
  */
 const AIMED = '[data-aimed]'
 const ASKED = 'data-asked'
-const REFUSED = 'data-refused'
-const KEY_REFUSED = 'data-key-refused'
 const aboutAimed = (button: Element): About => ({
   item: button.getAttribute('data-aimed'),
   asks: button.closest(`[${ASKED}]`)?.getAttribute(ASKED) ?? null
@@ -125,45 +163,236 @@ const aboutAimed = (button: Element): About => ({
 export const askedOn = (item: string, question: string | null, asks: ItemDetail['decisions']): string =>
   JSON.stringify([item, question, ...asks.map((ask) => [ask.question, ...ask.replies.map(({ label }) => label)])])
 
+/** For how long a press or a key does nothing once what it acts on became something else: it was meant for what was there before. */
+const SETTLE_MS = 600
+/** How near to where the pointer was when something moved under it a press is still one for what was there, while an answer could be taken back, unless the pointer has left that place or a press was refused there. */
+const NEAR_PX = 24
+/** By then what a press asked for is drawn, and scrolled to. */
+const DRAWN_MS = 200
+
+type Point = { x: number; y: number }
+/** Where a button stood, and which one it was. */
+type Stood = { box: DOMRect; is: string }
+type Change = {
+  /** Where each button stood that moved, came or came to be another one; null for one that was not there. */
+  stood: Map<Element, DOMRect | null>
+  /** It happened just now: no hand has followed it. */
+  fresh: boolean
+  /** Where the pointer was then, until it leaves that place or a press was refused there. */
+  near: Point | null
+  /** A card folded after a merge: presses that go on there are still for its button, until they pause. */
+  merged: boolean
+  /** A press was refused since. */
+  refused: boolean
+}
+const between = (one: Point, other: Point) => Math.hypot(one.x - other.x, one.y - other.y)
+const holds = ({ left, right, top, bottom }: DOMRect, { x, y }: Point) =>
+  x >= left && x <= right && y >= top && y <= bottom
+const whichIs = (button: Element): string => {
+  const { item, asks } = aboutAimed(button)
+  const acts = button.closest('.line-acts, .nudge, .clear')?.getAttribute('data-asks')
+  return JSON.stringify([item, asks, acts, button.closest('li[id]')?.getAttribute('id')])
+}
+
+let lookAgain = () => {}
+/** Says that something moved without anything being drawn. */
+export const movedUndrawn = (): void => lookAgain()
+
+/** What the person's own presses move, told as it happens. */
+type OwnMoves = Record<'setsAside' | 'foldsMerged', () => () => void>
+
+/**
+ * `hasJustMoved` says of a press whether it can't have been meant for the button it is on: what stands at that very place came there
+ * just now, or while the pointer rested there. It counts from the moment the button of the mouse goes down. What did not
+ * move takes each press, and so does what a press of the person's own brought that was nowhere before, as a menu.
+ *
+ * `setsAside` is for a press that takes a row out of the list to go on with the next one: the pointer stays there for that
+ * one. `foldsMerged` is for the card that folds after a merge: nobody goes on with the next row by pressing at that place.
+ * Both return what ends this, once the change is drawn.
+ */
+function useJustMoved(): OwnMoves & { hasJustMoved: (button: Element, at: Point) => boolean } {
+  const places = useRef(new Map<Element, Stood>())
+  const changes = useRef(new Set<Change>())
+  /** Those that count for the press under way, however long it is held. */
+  const held = useRef<Change[]>([])
+  const isDown = useRef(false)
+  const byHand = useRef(false)
+  const isTouch = useRef(false)
+  /** The presses that are setting a row aside. */
+  const aside = useRef(0)
+  /** The cards that are folding after a merge. */
+  const merges = useRef(0)
+  const pointer = useRef<Point | null>(null)
+  const isNear = ({ near }: Change, at: Point) => near !== null && between(near, at) <= NEAR_PX
+  const counts = (change: Change, at: Point) =>
+    change.fresh || (isNear(change, at) && (!change.refused || pressing !== undefined))
+  const read = () => {
+    const before = places.current
+    places.current = new Map(
+      [...document.querySelectorAll(PRESSED)].map((on) => [on, { box: on.getBoundingClientRect(), is: whichIs(on) }])
+    )
+    return before
+  }
+  const look = () => {
+    const before = read()
+    const stood: Change['stood'] = new Map()
+    for (const [on, { box, is }] of places.current) {
+      const was = before.get(on)
+      if (was?.is !== is) {
+        if (!byHand.current) stood.set(on, null)
+      } else if (
+        ['left', 'top', 'right', 'bottom'].some((side) => Math.abs(was.box[side as 'top'] - box[side as 'top']) >= 1)
+      )
+        stood.set(on, was.box)
+    }
+    if (!stood.size) return
+    const near = aside.current ? null : pointer.current
+    const change: Change = { stood, fresh: true, near, merged: merges.current > 0, refused: false }
+    changes.current.add(change)
+    if (isDown.current) held.current.push(change)
+    setTimeout(() => (change.fresh = false), SETTLE_MS)
+    setTimeout(() => changes.current.delete(change), UNDO_MS)
+  }
+  useLayoutEffect(look)
+  useEffect(() => {
+    const moved = ({ clientX: x, clientY: y, pointerType }: PointerEvent) => {
+      isTouch.current = pointerType === 'touch'
+      // a finger is nowhere once it is lifted
+      pointer.current = isTouch.current ? null : { x, y }
+      for (const change of changes.current) if (!isNear(change, { x, y })) change.near = null
+    }
+    const pressed = (event: PointerEvent) => {
+      moved(event)
+      isDown.current = true
+      held.current = [...changes.current].filter((change) => counts(change, { x: event.clientX, y: event.clientY }))
+    }
+    const letGo = () => (isDown.current = false)
+    /** What the person scrolls just now: the list, or the details and what else scrolls beside it. */
+    const scrolling = { list: 0, other: 0 }
+    const scrolls = (what: keyof typeof scrolling) => {
+      scrolling[what]++
+      setTimeout(() => scrolling[what]--, WHEEL_MS)
+    }
+    const turned = (event: Event) => {
+      const isList = isListWheel(event)
+      // what it brings under the pointer is looked for; over the details it brings nothing to the list
+      if (isList) changes.current.forEach((change) => (change.near = null))
+      scrolls(isList ? 'list' : 'other')
+    }
+    // each also scrolls by itself, as what it holds gets shorter: that moves everything under the pointer
+    const scrolled = (event: Event) => {
+      const what = isListScroll(event) ? 'list' : 'other'
+      if (!scrolling[what] && !isDown.current && !isTouch.current) return look()
+      scrolls(what)
+      read()
+    }
+    const acted = (event: Event) => {
+      // a key on a button is a click without a count
+      if (event.type === 'click' && !(event as MouseEvent).detail) return
+      if (event.type === 'keydown') {
+        scrolls('list')
+        scrolls('other')
+      }
+      byHand.current = true
+      // by then what it changed is drawn
+      setTimeout(() => {
+        read()
+        byHand.current = false
+      })
+    }
+    lookAgain = look
+    // a picture takes its place once it is read, without anything being drawn here
+    document.addEventListener('load', look, true)
+    document.addEventListener('scroll', scrolled, { capture: true, passive: true })
+    document.addEventListener('pointermove', moved)
+    document.addEventListener('pointerdown', pressed)
+    document.addEventListener('pointerup', letGo)
+    document.addEventListener('pointercancel', letGo)
+    document.addEventListener('wheel', turned, { passive: true })
+    document.addEventListener('click', acted, true)
+    document.addEventListener('keydown', acted, true)
+    globalThis.addEventListener('resize', read)
+    return () => {
+      lookAgain = () => {}
+      document.removeEventListener('load', look, true)
+      document.removeEventListener('scroll', scrolled, true)
+      document.removeEventListener('pointermove', moved)
+      document.removeEventListener('pointerdown', pressed)
+      document.removeEventListener('pointerup', letGo)
+      document.removeEventListener('pointercancel', letGo)
+      document.removeEventListener('wheel', turned)
+      document.removeEventListener('click', acted, true)
+      document.removeEventListener('keydown', acted, true)
+      globalThis.removeEventListener('resize', read)
+    }
+  }, [])
+  const hasJustMoved = (button: Element, at: Point) => {
+    const now = [...changes.current].filter((change) => counts(change, at))
+    const isOther = [...held.current, ...now].some(({ stood }) => {
+      const box = stood.get(button)
+      return box !== undefined && !(box && holds(box, at))
+    })
+    // the refusal is shown there: once the pointer moved, the next press is for what stands there now
+    if (isOther)
+      for (const change of changes.current) {
+        change.refused = true
+        if (!change.merged) change.near = null
+      }
+    return isOther
+  }
+  const during = (moves: { current: number }) => () => {
+    moves.current++
+    return () => void setTimeout(() => moves.current--, DRAWN_MS)
+  }
+  return { hasJustMoved, setsAside: during(aside), foldsMerged: during(merges) }
+}
+
 /**
  * Keeps a press from every such button unless the pointer was moved on that very button, while it
  * answered the same: one that slid under a resting pointer, or came to mean something else there, would send an answer
- * nobody gave. The one refused is marked until the pointer moves. Keys and typing go on as usual.
+ * nobody gave. Keeps it from any button at all that just moved there. The one refused is marked until the pointer moves.
+ * Keys and typing go on as usual.
+ *
+ * Returns `setsAside` and `foldsMerged` of `useJustMoved`.
  */
-export function useAimedPresses(): void {
+export function useAimedPresses(): OwnMoves {
   const isAtHand = useHand(AIMED, aboutAimed)
+  const { hasJustMoved, ...ownMoves } = useJustMoved()
   const latest = useRef(isAtHand)
   latest.current = isAtHand
   useEffect(() => {
-    let refused: Element | null = null
-    let from = { x: 0, y: 0 }
-    const forget = () => {
-      refused?.removeAttribute(REFUSED)
-      refused = null
-    }
     // before any button hears of it
     const pressed = (event: MouseEvent) => {
-      const button = (event.target as Element).closest(AIMED)
-      if (!button || !event.detail || latest.current(button)) return
+      // `useOnePress` may have kept it
+      if (!event.detail || event.defaultPrevented) return
+      const on = event.target as Element
+      const [pressable, aimed] = [on.closest('label') ?? on.closest(PRESSED), on.closest(AIMED)]
+      // the second press of a double one is the same press
+      const isSame = isAgain(event) && pressable !== null && refused?.on === pressable
+      const came = pressable && (isSame || hasJustMoved(pressable, { x: event.clientX, y: event.clientY }))
+      const button = came ? pressable : aimed && !latest.current(aimed) ? aimed : null
+      unmark()
+      if (!pressable) pressesOn()
+      if (!button) return
       event.preventDefault()
       event.stopPropagation()
-      forget()
-      refused = button
-      from = { x: event.clientX, y: event.clientY }
-      button.setAttribute(REFUSED, '')
+      refuse(button, event)
     }
     const moved = ({ clientX, clientY }: PointerEvent) => {
-      if (Math.hypot(clientX - from.x, clientY - from.y) > TREMBLE_PX) forget()
+      if (refused && Math.hypot(clientX - refused.x, clientY - refused.y) > TREMBLE_PX) unmark()
     }
     document.addEventListener('click', pressed, true)
     document.addEventListener('pointermove', moved)
     return () => {
+      unmark()
       document.removeEventListener('click', pressed, true)
       document.removeEventListener('pointermove', moved)
     }
   }, [])
+  return ownMoves
 }
 
+const KEY_REFUSED = 'data-key-refused'
 /** On a button that sends the words in a field of its card. */
 const SENDS = 'data-sends'
 /** For how long a press or a key that was kept is marked. */
@@ -219,8 +448,6 @@ export function useReadFirst(isUnread: (item: string, field: string | null) => b
   }, [])
 }
 
-/** For how long a key does nothing once what it acts on became something else: it was pressed for what was there before. */
-const SETTLE_MS = 600
 /** The keys that open, answer, snooze or go to the chat. Those that only move on are never kept. */
 const ACTS = /^(?:[1-9rc ]|Enter|ArrowRight)$/i
 
@@ -241,10 +468,9 @@ export function useOnePress(undoMs: number): (folded?: string) => void {
   type Place = { x: number; y: number }
   const pressing = useRef<(Place & { finger: boolean }) | null>(null)
   const done = useRef<(Place & { at: number; folded: string | undefined; moved: boolean; left: boolean }) | null>(null)
-  const refused = useRef<(Place & { on: Element }) | null>(null)
   useEffect(() => {
     const between = (one: Place, { clientX, clientY }: MouseEvent) => Math.hypot(clientX - one.x, clientY - one.y)
-    const isAgain = (event: MouseEvent) => {
+    const comesAgain = (event: MouseEvent) => {
       const one = done.current
       if (!one || !event.detail) return false
       const [far, since] = [between(one, event), Date.now() - one.at]
@@ -253,33 +479,29 @@ export function useOnePress(undoMs: number): (folded?: string) => void {
       if (one.folded === undefined || isUndo) return !one.moved && far <= TREMBLE_PX
       return (!one.left || since < undoMs) && far <= AGAIN_PX
     }
-    const unmark = () => {
-      refused.current?.on.removeAttribute(REFUSED)
-      refused.current = null
-    }
     // it takes the keyboard nowhere either
     const down = (event: MouseEvent) => {
-      if (isAgain(event)) event.preventDefault()
+      if (comesAgain(event)) event.preventDefault()
     }
     const clicked = (event: MouseEvent) => {
-      if (isAgain(event)) {
+      if (comesAgain(event)) {
         event.preventDefault()
         event.stopPropagation()
         const on = (event.target as Element).closest('button')
         // sooner it is the same press still, which did what it was for
-        if (!on || Date.now() - done.current!.at < SETTLE_MS) return
-        unmark()
-        on.setAttribute(REFUSED, 'again')
-        refused.current = { on, x: event.clientX, y: event.clientY }
-        return
+        if (!on || Date.now() - done.current!.at < SETTLE_MS) return didNothing(event)
+        return refuse(on, event, 'again')
       }
       if (!event.detail) return
-      done.current = null
+      const before = done.current
       pressing.current = { x: event.clientX, y: event.clientY, finger: (event as PointerEvent).pointerType === 'touch' }
-      setTimeout(() => (pressing.current = null))
+      setTimeout(() => {
+        pressing.current = null
+        // one that another guard kept did nothing: the next one is still near the answer
+        if (!event.defaultPrevented && done.current === before) done.current = null
+      })
     }
     const moved = (event: PointerEvent) => {
-      if (refused.current && between(refused.current, event) > TREMBLE_PX) unmark()
       const one = done.current
       if (!one) return
       const far = between(one, event)
