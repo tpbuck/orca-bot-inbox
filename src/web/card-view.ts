@@ -218,7 +218,7 @@ export function Detail({
   const strings = t().panel
   const turn = t().turn
   const now = Date.now()
-  const detail: ItemDetail | null = state?.status === 'ready' ? detailWith(state.detail, kept, item.questionId) : null
+  const detail: ItemDetail | null = state?.status === 'ready' ? detailWith(state, kept, item.questionId) : null
   // until the item is read there is no question on screen, so nothing to answer
   const { draft, asks, replaced } = detail
     ? draftOn(kept, detail, now)

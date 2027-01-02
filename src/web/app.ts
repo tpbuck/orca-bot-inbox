@@ -548,7 +548,7 @@ export function App() {
     const state = details[key]
     if (state?.status !== 'ready') return state
     const questionId = board?.items.find((item) => itemKey(item) === key)?.questionId ?? null
-    const detail = detailWith(state.detail, drafts[key], questionId)
+    const detail = detailWith(state, drafts[key], questionId)
     const { asks, replaced } = asksOn(drafts[key], detail)
     return { ...state, detail: detailFor(detail, asks, replaced) }
   }
@@ -1040,7 +1040,7 @@ export function App() {
         (kept[key]?.notes ?? []).some((note) => note.question.text === question && isInField(noteField(note.id)))
       const staying = was?.status === 'ready' ? stayingOn(kept[key], was.detail, detail, isIn, Date.now()) : null
       if (staying) setDraft(item, staying)
-      setDetails((all) => ({ ...all, [key]: { status: 'ready', detail } }))
+      setDetails((all) => ({ ...all, [key]: { status: 'ready', detail, listed: item.questionId } }))
     } catch (failure) {
       const reason = failure instanceof Error ? failure.message : String(failure)
       // not read for what it asks now: that is tried again with the next list

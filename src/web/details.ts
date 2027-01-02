@@ -8,8 +8,8 @@ const LONG_DESCRIPTION = 480
 
 export type DetailState =
   | { status: 'loading' }
-  /** `unread`: why it could not be read again since. */
-  | { status: 'ready'; detail: ItemDetail; unread?: string }
+  /** `listed`: what the list said the item asked as it was read. `unread`: why it could not be read again since. */
+  | { status: 'ready'; detail: ItemDetail; listed?: string | null; unread?: string }
   | { status: 'failed'; reason: string }
 /** Each read card's detail, by item key. */
 export type Details = Record<ItemKey, DetailState>

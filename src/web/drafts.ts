@@ -254,10 +254,16 @@ function onlyOf(detail: ItemDetail, asks: Asks): ItemDetail {
 
 /**
  * The item on a card that could not be read again, or not yet, when another open panel was: an answer begun there on
- * the question of now, `questionId`, brings that question here, without what the card knew of the one before.
+ * the question of now, `questionId`, brings that question here, without what the card knew of the one before. Not when
+ * the list said so already as the item was read: then it is the list that is behind.
  */
-export function detailWith(detail: ItemDetail, draft: Draft | undefined, questionId: string | null): ItemDetail {
+export function detailWith(
+  { detail, listed }: { detail: ItemDetail; listed?: string | null },
+  draft: Draft | undefined,
+  questionId: string | null
+): ItemDetail {
   if (!draft?.asks.length || draft.question !== questionId || detail.questionId === questionId) return detail
+  if (listed === questionId) return detail
   return { ...onlyOf(detail, draft.asks), questionId }
 }
 
